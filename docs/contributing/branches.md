@@ -35,18 +35,18 @@ git fetch --prune
 git for-each-ref \
   --format="%(refname:short) | %(objectname:short) | %(upstream:short) | %(upstream:track) | %(worktreepath) | %(committerdate:short)" \
   refs/heads/
-gh api repos/{owner}/{repo}/branches --paginate --jq '.[].name'
+gh api repos/{owner}/{repo}/branches --paginate --jq '.[] | "\(.name) | \(.commit.sha)"'
 gh pr list --state open --json number,headRefName,baseRefName,title
 gh pr list --state all --limit 100 --json number,headRefName,headRefOid,state,mergedAt
 ```
 
 Classify each non-default local and remote branch:
 
-| Classification | Criteria                                                                                                                                                                  | Action                                                                                                                                              |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Protected      | `main`, any branch checked out in the current or a linked worktree (`%(worktreepath)`), open PR heads (including active `gh-stack` layers), or `release-please--*`        | Keep.                                                                                                                                               |
-| Safe to delete | Associated PR is `MERGED` and local tip matches `headRefOid` (or has no unpushed commits beyond the merged PR), including `[gone]` and no-upstream squash-merged branches | Delete after confirmation.                                                                                                                          |
-| Needs review   | Unpushed local commits (`[ahead N]` or tip mismatch), closed-without-merge PR, or no PR                                                                                   | Inspect commits against `main` (`git log main..<branch>`) and check any linked issue (`gh issue view <number> --json state,title`) before deciding. |
+| Classification | Criteria                                                                                                                                                                                                                                                                 | Action                                                                                                                                              |
+| :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Protected      | `main`, any branch checked out in the current or a linked worktree (`%(worktreepath)`), open PR heads (including active `gh-stack` layers), or `release-please--*`                                                                                                       | Keep.                                                                                                                                               |
+| Safe to delete | Associated PR is `MERGED` and the tip of the branch being deleted (local tip for local deletion; remote tip for remote deletion) matches `headRefOid` (or local has no unpushed commits beyond the merged PR), including `[gone]` and no-upstream squash-merged branches | Delete after confirmation.                                                                                                                          |
+| Needs review   | Unpushed local commits (`[ahead N]` or local tip mismatch), remote tip mismatch with `headRefOid`, closed-without-merge PR, or no PR                                                                                                                                     | Inspect commits against `main` (`git log main..<branch>`) and check any linked issue (`gh issue view <number> --json state,title`) before deciding. |
 
 Delete only confirmed branches:
 

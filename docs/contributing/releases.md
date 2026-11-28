@@ -72,4 +72,4 @@ Merging `feat:` and `fix:` pull requests accumulates entries inside one open Rel
 
 1. **Patch releases (`vX.Y.Z+1`) from `main`.** A `fix:` commit creates a patch Release PR only before the first `feat:` for the next minor merges to `main`.
 2. **Pre-1.0 breaking changes (`feat!:`).** Without `bump-minor-pre-major` enabled in [`release-please-config.json`](../../release-please-config.json), a breaking-change commit during `0.x` jumps the open Release PR to `1.0.0`.
-3. **Manual version overrides.** Graduating to `v1.0.0` without a breaking change uses a `Release-As: 1.0.0` commit footer.
+3. **Manual version overrides.** Graduating to `v1.0.0` without a breaking change is the one exception to the empty squash-body rule in [Single pull requests](pull-request/single-pr.md#merge-a-single-pull-request): squash-merge a PR that touches at least one non-excluded path with `--body "Release-As: 1.0.0"` instead of `--body ""` so Release Please reads the footer on `main`.
