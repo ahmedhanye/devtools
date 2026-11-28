@@ -54,9 +54,11 @@ Delete only confirmed branches:
 # Delete a local branch
 git branch -D <branch>
 
-# Delete a remote branch (avoids triggering local pre-push hooks) and prune its tracking ref
-gh api --method DELETE repos/{owner}/{repo}/git/refs/heads/<branch> && git fetch --prune
+# Delete a remote branch atomically only if it still points to <audited-sha> (skips local pre-push hooks) and prune its tracking ref
+LEFTHOOK=0 git push --force-with-lease=refs/heads/<branch>:<audited-sha> origin :refs/heads/<branch> && git fetch --prune
 ```
+
+If the lease check fails because the remote branch moved after the audit, stop and re-run the audit before deleting.
 
 For stacked pull requests, clean up merged stack layers with `gh stack sync --prune` per [Stacked pull requests](pull-request/stacked-prs.md#5-merging-and-cleanup).
 

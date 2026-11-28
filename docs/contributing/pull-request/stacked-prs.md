@@ -153,4 +153,4 @@ gh stack merge [<stack-number> | <pr-number>] --yes --squash
   ```bash
   git checkout main && git pull && gh stack sync --prune
   ```
-  Delete any leftover initial tracking branch locally (`git branch -D <branch>`) and remotely (`gh api --method DELETE repos/{owner}/{repo}/git/refs/heads/<branch>`), or audit all stale branches per [Branches](../branches.md#auditing-and-cleaning-up-stale-branches).
+  Audit any leftover initial tracking branch (along with other stale branches) and obtain explicit confirmation before deleting it locally or remotely per [Branches](../branches.md#auditing-and-cleaning-up-stale-branches).

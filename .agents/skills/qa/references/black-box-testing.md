@@ -15,7 +15,7 @@ From `<out_dir>/black-box-context.md` and public CLI `--help` or UI entrypoints,
 - **Decision tables and state transitions:** Map combinations of flags and runtime conditions against expected outcomes, exit codes, and UI states.
 - **Process and stream contracts:** Verify happy and recovery paths, termination signals (`SIGINT`, `SIGTERM`) where supported, non-zero exit codes, and `stdout` vs. `stderr` separation.
 
-Completion criterion: User-facing partitions, boundaries, and state expectations mapped for every modified public entrypoint.
+Completion criterion: User-facing partitions, boundaries, and state expectations mapped for every in-scope public entrypoint.
 
 ### 2. Run assigned external suites
 
@@ -27,7 +27,7 @@ Completion criterion: Assigned external suites executed and uncovered user-facin
 
 Run delta-only outside-in exploratory probes on public boundaries and adversarial inputs missing from automated runs:
 
-- **Boundary edges:** Probe numeric flags, limits, and environment variables near modified bounds.
+- **Boundary edges:** Probe numeric flags, limits, and environment variables near in-scope bounds.
 - **Adversarial inputs:** Probe partial numeric strings, wrong types, malformed numbers, empty strings, and invalid paths to confirm clean rejection exit codes and plain-language diagnostics without raw validation dumps or unhandled tracebacks.
 
 Completion criterion: Uncovered external gaps probed and minimal user-level reproductions captured for any failures.

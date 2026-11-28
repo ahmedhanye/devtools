@@ -17,7 +17,7 @@ All workspaces inherit compiler settings from [`tsconfig.base.json`](../../tscon
 
 ## Public entrypoints and `index.ts` rules
 
-- **Boundary-only `index.ts` files.** Create `index.ts` files only at `package.json` `exports` entrypoints and mechanically enforced module or slice boundaries (FSD slices, backend/CLI vertical slices, and package concern subpaths). Never add ad-hoc convenience barrels for internal folders.
+- **Boundary-only `index.ts` files.** Create `index.ts` files only at `package.json` `exports` entrypoints and mechanically enforced module or slice boundaries (FSD slices, backend/CLI vertical slices, and package concern subpaths), plus standalone frontend UI component folders (`shared/ui/shadcn/<component>/`, `shared/ui/blocks/<component>/`, and `app/layouts/<layout>/`, defined authoritatively in [Frontend application standards](frontend.md#storybook-presentation-and-csf-v3)). Never add ad-hoc convenience barrels for internal folders.
 - **Pure declarative named re-exports.** Keep every `index.ts` strictly to explicit named `export { ... }` and `export type { ... }` statements with zero runtime logic and zero wildcard re-exports (`export *` / `export type *`).
 - **Automated enforcement.** Oxlint (`oxc/no-barrel-file`) bans wildcard barrels across all workspaces, Fallow (`boundaries.zones[].publicFiles`) enforces `index.ts` entrypoints across backend, CLI, and package zones, Steiger enforces FSD slice public APIs in `apps/frontend`, and `turbo boundaries` enforces workspace `exports`.
 

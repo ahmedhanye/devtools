@@ -33,7 +33,7 @@ Follow this four-phase loop when cleaning up an existing suite:
 2. **Capture a protection baseline.** Run the scoped test suite and save a complete `fallow mutation` JSON baseline before editing tests:
 
 ```bash
-bunx fallow mutation <target-src> --format json --quiet -o .scratch/mutation-before.json
+bunx fallow mutation <target-src> --allow-dirty --format json --quiet -o .scratch/mutation-before.json
 ```
 
 Use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests to check whether another test already kills the same mutants.

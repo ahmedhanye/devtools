@@ -8,7 +8,7 @@ Follow [the shared protocol](subagent-protocol.md) and these steps to create `<o
 
 ### 1. Map seams and contracts
 
-Map modified boundaries across these gray-box dimensions:
+Map in-scope boundaries across these gray-box dimensions:
 
 - **Module seams and dependency classification:** Identify public entrypoints, injectable configuration or adapter seams, in-process collaborators, local-substitutable adapters, and external third-party boundaries.
 - **Contract and schema alignment:** Confirm producers and consumers agree on validation schemas, transport methods, headers, media types, route or message formats, error envelopes, and exported signatures.
@@ -16,13 +16,13 @@ Map modified boundaries across these gray-box dimensions:
 - **Error propagation and secret redaction:** Verify adapter, worker, and store errors wrap into typed domain errors preserving root causes while stripping credentials, tokens, and secrets from logs and responses.
 - **Architectural and security boundaries:** Check layer dependency rules and untrusted-input guards covering host/origin validation, markup sanitization, path confinement, and safe command execution.
 
-Completion criterion: Modified seams, contracts, persistence invariants, and security boundaries mapped.
+Completion criterion: In-scope seams, contracts, persistence invariants, and security boundaries mapped.
 
 ### 2. Run integration suites and static boundary checks
 
 Execute assigned integration suites, architecture boundary checks, migration checks, and static security scans against `TESTING.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md`:
 
-- Confirm integration tests cover modified seams, transport routes, migrations, and adapters under `TESTING.md` test-level separation rules.
+- Confirm integration tests cover in-scope seams, transport routes, migrations, and adapters under `TESTING.md` test-level separation rules.
 - **Local-substitutable adapters:** Confirm integration tests exercise real in-memory databases, in-process dispatchers, or ephemeral loopback servers rather than mocking owned internal modules or patching globals when injectable seams exist.
 - **Mock and fake contract fidelity:** Wherever a test uses a fake or stub at an external boundary, confirm its return shapes, status codes, and thrown error types match the real producer.
 - **Security and architecture triage:** Separate real untrusted-input sinks from developer build scripts and test fixtures, and check documentation examples against exported signatures.

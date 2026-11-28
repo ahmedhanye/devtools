@@ -2,7 +2,7 @@
 
 Follow [the shared protocol](subagent-protocol.md) and these steps to create `<out_dir>/white-box-testing.md`.
 
-**Axis inspection boundary.** Audit internal control-flow branches, statement/branch/diff coverage, tool-driven mutation testing, dependency and environment seams, algebraic invariants, complexity/dead-code/duplication, and test-code quality across modified unit, E2E, and UI story test files. Leave integration seams and integration mock fidelity to Gray-box, and external user workflows to Black-box.
+**Axis inspection boundary.** Audit internal control-flow branches, statement/branch/diff coverage, tool-driven mutation testing, dependency and environment seams, algebraic invariants, complexity/dead-code/duplication, and test-code quality across in-scope unit, E2E, and UI story test files. Leave integration seams and integration mock fidelity to Gray-box, and external user workflows to Black-box.
 
 ## White-box workflow
 
@@ -14,7 +14,7 @@ Completion criterion: Typecheck, lint, unit, coverage, and static code-health ou
 
 ### 2. Audit branches, seams, and test-code quality
 
-Audit non-exempt modified source files and modified unit, E2E, and UI story test files across these dimensions:
+Audit non-exempt in-scope source files and in-scope unit, E2E, and UI story test files across these dimensions:
 
 - **Branch and condition coverage:** Check conditional branches, ternaries, switch arms, short-circuit expressions (`&&`, `||`, `??`), loop counts (`0`, `1`, `N`), and error cleanup blocks.
 - **Dependency seams and isolation:** Check injected configuration, time, filesystem, and environment seams per `CODING_STANDARDS.md` and `TESTING.md`, and confirm tests avoid mutating global runtime state across cases.
@@ -29,10 +29,13 @@ Completion criterion: Branch catalog, seam isolation, invariant checks, and test
 Detect any mutation testing runner installed in the repository (such as `fallow mutation`, consulting [the fallow skill](../../fallow/SKILL.md) when present, or a configured project runner like Stryker or `cargo-mutants`). Never perform manual mental mutation tracing.
 
 - **If no mutation runner is configured:** Record `Skipped (no mutation tool configured)` in the report scorecard and proceed to step 4.
-- **If a mutation runner is installed:** Run it diff-scoped against non-exempt modified source code with bounded defaults, then inspect only open (`survived` or `no_coverage`) mutants. For example, with Fallow:
+- **If a mutation runner is installed:** Run it against non-exempt in-scope source code with bounded defaults (using `--base <base-ref>` for diff or working-tree reviews, or explicit `<target-paths>` for directory or full-repository reviews), then inspect only open (`survived` or `no_coverage`) mutants. For example, with Fallow:
 
 ```bash
+# Diff or working-tree review
 fallow mutation --base <base-ref> --allow-dirty --time-budget 90s --mutants-per-line 2 --format json --quiet
+# Directory or full-repository review
+fallow mutation <target-paths> --allow-dirty --time-budget 90s --mutants-per-line 2 --format json --quiet
 fallow mutation tasks --format json --quiet
 ```
 

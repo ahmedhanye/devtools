@@ -9,12 +9,12 @@ Run a quality assurance review across black-box, gray-box, and white-box domains
 
 ### 1. Resolve scope, boxes, and context
 
-Determine which boxes to run (all three by default, or only the requested subset) and identify the review scope using read-only, non-interactive commands (diff against a base ref, working tree edits, target directory, or full repository).
+Determine which boxes to run (all three by default, or only the requested subset) and identify the review scope and exact in-scope files or entrypoints using read-only, non-interactive commands (diff against a base ref, working tree edits, target directory, or full repository, including existing tracked files on a clean checkout).
 
 Choose one output directory such as `.scratch/qa/<timestamp>-<slug>/` using UTC `YYYY-MM-DDTHH-MM-SSZ` and a kebab-case slug, or an isolated OS temporary directory when `.scratch/` is not used.
 
-- For **Gray-box** and **White-box** (when selected), write `<out_dir>/context.md` with the base ref, `git status -s`, exact changed-file list (`git diff --name-status <base-ref>`), issue or PR context, and relevant `GLOSSARY.md` terms and `ARCHITECTURE.md` ADRs.
-- For **Black-box** (when selected), write a separate `<out_dir>/black-box-context.md` containing only plain-language user-facing behavior changes, public entrypoints (CLI commands, UI routes, HTTP endpoints), acceptance criteria, and E2E, UI, or binary test commands. Exclude internal source paths, build configs, test file internals, and ADR references.
+- For **Gray-box** and **White-box** (when selected), write `<out_dir>/context.md` with the review scope mode, base ref (when diff- or working-tree-scoped), `git status -s -uall`, exact in-scope file list (for diff or working-tree reviews: `git diff --name-status <base-ref>` plus untracked files enumerated individually via `git ls-files --others --exclude-standard`; for directory or full-repository reviews: the enumerated tracked and untracked files under the target scope), issue or PR context, and relevant `GLOSSARY.md` terms and `ARCHITECTURE.md` ADRs.
+- For **Black-box** (when selected), write a separate `<out_dir>/black-box-context.md` containing only plain-language in-scope user-facing behavior (changed or existing), public entrypoints (CLI commands, UI routes, HTTP endpoints), acceptance criteria, and E2E, UI, or binary test commands. Exclude internal source paths, build configs, test file internals, and ADR references.
 
 Completion criterion: Selected boxes, target scope, and required context files are ready for subagent dispatch.
 
@@ -28,7 +28,7 @@ Assign non-overlapping commands and files by lens so shared artifact-mutating st
 | **Gray-box**  | [references/gray-box-testing.md](references/gray-box-testing.md)   | `context.md`, integration test files, module seams, wire contracts, architecture, and security checks; writes `<out_dir>/gray-box-testing.md`                       |
 | **White-box** | [references/white-box-testing.md](references/white-box-testing.md) | `context.md`, non-exempt source files, unit, E2E, and UI story test files, coverage, static analyzers, and mutation runner; writes `<out_dir>/white-box-testing.md` |
 
-Launch selected subagents in parallel (or run each selected playbook sequentially if parallel delegation is unavailable). Pass each subagent [the shared protocol](references/subagent-protocol.md), its box playbook, its assigned context file, owned commands, and exact target report path `<out_dir>/<box>-testing.md`. Wait for all selected subagents to finish, verify every expected `<out_dir>/<box>-testing.md` file exists, and run any sequential post-coverage binary smoke check after parallel runs complete.
+Launch selected subagents in parallel (or run each selected playbook sequentially if parallel delegation is unavailable). Pass each subagent [the shared protocol](references/subagent-protocol.md), its box playbook, its assigned context file, target scope, owned commands, and exact target report path `<out_dir>/<box>-testing.md`. Wait for all selected subagents to finish, verify every expected `<out_dir>/<box>-testing.md` file exists, and run any sequential post-coverage binary smoke check after parallel runs complete.
 
 Completion criterion: Every selected `<out_dir>/<box>-testing.md` report exists and all subagent handoffs are received.
 
