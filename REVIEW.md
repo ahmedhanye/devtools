@@ -10,9 +10,10 @@ Run `bun run verify` after completing work and before opening a pull request.
 
 ## Review checklist
 
-- **Run extra checks when touching workflows or dependencies:**
+- **Run extra CI-parity checks before pushing or publishing a branch or stack layer:**
   - `.github/**` or `**/*.sh`: `bun run lint:workflows`
-  - `package.json` or `bun.lock`: `bun run audit`
+  - `**/package.json`, `bun.lock`, or `bunfig.toml`: `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit`
+  - `apps/frontend/next.config.ts`, `site/next.config.mjs`, or any dependency/linker change above: `CI=true bunx turbo run typecheck build --filter=@devtools/frontend --filter=@devtools/site --force`
 - **Handle `fallow:check` baselines deliberately:**
   - **Refactor (default):** Simplify or extract logic when new or edited code triggers complexity or duplication findings, or when renaming a baselined function breaks its identity match.
   - **Prune:** After fixing existing debt tracked in `fallow-baselines/`, shrink the baseline with `bunx fallow baselines prune --health-baseline fallow-baselines/health-baseline.json --dupes-baseline fallow-baselines/dupes-baseline.json`.

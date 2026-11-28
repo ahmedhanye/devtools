@@ -64,13 +64,13 @@ Project `#8` (`DevTools`) uses `PVT_kwHOBtOqTs4BlBUk` with status field `PVTSSF_
 | `In Review`   | `27903ead` |
 | `Done`        | `98236657` |
 
-Add or update an issue status when `project` scope is available (skip rather than blocking if the active token lacks `project` scope):
+Verify `project` scope with `gh auth status` first. Skip the board update and note the skip in your summary only when the active token lacks `project` scope. Otherwise run the commands without suppressing `stderr` so CLI or API errors remain visible:
 
 ```bash
-ITEM_ID=$(gh project item-add 8 --owner AhmedHanye --url "https://github.com/AhmedHanye/devtools/issues/<number>" --format json --jq .id 2>/dev/null || true)
-if [ -n "$ITEM_ID" ]; then
-  gh project item-edit --id "$ITEM_ID" --project-id "PVT_kwHOBtOqTs4BlBUk" --field-id "PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4" --single-select-option-id "<option_id>"
-fi
+ITEM_ID=$(gh project item-add 8 --owner AhmedHanye --url "https://github.com/AhmedHanye/devtools/issues/<number>" --format json --jq .id)
+gh project item-edit --id "$ITEM_ID" --project-id "PVT_kwHOBtOqTs4BlBUk" --field-id "PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4" --single-select-option-id "<option_id>"
 ```
+
+If an existing board item fails to return an ID from `item-add`, query it with `gh project item-list 8 --owner AhmedHanye --limit 100 --format json --jq '.items[] | select(.content.number == <number>) | .id'`.
 
 When starting a child ticket, set both the ticket and any parent Spec to `In Progress`.
