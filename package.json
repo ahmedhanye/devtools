@@ -55,8 +55,9 @@
     "verify:actions-lock": "gh actions-lock --verify-local",
     "verify:db-migrations": "bun scripts/verify-db-migrations/verify-db-migrations.ts",
     "verify:diff-coverage": "bun scripts/verify-diff-coverage/verify-diff-coverage.ts",
+    "verify:security-diff": "bun scripts/verify-security-diff/verify-security-diff.ts",
     "verify:push-secrets": "bun scripts/verify-staged-secrets/verify-staged-secrets.ts --range",
-    "verify": "turbo run lint format:check boundaries typecheck typecheck:scripts lint:fsd react-doctor:design fallow:check lint:agents verify:db-migrations verify:actions-lock build build-storybook build:bin smoke:bin test:coverage test:coverage:scripts --concurrency=6 && bunx fallow security --gate new --changed-since \"${BASE_REF:-origin/main}\" --workspace 'apps/*,packages/*,site' && bun scripts/merge-coverage/merge-coverage.ts && bun run verify:diff-coverage"
+    "verify": "turbo run lint format:check boundaries typecheck typecheck:scripts lint:fsd react-doctor:design fallow:check lint:agents verify:db-migrations verify:actions-lock build build-storybook build:bin smoke:bin test:coverage test:coverage:scripts --concurrency=3 && bun run verify:security-diff && bun scripts/merge-coverage/merge-coverage.ts && bun run verify:diff-coverage"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",

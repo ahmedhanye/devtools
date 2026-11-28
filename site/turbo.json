@@ -1,0 +1,32 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "generate": {
+      "description": "Generate Fumadocs MDX source files",
+      "inputs": ["content/**", "source.config.ts", "package.json"],
+      "outputLogs": "errors-only",
+      "outputs": [".source/**"]
+    },
+    "build": {
+      "dependsOn": ["^build", "generate"]
+    },
+    "typecheck": {
+      "dependsOn": ["transit", "generate"]
+    },
+    "test": {
+      "dependsOn": ["^build", "transit", "generate"]
+    },
+    "test:integration": {
+      "dependsOn": ["transit", "generate"]
+    },
+    "test:e2e": {
+      "dependsOn": ["transit", "generate"]
+    },
+    "test:coverage": {
+      "dependsOn": ["transit", "generate"],
+      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"],
+      "outputs": ["coverage/lcov.info"]
+    }
+  }
+}

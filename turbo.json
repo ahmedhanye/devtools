@@ -4,7 +4,6 @@
   "globalDependencies": ["tsconfig.base.json"],
   "globalEnv": [
     "CI",
-    "BASE_REF",
     "NO_COLOR",
     "DO_NOT_TRACK",
     "NEXT_TELEMETRY_DISABLED",
@@ -47,6 +46,8 @@
       "outputLogs": "errors-only",
       "outputs": [
         "dist/**",
+        "!dist/cache/**",
+        "!dist/dev/**",
         "out/**",
         ".next/**",
         "!.next/cache/**",
@@ -155,6 +156,7 @@
         "package.json",
         "turbo.json",
         "apps/*/turbo.json",
+        "site/turbo.json",
         "!**/coverage/**",
         "!**/.next/**",
         "!**/out/**",
