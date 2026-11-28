@@ -68,7 +68,7 @@ jobs:
             if (!subject || !subject.trim()) {
               fail("PR title subject must not be empty.");
             }
-            if (subject.endsWith(".")) {
+            if (subject.endsWith(".") && !subject.endsWith("...")) {
               fail("PR title subject must not end with a period.");
             }
             if (/^[\p{Lu}\p{Lt}]/u.test(subject)) {
