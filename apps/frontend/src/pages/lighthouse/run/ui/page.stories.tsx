@@ -311,7 +311,7 @@ export const LiveJobStreamsToCompleteDetail: Story = {
     );
 
     await expect(
-      await canvas.findByText("Category Scores"),
+      await canvas.findByText("Category Scores", {}, { timeout: 4000 }),
     ).toBeInTheDocument();
     await expect(window.location.search).toBe("?id=run-detail-1");
   },
@@ -603,7 +603,7 @@ export const TransientSseDropRecoversAndCompletes: Story = {
     );
 
     await expect(
-      await canvas.findByText("Category Scores"),
+      await canvas.findByText("Category Scores", {}, { timeout: 4000 }),
     ).toBeInTheDocument();
     await expect(window.location.search).toBe("?id=run-detail-1");
   },

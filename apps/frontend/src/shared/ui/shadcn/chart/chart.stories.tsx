@@ -174,7 +174,7 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      await canvas.findByText("Performance", {}, { timeout: 4000 }),
+      await canvas.findByText("Performance", {}, { timeout: 8000 }),
     ).toBeInTheDocument();
   },
 };

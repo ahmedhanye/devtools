@@ -107,13 +107,20 @@ export default defineConfig({
   plugins: [react(), storybookStoriesPlugin()],
   test: {
     environment: "happy-dom",
+    environmentOptions: {
+      happyDOM: {
+        settings: {
+          disableIframePageLoading: true,
+        },
+      },
+    },
     globals: true,
     isolate: false,
     setupFiles: ["./vitest.setup.ts"],
     pool: "threads",
     maxWorkers: process.env.CI
       ? 4
-      : Math.max(2, Math.min(8, Math.floor(os.availableParallelism() * 0.6))),
+      : Math.max(2, Math.min(4, Math.floor(os.availableParallelism() * 0.5))),
     testTimeout: 15_000,
     server: {
       deps: {
