@@ -71,7 +71,7 @@ jobs:
             if (subject.endsWith(".")) {
               fail("PR title subject must not end with a period.");
             }
-            if (/^[A-Z]/.test(subject)) {
+            if (/^[\p{Lu}\p{Lt}]/u.test(subject)) {
               fail("PR title subject must not start with an uppercase letter (sentence/start/pascal/upper case).");
             }
             if (ISSUE_REF.test(subject)) {
