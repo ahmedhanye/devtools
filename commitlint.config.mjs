@@ -1,3 +1,4 @@
+// Keep header rules in sync with .github/workflows/pr-title.yml
 const CLEAN_SCOPE_PATTERN = /^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/;
 
 export default {
