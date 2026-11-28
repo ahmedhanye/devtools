@@ -389,9 +389,6 @@ export function verifyDiffCoverage(
     return 1;
   }
 
-  const lcovContent = readFile(lcovPath, "utf8");
-  const lcovMap = parseLcov(lcovContent);
-
   let mergeBaseRef = baseRef;
   const mbCmd = gitCommand(["merge-base", baseRef, headRef]);
   if (mbCmd.status === 0 && mbCmd.stdout && mbCmd.stdout.trim()) {
@@ -469,6 +466,10 @@ export function verifyDiffCoverage(
       diffMap.set(file, lines);
     }
   }
+  const lcovMap =
+    diffMap.size > 0
+      ? parseLcov(readFile(lcovPath, "utf8"))
+      : new Map<string, Map<number, number>>();
   const result = calculateDiffCoverage(diffMap, lcovMap, threshold);
   const summary = generateMarkdownSummary(result);
 

@@ -19,29 +19,68 @@ jobs:
     name: Validate PR Title
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Bun environment
-        uses: $/.github/actions/setup-bun
-
-      - name: Validate PR title with commitlint
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | bunx --bun commitlint
-
-      - name: Validate PR title length
+      # Keep rules in sync with commitlint.config.mjs (zero-checkout fast path).
+      - name: Validate PR title format and length
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          max_len=$(( PR_NUMBER >= 1000 ? 64 : 65 ))
-          if (( ${#PR_TITLE} > max_len )); then
-            echo "::error::PR title is ${#PR_TITLE} characters (max ${max_len} so ' (#${PR_NUMBER})' fits within 72 characters on main)."
-            exit 1
-          fi
+          node --input-type=module << 'EOF'
+            const title = (process.env.PR_TITLE || "").trim();
+            const prNumber = Number(process.env.PR_NUMBER || 0);
+            const maxLen = prNumber >= 1000 ? 64 : 65;
+
+            const ALLOWED_TYPES = new Set([
+              "feat", "fix", "perf", "revert", "docs",
+              "style", "refactor", "test", "build", "ci", "chore",
+            ]);
+            const CLEAN_SCOPE = /^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/;
+            const ISSUE_REF = /(?:^|\s|\()#\d+\b/;
+
+            const fail = (msg) => {
+              console.error(`::error::${msg}`);
+              process.exit(1);
+            };
+
+            const match = /^([a-zA-Z]+)(?:\(([^)]*)\))?(!)?: (.*)$/.exec(title);
+            if (!match) {
+              fail(`PR title "${title}" must follow Conventional Commits ("<type>[optional scope][!]: <subject>").`);
+            }
+
+            const [, type, scope, , subject] = match;
+            if (type !== type.toLowerCase() || !ALLOWED_TYPES.has(type)) {
+              fail(`PR title type "${type}" must be lowercase and one of: ${[...ALLOWED_TYPES].join(", ")}.`);
+            }
+
+            if (scope !== undefined) {
+              if (!scope) {
+                fail("PR title scope \"()\" must not be empty.");
+              }
+              if (scope.toLowerCase() === "repo") {
+                fail("Do not use \"(repo)\" as a scope. Omit the scope for root or cross-cutting changes.");
+              }
+              if (!CLEAN_SCOPE.test(scope)) {
+                fail(`Scope "${scope}" must be lowercase letters, numbers, hyphens, or a single "area/subarea" slash.`);
+              }
+            }
+
+            if (!subject || !subject.trim()) {
+              fail("PR title subject must not be empty.");
+            }
+            if (subject.endsWith(".") && !subject.endsWith("...")) {
+              fail("PR title subject must not end with a period.");
+            }
+            if (/^[\p{Lu}\p{Lt}]/u.test(subject)) {
+              fail("PR title subject must not start with an uppercase letter (sentence/start/pascal/upper case).");
+            }
+            if (ISSUE_REF.test(subject)) {
+              fail("PR title subject must not contain an issue reference (\"#123\").");
+            }
+
+            if (title.length > maxLen) {
+              fail(`PR title is ${title.length} characters (max ${maxLen} so " (#${prNumber})" fits within 72 characters on main).`);
+            }
+
+            console.log(`PR title valid (${title.length}/${maxLen} chars): ${title}`);
+          EOF

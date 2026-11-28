@@ -13,11 +13,11 @@
   "scripts": {
     "build:bin": "bun build bin/devtools.js --compile --minify --bytecode --format=esm --outfile ../../dist/devtools",
     "smoke:bin": "../../dist/devtools --help && ../../dist/devtools --version",
-    "test": "bun test --parallel=4 --only-failures",
+    "test": "bun test --only-failures",
     "test:unit": "bun test tests/*.unit.test.ts",
     "test:integration": "bun test tests/*.integration.test.ts",
-    "test:e2e": "bun test --parallel=4 --only-failures tests/*.e2e.test.ts",
-    "test:coverage": "bun test --parallel=4 --only-failures --coverage --coverage-reporter=lcov --coverage-dir=coverage",
+    "test:e2e": "bun test --only-failures tests/*.e2e.test.ts",
+    "test:coverage": "bun test --only-failures --coverage --coverage-reporter=lcov --coverage-dir=coverage",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

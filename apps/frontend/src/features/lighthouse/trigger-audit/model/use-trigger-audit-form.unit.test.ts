@@ -1,4 +1,5 @@
 import { createElement, type ReactNode } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,9 +15,23 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
+const MOCK_APP_ROUTER = {
+  back: vi.fn(),
+  bfcacheId: "test-bfcache-id",
+  forward: vi.fn(),
+  prefetch: vi.fn(async () => {}),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  replace: vi.fn(),
+};
+
 function createWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return createElement(QueryClientProvider, { client }, children);
+    return createElement(
+      AppRouterContext.Provider,
+      { value: MOCK_APP_ROUTER },
+      createElement(QueryClientProvider, { client }, children),
+    );
   };
 }
 

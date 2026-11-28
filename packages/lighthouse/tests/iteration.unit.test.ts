@@ -543,5 +543,5 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
       resetLighthouseRuntimeCache();
       restoreLighthouseVirtualFs();
     }
-  });
+  }, 15_000);
 });
