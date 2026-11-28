@@ -2,7 +2,7 @@ import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import path from "node:path";
 
 const SECURITY_SOURCE_PATTERN =
-  /^(apps|packages|site)\/.*\.(ts|tsx|js|jsx|mjs|cjs)$/;
+  /^(apps|packages|site)\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
 export interface GitCommandResult {
   status: number | null;
@@ -82,24 +82,34 @@ export function defaultRunFallow(
   return res.status ?? 1;
 }
 
+type UntrackedFilesResult =
+  | { ok: true; files: string[] }
+  | { ok: false; error: string };
+
 function collectUntrackedFiles(
   gitCommand: (args: string[]) => GitCommandResult,
-): string[] {
+): UntrackedFilesResult {
   const status = gitCommand([
     "status",
     "--porcelain",
     "-z",
     "--untracked-files=all",
   ]);
-  if (status.status !== 0 || !status.stdout) {
-    return [];
+  if (status.status !== 0) {
+    return {
+      ok: false,
+      error: status.stderr || status.stdout || "unknown error",
+    };
+  }
+  if (!status.stdout) {
+    return { ok: true, files: [] };
   }
   const files: string[] = [];
   for (const entry of status.stdout.split("\0")) {
     if (!entry.startsWith("?? ")) continue;
     files.push(entry.slice(3));
   }
-  return files;
+  return { ok: true, files };
 }
 
 /**
@@ -130,8 +140,12 @@ export function verifySecurityDiff(
   }
 
   const changedFiles = diff.stdout.split("\0").filter(Boolean);
-  const untrackedFiles = collectUntrackedFiles(gitCommand);
-  const allCandidates = [...changedFiles, ...untrackedFiles];
+  const untrackedResult = collectUntrackedFiles(gitCommand);
+  if (!untrackedResult.ok) {
+    error(`Error: Could not list untracked files: ${untrackedResult.error}`);
+    return 1;
+  }
+  const allCandidates = [...changedFiles, ...untrackedResult.files];
 
   if (!allCandidates.some(isSecurityScannedSourceFile)) {
     log(

@@ -18,6 +18,10 @@ describe("verify-security-diff", () => {
       );
       expect(isSecurityScannedSourceFile("site/next.config.mjs")).toBe(true);
       expect(isSecurityScannedSourceFile("apps\\api\\src\\app.js")).toBe(true);
+      expect(isSecurityScannedSourceFile("apps/api/src/new.mts")).toBe(true);
+      expect(isSecurityScannedSourceFile("packages/core/src/new.cts")).toBe(
+        true,
+      );
     });
 
     it("ignores docs, scripts, agent skills, and root config files", () => {
@@ -191,6 +195,32 @@ describe("verify-security-diff", () => {
 
       expect(code).toBe(1);
       expect(errors[0]).toContain("bad revision");
+    });
+
+    it("fails closed when git status returns a non-zero exit code", () => {
+      const errors: string[] = [];
+      let fallowCalled = false;
+      const code = verifySecurityDiff({
+        baseRef: "origin/main",
+        gitCommand: (args): GitCommandResult => {
+          if (args[0] === "merge-base") {
+            return { status: 0, stdout: "abc123\n", stderr: "" };
+          }
+          if (args[0] === "diff") {
+            return { status: 0, stdout: "README.md\0", stderr: "" };
+          }
+          return { status: 128, stdout: "", stderr: "fatal: status failed" };
+        },
+        runFallow: () => {
+          fallowCalled = true;
+          return 0;
+        },
+        error: (msg) => errors.push(msg),
+      });
+
+      expect(code).toBe(1);
+      expect(fallowCalled).toBe(false);
+      expect(errors[0]).toContain("fatal: status failed");
     });
   });
 });
