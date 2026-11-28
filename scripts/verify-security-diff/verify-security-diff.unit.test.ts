@@ -71,7 +71,7 @@ describe("verify-security-diff", () => {
           if (args[0] === "diff") {
             return {
               status: 0,
-              stdout: "docs/contributing/branches.md\nturbo.json\n",
+              stdout: "docs/contributing/branches.md\0turbo.json\0",
               stderr: "",
             };
           }
@@ -98,10 +98,10 @@ describe("verify-security-diff", () => {
             return { status: 1, stdout: "", stderr: "" };
           }
           if (args[0] === "diff") {
-            expect(args[2]).toBe("origin/main");
+            expect(args).toEqual(["diff", "--name-only", "-z", "origin/main"]);
             return {
               status: 0,
-              stdout: "apps/api/src/index.ts\n",
+              stdout: "apps/api/src/index.ts\0",
               stderr: "",
             };
           }
@@ -117,6 +117,34 @@ describe("verify-security-diff", () => {
       expect(receivedBase).toBe("origin/main");
     });
 
+    it("runs fallow when a tracked JS/TS path contains non-ASCII or quote characters", () => {
+      let fallowCalled = false;
+      const code = verifySecurityDiff({
+        baseRef: "origin/main",
+        gitCommand: (args): GitCommandResult => {
+          if (args[0] === "merge-base") {
+            return { status: 0, stdout: "abc123\n", stderr: "" };
+          }
+          if (args[0] === "diff") {
+            expect(args).toContain("-z");
+            return {
+              status: 0,
+              stdout: 'packages/core/src/café "quoted".ts\0',
+              stderr: "",
+            };
+          }
+          return { status: 0, stdout: "", stderr: "" };
+        },
+        runFallow: () => {
+          fallowCalled = true;
+          return 0;
+        },
+      });
+
+      expect(code).toBe(0);
+      expect(fallowCalled).toBe(true);
+    });
+
     it("runs fallow via defaultGitCommand/defaultRunFallow when an untracked JS/TS file exists", () => {
       const spawnCalls: string[] = [];
       const code = runCli({
@@ -126,12 +154,18 @@ describe("verify-security-diff", () => {
             return { status: 0, stdout: "def456\n" };
           }
           if (command === "git" && args[0] === "diff") {
-            return { status: 0, stdout: "README.md\n" };
+            return { status: 0, stdout: "README.md\0" };
           }
           if (command === "git" && args[0] === "status") {
+            expect(args).toEqual([
+              "status",
+              "--porcelain",
+              "-z",
+              "--untracked-files=all",
+            ]);
             return {
               status: 0,
-              stdout: ' M README.md\n?? "packages/core/src/new file.ts"\n',
+              stdout: " M README.md\0?? packages/core/src/café file.ts\0",
             };
           }
           return { status: 2, stdout: "" };

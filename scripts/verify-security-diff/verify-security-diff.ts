@@ -85,19 +85,19 @@ export function defaultRunFallow(
 function collectUntrackedFiles(
   gitCommand: (args: string[]) => GitCommandResult,
 ): string[] {
-  const status = gitCommand(["status", "--porcelain", "--untracked-files=all"]);
-  if (status.status !== 0 || !status.stdout.trim()) {
+  const status = gitCommand([
+    "status",
+    "--porcelain",
+    "-z",
+    "--untracked-files=all",
+  ]);
+  if (status.status !== 0 || !status.stdout) {
     return [];
   }
   const files: string[] = [];
-  for (const rawLine of status.stdout.split("\n")) {
-    const line = rawLine.trim();
-    if (!line.startsWith("?? ")) continue;
-    let filePath = line.slice(3).trim();
-    if (filePath.startsWith('"') && filePath.endsWith('"')) {
-      filePath = filePath.slice(1, -1);
-    }
-    files.push(filePath);
+  for (const entry of status.stdout.split("\0")) {
+    if (!entry.startsWith("?? ")) continue;
+    files.push(entry.slice(3));
   }
   return files;
 }
@@ -121,7 +121,7 @@ export function verifySecurityDiff(
   const diffTarget =
     mb.status === 0 && mb.stdout.trim() ? mb.stdout.trim() : baseRef;
 
-  const diff = gitCommand(["diff", "--name-only", diffTarget]);
+  const diff = gitCommand(["diff", "--name-only", "-z", diffTarget]);
   if (diff.status !== 0) {
     error(
       `Error: Could not diff against "${diffTarget}": ${diff.stderr || diff.stdout || "unknown error"}`,
@@ -129,10 +129,7 @@ export function verifySecurityDiff(
     return 1;
   }
 
-  const changedFiles = diff.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const changedFiles = diff.stdout.split("\0").filter(Boolean);
   const untrackedFiles = collectUntrackedFiles(gitCommand);
   const allCandidates = [...changedFiles, ...untrackedFiles];
 
