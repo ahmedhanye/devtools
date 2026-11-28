@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --port 3001",
     "generate": "fumadocs-mdx",
-    "ensure-generated": "test -f .source/server.ts || bun run generate",
+    "ensure-generated": "test -n \"${TURBO_HASH:-}\" && test -f .source/server.ts || bun run generate",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start --port 3001",
     "typecheck": "bun run ensure-generated && NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
