@@ -1,0 +1,23 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "dev": {
+      "description": "Start local API dev server with storage and browser environment overrides",
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "DEVTOOLS_DB_PATH",
+        "DATABASE_URL",
+        "DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR",
+        "DEVTOOLS_CHROME_PATH",
+        "CHROME_PATH",
+        "DEVTOOLS_BROWSERS_DIR",
+        "CHROME_NO_SANDBOX",
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "PUPPETEER_CACHE_DIR",
+        "XDG_CACHE_HOME"
+      ]
+    }
+  }
+}
