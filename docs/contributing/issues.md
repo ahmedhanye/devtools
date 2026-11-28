@@ -6,10 +6,13 @@ Conventions for creating, linking, and updating GitHub Specs and Tickets in this
 
 Work splits into two issue kinds in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/):
 
-| Kind       | Template                                                | Native Type                                | Labels                       | Milestone                        | Role                                                                                       |
-| :--------- | :------------------------------------------------------ | :----------------------------------------- | :--------------------------- | :------------------------------- | :----------------------------------------------------------------------------------------- |
-| **Spec**   | [`spec.yml`](../../.github/ISSUE_TEMPLATE/spec.yml)     | `Feature`                                  | `type:spec`                  | Active milestone when applicable | Tracks a capability or multi-slice effort and owns child sub-issues                        |
-| **Ticket** | [`ticket.yml`](../../.github/ISSUE_TEMPLATE/ticket.yml) | `Task` (`Bug` / `Feature` when overridden) | Matching `type:*` & `area:*` | None                             | Delivers one actionable slice (`feat`, `bug`, `docs`, `infra`, `research`, or `Task` work) |
+| Kind       | Template                                                | Native Type                                | Labels                                                          | Milestone                                | Role                                                                                       |
+| :--------- | :------------------------------------------------------ | :----------------------------------------- | :-------------------------------------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------------------- |
+| **Spec**   | [`spec.yml`](../../.github/ISSUE_TEMPLATE/spec.yml)     | `Feature`                                  | `type:spec`                                                     | Active `Now` or `Next` release Spec only | Tracks a capability or multi-slice effort and owns child sub-issues                        |
+| **Ticket** | [`ticket.yml`](../../.github/ISSUE_TEMPLATE/ticket.yml) | `Task` (`Bug` / `Feature` when overridden) | Matching `type:*` & `area:*`                                    | None                                     | Delivers one actionable slice (`feat`, `bug`, `docs`, `infra`, `research`, or `Task` work) |
+| **Retro**  | [`retro.yml`](../../.github/ISSUE_TEMPLATE/retro.yml)   | `Task`                                     | `type:infra`, `area:docs`, `area:tooling`, `priority:p2-medium` | None                                     | Tracks periodic documentation, skill, tooling, and ergonomics refinements                  |
+
+Assign milestones only to user-facing Specs committed to an active `Now` or planned `Next` release. Leave child Tickets, backlog Specs, and internal tooling, DX, or retrospective issues unmilestoned unless they directly block a release. See [Milestones and release cadence](releases.md#milestones-and-release-cadence) for naming and cadence rules.
 
 Repository areas group under five labels: `area:backend` (`api`, `core`, `db`, `browser`, `lighthouse`), `area:cli` (`cli`), `area:frontend` (`frontend`), `area:docs` (`docs` and `site`), and `area:tooling` (`.github`, `scripts`, `.agents`). Check live labels (`gh label list`) and milestones (`gh api --paginate repos/{owner}/{repo}/milestones --jq '.[].title'`) rather than guessing names. Draft multi-slice Specs using [`.github/ISSUE_TEMPLATE/spec.yml`](../../.github/ISSUE_TEMPLATE/spec.yml), and split child Tickets using [`.github/ISSUE_TEMPLATE/ticket.yml`](../../.github/ISSUE_TEMPLATE/ticket.yml) linked via the sub-issue and dependency commands below.
 
@@ -61,13 +64,13 @@ Project `#8` (`DevTools`) uses `PVT_kwHOBtOqTs4BlBUk` with status field `PVTSSF_
 | `In Review`   | `27903ead` |
 | `Done`        | `98236657` |
 
-Add or update an issue status when `project` scope is available (skip rather than blocking if the active token lacks `project` scope):
+Verify `project` scope with `gh auth status` first. Skip the board update and note the skip in your summary only when the active token lacks `project` scope. Otherwise run the commands without suppressing `stderr` so CLI or API errors remain visible:
 
 ```bash
-ITEM_ID=$(gh project item-add 8 --owner AhmedHanye --url "https://github.com/AhmedHanye/devtools/issues/<number>" --format json --jq .id 2>/dev/null || true)
-if [ -n "$ITEM_ID" ]; then
-  gh project item-edit --id "$ITEM_ID" --project-id "PVT_kwHOBtOqTs4BlBUk" --field-id "PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4" --single-select-option-id "<option_id>"
-fi
+ITEM_ID=$(gh project item-add 8 --owner AhmedHanye --url "https://github.com/AhmedHanye/devtools/issues/<number>" --format json --jq .id)
+gh project item-edit --id "$ITEM_ID" --project-id "PVT_kwHOBtOqTs4BlBUk" --field-id "PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4" --single-select-option-id "<option_id>"
 ```
+
+If an existing board item fails to return an ID from `item-add`, query it with `gh project item-list 8 --owner AhmedHanye --limit 100 --format json --jq '.items[] | select(.content.number == <number>) | .id'`.
 
 When starting a child ticket, set both the ticket and any parent Spec to `In Progress`.

@@ -20,7 +20,7 @@ If tracking the ticket on the GitHub Project board, move it to `In Review` per [
 
 ## Merge a single pull request
 
-Linear history with squash merging is enforced by repository rulesets. Once `CODEOWNERS` approves, reviewers resolve all review threads, and all required status checks pass, squash merge with an empty commit body so `main` records only the PR title and linked PR number (`#NNN`). Mark breaking runtime changes with `!:` in the PR title (for example, `feat(cli)!: ...`) so Release Please triggers a major bump cleanly:
+Linear history with squash merging is enforced by repository rulesets. Once `CODEOWNERS` approves, reviewers resolve all review threads, and all required status checks pass, squash merge with an empty commit body so `main` records only the PR title and linked PR number (`#NNN`). Mark breaking runtime changes with `!:` in the PR title (for example, `feat(cli)!: ...`) so Release Please triggers a major bump cleanly. The only exception to `--body ""` is a manual version override (such as `--body "Release-As: 1.0.0"`) per [Releases and distribution](../releases.md#how-milestones-pair-with-release-please):
 
 ```bash
 gh pr merge <pr_number> --squash --body "" --delete-branch
