@@ -22,6 +22,9 @@ describe("verify-security-diff", () => {
       expect(isSecurityScannedSourceFile("packages/core/src/new.cts")).toBe(
         true,
       );
+      expect(isSecurityScannedSourceFile("apps/api/src/line\nbreak.ts")).toBe(
+        true,
+      );
     });
 
     it("ignores docs, scripts, agent skills, and root config files", () => {

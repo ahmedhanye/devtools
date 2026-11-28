@@ -2,7 +2,7 @@ import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import path from "node:path";
 
 const SECURITY_SOURCE_PATTERN =
-  /^(apps|packages|site)\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+  /^(apps|packages|site)\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/s;
 
 export interface GitCommandResult {
   status: number | null;
