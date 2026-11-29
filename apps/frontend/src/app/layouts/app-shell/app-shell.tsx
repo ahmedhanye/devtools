@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Gauge, LayoutDashboard, SquareTerminal } from "lucide-react";
 import { ActiveAuditJobIndicator } from "@/features/lighthouse/active-audit-job";
+import { ThemeSwitcher } from "@/features/theme-switcher";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -185,6 +186,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <ActiveAuditJobIndicator />
+            <ThemeSwitcher />
           </div>
         </header>
         <div className="flex min-w-0 flex-1 flex-col gap-4 p-4">{children}</div>

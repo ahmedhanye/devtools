@@ -35,4 +35,13 @@ flowchart LR
 - Runtime entity views route through flat static paths paired with query parameters (`?id=`, `?job=`, `?tab=`, `?runs=`, `?baseline=`) instead of dynamic `[id]` segments, per [ADR 0007](../adr/0007-static-export-query-param-routing.md).
 - Frontend requests use relative `/api/*` paths (including SSE `EventSource` and `<iframe sandbox="allow-scripts allow-popups allow-downloads">` report views), and `apps/frontend` imports only browser-safe workspace packages (`@devtools/core` and `@devtools/lighthouse/schemas`), enforced by `.fallowrc.json`.
 
+## Theme system and flash-free static export
+
+`apps/frontend` supports **Light**, **Dark**, and **System** appearance modes (defaulting to **System**):
+
+- **OKLCH design tokens (`apps/frontend/src/app/globals.css`):** `:root` (`color-scheme: light`) and `.dark` (`color-scheme: dark`) define full `oklch(...)` values adopting shadcn `base-nova` / `neutral` (`preset b0`) surfaces, monochrome `--primary` / `--sidebar-primary`, elevated dark cards/popovers, translucent dark borders/inputs, colorful `--chart-1..5`, and WCAG AA contrast-verified semantic status tokens (`--success*`, `--warning*`, `--info*`, `--destructive-subtle*`).
+- **In-repo `useSyncExternalStore` theme store (`apps/frontend/src/shared/lib/theme/`):** Composes `createLocalStorageStore` (`apps/frontend/src/shared/lib/local-storage/`) and exports `useTheme()`, `setThemeMode()`, `THEME_STORAGE_KEY`, and `THEME_INIT_SCRIPT` via `@/shared/lib`. Subscribes to local mode changes, cross-tab `storage` events, and live `matchMedia("(prefers-color-scheme: dark)")` updates while guarding `localStorage` access with `try/catch`.
+- **Synchronous `<head>` boot (`apps/frontend/src/app/layout.next.tsx`):** Next.js 16 App Router's `next/script` `beforeInteractive` defers inline scripts onto `self.__next_s`, which runs after first paint under `output: "export"`. Instead, the root Server Component layout renders `<html lang="en" suppressHydrationWarning>` and `<head><script>{THEME_INIT_SCRIPT}</script></head>` as a plain string child (avoiding `dangerouslySetInnerHTML` and React 19 client `<script>` warnings) so `.dark` and `document.documentElement.style.colorScheme` are applied synchronously before first paint.
+- **Header switcher (`apps/frontend/src/features/theme-switcher/`):** Renders a compact `DropdownMenuRadioGroup` (`Light`, `Dark`, `System`) in `AppShell` next to `ActiveAuditJobIndicator`, using CSS-toggled `Sun` (`dark:hidden`) and `Moon` (`hidden dark:block`) trigger icons for frame-0 parity.
+
 For FSD authoring rules, Storybook portable stories, React 19 standards, and tear-free client hydration hooks, see [Frontend standards](../coding-standards/frontend.md).

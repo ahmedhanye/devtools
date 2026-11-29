@@ -25,6 +25,21 @@ export {
 export { ChartContainer, type ChartConfig } from "./shadcn/chart";
 export { Checkbox } from "./shadcn/checkbox";
 export {
+  DropdownMenu,
+  DropdownMenuContent,
+  // fallow-ignore-next-line unused-export -- public dropdown-menu primitive subcomponent
+  DropdownMenuGroup,
+  // fallow-ignore-next-line unused-export -- public dropdown-menu primitive subcomponent
+  DropdownMenuItem,
+  // fallow-ignore-next-line unused-export -- public dropdown-menu primitive subcomponent
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  // fallow-ignore-next-line unused-export -- public dropdown-menu primitive subcomponent
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./shadcn/dropdown-menu";
+export {
   Empty,
   EmptyContent,
   EmptyDescription,
