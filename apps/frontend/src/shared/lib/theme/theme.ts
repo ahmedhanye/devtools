@@ -1,6 +1,11 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import {
+  createLocalStorageStore,
+  resolveBrowserWindow,
+  type LocalStorageEnvironment,
+} from "../local-storage/local-storage";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -10,10 +15,8 @@ export interface ThemeSnapshot {
   resolved: ResolvedTheme;
 }
 
-export interface ThemeEnvironment {
-  window?: Window & typeof globalThis;
+export interface ThemeEnvironment extends LocalStorageEnvironment {
   document?: Document;
-  storage?: Pick<Storage, "getItem" | "setItem">;
   matchMedia?: (query: string) => MediaQueryList;
 }
 
@@ -24,7 +27,8 @@ const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
  * Synchronous inline boot script injected into `<head>` so static-export pages
  * resolve and apply the `.dark` class and `color-scheme` before first paint.
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var v=localStorage.getItem(k);var m=v==="light"||v==="dark"||v==="system"?v:"system";var r=m==="system"?(window.matchMedia(${JSON.stringify(DARK_MEDIA_QUERY)}).matches?"dark":"light"):m;var d=document.documentElement;d.classList.toggle("dark",r==="dark");d.style.colorScheme=r;}catch(e){}})();`;
+export const THEME_INIT_SCRIPT =
+  '(function(){try{var v=null;try{v=localStorage.getItem("devtools-theme");}catch(e){}var m=v==="light"||v==="dark"||v==="system"?v:"system";var r=m==="system"?(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):m;var d=document.documentElement;d.classList.toggle("dark",r==="dark");d.style.colorScheme=r;}catch(e){}})();';
 
 const SERVER_SNAPSHOT: ThemeSnapshot = {
   mode: "system",
@@ -34,44 +38,25 @@ const SERVER_SNAPSHOT: ThemeSnapshot = {
 let cachedSnapshot: ThemeSnapshot = SERVER_SNAPSHOT;
 const listeners = new Set<() => void>();
 
-function resolveBrowserWindow(
-  env?: ThemeEnvironment,
-): (Window & typeof globalThis) | undefined {
-  if (env && "window" in env) {
-    return env.window;
+function parseThemeMode(raw: string | null): ThemeMode {
+  if (raw === "light" || raw === "dark" || raw === "system") {
+    return raw;
   }
-  return typeof window !== "undefined" ? window : undefined;
+  return "system";
 }
+
+const themeModeStore = createLocalStorageStore<ThemeMode>({
+  key: THEME_STORAGE_KEY,
+  defaultValue: "system",
+  parse: parseThemeMode,
+  serialize: (mode) => mode,
+});
 
 function resolveDocument(env?: ThemeEnvironment): Document | undefined {
   if (env && "document" in env) {
     return env.document;
   }
   return typeof document !== "undefined" ? document : undefined;
-}
-
-function resolveStorage(
-  env?: ThemeEnvironment,
-): Pick<Storage, "getItem" | "setItem"> | undefined {
-  if (env && "storage" in env) {
-    return env.storage;
-  }
-  const win = resolveBrowserWindow(env);
-  if (!win) {
-    return undefined;
-  }
-  try {
-    return win.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseThemeMode(raw: string | null): ThemeMode {
-  if (raw === "light" || raw === "dark" || raw === "system") {
-    return raw;
-  }
-  return "system";
 }
 
 function resolvePrefersDark(env?: ThemeEnvironment): boolean {
@@ -85,24 +70,21 @@ function resolvePrefersDark(env?: ThemeEnvironment): boolean {
   return matchMediaFn(DARK_MEDIA_QUERY).matches;
 }
 
+function resolveTheme(mode: ThemeMode, env?: ThemeEnvironment): ResolvedTheme {
+  return mode === "system"
+    ? resolvePrefersDark(env)
+      ? "dark"
+      : "light"
+    : mode;
+}
+
 function computeSnapshot(env?: ThemeEnvironment): ThemeSnapshot {
   const win = resolveBrowserWindow(env);
   if (!win) {
     return SERVER_SNAPSHOT;
   }
-  const storage = resolveStorage(env);
-  let stored: string | null = null;
-  if (storage) {
-    try {
-      stored = storage.getItem(THEME_STORAGE_KEY);
-    } catch {
-      stored = null;
-    }
-  }
-  const mode = parseThemeMode(stored);
-  const resolved: ResolvedTheme =
-    mode === "system" ? (resolvePrefersDark(env) ? "dark" : "light") : mode;
-  return { mode, resolved };
+  const mode = themeModeStore.getSnapshot(env);
+  return { mode, resolved: resolveTheme(mode, env) };
 }
 
 function updateCachedSnapshot(next: ThemeSnapshot): boolean {
@@ -161,16 +143,8 @@ export function getThemeSnapshot(env?: ThemeEnvironment): ThemeSnapshot {
  * @param env - Optional browser environment seam for testing.
  */
 export function setThemeMode(mode: ThemeMode, env?: ThemeEnvironment): void {
-  const storage = resolveStorage(env);
-  if (storage) {
-    try {
-      storage.setItem(THEME_STORAGE_KEY, mode);
-    } catch {
-      // Ignore storage write failures in private browsing or restricted contexts.
-    }
-  }
-  const resolved: ResolvedTheme =
-    mode === "system" ? (resolvePrefersDark(env) ? "dark" : "light") : mode;
+  themeModeStore.setValue(mode, env);
+  const resolved = resolveTheme(mode, env);
   applyThemeToDocument(resolved, env);
   if (updateCachedSnapshot({ mode, resolved })) {
     notifyListeners();
@@ -189,12 +163,13 @@ export function subscribeToTheme(
   listener: () => void,
   env?: ThemeEnvironment,
 ): () => void {
-  listeners.add(listener);
   const win = resolveBrowserWindow(env);
+  listeners.add(listener);
+  const removeListener = () => {
+    listeners.delete(listener);
+  };
   if (!win) {
-    return () => {
-      listeners.delete(listener);
-    };
+    return removeListener;
   }
 
   const syncFromEnvironment = () => {
@@ -205,23 +180,18 @@ export function subscribeToTheme(
     }
   };
 
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key !== null && event.key !== THEME_STORAGE_KEY) {
-      return;
-    }
-    syncFromEnvironment();
-  };
+  const unsubscribeStore = themeModeStore.subscribe(syncFromEnvironment, env);
 
   const matchMediaFn =
     env && "matchMedia" in env ? env.matchMedia : win.matchMedia?.bind(win);
   const mediaQuery = matchMediaFn ? matchMediaFn(DARK_MEDIA_QUERY) : undefined;
 
-  win.addEventListener("storage", handleStorage);
   mediaQuery?.addEventListener("change", syncFromEnvironment);
+  syncFromEnvironment();
 
   return () => {
-    listeners.delete(listener);
-    win.removeEventListener("storage", handleStorage);
+    removeListener();
+    unsubscribeStore();
     mediaQuery?.removeEventListener("change", syncFromEnvironment);
   };
 }

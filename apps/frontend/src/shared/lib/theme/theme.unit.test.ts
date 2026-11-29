@@ -219,15 +219,36 @@ describe("theme store", () => {
       }),
     ).toEqual({ mode: "system", resolved: "light" });
 
-    setThemeMode("dark", {
+    const media = createMockMediaQueryList(true);
+    const throwingEnv = {
       window,
-      document: undefined,
+      document,
       storage: throwingStorage,
+      matchMedia: () => media.mql,
+    };
+    const unsubThrowing = subscribeToTheme(() => {}, throwingEnv);
+
+    setThemeMode("dark", throwingEnv);
+    expect(getThemeSnapshot(throwingEnv)).toEqual({
+      mode: "dark",
+      resolved: "dark",
     });
-    expect(getThemeSnapshot({ window, storage: throwingStorage })).toEqual({
+
+    // OS preference changes do not override an in-memory explicit dark selection
+    media.setMatches(false);
+    expect(getThemeSnapshot(throwingEnv)).toEqual({
+      mode: "dark",
+      resolved: "dark",
+    });
+
+    // Switching back to system in memory follows OS preference
+    media.setMatches(true);
+    setThemeMode("system", throwingEnv);
+    expect(getThemeSnapshot(throwingEnv)).toEqual({
       mode: "system",
-      resolved: "light",
+      resolved: "dark",
     });
+    unsubThrowing();
 
     const unsubNoMatchMedia = subscribeToTheme(() => {}, {
       window: throwingWindow,
@@ -236,7 +257,21 @@ describe("theme store", () => {
     unsubNoMatchMedia();
   });
 
+  it("synchronizes documentElement on subscribe when storage changed before hydration", () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    document.documentElement.classList.remove("dark");
+    document.documentElement.style.colorScheme = "light";
+
+    const unsubscribe = subscribeToTheme(() => {});
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    unsubscribe();
+  });
+
   it("executes THEME_INIT_SCRIPT synchronously against documentElement", () => {
+    expect(THEME_INIT_SCRIPT).toContain(THEME_STORAGE_KEY);
+    expect(THEME_INIT_SCRIPT).toContain("(prefers-color-scheme: dark)");
+
     const originalMatchMedia = window.matchMedia;
     const media = createMockMediaQueryList(true);
     window.matchMedia = () => media.mql;
@@ -259,6 +294,19 @@ describe("theme store", () => {
       });
       expect(document.documentElement.classList.contains("dark")).toBe(false);
       expect(document.documentElement.style.colorScheme).toBe("light");
+
+      // Falls back to OS dark mode when localStorage.getItem throws
+      runInNewContext(THEME_INIT_SCRIPT, {
+        localStorage: {
+          getItem: () => {
+            throw new Error("SecurityError");
+          },
+        },
+        window,
+        document,
+      });
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.style.colorScheme).toBe("dark");
     } finally {
       window.matchMedia = originalMatchMedia;
     }
