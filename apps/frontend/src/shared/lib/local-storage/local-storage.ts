@@ -61,6 +61,8 @@ export function createLocalStorageStore<T>(
   const { key, defaultValue, parse, serialize, isEqual = Object.is } = options;
 
   let cachedSnapshot: T = defaultValue;
+  let hasCachedRaw = false;
+  let cachedRaw: string | null = null;
   let hasMemoryValue = false;
   let memoryValue: T = defaultValue;
   const listeners = new Set<() => void>();
@@ -82,7 +84,13 @@ export function createLocalStorageStore<T>(
         raw = null;
       }
     }
-    return parse(raw);
+    if (hasCachedRaw && raw === cachedRaw) {
+      return cachedSnapshot;
+    }
+    const parsed = parse(raw);
+    hasCachedRaw = true;
+    cachedRaw = raw;
+    return parsed;
   };
 
   const updateCachedSnapshot = (next: T): boolean => {
@@ -113,10 +121,11 @@ export function createLocalStorageStore<T>(
       return;
     }
     const storage = resolveStorage(win, env);
+    const serialized = serialize(value);
     let persisted = false;
     if (storage) {
       try {
-        storage.setItem(key, serialize(value));
+        storage.setItem(key, serialized);
         persisted = true;
       } catch {
         // Ignore storage write failures in private browsing or restricted contexts.
@@ -124,9 +133,12 @@ export function createLocalStorageStore<T>(
     }
     if (persisted) {
       hasMemoryValue = false;
+      hasCachedRaw = true;
+      cachedRaw = serialized;
     } else {
       hasMemoryValue = true;
       memoryValue = value;
+      hasCachedRaw = false;
     }
     if (updateCachedSnapshot(value)) {
       notifyListeners();
@@ -157,7 +169,9 @@ export function createLocalStorageStore<T>(
         return;
       }
       hasMemoryValue = false;
-      syncFromStorage();
+      hasCachedRaw = false;
+      updateCachedSnapshot(readValue(env));
+      notifyListeners();
     };
 
     win.addEventListener("storage", handleStorage);

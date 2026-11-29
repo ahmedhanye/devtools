@@ -176,4 +176,53 @@ describe("createLocalStorageStore", () => {
     expect(window.localStorage.getItem("test-label")).toBe("updated");
     unmount();
   });
+
+  it("caches parsed object identity by raw storage string without custom isEqual", () => {
+    const parse = vi.fn((raw: string | null) => ({
+      count: Number(raw ?? 0),
+    }));
+    const store = createLocalStorageStore<{ count: number }>({
+      key: "test-object-no-isequal",
+      defaultValue: { count: 0 },
+      parse,
+      serialize: (value) => String(value.count),
+    });
+
+    const first = store.getSnapshot();
+    const second = store.getSnapshot();
+    expect(first).toEqual({ count: 0 });
+    expect(second).toBe(first);
+    expect(parse).toHaveBeenCalledTimes(1);
+
+    const { result, unmount } = renderHook(() => useLocalStorage(store));
+    expect(result.current[0]).toBe(first);
+
+    act(() => {
+      result.current[1]({ count: 2 });
+    });
+    expect(result.current[0]).toEqual({ count: 2 });
+    expect(window.localStorage.getItem("test-object-no-isequal")).toBe("2");
+    unmount();
+  });
+
+  it("notifies subscribers on matching StorageEvent even when getSnapshot already cached the value", () => {
+    const store = createCounterStore();
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+
+    window.localStorage.setItem("test-counter", '{"count":12}');
+    // Pre-event read caches { count: 12 } before the queued StorageEvent arrives
+    expect(store.getSnapshot()).toEqual({ count: 12 });
+    expect(listener).not.toHaveBeenCalled();
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "test-counter",
+        newValue: '{"count":12}',
+      }),
+    );
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+  });
 });
