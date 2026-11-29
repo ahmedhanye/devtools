@@ -2,6 +2,7 @@ import type * as React from "react";
 import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
 import { QueryProvider } from "../../providers/query-provider";
 import { AppShell } from "./app-shell";
 
@@ -60,6 +61,10 @@ const meta: Meta<typeof AppShell> = {
       if (typeof document !== "undefined") {
         document.cookie =
           "sidebar_state=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+        window.localStorage.removeItem(THEME_STORAGE_KEY);
+        document.documentElement.classList.remove("dark");
+        document.documentElement.style.colorScheme = "";
+        setThemeMode("system");
       }
       return <Story />;
     },

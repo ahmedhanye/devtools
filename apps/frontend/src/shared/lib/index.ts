@@ -4,7 +4,16 @@
  * @packageDocumentation
  */
 export { cn } from "./cn/cn";
-// fallow-ignore-next-line unused-export -- retained public utility hook in shared/lib for upcoming UI slices
+export {
+  setThemeMode,
+  THEME_INIT_SCRIPT,
+  THEME_STORAGE_KEY,
+  useTheme,
+  // fallow-ignore-next-line unused-type -- public theme store types exported for upcoming consumers
+  type ResolvedTheme,
+  // fallow-ignore-next-line unused-type -- public theme store types exported for upcoming consumers
+  type ThemeMode,
+} from "./theme/theme";
 export { useIsMounted } from "./use-is-mounted/use-is-mounted";
 export { useIsMobile } from "./use-mobile/use-mobile";
 export {
