@@ -21,6 +21,6 @@
     "@devtools/core": "workspace:*",
     "@devtools/db": "workspace:*",
     "@devtools/lighthouse": "workspace:*",
-    "hono": "^4.13.18"
+    "hono": "^4.13.20"
   }
 }
