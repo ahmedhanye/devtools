@@ -20,9 +20,9 @@
     "test:coverage": "bun run ensure-generated && bun test --coverage --coverage-reporter=lcov --coverage-dir=coverage"
   },
   "dependencies": {
-    "fumadocs-core": "^16.19.3",
-    "fumadocs-ui": "^16.19.3",
-    "lucide-react": "^1.73.0",
+    "fumadocs-core": "^16.19.7",
+    "fumadocs-ui": "^16.19.7",
+    "lucide-react": "^1.77.0",
     "mermaid": "^12.3.0",
     "next": "^16.4.6",
     "next-themes": "^0.4.6",
@@ -32,10 +32,10 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdx": "^2.0.13",
-    "@types/node": "^26.6.3",
+    "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "fumadocs-mdx": "^15.6.2",
+    "fumadocs-mdx": "^15.6.4",
     "happy-dom": "^21.0.1",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.3"
