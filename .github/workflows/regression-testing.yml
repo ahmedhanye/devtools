@@ -249,6 +249,19 @@ jobs:
             turbo-${{ runner.os }}-test-${{ hashFiles('bun.lock') }}-
             turbo-${{ runner.os }}-test-
 
+      - name: Restore Playwright Chromium cache
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.code == 'true'
+        uses: actions/cache@v5.0.5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright Chromium browser
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.code == 'true'
+        run: bunx playwright install chromium --with-deps
+
       - name: Execute script unit tests (scripts-only change)
         if: needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
         run: bun test scripts/
