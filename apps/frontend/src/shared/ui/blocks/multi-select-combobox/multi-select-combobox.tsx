@@ -2,18 +2,15 @@
 
 import * as React from "react";
 import { useCallback, useMemo, useState } from "react";
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown, SearchIcon } from "lucide-react";
 import { cn } from "@/shared/lib";
 import { Button } from "@/shared/ui/shadcn/button";
 import { Checkbox } from "@/shared/ui/shadcn/checkbox";
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/shared/ui/shadcn/command";
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/shared/ui/shadcn/input-group";
 import {
   Popover,
   PopoverContent,
@@ -66,20 +63,10 @@ function ComboboxOptionRow({
   );
 
   return (
-    <CommandItem
-      value={`${option.label} ${option.value}`}
-      aria-checked={selected}
-      onSelect={handleSelect}
-      showCheck={false}
-    >
-      <div className="group/row flex w-full items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Checkbox
-            checked={selected}
-            aria-hidden="true"
-            tabIndex={-1}
-            className="pointer-events-none"
-          />
+    <div role="listitem" className="group/row flex w-full items-center gap-1">
+      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm select-none hover:bg-accent hover:text-accent-foreground has-focus-visible:bg-accent has-focus-visible:text-accent-foreground">
+        <Checkbox checked={selected} onCheckedChange={handleSelect} />
+        <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{option.label}</div>
             {option.description ? (
@@ -88,26 +75,24 @@ function ComboboxOptionRow({
               </div>
             ) : null}
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
           {option.count !== undefined ? (
-            <span className="text-xs text-muted-foreground tabular-nums">
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {option.count}
             </span>
           ) : null}
-          {onlyActionLabel && onSelectOnly ? (
-            <button
-              type="button"
-              onClick={handleOnlyClick}
-              onKeyDown={handleActionButtonKeyDown}
-              className="rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
-            >
-              {onlyActionLabel}
-            </button>
-          ) : null}
         </div>
-      </div>
-    </CommandItem>
+      </label>
+      {onlyActionLabel && onSelectOnly ? (
+        <button
+          type="button"
+          onClick={handleOnlyClick}
+          onKeyDown={handleActionButtonKeyDown}
+          className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
+        >
+          {onlyActionLabel}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -251,27 +236,55 @@ function ComboboxPopoverBody({
   onSelectAll: () => void;
   onClearAll: () => void;
 }) {
+  const [search, setSearch] = useState("");
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredOptions = useMemo(() => {
+    if (!normalizedSearch) {
+      return options;
+    }
+    return options.filter((option) =>
+      `${option.label} ${option.value} ${option.description ?? ""}`
+        .toLowerCase()
+        .includes(normalizedSearch),
+    );
+  }, [normalizedSearch, options]);
+
   return (
     <PopoverContent align="start" padding="none" className="w-80">
-      <Command>
-        <CommandInput placeholder={searchPlaceholder} />
-        <CommandList>
-          <CommandEmpty>{emptyText}</CommandEmpty>
-          <ScrollArea className="max-h-60">
-            <CommandGroup>
-              {options.map((option) => (
-                <ComboboxOptionRow
-                  key={option.value}
-                  option={option}
-                  selected={selectedSet.has(option.value)}
-                  onlyActionLabel={onlyActionLabel}
-                  onToggle={onToggle}
-                  onSelectOnly={onlyActionLabel ? onSelectOnly : undefined}
-                />
-              ))}
-            </CommandGroup>
-          </ScrollArea>
-        </CommandList>
+      <div className="flex size-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground">
+        <div className="p-1 pb-0">
+          <InputGroup>
+            <InputGroupInput
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+            />
+            <InputGroupAddon>
+              <SearchIcon className="size-4 shrink-0 opacity-50" />
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+        <ScrollArea className="max-h-60">
+          <div className="p-1">
+            {filteredOptions.length === 0 ? (
+              <div className="py-6 text-center text-sm">{emptyText}</div>
+            ) : (
+              <div role="list" aria-label="Options" className="flex flex-col">
+                {filteredOptions.map((option) => (
+                  <ComboboxOptionRow
+                    key={option.value}
+                    option={option}
+                    selected={selectedSet.has(option.value)}
+                    onlyActionLabel={onlyActionLabel}
+                    onToggle={onToggle}
+                    onSelectOnly={onlyActionLabel ? onSelectOnly : undefined}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </ScrollArea>
         <ComboboxFooter
           footerText={footerText}
           clearLabel={clearLabel}
@@ -279,7 +292,7 @@ function ComboboxPopoverBody({
           onSelectAll={onSelectAll}
           onClearAll={onClearAll}
         />
-      </Command>
+      </div>
     </PopoverContent>
   );
 }
