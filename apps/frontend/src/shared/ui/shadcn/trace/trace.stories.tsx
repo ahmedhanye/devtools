@@ -12,14 +12,13 @@ import {
   TraceTitle,
 } from "./trace";
 
-const meta: Meta<typeof Trace> = {
+const meta = {
   title: "Shared/Shadcn/Trace",
   component: Trace,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Trace>;
 
 export default meta;
-type Story = StoryObj<typeof Trace>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

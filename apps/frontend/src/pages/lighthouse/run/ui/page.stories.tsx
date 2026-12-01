@@ -1,13 +1,16 @@
 import type * as React from "react";
 import { useEffect, useState } from "react";
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import {
+  type StoryFetchHandler,
+  StoryQueryProvider,
+} from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { RunPage } from "./page";
 
-type FetchHandler = (url: string, init?: RequestInit) => Promise<Response>;
+type FetchHandler = StoryFetchHandler;
 
 class MockEventSource {
   static instances: MockEventSource[] = [];
@@ -53,39 +56,15 @@ function RunProviders({
 }) {
   const [state] = useState(() => {
     MockEventSource.instances = [];
-    const previousFetch = globalThis.fetch;
     const previousEventSource = globalThis.EventSource;
     const previousSearch = window.location.search;
     updateNativeSearchParams(initialSearch, { replace: true });
-
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 } },
-    });
-    const stubFetch: typeof fetch = Object.assign(
-      (
-        input: Parameters<typeof fetch>[0],
-        init?: Parameters<typeof fetch>[1],
-      ) => {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
-        return handler(url, init);
-      },
-      { preconnect: previousFetch.preconnect },
-    );
-    globalThis.fetch = stubFetch;
     Object.defineProperty(globalThis, "EventSource", {
       value: MockEventSource,
       writable: true,
       configurable: true,
     });
     return {
-      client,
-      previousFetch,
-      stubFetch,
       previousEventSource,
       previousSearch,
     };
@@ -93,22 +72,16 @@ function RunProviders({
 
   useEffect(() => {
     return () => {
-      if (globalThis.fetch === state.stubFetch) {
-        globalThis.fetch = state.previousFetch;
-      }
       Object.defineProperty(globalThis, "EventSource", {
         value: state.previousEventSource,
         writable: true,
         configurable: true,
       });
       updateNativeSearchParams(state.previousSearch, { replace: true });
-      state.client.clear();
     };
   }, [state]);
 
-  return (
-    <QueryClientProvider client={state.client}>{children}</QueryClientProvider>
-  );
+  return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
 const SAMPLE_DETAIL: LighthouseRunDetail = {
@@ -207,17 +180,17 @@ const expiredJobHandler: FetchHandler = async () =>
 const noopHandler: FetchHandler = async () =>
   new Response(null, { status: 404 });
 
-const meta: Meta<typeof RunPage> = {
+const meta = {
   title: "Pages/Lighthouse/RunPage",
   component: RunPage,
-  tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     nextjs: { appDirectory: true },
   },
-};
+} satisfies Meta<typeof RunPage>;
 
 export default meta;
-type Story = StoryObj<typeof RunPage>;
+type Story = StoryObj<typeof meta>;
 
 export const RunDetailAndTabSync: Story = {
   render: () => (

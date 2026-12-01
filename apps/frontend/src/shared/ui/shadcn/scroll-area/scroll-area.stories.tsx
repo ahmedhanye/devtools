@@ -1,14 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { ScrollArea, ScrollBar } from "./scroll-area";
 
-const meta: Meta<typeof ScrollArea> = {
+const meta = {
   title: "Shared/Shadcn/ScrollArea",
   component: ScrollArea,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof ScrollArea>;
 
 export default meta;
-type Story = StoryObj<typeof ScrollArea>;
+type Story = StoryObj<typeof meta>;
 
 export const Vertical: Story = {
   render: () => (

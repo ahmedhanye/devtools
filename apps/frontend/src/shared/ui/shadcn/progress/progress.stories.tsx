@@ -1,14 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Progress, ProgressLabel, ProgressValue } from "./progress";
 
-const meta: Meta<typeof Progress> = {
+const meta = {
   title: "Shared/Shadcn/Progress",
   component: Progress,
-  tags: ["autodocs"],
-};
+  args: { value: 0 },
+} satisfies Meta<typeof Progress>;
 
 export default meta;
-type Story = StoryObj<typeof Progress>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

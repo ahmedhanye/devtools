@@ -2,14 +2,14 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { RadialGauge } from "./radial-gauge";
 
-const meta: Meta<typeof RadialGauge> = {
+const meta = {
   title: "Shared/Blocks/RadialGauge",
   component: RadialGauge,
-  tags: ["autodocs"],
-};
+  args: { value: 0 },
+} satisfies Meta<typeof RadialGauge>;
 
 export default meta;
-type Story = StoryObj<typeof RadialGauge>;
+type Story = StoryObj<typeof meta>;
 
 export const ScoreVariants: Story = {
   render: () => (

@@ -1,20 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Separator } from "./separator";
 
-const meta: Meta<typeof Separator> = {
+const meta = {
   title: "Shared/Shadcn/Separator",
   component: Separator,
-  tags: ["autodocs"],
   argTypes: {
     orientation: {
       control: "select",
       options: ["horizontal", "vertical"],
     },
   },
-};
+} satisfies Meta<typeof Separator>;
 
 export default meta;
-type Story = StoryObj<typeof Separator>;
+type Story = StoryObj<typeof meta>;
 
 export const Horizontal: Story = {
   render: (args) => (

@@ -134,14 +134,13 @@ const RICH_RUN: LighthouseRunDetail = {
   },
 };
 
-const meta: Meta<typeof RunDetailBody> = {
+const meta = {
   title: "Entities/LighthouseRun/RunDetailBody",
   component: RunDetailBody,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof RunDetailBody>;
 
 export default meta;
-type Story = StoryObj<typeof RunDetailBody>;
+type Story = StoryObj<typeof meta>;
 
 const POPULATED_SUMMARY_RUN: LighthouseRunDetail = {
   id: "run-ex02b7c3-d5e6-4f7a-8b22-example00002",

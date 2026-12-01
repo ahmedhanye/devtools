@@ -12,14 +12,13 @@ import {
   SheetTrigger,
 } from "./sheet";
 
-const meta: Meta<typeof Sheet> = {
+const meta = {
   title: "Shared/Shadcn/Sheet",
   component: Sheet,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Sheet>;
 
 export default meta;
-type Story = StoryObj<typeof Sheet>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (
@@ -151,5 +150,19 @@ export const InteractiveOpenAndClose: Story = {
         }),
       ).not.toBeInTheDocument();
     });
+  },
+};
+
+export const Open: Story = {
+  render: InteractiveOpenAndClose.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Open Sheet Interactive" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("heading", { name: "Interactive Sheet" }),
+    ).toBeInTheDocument();
   },
 };

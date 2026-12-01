@@ -30,15 +30,14 @@ function clearSidebarStorage(Story: React.ComponentType) {
   return <Story />;
 }
 
-const meta: Meta<typeof Sidebar> = {
+const meta = {
   title: "Shared/Shadcn/Sidebar",
   component: Sidebar,
-  tags: ["autodocs"],
   decorators: [clearSidebarStorage],
-};
+} satisfies Meta<typeof Sidebar>;
 
 export default meta;
-type Story = StoryObj<typeof Sidebar>;
+type Story = StoryObj<typeof meta>;
 
 function SampleSidebar({
   defaultOpen = true,
