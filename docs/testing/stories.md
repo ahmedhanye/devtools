@@ -17,6 +17,9 @@ Canonical hub for authoring CSF3 stories, running Chromium Vitest story tests, e
 | Launch Storybook dev server                     | `bun --filter @devtools/frontend storybook`                                                       |
 | Build static Storybook bundle                   | `bun --filter @devtools/frontend build-storybook`                                                 |
 | Run all frontend unit and story tests           | `CI=true bun --filter @devtools/frontend test`                                                    |
+| Run Portable Stories in Chromium (light only)   | `CI=true bun --filter @devtools/frontend test:storybook`                                          |
+| Run changed Portable Stories (light only)       | `CI=true bun --filter @devtools/frontend test:storybook:changed`                                  |
+| Run dark-mode WCAG accessibility checks         | `CI=true bun --filter @devtools/frontend test:a11y:dark`                                          |
 | Run Portable Stories in Chromium (light + dark) | `CI=true bun --filter @devtools/frontend test:e2e`                                                |
 | Run hook and library unit tests (`happy-dom`)   | `CI=true bun --filter @devtools/frontend test:unit`                                               |
 | Run a single story file during iteration        | `CI=true bun --filter @devtools/frontend test:e2e src/shared/ui/shadcn/button/button.stories.tsx` |

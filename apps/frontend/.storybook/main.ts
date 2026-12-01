@@ -32,7 +32,13 @@ const config: StorybookConfig = {
     viteConfig.optimizeDeps.include = [
       ...(viteConfig.optimizeDeps.include ?? []),
       "storybook/theming",
+      "storybook/test",
       "@storybook/addon-docs/blocks",
+      "@base-ui/react",
+      "@tanstack/react-query",
+      "cmdk",
+      "lucide-react",
+      "recharts",
     ];
     return viteConfig;
   },
