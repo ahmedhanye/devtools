@@ -1,22 +1,35 @@
-import { withThemeByClassName } from "@storybook/addon-themes";
-import type { Preview, ReactRenderer } from "@storybook/nextjs-vite";
+import type { Preview } from "@storybook/nextjs-vite";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
+import { ShellDocsContainer } from "./docs-container";
+import { withPreviewTheme } from "./preview-theme";
 import "./patches/next-layout-router";
 import "../src/app/globals.css";
+import "./storybook.css";
 
 const preview: Preview = {
   tags: ["autodocs"],
-  decorators: [
-    withThemeByClassName<ReactRenderer>({
-      themes: {
-        light: "",
-        dark: "dark",
+  globalTypes: {
+    theme: {
+      name: "Theme",
+      description: "Component preview theme",
+      toolbar: {
+        icon: "paintbrush",
+        items: [
+          { value: "light", icon: "sun", title: "Light" },
+          { value: "dark", icon: "moon", title: "Dark" },
+        ],
+        dynamicTitle: true,
       },
-      defaultTheme: "light",
-      parentSelector: "html",
-    }),
-  ],
+    },
+  },
+  initialGlobals: {
+    theme: "light",
+  },
+  decorators: [withPreviewTheme],
   parameters: {
+    backgrounds: {
+      disable: true,
+    },
     nextjs: {
       appDirectory: true,
     },
@@ -33,6 +46,7 @@ const preview: Preview = {
       options: INITIAL_VIEWPORTS,
     },
     docs: {
+      container: ShellDocsContainer,
       toc: true,
     },
     options: {

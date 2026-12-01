@@ -5,7 +5,6 @@ const config: StorybookConfig = {
   stories: ["../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
   addons: [
     "@storybook/addon-docs",
-    "@storybook/addon-themes",
     "@storybook/addon-a11y",
     "@storybook/addon-vitest",
     "storybook-addon-pseudo-states",
@@ -29,6 +28,12 @@ const config: StorybookConfig = {
         existingAlias,
       );
     }
+    viteConfig.optimizeDeps ??= {};
+    viteConfig.optimizeDeps.include = [
+      ...(viteConfig.optimizeDeps.include ?? []),
+      "storybook/theming",
+      "@storybook/addon-docs/blocks",
+    ];
     return viteConfig;
   },
   core: {

@@ -13,7 +13,7 @@ const meta = {
         setThemeMode("system");
         window.localStorage.removeItem(THEME_STORAGE_KEY);
         document.documentElement.classList.toggle("dark", isDark);
-        document.documentElement.style.colorScheme = isDark ? "dark" : "";
+        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       }
       return <Story />;
     },

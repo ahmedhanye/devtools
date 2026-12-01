@@ -5,7 +5,7 @@ import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
-import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
+import { setThemeMode } from "@/shared/lib";
 import { AppShell } from "./app-shell";
 
 const shellFetchHandler: StoryFetchHandler = async () =>
@@ -49,13 +49,10 @@ const meta = {
   decorators: [
     (Story, context) => {
       if (typeof document !== "undefined") {
-        const isDark = context.globals.theme === "dark";
+        const nextTheme = context.globals.theme === "dark" ? "dark" : "light";
         document.cookie =
           "sidebar_state=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
-        setThemeMode("system");
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-        document.documentElement.classList.toggle("dark", isDark);
-        document.documentElement.style.colorScheme = isDark ? "dark" : "";
+        setThemeMode(nextTheme);
       }
       return <Story />;
     },
