@@ -16,15 +16,15 @@ Engineering baselines, authoring rules, and review checklists across the DevTool
 
 ## Standards directory
 
-| Guide                                                           | Read when                                                                                          |
-| :-------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
-| [TypeScript standards](docs/coding-standards/typescript.md)     | Writing TypeScript types, Zod schemas, imports, or error classes.                                  |
-| [Monorepo package standards](docs/coding-standards/packages.md) | Creating or editing `packages/*`, direct exports, configuration seams, or telemetry suppression.   |
-| [CLI tool standards](docs/coding-standards/cli.md)              | Building CLI commands, flags, streams, programmatic CLI seams, or signal teardown in `apps/cli`.   |
-| [HTTP API standards](docs/coding-standards/api.md)              | Authoring Hono routes, factories, Zod validation, or error envelopes in `apps/api`.                |
-| [Frontend standards](docs/coding-standards/frontend.md)         | Authoring FSD slices, Storybook stories, React 19 components, or browser hooks in `apps/frontend`. |
-| [JSDoc and TSDoc standards](docs/coding-standards/jsdoc.md)     | Writing TSDoc blocks, inline comments, linter directives, or `TODO` markers.                       |
-| [Testing standards](TESTING.md)                                 | Writing or reviewing unit, integration, E2E, or Storybook tests.                                   |
+| Guide                                                           | Read when                                                                                        |
+| :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| [TypeScript standards](docs/coding-standards/typescript.md)     | Writing TypeScript types, Zod schemas, imports, or error classes.                                |
+| [Monorepo package standards](docs/coding-standards/packages.md) | Creating or editing `packages/*`, direct exports, configuration seams, or telemetry suppression. |
+| [CLI tool standards](docs/coding-standards/cli.md)              | Building CLI commands, flags, streams, programmatic CLI seams, or signal teardown in `apps/cli`. |
+| [HTTP API standards](docs/coding-standards/api.md)              | Authoring Hono routes, factories, Zod validation, or error envelopes in `apps/api`.              |
+| [Frontend standards](docs/coding-standards/frontend.md)         | Authoring FSD slices, React 19 components, design tokens, or browser hooks in `apps/frontend`.   |
+| [JSDoc and TSDoc standards](docs/coding-standards/jsdoc.md)     | Writing TSDoc blocks, inline comments, linter directives, or `TODO` markers.                     |
+| [Testing standards](TESTING.md)                                 | Writing or reviewing unit, integration, E2E, or Storybook tests.                                 |
 
 ## Related references
 
