@@ -28,7 +28,7 @@ export function ActiveAuditJobIndicator() {
             <Link
               href={buildActiveJobUrl(job.id)}
               onClick={handleNavigate}
-              aria-label={`Running Audit Job for ${shortUrlLabel(job.url)}`}
+              aria-label={`Running · ${pct}% (Running Audit Job for ${shortUrlLabel(job.url)})`}
             />
           }
         >
