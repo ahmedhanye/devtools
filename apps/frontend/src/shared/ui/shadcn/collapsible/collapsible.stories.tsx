@@ -7,14 +7,13 @@ import {
   CollapsibleTrigger,
 } from "./collapsible";
 
-const meta: Meta<typeof Collapsible> = {
+const meta = {
   title: "Shared/Shadcn/Collapsible",
   component: Collapsible,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Collapsible>;
 
 export default meta;
-type Story = StoryObj<typeof Collapsible>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

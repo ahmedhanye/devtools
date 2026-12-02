@@ -1,0 +1,22 @@
+<script>
+  (function () {
+    try {
+      var search =
+        window.location.search ||
+        (window.parent && window.parent !== window
+          ? window.parent.location.search
+          : "");
+      var globals = new URLSearchParams(search).get("globals") || "";
+      var entries = globals.split(";");
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i] === "theme:dark") {
+          document.documentElement.classList.add("dark");
+          document.documentElement.style.colorScheme = "dark";
+          break;
+        }
+      }
+    } catch {
+      // Ignore cross-origin or URL parsing errors.
+    }
+  })();
+</script>

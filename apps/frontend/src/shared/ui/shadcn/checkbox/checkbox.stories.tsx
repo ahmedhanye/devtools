@@ -3,14 +3,13 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { Label } from "../label";
 import { Checkbox } from "./checkbox";
 
-const meta: Meta<typeof Checkbox> = {
+const meta = {
   title: "Shared/Shadcn/Checkbox",
   component: Checkbox,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Checkbox>;
 
 export default meta;
-type Story = StoryObj<typeof Checkbox>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   args: {

@@ -1,0 +1,12 @@
+[data-storybook-shell-theme="light"] {
+  color: #2e3338;
+}
+
+[data-storybook-shell-theme="dark"] {
+  color: #c9cccf;
+}
+
+.docs-story {
+  background-color: var(--background);
+  color: var(--foreground);
+}

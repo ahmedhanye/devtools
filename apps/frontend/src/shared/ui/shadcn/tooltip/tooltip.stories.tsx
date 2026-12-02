@@ -8,10 +8,9 @@ import {
   TooltipTrigger,
 } from "./tooltip";
 
-const meta: Meta<typeof Tooltip> = {
+const meta = {
   title: "Shared/Shadcn/Tooltip",
   component: Tooltip,
-  tags: ["autodocs"],
   decorators: [
     (Story) => (
       <TooltipProvider>
@@ -21,10 +20,10 @@ const meta: Meta<typeof Tooltip> = {
       </TooltipProvider>
     ),
   ],
-};
+} satisfies Meta<typeof Tooltip>;
 
 export default meta;
-type Story = StoryObj<typeof Tooltip>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (
@@ -110,5 +109,20 @@ export const InteractiveKeyboardFocus: Story = {
     await waitFor(() =>
       expect(body.queryByRole("tooltip")).not.toBeInTheDocument(),
     );
+  },
+};
+
+export const Open: Story = {
+  render: InteractiveHover.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", {
+      name: "Interactive Hover Target",
+    });
+    await userEvent.hover(trigger);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByText("Interactive Tooltip Content"),
+    ).toBeInTheDocument();
   },
 };

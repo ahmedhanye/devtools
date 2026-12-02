@@ -53,14 +53,18 @@ function ComboboxHarness({
   );
 }
 
-const meta: Meta<typeof MultiSelectCombobox> = {
+const meta = {
   title: "Shared/Blocks/MultiSelectCombobox",
   component: MultiSelectCombobox,
-  tags: ["autodocs"],
-};
+  args: {
+    options: [],
+    selectedValues: [],
+    onSelectedValuesChange: () => {},
+  },
+} satisfies Meta<typeof MultiSelectCombobox>;
 
 export default meta;
-type Story = StoryObj<typeof MultiSelectCombobox>;
+type Story = StoryObj<typeof meta>;
 
 export const InteractiveSelection: Story = {
   render: () => (
@@ -76,20 +80,28 @@ export const InteractiveSelection: Story = {
     await userEvent.click(trigger);
     const body = within(canvasElement.ownerDocument.body);
 
-    const checkoutOption = await body.findByText("shop.example.com/checkout");
-    const checkoutOptionRow = checkoutOption.closest('[role="option"]');
-    await expect(checkoutOptionRow).toHaveAttribute("aria-checked", "false");
+    const checkoutOption = await body.findByRole("checkbox", {
+      name: /shop\.example\.com\/checkout/i,
+    });
+    await expect(checkoutOption).toHaveAttribute("aria-checked", "false");
 
     await userEvent.click(checkoutOption);
     await expect(trigger).toHaveTextContent("3 selected");
-    await expect(checkoutOptionRow).toHaveAttribute("aria-checked", "true");
+    await expect(checkoutOption).toHaveAttribute("aria-checked", "true");
 
     // 2 known options + 1 unknown value equals options.length, but docs is still unselected
     const selectAllStillVisible = body.getByRole("button", {
       name: "Select all",
     });
-    await expect(selectAllStillVisible).toBeVisible();
-    await expect(body.getByRole("button", { name: "Clear all" })).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(selectAllStillVisible).toBeVisible();
+        await expect(
+          body.getByRole("button", { name: "Clear all" }),
+        ).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
 
     const onlyButtons = await body.findAllByRole("button", { name: "Only" });
     const firstOnlyButton = onlyButtons[0];
@@ -126,22 +138,41 @@ export const InteractiveSelection: Story = {
 
     const searchInput = body.getByPlaceholderText("Filter options...");
     await userEvent.type(searchInput, "docs");
-    await expect(body.getByText("docs.example.com/start")).toBeVisible();
+    await expect(await body.findByText("docs.example.com/start")).toBeVisible();
     await expect(
       body.queryByText("shop.example.com/checkout"),
     ).not.toBeInTheDocument();
 
     await userEvent.clear(searchInput);
     await userEvent.type(searchInput, "zzzz-missing");
-    await expect(body.getByText("No matching items.")).toBeVisible();
+    await expect(await body.findByText("No matching items.")).toBeVisible();
 
     await userEvent.clear(searchInput);
     await userEvent.keyboard("{Escape}");
-    await waitFor(async () => {
-      await expect(
-        body.queryByPlaceholderText("Filter options..."),
-      ).not.toBeInTheDocument();
-    });
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("list")).not.toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
+  },
+};
+
+export const Open: Story = {
+  render: () => (
+    <ComboboxHarness initialSelected={["https://shop.example.com/"]} />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
+    await userEvent.click(trigger);
+    await waitFor(
+      async () => {
+        await expect(body.getByRole("list", { name: "Options" })).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
   },
 };
 
@@ -168,12 +199,32 @@ export const EmptyAndUnknownFallback: Story = {
     });
     await userEvent.click(selectAllButton);
     await expect(trigger).toHaveTextContent("3 selected");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("list")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.click(
       canvas.getByRole("combobox", { name: "Minimal combobox" }),
     );
+    await waitFor(
+      async () => {
+        await expect(body.getByRole("list", { name: "Options" })).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
     await expect(
       body.queryByRole("button", { name: "Select all" }),
     ).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("list")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
   },
 };

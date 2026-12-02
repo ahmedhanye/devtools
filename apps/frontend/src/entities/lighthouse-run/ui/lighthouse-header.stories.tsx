@@ -4,14 +4,13 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { LighthouseHeader } from "./lighthouse-header";
 
-const meta: Meta<typeof LighthouseHeader> = {
+const meta = {
   title: "Entities/LighthouseRun/LighthouseHeader",
   component: LighthouseHeader,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof LighthouseHeader>;
 
 export default meta;
-type Story = StoryObj<typeof LighthouseHeader>;
+type Story = StoryObj<typeof meta>;
 
 export const HistoryActive: Story = {
   args: {

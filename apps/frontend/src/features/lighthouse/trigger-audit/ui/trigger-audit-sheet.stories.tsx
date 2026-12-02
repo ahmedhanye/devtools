@@ -1,12 +1,15 @@
 import type * as React from "react";
 import { useEffect, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import {
+  type StoryFetchHandler,
+  StoryQueryProvider,
+} from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { TriggerAuditSheet } from "./trigger-audit-sheet";
 
-type FetchHandler = (url: string, init?: RequestInit) => Promise<Response>;
+type FetchHandler = StoryFetchHandler;
 
 function StoryProviders({
   handler,
@@ -15,45 +18,7 @@ function StoryProviders({
   handler: FetchHandler;
   children: React.ReactNode;
 }) {
-  const [state] = useState(() => {
-    const previousFetch = globalThis.fetch;
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, gcTime: 0 },
-        mutations: { retry: false },
-      },
-    });
-    const stubFetch: typeof fetch = Object.assign(
-      (
-        input: Parameters<typeof fetch>[0],
-        init?: Parameters<typeof fetch>[1],
-      ) => {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
-        return handler(url, init);
-      },
-      { preconnect: previousFetch.preconnect },
-    );
-    globalThis.fetch = stubFetch;
-    return { client, previousFetch, stubFetch };
-  });
-
-  useEffect(() => {
-    return () => {
-      if (globalThis.fetch === state.stubFetch) {
-        globalThis.fetch = state.previousFetch;
-      }
-      state.client.clear();
-    };
-  }, [state]);
-
-  return (
-    <QueryClientProvider client={state.client}>{children}</QueryClientProvider>
-  );
+  return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
 const SAMPLE_RUNS_RESPONSE = {
@@ -101,17 +66,20 @@ function makeRunningJob(id = "job-active-1") {
   };
 }
 
-const meta: Meta<typeof TriggerAuditSheet> = {
+const meta = {
   title: "Features/Lighthouse/TriggerAuditSheet",
   component: TriggerAuditSheet,
-  tags: ["autodocs"],
+  args: {
+    open: true,
+    onOpenChange: fn(),
+  },
   parameters: {
     nextjs: { appDirectory: true },
   },
-};
+} satisfies Meta<typeof TriggerAuditSheet>;
 
 export default meta;
-type Story = StoryObj<typeof TriggerAuditSheet>;
+type Story = StoryObj<typeof meta>;
 
 const interactiveTriggerHandler: FetchHandler = async (url, init) => {
   if (url === "/api/lighthouse/audits/active") {

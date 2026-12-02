@@ -10,14 +10,13 @@ import {
   InputGroupTextarea,
 } from "./input-group";
 
-const meta: Meta<typeof InputGroup> = {
+const meta = {
   title: "Shared/Shadcn/InputGroup",
   component: InputGroup,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof InputGroup>;
 
 export default meta;
-type Story = StoryObj<typeof InputGroup>;
+type Story = StoryObj<typeof meta>;
 
 export const WithAddonAndButton: Story = {
   render: () => (

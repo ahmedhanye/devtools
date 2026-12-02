@@ -1,15 +1,17 @@
 import type * as React from "react";
-import { useEffect, useState } from "react";
 import type {
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import {
+  type StoryFetchHandler,
+  StoryQueryProvider,
+} from "#storybook/utils/story-query-provider";
 import { HistoryPage } from "./page";
 
-type FetchHandler = (url: string) => Promise<Response>;
+type FetchHandler = StoryFetchHandler;
 
 function HistoryProviders({
   handler,
@@ -18,39 +20,7 @@ function HistoryProviders({
   handler: FetchHandler;
   children: React.ReactNode;
 }) {
-  const [state] = useState(() => {
-    const previousFetch = globalThis.fetch;
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 } },
-    });
-    const stubFetch: typeof fetch = Object.assign(
-      (input: Parameters<typeof fetch>[0]) => {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
-        return handler(url);
-      },
-      { preconnect: previousFetch.preconnect },
-    );
-    globalThis.fetch = stubFetch;
-    return { client, previousFetch, stubFetch };
-  });
-
-  useEffect(() => {
-    return () => {
-      if (globalThis.fetch === state.stubFetch) {
-        globalThis.fetch = state.previousFetch;
-      }
-      state.client.clear();
-    };
-  }, [state]);
-
-  return (
-    <QueryClientProvider client={state.client}>{children}</QueryClientProvider>
-  );
+  return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
 const SAMPLE_RUNS: readonly LighthouseRunListItem[] = [
@@ -169,17 +139,17 @@ function createListFetchHandler(
 const populatedHandler = createListFetchHandler(SAMPLE_RUNS);
 const emptyHandler = createListFetchHandler([]);
 
-const meta: Meta<typeof HistoryPage> = {
+const meta = {
   title: "Pages/Lighthouse/HistoryPage",
   component: HistoryPage,
-  tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     nextjs: { appDirectory: true },
   },
-};
+} satisfies Meta<typeof HistoryPage>;
 
 export default meta;
-type Story = StoryObj<typeof HistoryPage>;
+type Story = StoryObj<typeof meta>;
 
 export const PopulatedSelectionAndClear: Story = {
   render: () => (
@@ -408,6 +378,9 @@ export const DeviceFilterAndRowToggle: Story = {
       canvas.getByRole("combobox", { name: "Filter by device" }),
     );
     await userEvent.click(await body.findByRole("option", { name: "Desktop" }));
+    await waitFor(async () => {
+      await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    });
     await expect(
       await canvas.findByText("Audit History (1)"),
     ).toBeInTheDocument();
@@ -421,6 +394,9 @@ export const DeviceFilterAndRowToggle: Story = {
     await userEvent.click(
       await body.findByRole("option", { name: "All Devices" }),
     );
+    await waitFor(async () => {
+      await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    });
     await expect(
       await canvas.findByText("Audit History (2)"),
     ).toBeInTheDocument();
@@ -446,6 +422,9 @@ export const ThrottlingFilterResetToAll: Story = {
     await userEvent.click(
       await body.findByRole("option", { name: "DevTools (CDP)" }),
     );
+    await waitFor(async () => {
+      await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    });
     await expect(
       await canvas.findByText("Audit History (1)"),
     ).toBeInTheDocument();
@@ -459,6 +438,9 @@ export const ThrottlingFilterResetToAll: Story = {
     await userEvent.click(
       await body.findByRole("option", { name: "All Throttling" }),
     );
+    await waitFor(async () => {
+      await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    });
     await expect(
       await canvas.findByText("Audit History (2)"),
     ).toBeInTheDocument();

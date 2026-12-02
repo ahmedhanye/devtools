@@ -12,14 +12,13 @@ import {
   DialogTrigger,
 } from "./dialog";
 
-const meta: Meta<typeof Dialog> = {
+const meta = {
   title: "Shared/Shadcn/Dialog",
   component: Dialog,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Dialog>;
 
 export default meta;
-type Story = StoryObj<typeof Dialog>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (
@@ -43,15 +42,41 @@ export const Default: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Open Dialog" }));
 
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByRole("heading", { name: "Confirm Action" }),
-    ).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(
+          body.getByRole("heading", { name: "Confirm Action" }),
+        ).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.keyboard("{Escape}");
-    await waitFor(async () => {
-      await expect(
-        body.queryByRole("heading", { name: "Confirm Action" }),
-      ).not.toBeInTheDocument();
-    });
+    await waitFor(
+      async () => {
+        await expect(
+          body.queryByRole("heading", { name: "Confirm Action" }),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
+  },
+};
+
+export const Open: Story = {
+  render: Default.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Open Dialog" }));
+
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(
+      async () => {
+        await expect(
+          body.getByRole("heading", { name: "Confirm Action" }),
+        ).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
   },
 };

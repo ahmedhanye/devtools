@@ -156,14 +156,14 @@ const LazySampleAreaChart = lazy(() =>
   })),
 );
 
-const meta: Meta<typeof ChartContainer> = {
+const meta = {
   title: "Shared/Shadcn/Chart",
   component: ChartContainer,
-  tags: ["autodocs"],
-};
+  args: { config: {}, children: null },
+} satisfies Meta<typeof ChartContainer>;
 
 export default meta;
-type Story = StoryObj<typeof ChartContainer>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

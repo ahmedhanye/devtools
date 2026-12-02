@@ -14,14 +14,13 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
-const meta: Meta<typeof DropdownMenu> = {
+const meta = {
   title: "Shared/Shadcn/DropdownMenu",
   component: DropdownMenu,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof DropdownMenu>;
 
 export default meta;
-type Story = StoryObj<typeof DropdownMenu>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => {
@@ -55,8 +54,14 @@ export const Default: Story = {
     await userEvent.click(trigger);
 
     const body = within(canvasElement.ownerDocument.body);
-    const refreshItem = await body.findByRole("menuitem", { name: "Refresh" });
-    await expect(refreshItem).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(
+          body.getByRole("menuitem", { name: "Refresh" }),
+        ).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.keyboard("{Escape}");
     await waitFor(async () => {
@@ -64,6 +69,25 @@ export const Default: Story = {
         body.queryByRole("menuitem", { name: "Refresh" }),
       ).not.toBeInTheDocument();
     });
+  },
+};
+
+export const Open: Story = {
+  render: Default.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: "Open Menu" });
+    await userEvent.click(trigger);
+
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(
+      async () => {
+        await expect(
+          body.getByRole("menuitem", { name: "Refresh" }),
+        ).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
   },
 };
 

@@ -5,14 +5,17 @@ import type {
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { formatTimestamp } from "@/entities/lighthouse-run";
+import {
+  type StoryFetchHandler,
+  StoryQueryProvider,
+} from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { ComparePage } from "./page";
 
-type FetchHandler = (url: string) => Promise<Response>;
+type FetchHandler = StoryFetchHandler;
 
 function CompareProviders({
   handler,
@@ -23,46 +26,19 @@ function CompareProviders({
   initialSearch?: string;
   children: React.ReactNode;
 }) {
-  const [state] = useState(() => {
-    const previousFetch = globalThis.fetch;
-    const previousSearch = window.location.search;
-    if (initialSearch) {
-      updateNativeSearchParams(initialSearch, { replace: true });
-    } else {
-      updateNativeSearchParams("", { replace: true });
-    }
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 } },
-    });
-    const stubFetch: typeof fetch = Object.assign(
-      (input: Parameters<typeof fetch>[0]) => {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
-        return handler(url);
-      },
-      { preconnect: previousFetch.preconnect },
-    );
-    globalThis.fetch = stubFetch;
-    return { client, previousFetch, stubFetch, previousSearch };
+  const [previousSearch] = useState(() => {
+    const prev = window.location.search;
+    updateNativeSearchParams(initialSearch, { replace: true });
+    return prev;
   });
 
   useEffect(() => {
     return () => {
-      if (globalThis.fetch === state.stubFetch) {
-        globalThis.fetch = state.previousFetch;
-      }
-      updateNativeSearchParams(state.previousSearch, { replace: true });
-      state.client.clear();
+      updateNativeSearchParams(previousSearch, { replace: true });
     };
-  }, [state]);
+  }, [previousSearch]);
 
-  return (
-    <QueryClientProvider client={state.client}>{children}</QueryClientProvider>
-  );
+  return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
 const COMPARE_RUNS: readonly LighthouseRunListItem[] = [
@@ -232,17 +208,17 @@ function createCompareFetchHandler(
 const populatedCompareHandler = createCompareFetchHandler(COMPARE_RUNS);
 const emptyCompareHandler = createCompareFetchHandler([]);
 
-const meta: Meta<typeof ComparePage> = {
+const meta = {
   title: "Pages/Lighthouse/ComparePage",
   component: ComparePage,
-  tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     nextjs: { appDirectory: true },
   },
-};
+} satisfies Meta<typeof ComparePage>;
 
 export default meta;
-type Story = StoryObj<typeof ComparePage>;
+type Story = StoryObj<typeof meta>;
 
 export const DefaultAutoSelectAndDiffView: Story = {
   render: () => (
@@ -265,6 +241,13 @@ export const DefaultAutoSelectAndDiffView: Story = {
     await expect(
       await body.findByText("New Lighthouse Audit"),
     ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
   },
 };
 
@@ -510,8 +493,13 @@ export const ChartPointAndBarInspect: Story = {
       {},
       { timeout: 4000 },
     );
-    await expect(chartSvg.innerHTML).not.toContain("var(--color-value)");
-    await expect(chartSvg.innerHTML).toContain("var(--color-chart-1)");
+    await waitFor(
+      async () => {
+        await expect(chartSvg.innerHTML).not.toContain("var(--color-value)");
+        await expect(chartSvg.innerHTML).toContain("var(--color-chart-1)");
+      },
+      { timeout: 3000 },
+    );
 
     const expectedRun = COMPARE_RUNS[0];
     if (!expectedRun) throw new Error("Expected COMPARE_RUNS[0]");
@@ -565,6 +553,13 @@ export const ChartPointAndBarInspect: Story = {
     await expect(
       await body.findByText("Audit Run Inspector"),
     ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
   },
 };
 
@@ -587,11 +582,30 @@ export const DeviceRuleSelectFiltering: Story = {
     await userEvent.click(
       await body.findByRole("option", { name: "Mobile Only" }),
     );
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+        await expect(
+          getComputedStyle(
+            canvas.getByRole("combobox", {
+              name: "Filter comparison by device",
+            }),
+          ).pointerEvents,
+        ).not.toBe("none");
+      },
+      { timeout: 3000 },
+    );
     await userEvent.click(
       canvas.getByRole("combobox", { name: "Filter comparison by device" }),
     );
     await userEvent.click(
       await body.findByRole("option", { name: "All Devices" }),
+    );
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
     );
   },
 };
@@ -609,9 +623,25 @@ export const AddRunSetBaseAndRemoveAll: Story = {
       await canvas.findByText("Comparison Matrix (2 Runs)"),
     ).toBeInTheDocument();
 
-    await userEvent.click(canvas.getByRole("button", { name: "Add Run" }));
+    const addRunButton = canvas.getByRole("button", { name: "Add Run" });
+    await waitFor(
+      async () => {
+        await expect(getComputedStyle(addRunButton).pointerEvents).not.toBe(
+          "none",
+        );
+      },
+      { timeout: 3000 },
+    );
+    await userEvent.click(addRunButton);
     const addPopoverRow = await body.findByText(/Nov 21.*desktop/i);
     await userEvent.click(addPopoverRow);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
 
     const setBaseBtns = canvas.getAllByRole("button", { name: "Set Base" });
     if (setBaseBtns[0]) {
@@ -688,6 +718,13 @@ export const ErrorRecoveryAndDiffRetry: Story = {
     await expect(
       await body.findByText("New Lighthouse Audit"),
     ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
   },
 };
 

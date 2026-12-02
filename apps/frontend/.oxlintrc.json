@@ -1,6 +1,11 @@
 {
   "extends": ["../../.oxlintrc.json"],
-  "jsPlugins": ["@shadcn/lint", "oxlint-plugin-react-doctor"],
+  "jsPlugins": [
+    "@shadcn/lint",
+    "oxlint-plugin-react-doctor",
+    "eslint-plugin-storybook",
+    "eslint-plugin-testing-library"
+  ],
   "rules": {
     "shadcn/no-raw-colors": "error",
     "shadcn/no-restyle": ["error", { "allow": ["layout"] }],
@@ -29,7 +34,18 @@
     "react-doctor/shadcn-icon-button-requires-label": "warn",
     "react-doctor/effect-listener-cleanup-mismatch": "warn",
     "react-doctor/effect-observer-needs-disconnect": "warn",
-    "react-doctor/effect-raf-loop-needs-cancel": "warn"
+    "react-doctor/effect-raf-loop-needs-cancel": "warn",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["#storybook/*"],
+            "message": "Storybook utilities must live in .storybook/ and only be imported by *.stories.tsx or .storybook/ files."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
@@ -49,7 +65,99 @@
     {
       "files": [".storybook/**"],
       "rules": {
-        "typescript/no-unsafe-type-assertion": "off"
+        "typescript/no-unsafe-type-assertion": "off",
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": [".storybook/main.{ts,js,mjs,cjs}"],
+      "rules": {
+        "storybook/no-uninstalled-addons": [
+          "error",
+          { "packageJsonLocation": "./apps/frontend/package.json" }
+        ]
+      }
+    },
+    {
+      "files": ["src/**/*.stories.{ts,tsx}"],
+      "plugins": ["vitest"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@storybook/react",
+                "message": "Import Meta and StoryObj from \"@storybook/nextjs-vite\" instead."
+              },
+              {
+                "name": "@testing-library/react",
+                "message": "Import testing utilities from \"storybook/test\" instead."
+              },
+              {
+                "name": "@testing-library/dom",
+                "message": "Import testing utilities from \"storybook/test\" instead."
+              },
+              {
+                "name": "@testing-library/user-event",
+                "message": "Import userEvent from \"storybook/test\" instead."
+              },
+              {
+                "name": "vitest",
+                "message": "Import expect/fn/spyOn from \"storybook/test\". Do not call vi.mock() in stories."
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "getByTestId",
+            "message": "Prefer accessible queries (getByRole, getByLabelText, getByText) over getByTestId."
+          },
+          {
+            "property": "findByTestId",
+            "message": "Prefer accessible queries (findByRole, findByLabelText, findByText) over findByTestId."
+          },
+          {
+            "property": "queryByTestId",
+            "message": "Prefer accessible queries (queryByRole, queryByLabelText, queryByText) over queryByTestId."
+          },
+          {
+            "property": "getAllByTestId",
+            "message": "Prefer accessible queries (getAllByRole, getAllByLabelText, getAllByText) over getAllByTestId."
+          },
+          {
+            "property": "findAllByTestId",
+            "message": "Prefer accessible queries (findAllByRole, findAllByLabelText, findAllByText) over findAllByTestId."
+          },
+          {
+            "property": "queryAllByTestId",
+            "message": "Prefer accessible queries (queryAllByRole, queryAllByLabelText, queryAllByText) over queryAllByTestId."
+          }
+        ],
+        "vitest/valid-expect": "error",
+        "storybook/await-interactions": "error",
+        "storybook/context-in-play-function": "error",
+        "storybook/csf-component": "error",
+        "storybook/default-exports": "error",
+        "storybook/hierarchy-separator": "warn",
+        "storybook/meta-satisfies-type": "error",
+        "storybook/no-redundant-story-name": "error",
+        "storybook/no-renderer-packages": "error",
+        "storybook/prefer-pascal-case": "error",
+        "storybook/meta-inline-properties": "error",
+        "storybook/story-exports": "error",
+        "storybook/use-storybook-expect": "error",
+        "storybook/use-storybook-testing-library": "error",
+        "testing-library/await-async-queries": "error",
+        "testing-library/no-debugging-utils": "error",
+        "testing-library/no-node-access": "warn",
+        "testing-library/no-wait-for-multiple-assertions": "warn",
+        "testing-library/no-wait-for-side-effects": "error",
+        "testing-library/prefer-find-by": "error",
+        "testing-library/prefer-presence-queries": "error"
       }
     }
   ]
