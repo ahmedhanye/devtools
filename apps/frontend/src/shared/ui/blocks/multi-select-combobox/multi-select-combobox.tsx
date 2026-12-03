@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ChevronsUpDown, SearchIcon } from "lucide-react";
 import { cn } from "@/shared/lib";
 import { Button } from "@/shared/ui/shadcn/button";
@@ -36,22 +36,65 @@ function handleActionButtonKeyDown(
   }
 }
 
-function ComboboxOptionRow({
-  option,
-  selected,
-  onlyActionLabel,
-  onToggle,
-  onSelectOnly,
-}: {
+function getNextOptionIndex(
+  key: string,
+  index: number,
+  optionCount: number,
+): number | null {
+  switch (key) {
+    case "ArrowDown":
+      return (index + 1) % optionCount;
+    case "ArrowUp":
+      return (index - 1 + optionCount) % optionCount;
+    case "Home":
+      return 0;
+    case "End":
+      return optionCount - 1;
+    default:
+      return null;
+  }
+}
+
+interface ComboboxOptionRowProps {
   option: MultiSelectOption;
+  index: number;
+  optionCount: number;
   selected: boolean;
   onlyActionLabel?: string;
   onToggle: (value: string) => void;
   onSelectOnly?: (value: string) => void;
-}) {
+  onFocusOption: (index: number) => void;
+}
+
+function ComboboxOptionRow({
+  option,
+  index,
+  optionCount,
+  selected,
+  onlyActionLabel,
+  onToggle,
+  onSelectOnly,
+  onFocusOption,
+}: ComboboxOptionRowProps) {
   const handleSelect = useCallback(() => {
     onToggle(option.value);
   }, [onToggle, option.value]);
+
+  const handleCheckboxKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        onToggle(option.value);
+        return;
+      }
+      const nextIndex = getNextOptionIndex(event.key, index, optionCount);
+      if (nextIndex !== null) {
+        event.preventDefault();
+        onFocusOption(nextIndex);
+      }
+    },
+    [index, onFocusOption, onToggle, option.value, optionCount],
+  );
 
   const handleOnlyClick = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -65,7 +108,11 @@ function ComboboxOptionRow({
   return (
     <div role="listitem" className="group/row flex w-full items-center gap-1">
       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm select-none hover:bg-accent hover:text-accent-foreground has-focus-visible:bg-accent has-focus-visible:text-accent-foreground">
-        <Checkbox checked={selected} onCheckedChange={handleSelect} />
+        <Checkbox
+          checked={selected}
+          onCheckedChange={handleSelect}
+          onKeyDown={handleCheckboxKeyDown}
+        />
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{option.label}</div>
@@ -237,6 +284,7 @@ function ComboboxPopoverBody({
   onClearAll: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
   const normalizedSearch = search.trim().toLowerCase();
   const filteredOptions = useMemo(() => {
     if (!normalizedSearch) {
@@ -249,6 +297,25 @@ function ComboboxPopoverBody({
     );
   }, [normalizedSearch, options]);
 
+  const focusOptionAt = useCallback((index: number) => {
+    const checkboxes =
+      listRef.current?.querySelectorAll<HTMLElement>('[role="checkbox"]');
+    checkboxes?.[index]?.focus();
+  }, []);
+
+  const handleSearchKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        focusOptionAt(0);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        focusOptionAt(filteredOptions.length - 1);
+      }
+    },
+    [filteredOptions.length, focusOptionAt],
+  );
+
   return (
     <PopoverContent align="start" padding="none" className="w-80">
       <div className="flex size-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground">
@@ -257,6 +324,7 @@ function ComboboxPopoverBody({
             <InputGroupInput
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={handleSearchKeyDown}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
             />
@@ -265,20 +333,28 @@ function ComboboxPopoverBody({
             </InputGroupAddon>
           </InputGroup>
         </div>
-        <ScrollArea className="max-h-60">
+        <ScrollArea className="max-h-60 **:data-[slot=scroll-area-viewport]:max-h-60">
           <div className="p-1">
             {filteredOptions.length === 0 ? (
               <div className="py-6 text-center text-sm">{emptyText}</div>
             ) : (
-              <div role="list" aria-label="Options" className="flex flex-col">
-                {filteredOptions.map((option) => (
+              <div
+                ref={listRef}
+                role="list"
+                aria-label="Options"
+                className="flex flex-col"
+              >
+                {filteredOptions.map((option, index) => (
                   <ComboboxOptionRow
                     key={option.value}
                     option={option}
+                    index={index}
+                    optionCount={filteredOptions.length}
                     selected={selectedSet.has(option.value)}
                     onlyActionLabel={onlyActionLabel}
                     onToggle={onToggle}
                     onSelectOnly={onlyActionLabel ? onSelectOnly : undefined}
+                    onFocusOption={focusOptionAt}
                   />
                 ))}
               </div>
@@ -356,7 +432,7 @@ function useComboboxState({
 }
 
 /**
- * Searchable multi-select popover combobox built on Base UI Popover and cmdk.
+ * Searchable multi-select popover combobox built on Base UI Popover.
  */
 export function MultiSelectCombobox({
   options,

@@ -28,9 +28,11 @@ const SAMPLE_OPTIONS: readonly MultiSelectOption[] = [
 
 function ComboboxHarness({
   initialSelected,
+  options = SAMPLE_OPTIONS,
   withFooter = true,
 }: {
   initialSelected: string[];
+  options?: readonly MultiSelectOption[];
   withFooter?: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>(initialSelected);
@@ -38,7 +40,7 @@ function ComboboxHarness({
   return (
     <div className="w-72">
       <MultiSelectCombobox
-        options={SAMPLE_OPTIONS}
+        options={options}
         selectedValues={selected}
         onSelectedValuesChange={setSelected}
         placeholder="All items included"
@@ -226,5 +228,104 @@ export const EmptyAndUnknownFallback: Story = {
       },
       { timeout: 3000 },
     );
+  },
+};
+
+const LONG_OPTIONS: readonly MultiSelectOption[] = Array.from(
+  { length: 15 },
+  (_, index) => ({
+    value: `https://app.example.com/route-${index + 1}`,
+    label: `app.example.com/route-${index + 1}`,
+    description: `Route description ${index + 1}`,
+    count: index + 1,
+  }),
+);
+
+export const LongListScrolling: Story = {
+  render: () => <ComboboxHarness initialSelected={[]} options={LONG_OPTIONS} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
+    await userEvent.click(trigger);
+
+    const list = await body.findByRole("list", { name: "Options" });
+    const viewport = list.closest<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+    if (!viewport) {
+      throw new Error("Expected scroll area viewport");
+    }
+
+    await waitFor(
+      async () => {
+        await expect(viewport.clientHeight).toBeLessThanOrEqual(250);
+        await expect(viewport.scrollHeight).toBeGreaterThan(
+          viewport.clientHeight,
+        );
+      },
+      { timeout: 3000 },
+    );
+
+    viewport.scrollTop = viewport.scrollHeight;
+    await expect(viewport.scrollTop).toBeGreaterThan(0);
+
+    const lastOption = body.getByRole("checkbox", {
+      name: /app\.example\.com\/route-15\b/i,
+    });
+    await userEvent.click(lastOption);
+    await expect(trigger).toHaveTextContent("app.example.com/route-15");
+  },
+};
+
+export const KeyboardNavigation: Story = {
+  render: () => <ComboboxHarness initialSelected={[]} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
+    await userEvent.click(trigger);
+
+    const searchInput = await body.findByPlaceholderText("Filter options...");
+    searchInput.focus();
+    await userEvent.type(searchInput, "shop");
+
+    const homeCheckbox = body.getByRole("checkbox", {
+      name: /Storefront home/i,
+    });
+    const checkoutCheckbox = body.getByRole("checkbox", {
+      name: /Checkout flow/i,
+    });
+
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(homeCheckbox).toHaveFocus();
+
+    await userEvent.keyboard("{Enter}");
+    await expect(trigger).toHaveTextContent("shop.example.com/");
+
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(checkoutCheckbox).toHaveFocus();
+
+    await userEvent.keyboard("{ArrowUp}");
+    await expect(homeCheckbox).toHaveFocus();
+
+    await userEvent.keyboard("{End}");
+    await expect(checkoutCheckbox).toHaveFocus();
+
+    await userEvent.keyboard("{Home}");
+    await expect(homeCheckbox).toHaveFocus();
+
+    await userEvent.keyboard(" ");
+    await expect(trigger).toHaveTextContent("All items included");
+
+    await userEvent.clear(searchInput);
+    searchInput.focus();
+    await userEvent.keyboard("{ArrowUp}");
+    const docsCheckbox = body.getByRole("checkbox", {
+      name: /docs\.example\.com\/start/i,
+    });
+    await expect(docsCheckbox).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(trigger).toHaveTextContent("docs.example.com/start");
   },
 };
