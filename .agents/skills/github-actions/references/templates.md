@@ -1,6 +1,6 @@
 # GitHub Actions templates
 
-Generic starting baselines. Resolve current SHAs with `bun run pin:actions` (`gh actions-lock --ignore-local-actions`) before committing.
+Generic starting baselines. Resolve current SHAs with `gh actions-lock --ignore-local-actions` (or the repository's action-pinning script) before committing.
 
 ## 1. Minimal CI and security workflow
 

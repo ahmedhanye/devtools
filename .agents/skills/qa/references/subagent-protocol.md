@@ -4,7 +4,7 @@ Follow these four steps alongside your assigned box playbook to produce `<out_di
 
 ## 1. Load box scope and run owned checks
 
-Read this protocol, your assigned box playbook, and your assigned context file (`<out_dir>/black-box-context.md` for Black-box; `<out_dir>/context.md` for Gray-box and White-box). Gray-box and White-box also read relevant root guides (`TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`) and package manifests.
+Read this protocol, your assigned box playbook, and your assigned context file (`<out_dir>/black-box-context.md` for Black-box; `<out_dir>/context.md` for Gray-box and White-box). Gray-box and White-box also read `TESTING.md` (optional), `REVIEW.md` (optional), `CODING_STANDARDS.md` (optional), and `ARCHITECTURE.md` (optional), following every relevant linked guide inside them and skipping `(optional)` docs if absent, alongside package manifests.
 
 Run only checks owned by your box using non-interactive flags and explicit outer `timeout` wrappers (such as `timeout 20s` for probes). Keep diagnostic analyzers whose non-zero exit codes report findings separated from required test or diff checks. If a shared runner fails due to an unprovisioned external binary or another box's suite, record the blocker without installing global tools or mutating user home caches.
 

@@ -6,7 +6,10 @@ disable-model-invocation: true
 
 # Clean up branches
 
-Read `CONTRIBUTING.md` and its linked branch guide in full first, then run the guide's read-only audit commands (`git fetch --prune`, local branches, worktrees, remote branches, and matching pull request or issue states including `headRefOid`) without deleting any branch.
+> [!IMPORTANT]
+> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt and ask the user if `CONTRIBUTING.md` is missing.
+
+Run the branch guide's read-only audit commands across local branches, worktrees, remote branches, and matching pull request or issue states without deleting any branch.
 
 Present a bulleted list of all existing local and remote branches grouped into **Safe to delete** and **Not safe to delete** (noting why each branch is protected or needs review, including any unpushed commits), and wait for the user to decide which branches to delete.
 

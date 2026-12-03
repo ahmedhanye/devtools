@@ -20,7 +20,7 @@ Completion criterion: In-scope seams, contracts, persistence invariants, and sec
 
 ### 2. Run integration suites and static boundary checks
 
-Execute assigned integration suites, architecture boundary checks, migration checks, and static security scans against `TESTING.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md`:
+Execute assigned integration suites, architecture boundary checks, migration checks, and static security scans against `TESTING.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`, and their linked guides when present:
 
 - Confirm integration tests cover in-scope seams, transport routes, migrations, and adapters under `TESTING.md` test-level separation rules.
 - **Local-substitutable adapters:** Confirm integration tests exercise real in-memory databases, in-process dispatchers, or ephemeral loopback servers rather than mocking owned internal modules or patching globals when injectable seams exist.

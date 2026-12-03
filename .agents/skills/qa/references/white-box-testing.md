@@ -19,7 +19,7 @@ Audit non-exempt in-scope source files and in-scope unit, E2E, and UI story test
 - **Branch and condition coverage:** Check conditional branches, ternaries, switch arms, short-circuit expressions (`&&`, `||`, `??`), loop counts (`0`, `1`, `N`), and error cleanup blocks.
 - **Dependency seams and isolation:** Check injected configuration, time, filesystem, and environment seams per `CODING_STANDARDS.md` and `TESTING.md`, and confirm tests avoid mutating global runtime state across cases.
 - **Algebraic invariants:** Check whether pure parsers, normalizers, sorters, and calculators verify round-trip invertibility, idempotence, and metamorphic invariants.
-- **Test-code anti-patterns:** Audit unit, E2E, and UI story test files against `TESTING.md` and `docs/testing/test-quality.md` (tautological assertions, implementation-coupled mocks, brittle CSS/prose selectors, weak coverage padding, boundary/negative-path blindness, and unverified snapshots).
+- **Test-code anti-patterns:** Audit unit, E2E, and UI story test files against `TESTING.md` and its linked testing guides (tautological assertions, implementation-coupled mocks, brittle CSS/prose selectors, weak coverage padding, boundary/negative-path blindness, and unverified snapshots).
 - **Complexity and duplication triage:** Inspect static analyzer findings while filtering idiomatic boilerplate permitted by `TESTING.md`.
 
 Completion criterion: Branch catalog, seam isolation, invariant checks, and test-code anti-pattern audit complete.

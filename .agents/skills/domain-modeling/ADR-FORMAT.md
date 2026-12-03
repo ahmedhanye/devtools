@@ -1,8 +1,8 @@
 # ADR format
 
-ADRs live in `docs/adr/` using sequential numbering (`0001-slug.md`, `0002-slug.md`, etc.) and are indexed in `ARCHITECTURE.md`.
+ADRs live in the ADR directory linked from `ARCHITECTURE.md` using sequential numbering (`0001-slug.md`, `0002-slug.md`, etc.) and are indexed in `ARCHITECTURE.md`.
 
-The ADR owns _what_ and _why_; the code and `docs/architecture/` own _how_. Focus on why the decision was made and what alternatives were rejected rather than duplicating schemas, tables, file layouts, symbol inventories, or timeouts from `docs/architecture/`. Record **one decision per ADR** so future reversals supersede cleanly without partial edits.
+The ADR owns _what_ and _why_; the code and `ARCHITECTURE.md` (with its linked architecture guides) own _how_. Focus on why the decision was made and what alternatives were rejected rather than duplicating schemas, tables, file layouts, symbol inventories, or timeouts from architecture guides. Record **one decision per ADR** so future reversals supersede cleanly without partial edits.
 
 ## Template
 
@@ -19,18 +19,18 @@ date: YYYY-MM-DD
 
 An ADR can be a single paragraph. Most ADRs do not need optional sections.
 
-The sequential number belongs exclusively in the filename slug (`docs/adr/0001-slug.md`); never prefix the markdown H1 title with `{NNNN}:`. Valid `status` values are `proposed`, `accepted`, `deprecated`, `superseded by ADR-NNNN`, or `partially superseded by ADR-NNNN`. Treat accepted ADRs as immutable: when an accepted decision reverses, add a new ADR with `supersedes: ADR-NNNN` and update the old ADR's `status` rather than rewriting its original decision text or appending post-hoc specs from later ADRs.
+The sequential number belongs exclusively in the filename slug (`0001-slug.md`); never prefix the markdown H1 title with `{NNNN}:`. Valid `status` values are `proposed`, `accepted`, `deprecated`, `superseded by ADR-NNNN`, or `partially superseded by ADR-NNNN`. Treat accepted ADRs as immutable: when an accepted decision reverses, add a new ADR with `supersedes: ADR-NNNN` and update the old ADR's `status` rather than rewriting its original decision text or appending post-hoc specs from later ADRs.
 
 ## Optional sections
 
 Only include these when they add genuine value:
 
 - **Considered options:** Only when rejected alternatives are non-obvious and worth remembering so future contributors do not re-propose them.
-- **Consequences:** Only when non-obvious downstream effects or liabilities need calling out, linking to `docs/architecture/` for mechanics.
+- **Consequences:** Only when non-obvious downstream effects or liabilities need calling out, linking to `ARCHITECTURE.md` and its linked architecture guides for mechanics.
 
 ## Numbering
 
-Scan `docs/adr/` for the highest existing number and increment by one. When creating or superseding an ADR, add or update its row in `ARCHITECTURE.md`.
+Scan the ADR directory linked from `ARCHITECTURE.md` for the highest existing number and increment by one. When creating or superseding an ADR, add or update its row in `ARCHITECTURE.md`.
 
 ## When to offer an ADR
 

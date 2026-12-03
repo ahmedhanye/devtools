@@ -6,13 +6,16 @@ disable-model-invocation: true
 
 # Refactor code
 
+> [!IMPORTANT]
+> Read `CODING_STANDARDS.md` (optional) and `REVIEW.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent.
+
 Audit production code for code-level quality and refactoring opportunities, focusing on implementation, patterns, dependencies, and lint hygiene rather than system architecture or tests. Prioritize runtime code that directly affects production behavior; skip tests, generated files, and non-production helpers or scripts. Keep repository files unmodified during analysis and reporting.
 
 ## Process
 
 ### 1. Analyze code, standards, docs, and comments
 
-1. **Load local context.** Read `CODING_STANDARDS.md`, `REVIEW.md`, linked coding guides, project manifests, linter/static-analysis configs, and baseline files for the target scope.
+1. **Load local context.** Read project manifests, linter and static-analysis configs, and baseline files for the target scope alongside the loaded standards and review guides.
 2. **Set scope.** Target the user's named files or area; otherwise combine the highest-churn production files (`git log -n 100 --name-only --pretty=format:`) with baselined complexity or duplication hotspots. Focus exclusively on code that affects production runtime, excluding tests, generated artifacts, and dev/build/internal helper scripts.
 3. **Collect signals and read full files.** Run existing read-only linters and static analyzers (complexity, duplication, dead code, suppressions) and inspect installed lint plugins against the main verification script. Read the scoped production files, inline comments, and suppression comments in full.
 
