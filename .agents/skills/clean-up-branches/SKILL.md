@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Clean up branches
 
 > [!IMPORTANT]
-> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt and ask the user if `CONTRIBUTING.md` is missing.
+> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt if it is missing.
 
 Run the branch guide's read-only audit commands across local branches, worktrees, remote branches, and matching pull request or issue states without deleting any branch.
 

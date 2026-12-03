@@ -4,7 +4,7 @@ description: Run a black-box, gray-box, and white-box quality assurance review. 
 ---
 
 > [!IMPORTANT]
-> Read `TESTING.md` (optional), `REVIEW.md` (optional), `CODING_STANDARDS.md` (optional), `ARCHITECTURE.md` (optional), and `GLOSSARY.md` (optional), and follow every relevant linked guide inside them as required by each selected box. Skip `(optional)` docs if absent.
+> Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md` and follow every relevant linked guide inside them as required by each selected box. Halt if any doc is missing.
 
 Run a quality assurance review across black-box, gray-box, and white-box domains while keeping tracked repository files untouched. Default to all three boxes, or run only the requested subset when the user asks for specific boxes.
 

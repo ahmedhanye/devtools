@@ -6,7 +6,7 @@ description: Review open pull request comments against repository truth and sett
 # Review pull request comments
 
 > [!IMPORTANT]
-> Read `CONTRIBUTING.md`, `CODING_STANDARDS.md` (optional), `ARCHITECTURE.md` (optional), and `GLOSSARY.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent; halt and ask the user if any required doc is missing.
+> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt if it is missing.
 
 Audit open pull request review threads against repository truth and settle dispositions before making changes. Leave repository files, git state, and GitHub threads untouched during the review.
 

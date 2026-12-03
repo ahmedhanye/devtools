@@ -7,7 +7,7 @@ disable-model-invocation: true
 # To tickets
 
 > [!IMPORTANT]
-> Read `CONTRIBUTING.md` (optional), `.github/ISSUE_TEMPLATE/` (optional), `GLOSSARY.md` (optional), and `ARCHITECTURE.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent.
+> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt if it is missing.
 
 Break a spec, plan, or conversation into vertical tracer-bullet tickets with explicit blocking dependencies.
 

@@ -7,7 +7,7 @@ disable-model-invocation: true
 # To spec
 
 > [!IMPORTANT]
-> Read `CONTRIBUTING.md` (optional), `.github/ISSUE_TEMPLATE/` (optional), `GLOSSARY.md` (optional), and `ARCHITECTURE.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent.
+> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt if it is missing.
 
 Turn decisions already made in conversation and repository context into a clear problem-and-outcome spec rather than running a fresh requirements interview.
 

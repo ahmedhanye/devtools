@@ -5,7 +5,7 @@ disable-model-invocation: true
 ---
 
 > [!IMPORTANT]
-> Read `REVIEW.md` (optional), `CODING_STANDARDS.md` (optional), `TESTING.md` (optional), `ARCHITECTURE.md` (optional), and `GLOSSARY.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent.
+> Read `CODING_STANDARDS.md`, `TESTING.md`, and `REVIEW.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
 
 ## Workflow
 

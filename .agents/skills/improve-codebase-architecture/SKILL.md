@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Improve codebase architecture
 
 > [!IMPORTANT]
-> Read `ARCHITECTURE.md` (optional) and `GLOSSARY.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent.
+> Read `ARCHITECTURE.md` and `GLOSSARY.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
 
 Surface substantive architectural friction and propose **deepening opportunities** that turn shallow modules into deep ones for testability and AI-navigability. Keep repository files unmodified during exploration and reporting.
 

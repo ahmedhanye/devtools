@@ -72,11 +72,11 @@ Author skills to work unchanged in any repository that follows the same root doc
 
 - **Strict orchestration boundary.** Keep human-first repository docs as the single source of truth for engineering, architecture, testing, and contribution policies. Keep skills strictly to agent orchestration (which root docs to read, confirmation pauses, safety halts, and output format), never duplicating doc policies or repo-specific conventions (commit types, branch names, tracker status labels, config filenames, or repo script names).
 - **Root hub docs only.** Skills may directly reference only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/` templates and workflows, `.agents/` configuration, skill-local `references/` and `scripts/`, and `.scratch/`. Never reference `docs/` or nested doc subpaths in any skill except `writing-docs`, which organizes and scaffolds documentation.
-- **Required vs `(optional)` doc navigation callout.** Open every doc-reading skill with a consistent GitHub-style `> [!IMPORTANT]` callout listing its root docs, marking supporting context docs with `(optional)`, instructing the agent to follow every relevant linked guide inside them before acting, skipping `(optional)` docs when absent, and halting to ask the user if any required doc is missing:
+- **Required doc navigation callout.** Open every doc-reading skill with a GitHub-style `> [!IMPORTANT]` callout that lists only its required root docs. Instruct the agent to follow every relevant linked guide inside them before acting and to halt if any listed doc is missing, for example:
 
   ```markdown
   > [!IMPORTANT]
-  > Read `CONTRIBUTING.md`, `REVIEW.md`, and `GLOSSARY.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent; halt and ask the user if any required doc is missing.
+  > Read `CONTRIBUTING.md` and `REVIEW.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
   ```
 
 - **Ban executable codebase assumptions.** Never hardcode repository layout directories such as `apps/`, `packages/`, `site/`, `src/`, or root `scripts/`, internal module or package names, concrete repository artifacts such as actual ADR filenames, or repo-specific task script names inside shell filters, search scopes, or analysis logic unless the skill targets that specific ecosystem.

@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Refactor code
 
 > [!IMPORTANT]
-> Read `CODING_STANDARDS.md` (optional) and `REVIEW.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent.
+> Read `CODING_STANDARDS.md` and `REVIEW.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
 
 Audit production code for code-level quality and refactoring opportunities, focusing on implementation, patterns, dependencies, and lint hygiene rather than system architecture or tests. Prioritize runtime code that directly affects production behavior; skip tests, generated files, and non-production helpers or scripts. Keep repository files unmodified during analysis and reporting.
 

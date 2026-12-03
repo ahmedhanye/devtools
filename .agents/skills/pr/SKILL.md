@@ -6,7 +6,7 @@ description: Create, update, or stack pull requests following repository convent
 # Pull requests
 
 > [!IMPORTANT]
-> Read `CONTRIBUTING.md`, `REVIEW.md` (optional), `.github/PULL_REQUEST_TEMPLATE.md` (optional), `GLOSSARY.md` (optional), and `ARCHITECTURE.md` (optional), and follow every relevant linked guide inside them before acting. Skip `(optional)` docs if absent; halt and ask the user if any required doc is missing.
+> Read `CONTRIBUTING.md` and `REVIEW.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
 
 Create, update, or stack pull requests following repository rules without silent source edits.
 
