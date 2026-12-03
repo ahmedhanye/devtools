@@ -52,6 +52,10 @@ function getPreferredShellTheme(): ShellTheme {
     : "light";
 }
 
+export function isShellTheme(value: unknown): value is ShellTheme {
+  return value === "light" || value === "dark";
+}
+
 export function getShellTheme(mode: ShellTheme): ThemeVars {
   return SHELL_THEMES[mode];
 }
@@ -93,5 +97,27 @@ export function subscribeSystemShellTheme(
   mediaQuery.addEventListener("change", handleChange);
   return () => {
     mediaQuery.removeEventListener("change", handleChange);
+  };
+}
+
+export function subscribeStoredShellTheme(
+  onChange: (mode: ShellTheme) => void,
+): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== SHELL_THEME_STORAGE_KEY) {
+      return;
+    }
+    onChange(
+      isShellTheme(event.newValue) ? event.newValue : resolveShellTheme(),
+    );
+  };
+
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener("storage", handleStorage);
   };
 }

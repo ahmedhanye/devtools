@@ -7,6 +7,7 @@ import {
   type ShellTheme,
   getShellTheme,
   resolveShellTheme,
+  subscribeStoredShellTheme,
   subscribeSystemShellTheme,
   writeStoredShellTheme,
 } from "./shell-theme";
@@ -21,11 +22,19 @@ function ShellThemeTool() {
   );
 
   React.useEffect(() => {
-    return subscribeSystemShellTheme((nextTheme) => {
+    const applyTheme = (nextTheme: ShellTheme) => {
       setShellTheme(nextTheme);
       api.setOptions({ theme: getShellTheme(nextTheme) });
       api.emit(SHELL_THEME_CHANGE_EVENT, nextTheme);
-    });
+    };
+
+    const unsubscribeSystem = subscribeSystemShellTheme(applyTheme);
+    const unsubscribeStorage = subscribeStoredShellTheme(applyTheme);
+
+    return () => {
+      unsubscribeSystem();
+      unsubscribeStorage();
+    };
   }, [api]);
 
   const handleToggle = () => {

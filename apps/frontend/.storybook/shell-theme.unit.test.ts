@@ -3,6 +3,7 @@ import {
   SHELL_THEME_STORAGE_KEY,
   getShellTheme,
   resolveShellTheme,
+  subscribeStoredShellTheme,
   subscribeSystemShellTheme,
   writeStoredShellTheme,
 } from "./shell-theme";
@@ -118,5 +119,47 @@ describe("shell-theme", () => {
 
     unsubscribe();
     expect(media.getListenerCount()).toBe(0);
+  });
+
+  it("subscribes to cross-tab storage changes for SHELL_THEME_STORAGE_KEY", () => {
+    stubMatchMedia(true);
+    const changes: string[] = [];
+    const unsubscribe = subscribeStoredShellTheme((mode) => {
+      changes.push(mode);
+    });
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "unrelated-key", newValue: "light" }),
+    );
+    expect(changes).toEqual([]);
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: SHELL_THEME_STORAGE_KEY,
+        newValue: "light",
+      }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: SHELL_THEME_STORAGE_KEY,
+        newValue: "dark",
+      }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: SHELL_THEME_STORAGE_KEY,
+        newValue: null,
+      }),
+    );
+    expect(changes).toEqual(["light", "dark", "dark"]);
+
+    unsubscribe();
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: SHELL_THEME_STORAGE_KEY,
+        newValue: "light",
+      }),
+    );
+    expect(changes).toEqual(["light", "dark", "dark"]);
   });
 });

@@ -5,16 +5,13 @@ import {
 import { type PropsWithChildren, useEffect, useState } from "react";
 import {
   SHELL_THEME_CHANGE_EVENT,
-  SHELL_THEME_STORAGE_KEY,
   type ShellTheme,
   getShellTheme,
+  isShellTheme,
   resolveShellTheme,
+  subscribeStoredShellTheme,
   subscribeSystemShellTheme,
 } from "./shell-theme";
-
-function isShellTheme(value: unknown): value is ShellTheme {
-  return value === "light" || value === "dark";
-}
 
 export function ShellDocsContainer({
   children,
@@ -34,21 +31,12 @@ export function ShellDocsContainer({
 
     channel?.on(SHELL_THEME_CHANGE_EVENT, handleChannelChange);
 
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key !== SHELL_THEME_STORAGE_KEY) {
-        return;
-      }
-      setShellTheme(
-        isShellTheme(event.newValue) ? event.newValue : resolveShellTheme(),
-      );
-    };
-
-    window.addEventListener("storage", handleStorage);
+    const unsubscribeStorage = subscribeStoredShellTheme(setShellTheme);
     const unsubscribeSystem = subscribeSystemShellTheme(setShellTheme);
 
     return () => {
       channel?.off(SHELL_THEME_CHANGE_EVENT, handleChannelChange);
-      window.removeEventListener("storage", handleStorage);
+      unsubscribeStorage();
       unsubscribeSystem();
     };
   }, [context]);
