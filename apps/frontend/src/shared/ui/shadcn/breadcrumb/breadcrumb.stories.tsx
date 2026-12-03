@@ -9,14 +9,13 @@ import {
   BreadcrumbSeparator,
 } from "./breadcrumb";
 
-const meta: Meta<typeof Breadcrumb> = {
+const meta = {
   title: "Shared/Shadcn/Breadcrumb",
   component: Breadcrumb,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Breadcrumb>;
 
 export default meta;
-type Story = StoryObj<typeof Breadcrumb>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

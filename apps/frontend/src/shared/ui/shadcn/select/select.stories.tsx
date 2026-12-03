@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import {
   Select,
   SelectContent,
@@ -11,14 +11,13 @@ import {
   SelectValue,
 } from "./select";
 
-const meta: Meta<typeof Select> = {
+const meta = {
   title: "Shared/Shadcn/Select",
   component: Select,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Select>;
 
 export default meta;
-type Story = StoryObj<typeof Select>;
+type Story = StoryObj<typeof meta>;
 
 const THROTTLING_ITEMS = {
   simulate: "Simulate (Lantern)",
@@ -53,6 +52,28 @@ export const Default: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const option = await body.findByRole("option", { name: "DevTools (CDP)" });
     await userEvent.click(option);
+    await waitFor(
+      async () => {
+        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
     await expect(trigger).toHaveTextContent("DevTools (CDP)");
+  },
+};
+
+export const Open: Story = {
+  render: Default.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("combobox", {
+      name: "Throttling method",
+    });
+    await userEvent.click(trigger);
+
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("option", { name: "DevTools (CDP)" }),
+    ).toBeInTheDocument();
   },
 };

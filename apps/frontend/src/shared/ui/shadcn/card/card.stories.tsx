@@ -10,14 +10,13 @@ import {
   CardTitle,
 } from "./card";
 
-const meta: Meta<typeof Card> = {
+const meta = {
   title: "Shared/Shadcn/Card",
   component: Card,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Card>;
 
 export default meta;
-type Story = StoryObj<typeof Card>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

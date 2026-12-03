@@ -95,9 +95,28 @@
     "test:coverage": {
       "description": "Run workspace tests with LCOV coverage output",
       "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!coverage/**",
+        "!storybook-static/**",
+        "!.next/**",
+        "!out/**"
+      ],
       "outputLogs": "errors-only",
       "outputs": ["coverage/lcov.info"]
+    },
+    "test:a11y:dark": {
+      "description": "Run dark-mode Storybook accessibility checks without duplicate coverage",
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!coverage/**",
+        "!storybook-static/**",
+        "!.next/**",
+        "!out/**"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": []
     },
     "//#test:scripts": {
       "description": "Run tests for repository scripts",

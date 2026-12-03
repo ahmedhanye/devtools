@@ -12,14 +12,13 @@ import {
   CommandShortcut,
 } from "./command";
 
-const meta: Meta<typeof Command> = {
+const meta = {
   title: "Shared/Shadcn/Command",
   component: Command,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Command>;
 
 export default meta;
-type Story = StoryObj<typeof Command>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (
@@ -43,6 +42,8 @@ export const Default: Story = {
     const input = canvas.getByPlaceholderText("Filter URLs...");
     await userEvent.type(input, "nonexistent");
     await expect(canvas.getByText("No matching URL.")).toBeVisible();
+    await userEvent.clear(input);
+    await expect(canvas.getByText("example.com")).toBeVisible();
   },
 };
 
@@ -66,5 +67,7 @@ export const InDialog: Story = {
     const input = body.getByPlaceholderText("Search...");
     await userEvent.type(input, "missing");
     await expect(body.getByText("No matching command.")).toBeVisible();
+    await userEvent.clear(input);
+    await expect(body.getByText("Open History")).toBeVisible();
   },
 };

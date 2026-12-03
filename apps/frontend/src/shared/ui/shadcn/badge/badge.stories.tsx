@@ -1,10 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Badge } from "./badge";
 
-const meta: Meta<typeof Badge> = {
+const meta = {
   title: "Shared/Shadcn/Badge",
   component: Badge,
-  tags: ["autodocs"],
   argTypes: {
     variant: {
       control: "select",
@@ -22,10 +21,10 @@ const meta: Meta<typeof Badge> = {
       ],
     },
   },
-};
+} satisfies Meta<typeof Badge>;
 
 export default meta;
-type Story = StoryObj<typeof Badge>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   args: {

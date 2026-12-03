@@ -1,90 +1,74 @@
 import type { Preview } from "@storybook/nextjs-vite";
-import React from "react";
-import { LayoutRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { INITIAL_VIEWPORTS } from "storybook/viewport";
+import { ShellDocsContainer } from "./docs-container";
+import { withPreviewTheme } from "./preview-theme";
+import "./patches/next-layout-router";
 import "../src/app/globals.css";
-
-type LayoutRouterContextValue = React.ComponentProps<
-  typeof LayoutRouterContext
->["value"];
-
-// Monkey-patch Storybook 10.6.2 AppRouterProvider for Next.js 16.4+ LayoutRouterContext compatibility
-const OriginalLayoutRouterProvider = LayoutRouterContext.Provider;
-
-function patchLayoutValue(
-  value: LayoutRouterContextValue,
-): LayoutRouterContextValue {
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-  const hasRenderTree =
-    "parentRenderTree" in value && Boolean(value.parentRenderTree);
-  if (hasRenderTree) {
-    return value;
-  }
-  return {
-    ...value,
-    parentRenderTree: { data: { bfcacheId: 0 } },
-  } as LayoutRouterContextValue;
-}
-
-const PatchedLayoutRouterProvider =
-  function PatchedLayoutRouterProvider(props: {
-    value: LayoutRouterContextValue;
-    children?: React.ReactNode;
-  }) {
-    return React.createElement(OriginalLayoutRouterProvider, {
-      ...props,
-      value: patchLayoutValue(props.value),
-    });
-  };
-
-Object.defineProperty(LayoutRouterContext, "Provider", {
-  value: PatchedLayoutRouterProvider,
-  writable: true,
-  configurable: true,
-});
-
-// HappyDOM has no CSS layout engine, so Recharts ResponsiveContainer measures 0x0 without fallback dimensions.
-if (
-  typeof window !== "undefined" &&
-  window.navigator.userAgent.includes("HappyDOM") &&
-  typeof DOMRect === "function"
-) {
-  const originalRect: unknown = Reflect.get(
-    Element.prototype,
-    "getBoundingClientRect",
-  );
-  Object.defineProperty(Element.prototype, "getBoundingClientRect", {
-    configurable: true,
-    writable: true,
-    value: function patchedGetBoundingClientRect(this: Element): DOMRect {
-      const rawRect: unknown =
-        typeof originalRect === "function"
-          ? Reflect.apply(originalRect, this, [])
-          : undefined;
-      const rect =
-        rawRect instanceof DOMRect ? rawRect : new DOMRect(0, 0, 0, 0);
-      if (
-        rect.width === 0 &&
-        rect.height === 0 &&
-        this.classList.contains("recharts-responsive-container")
-      ) {
-        return new DOMRect(0, 0, 640, 320);
-      }
-      return rect;
-    },
-  });
-}
+import "./storybook.css";
 
 const preview: Preview = {
+  tags: ["autodocs"],
+  globalTypes: {
+    theme: {
+      name: "Theme",
+      description: "Component preview theme",
+      toolbar: {
+        icon: "paintbrush",
+        items: [
+          { value: "light", icon: "sun", title: "Light" },
+          { value: "dark", icon: "moon", title: "Dark" },
+        ],
+        dynamicTitle: true,
+      },
+    },
+  },
+  initialGlobals: {
+    theme: "light",
+  },
+  decorators: [withPreviewTheme],
   parameters: {
+    backgrounds: {
+      disable: true,
+    },
     nextjs: {
       appDirectory: true,
     },
+    layout: "padded",
     controls: {
+      expanded: true,
+      sort: "requiredFirst",
       matchers: {
         color: /(background|color)$/i,
         date: /Date$/i,
+      },
+    },
+    viewport: {
+      options: INITIAL_VIEWPORTS,
+    },
+    docs: {
+      container: ShellDocsContainer,
+      toc: true,
+    },
+    options: {
+      storySort: {
+        method: "alphabetical",
+        order: [
+          "App",
+          "Pages",
+          "Features",
+          "Entities",
+          "Shared",
+          ["Blocks", "Shadcn"],
+        ],
+      },
+    },
+    a11y: {
+      test: "error",
+      options: {
+        runOnly: {
+          type: "tag",
+          values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+        },
       },
     },
   },

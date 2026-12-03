@@ -2,14 +2,13 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 
-const meta: Meta<typeof Tabs> = {
+const meta = {
   title: "Shared/Shadcn/Tabs",
   component: Tabs,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Tabs>;
 
 export default meta;
-type Story = StoryObj<typeof Tabs>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

@@ -10,15 +10,14 @@ import {
   EmptyTitle,
 } from "./empty";
 
-const meta: Meta<typeof Empty> = {
+const meta = {
   title: "Shared/Shadcn/Empty",
   component: Empty,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Empty>;
 
 export default meta;
 
-type Story = StoryObj<typeof Empty>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

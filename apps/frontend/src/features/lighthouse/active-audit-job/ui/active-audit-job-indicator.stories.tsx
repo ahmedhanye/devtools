@@ -1,12 +1,15 @@
 import type * as React from "react";
 import { useEffect, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
+import {
+  type StoryFetchHandler,
+  StoryQueryProvider,
+} from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { ActiveAuditJobIndicator } from "./active-audit-job-indicator";
 
-type FetchHandler = () => Promise<Response>;
+type FetchHandler = StoryFetchHandler;
 
 function IndicatorProviders({
   handler,
@@ -15,40 +18,16 @@ function IndicatorProviders({
   handler: FetchHandler;
   children: React.ReactNode;
 }) {
-  const [state] = useState(() => {
-    const previousFetch = globalThis.fetch;
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 } },
-    });
-    const stubFetch: typeof fetch = Object.assign(() => handler(), {
-      preconnect: previousFetch.preconnect,
-    });
-    globalThis.fetch = stubFetch;
-    return { client, previousFetch, stubFetch };
-  });
-
-  useEffect(() => {
-    return () => {
-      if (globalThis.fetch === state.stubFetch) {
-        globalThis.fetch = state.previousFetch;
-      }
-      state.client.clear();
-    };
-  }, [state]);
-
-  return (
-    <QueryClientProvider client={state.client}>{children}</QueryClientProvider>
-  );
+  return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
-const meta: Meta<typeof ActiveAuditJobIndicator> = {
+const meta = {
   title: "Features/Lighthouse/ActiveAuditJobIndicator",
   component: ActiveAuditJobIndicator,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof ActiveAuditJobIndicator>;
 
 export default meta;
-type Story = StoryObj<typeof ActiveAuditJobIndicator>;
+type Story = StoryObj<typeof meta>;
 
 const runningHandler: FetchHandler = async () =>
   new Response(

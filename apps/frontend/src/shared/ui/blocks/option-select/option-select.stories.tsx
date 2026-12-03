@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { OptionSelect } from "./option-select";
 
 const ITEMS = {
@@ -33,14 +33,19 @@ function OptionSelectHarness({ withLabel }: { withLabel: boolean }) {
   );
 }
 
-const meta: Meta<typeof OptionSelect> = {
+const meta = {
   title: "Shared/Blocks/OptionSelect",
   component: OptionSelect,
-  tags: ["autodocs"],
-};
+  args: {
+    value: "",
+    items: {},
+    options: [],
+    onValueChange: () => {},
+  },
+} satisfies Meta<typeof OptionSelect>;
 
 export default meta;
-type Story = StoryObj<typeof OptionSelect>;
+type Story = StoryObj<typeof meta>;
 
 export const LabeledAndStandalone: Story = {
   render: () => (
@@ -59,6 +64,9 @@ export const LabeledAndStandalone: Story = {
     await userEvent.click(
       await body.findByRole("option", { name: "Fast Mode" }),
     );
+    await waitFor(async () => {
+      await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+    });
     await expect(first).toHaveTextContent("Fast Mode");
   },
 };

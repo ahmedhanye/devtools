@@ -4,14 +4,13 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { Button } from "@/shared/ui";
 import { LighthouseEmptyNotice } from "./lighthouse-empty-notice";
 
-const meta: Meta<typeof LighthouseEmptyNotice> = {
+const meta = {
   title: "Entities/LighthouseRun/LighthouseEmptyNotice",
   component: LighthouseEmptyNotice,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof LighthouseEmptyNotice>;
 
 export default meta;
-type Story = StoryObj<typeof LighthouseEmptyNotice>;
+type Story = StoryObj<typeof meta>;
 
 export const DefaultWithoutAction: Story = {
   args: {

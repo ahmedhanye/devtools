@@ -3,25 +3,25 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
 import { ThemeSwitcher } from "./theme-switcher";
 
-const meta: Meta<typeof ThemeSwitcher> = {
+const meta = {
   title: "Features/ThemeSwitcher",
   component: ThemeSwitcher,
-  tags: ["autodocs"],
   decorators: [
-    (Story) => {
+    (Story, context) => {
       if (typeof window !== "undefined") {
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-        document.documentElement.classList.remove("dark");
-        document.documentElement.style.colorScheme = "";
+        const isDark = context.globals.theme === "dark";
         setThemeMode("system");
+        window.localStorage.removeItem(THEME_STORAGE_KEY);
+        document.documentElement.classList.toggle("dark", isDark);
+        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
       }
       return <Story />;
     },
   ],
-};
+} satisfies Meta<typeof ThemeSwitcher>;
 
 export default meta;
-type Story = StoryObj<typeof ThemeSwitcher>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   play: async ({ canvasElement }) => {
@@ -78,5 +78,22 @@ export const Default: Story = {
         body.queryByRole("menuitemradio", { name: "Light" }),
       ).not.toBeInTheDocument();
     });
+  },
+};
+
+export const Open: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "Change theme" });
+    await userEvent.click(trigger);
+    await waitFor(
+      async () => {
+        await expect(
+          body.getByRole("menuitemradio", { name: "System" }),
+        ).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
   },
 };

@@ -2,10 +2,9 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { Button } from "./button";
 
-const meta: Meta<typeof Button> = {
+const meta = {
   title: "Shared/Shadcn/Button",
   component: Button,
-  tags: ["autodocs"],
   argTypes: {
     variant: {
       control: "select",
@@ -35,10 +34,10 @@ const meta: Meta<typeof Button> = {
       control: "boolean",
     },
   },
-};
+} satisfies Meta<typeof Button>;
 
 export default meta;
-type Story = StoryObj<typeof Button>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   args: {

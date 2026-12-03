@@ -1,78 +1,66 @@
 import type * as React from "react";
-import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
-import { QueryProvider } from "../../providers/query-provider";
+import {
+  type StoryFetchHandler,
+  StoryQueryProvider,
+} from "#storybook/utils/story-query-provider";
+import { setThemeMode } from "@/shared/lib";
 import { AppShell } from "./app-shell";
 
+const shellFetchHandler: StoryFetchHandler = async () =>
+  new Response(
+    JSON.stringify({
+      active: true,
+      job: {
+        id: "job-shell-1",
+        url: "https://shop.example.com/",
+        formFactor: "mobile",
+        throttlingMethod: "simulate",
+        runs: 1,
+        categories: ["performance"],
+        status: "running",
+        startedAt: "2026-11-22T02:00:00.000Z",
+        completedAt: null,
+        latestProgress: null,
+        runId: null,
+        error: null,
+      },
+    }),
+    { status: 200 },
+  );
+
 function ShellFetchMock({ children }: { children: React.ReactNode }) {
-  const [state] = useState(() => {
-    const previousFetch = globalThis.fetch;
-    const stubFetch: typeof fetch = Object.assign(
-      async () =>
-        new Response(
-          JSON.stringify({
-            active: true,
-            job: {
-              id: "job-shell-1",
-              url: "https://shop.example.com/",
-              formFactor: "mobile",
-              throttlingMethod: "simulate",
-              runs: 1,
-              categories: ["performance"],
-              status: "running",
-              startedAt: "2026-11-22T02:00:00.000Z",
-              completedAt: null,
-              latestProgress: null,
-              runId: null,
-              error: null,
-            },
-          }),
-          { status: 200 },
-        ),
-      { preconnect: previousFetch.preconnect },
-    );
-    globalThis.fetch = stubFetch;
-    return { previousFetch, stubFetch };
-  });
-
-  useEffect(() => {
-    return () => {
-      if (globalThis.fetch === state.stubFetch) {
-        globalThis.fetch = state.previousFetch;
-      }
-    };
-  }, [state]);
-
-  return <QueryProvider>{children}</QueryProvider>;
+  return (
+    <StoryQueryProvider handler={shellFetchHandler}>
+      {children}
+    </StoryQueryProvider>
+  );
 }
 
-const meta: Meta<typeof AppShell> = {
+const meta = {
   title: "App/Layouts/AppShell",
   component: AppShell,
-  tags: ["autodocs"],
+  args: { children: null },
   parameters: {
     layout: "fullscreen",
     nextjs: { appDirectory: true },
   },
   decorators: [
-    (Story) => {
+    (Story, context) => {
       if (typeof document !== "undefined") {
+        const nextTheme = context.globals.theme === "dark" ? "dark" : "light";
         document.cookie =
           "sidebar_state=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-        document.documentElement.classList.remove("dark");
-        document.documentElement.style.colorScheme = "";
-        setThemeMode("system");
+        setThemeMode(nextTheme);
       }
       return <Story />;
     },
   ],
-};
+} satisfies Meta<typeof AppShell>;
 
 export default meta;
-type Story = StoryObj<typeof AppShell>;
+type Story = StoryObj<typeof meta>;
 
 export const DashboardBreadcrumb: Story = {
   render: () => (

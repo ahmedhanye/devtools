@@ -2,14 +2,14 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { MetricDeltaBadge } from "./metric-delta-badge";
 
-const meta: Meta<typeof MetricDeltaBadge> = {
+const meta = {
   title: "Entities/LighthouseRun/MetricDeltaBadge",
   component: MetricDeltaBadge,
-  tags: ["autodocs"],
-};
+  args: { delta: 0, higherIsBetter: true },
+} satisfies Meta<typeof MetricDeltaBadge>;
 
 export default meta;
-type Story = StoryObj<typeof MetricDeltaBadge>;
+type Story = StoryObj<typeof meta>;
 
 export const DeltaStates: Story = {
   render: () => (

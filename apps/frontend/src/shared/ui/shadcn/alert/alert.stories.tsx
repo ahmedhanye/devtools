@@ -3,14 +3,13 @@ import { AlertCircle, CheckCircle2, Info, TriangleAlert } from "lucide-react";
 import { Button } from "../button";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "./alert";
 
-const meta: Meta<typeof Alert> = {
+const meta = {
   title: "Shared/Shadcn/Alert",
   component: Alert,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Alert>;
 
 export default meta;
-type Story = StoryObj<typeof Alert>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (

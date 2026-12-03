@@ -10,14 +10,13 @@ import {
   PopoverTrigger,
 } from "./popover";
 
-const meta: Meta<typeof Popover> = {
+const meta = {
   title: "Shared/Shadcn/Popover",
   component: Popover,
-  tags: ["autodocs"],
-};
+} satisfies Meta<typeof Popover>;
 
 export default meta;
-type Story = StoryObj<typeof Popover>;
+type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (
@@ -41,12 +40,20 @@ export const Default: Story = {
     await userEvent.click(trigger);
 
     const body = within(canvasElement.ownerDocument.body);
-    await expect(await body.findByText("Filter URLs")).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(body.getByText("Filter URLs")).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.keyboard("{Escape}");
-    await waitFor(async () => {
-      await expect(body.queryByText("Filter URLs")).not.toBeInTheDocument();
-    });
+    await waitFor(
+      async () => {
+        await expect(body.queryByText("Filter URLs")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
   },
 };
 
@@ -63,6 +70,11 @@ export const FlushPadding: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Flush" }));
     const body = within(canvasElement.ownerDocument.body);
-    await expect(await body.findByText("Flush content")).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(body.getByText("Flush content")).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
   },
 };
