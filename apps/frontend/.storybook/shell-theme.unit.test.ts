@@ -122,7 +122,7 @@ describe("shell-theme", () => {
   });
 
   it("subscribes to cross-tab storage changes for SHELL_THEME_STORAGE_KEY", () => {
-    stubMatchMedia(true);
+    stubMatchMedia(false);
     const changes: string[] = [];
     const unsubscribe = subscribeStoredShellTheme((mode) => {
       changes.push(mode);
@@ -133,33 +133,33 @@ describe("shell-theme", () => {
     );
     expect(changes).toEqual([]);
 
+    // Resolves current stored theme rather than stale event.newValue.
+    writeStoredShellTheme("dark");
     window.dispatchEvent(
       new StorageEvent("storage", {
         key: SHELL_THEME_STORAGE_KEY,
         newValue: "light",
       }),
     );
+
+    // Storage-wide clear (key: null) falls back to system preference.
+    window.localStorage.clear();
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: null,
+        newValue: null,
+      }),
+    );
+    expect(changes).toEqual(["dark", "light"]);
+
+    unsubscribe();
+    writeStoredShellTheme("dark");
     window.dispatchEvent(
       new StorageEvent("storage", {
         key: SHELL_THEME_STORAGE_KEY,
         newValue: "dark",
       }),
     );
-    window.dispatchEvent(
-      new StorageEvent("storage", {
-        key: SHELL_THEME_STORAGE_KEY,
-        newValue: null,
-      }),
-    );
-    expect(changes).toEqual(["light", "dark", "dark"]);
-
-    unsubscribe();
-    window.dispatchEvent(
-      new StorageEvent("storage", {
-        key: SHELL_THEME_STORAGE_KEY,
-        newValue: "light",
-      }),
-    );
-    expect(changes).toEqual(["light", "dark", "dark"]);
+    expect(changes).toEqual(["dark", "light"]);
   });
 });

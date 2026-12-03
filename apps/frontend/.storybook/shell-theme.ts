@@ -108,12 +108,10 @@ export function subscribeStoredShellTheme(
   }
 
   const handleStorage = (event: StorageEvent) => {
-    if (event.key !== SHELL_THEME_STORAGE_KEY) {
+    if (event.key !== null && event.key !== SHELL_THEME_STORAGE_KEY) {
       return;
     }
-    onChange(
-      isShellTheme(event.newValue) ? event.newValue : resolveShellTheme(),
-    );
+    onChange(resolveShellTheme());
   };
 
   window.addEventListener("storage", handleStorage);
