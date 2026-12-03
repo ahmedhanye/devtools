@@ -1,0 +1,409 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useTheme } from "next-themes";
+import {
+  MOON_RIG,
+  buildLunarMaps,
+  computeOrbitPositions,
+  renderMoonPixels,
+  type LunarMaps,
+  type OrbitSnapshotItem,
+  type PlanetFeature,
+} from "../../lib/landing/moon-math";
+
+let cachedLunarMaps: LunarMaps | null = null;
+function getLunarMaps(): LunarMaps {
+  if (!cachedLunarMaps) {
+    cachedLunarMaps = buildLunarMaps(768, 384);
+  }
+  return cachedLunarMaps;
+}
+
+const CANVAS_W = 580;
+const CANVAS_H = 500;
+const MOON_BUF = 284;
+const MOON_R = 136;
+
+interface StarPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly ph: number;
+  readonly cross: boolean;
+}
+
+const STARS: readonly StarPoint[] = Array.from({ length: 34 }, (_, i) => ({
+  x: (i * 97 + 19) % 560,
+  y: (i * 53 + 14) % 470,
+  ph: i * 0.65,
+  cross: i % 5 === 0,
+}));
+
+const LIGHT_CARD_PAL = {
+  bg: "#fdfcfa",
+  leader: "#c2410c",
+  border: "#d6cfc2",
+  text: "#1c1917",
+  behindAlpha: 0.56,
+} as const;
+
+const DARK_CARD_PAL = {
+  bg: "#0a0a0a",
+  leader: "#fde68a",
+  border: "#3f3f46",
+  text: "#ededed",
+  behindAlpha: 0.48,
+} as const;
+
+function drawOrbitCard(
+  ctx: CanvasRenderingContext2D,
+  item: OrbitSnapshotItem,
+  behind: boolean,
+  leader: boolean,
+  lightMode: boolean,
+): void {
+  const { x, y } = item.pos;
+  const { feat } = item;
+  const isFrontLeader = leader && !behind;
+  const pal = lightMode ? LIGHT_CARD_PAL : DARK_CARD_PAL;
+
+  ctx.save();
+  ctx.globalAlpha = behind ? pal.behindAlpha : 1.0;
+  const text = feat.soon ? `${feat.label} · soon` : feat.label;
+  ctx.font = "10.5px Geist Mono, monospace";
+  const w = Math.ceil(ctx.measureText(text).width) + 24;
+  const h = 24;
+
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(x - w / 2, y - h / 2, w, h);
+  ctx.strokeStyle = isFrontLeader ? pal.leader : pal.border;
+  ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+  ctx.fillStyle = lightMode ? feat.lightColor : feat.color;
+  ctx.fillRect(x - w / 2 + 7, y - 2, 4, 4);
+  ctx.fillStyle = isFrontLeader ? pal.leader : pal.text;
+  ctx.fillText(text, x - w / 2 + 16, y + 3.5);
+  ctx.restore();
+}
+
+function drawLighthouseSprite(
+  ctx: CanvasRenderingContext2D,
+  lx: number,
+  ly: number,
+  tick: number,
+  bodyCol: string,
+  accentCol: string,
+  glowCol: string,
+  lightMode: boolean,
+): void {
+  ctx.fillStyle = bodyCol;
+  ctx.fillRect(lx + 6, ly + 10, 8, 20);
+  ctx.fillStyle = accentCol;
+  ctx.fillRect(lx + 6, ly + 16, 8, 4);
+  ctx.fillStyle = glowCol;
+  ctx.fillRect(lx + 7, ly + 4, 6, 6);
+  const sweep = Math.sin(tick * 2.2);
+  const dir = sweep >= 0 ? 1 : -1;
+  const alpha =
+    (lightMode ? 0.14 : 0.18) + Math.abs(sweep) * (lightMode ? 0.16 : 0.2);
+  ctx.fillStyle = lightMode
+    ? `rgba(194, 65, 12, ${alpha})`
+    : `rgba(253, 230, 138, ${alpha})`;
+  ctx.beginPath();
+  ctx.moveTo(lx + 10, ly + 7);
+  ctx.lineTo(lx + 10 + dir * 64, ly - 6);
+  ctx.lineTo(lx + 10 + dir * 64, ly + 18);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawSeoSprite(
+  ctx: CanvasRenderingContext2D,
+  lx: number,
+  ly: number,
+  tick: number,
+  bodyCol: string,
+  accentCol: string,
+  lightMode: boolean,
+): void {
+  ctx.fillStyle = bodyCol;
+  ctx.fillRect(lx + 8, ly + 22, 4, 8);
+  ctx.fillRect(lx + 4, ly + 18, 12, 4);
+  ctx.fillStyle = accentCol;
+  ctx.fillRect(lx + 9, ly + 12, 2, 6);
+  const pulse = (tick * 1.8) % 1;
+  for (const offset of [0, 0.35, 0.7]) {
+    const p = (pulse + offset) % 1;
+    const rgb = lightMode ? "194, 65, 12" : "249, 122, 58";
+    ctx.strokeStyle = `rgba(${rgb}, ${(1 - p) * 0.85})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(lx + 10, ly + 12, 6 + p * 16, -Math.PI * 0.82, -Math.PI * 0.18);
+    ctx.stroke();
+  }
+}
+
+function drawTopSprite(
+  ctx: CanvasRenderingContext2D,
+  featId: PlanetFeature["id"],
+  tick: number,
+  lightMode: boolean,
+): void {
+  const lx = MOON_RIG.cx - 10;
+  const ly = MOON_RIG.cy - MOON_RIG.r - 30;
+  const bodyCol = lightMode ? "#1c1917" : "#eceae2";
+  const accentCol = lightMode ? "#c2410c" : "#f97a3a";
+  const glowCol = lightMode ? "#d97706" : "#fde68a";
+
+  if (featId === "lighthouse") {
+    drawLighthouseSprite(
+      ctx,
+      lx,
+      ly,
+      tick,
+      bodyCol,
+      accentCol,
+      glowCol,
+      lightMode,
+    );
+    return;
+  }
+  if (featId === "seo") {
+    drawSeoSprite(ctx, lx, ly, tick, bodyCol, accentCol, lightMode);
+    return;
+  }
+
+  ctx.strokeStyle = bodyCol;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(lx + 1, ly + 6, 18, 20);
+  ctx.fillStyle = glowCol;
+  ctx.fillRect(lx + 4, ly + 16, 5, 6);
+  ctx.fillRect(lx + 9, ly + 13, 6, 9);
+  ctx.fillStyle = lightMode ? "#15803d" : "#8fd16a";
+  ctx.fillRect(lx + 2, ly + 8 + ((tick * 18) % 16), 16, 2);
+}
+
+function drawStars(
+  ctx: CanvasRenderingContext2D,
+  rot: number,
+  lightMode: boolean,
+): void {
+  const starRgb = lightMode ? "194, 65, 12" : "253, 230, 138";
+  const baseA = lightMode ? 0.14 : 0.25;
+  const ampA = lightMode ? 0.35 : 0.65;
+  for (const s of STARS) {
+    ctx.fillStyle = `rgba(${starRgb}, ${baseA + ampA * Math.abs(Math.sin(rot * 4 + s.ph))})`;
+    if (s.cross) {
+      ctx.fillRect(s.x - 2, s.y, 5, 1);
+      ctx.fillRect(s.x, s.y - 2, 1, 5);
+    } else {
+      ctx.fillRect(s.x, s.y, 2, 2);
+    }
+  }
+}
+
+function drawMoonHalo(ctx: CanvasRenderingContext2D, lightMode: boolean): void {
+  const halo = ctx.createRadialGradient(
+    MOON_RIG.cx + 18,
+    MOON_RIG.cy - 18,
+    MOON_RIG.r * 0.72,
+    MOON_RIG.cx,
+    MOON_RIG.cy,
+    MOON_RIG.r * 1.32,
+  );
+  if (lightMode) {
+    halo.addColorStop(0, "rgba(194, 65, 12, 0.06)");
+    halo.addColorStop(1, "rgba(250, 248, 244, 0)");
+  } else {
+    halo.addColorStop(0, "rgba(253, 230, 138, 0.14)");
+    halo.addColorStop(1, "rgba(10, 10, 10, 0)");
+  }
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(MOON_RIG.cx, MOON_RIG.cy, MOON_RIG.r * 1.32, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  feat: PlanetFeature,
+  lightMode: boolean,
+): void {
+  const bt = feat.soon ? `${feat.slogan} (soon)` : feat.slogan;
+  ctx.font = "11px Geist Mono, monospace";
+  const tw = Math.ceil(ctx.measureText(bt).width) + 24;
+  const bx = Math.round(MOON_RIG.cx - tw / 2);
+  ctx.fillStyle = lightMode ? "#1c1917" : "#eceae2";
+  ctx.fillRect(bx, 20, tw, 28);
+  ctx.fillRect(MOON_RIG.cx - 4, 48, 8, 4);
+  ctx.fillRect(MOON_RIG.cx - 2, 52, 4, 4);
+  ctx.fillStyle = lightMode ? "#faf8f4" : "#0a0a0a";
+  ctx.fillText(bt, bx + 12, 38);
+}
+
+function drawOrbitArc(
+  ctx: CanvasRenderingContext2D,
+  strokeStyle: string,
+  startAngle: number,
+  endAngle: number,
+): void {
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(
+    MOON_RIG.cx,
+    MOON_RIG.cy,
+    MOON_RIG.rx,
+    MOON_RIG.ry,
+    MOON_RIG.tilt,
+    startAngle,
+    endAngle,
+  );
+  ctx.stroke();
+}
+
+function drawOrbitCardsPass(
+  ctx: CanvasRenderingContext2D,
+  positions: readonly OrbitSnapshotItem[],
+  leaderIndex: number,
+  behind: boolean,
+  lightMode: boolean,
+): void {
+  for (const item of positions) {
+    const isBehind = item.pos.depth < 0;
+    if (isBehind === behind) {
+      drawOrbitCard(ctx, item, behind, item.idx === leaderIndex, lightMode);
+    }
+  }
+}
+
+export interface HeroMoonCanvasProps {
+  readonly initialRot?: number;
+  readonly forceLight?: boolean;
+}
+
+export function HeroMoonCanvas({
+  initialRot = 0.35,
+  forceLight,
+}: HeroMoonCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const { resolvedTheme } = useTheme();
+  const isLightRef = useRef(false);
+  isLightRef.current = forceLight ?? resolvedTheme === "light";
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = CANVAS_W * dpr;
+    canvas.height = CANVAS_H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const maps = getLunarMaps();
+    const moonCanvas = document.createElement("canvas");
+    moonCanvas.width = MOON_BUF;
+    moonCanvas.height = MOON_BUF;
+    const moonCtx = moonCanvas.getContext("2d");
+    const moonImg = moonCtx?.createImageData(MOON_BUF, MOON_BUF) ?? null;
+
+    let rot = initialRot;
+    let rafId: number | null = null;
+    let isVisible = true;
+    const reducedMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+    function drawFrame() {
+      if (!ctx) return;
+      const lightMode = isLightRef.current;
+      const nowSec = performance.now() * 0.001;
+      ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+      drawStars(ctx, rot, lightMode);
+      drawOrbitArc(
+        ctx,
+        lightMode ? "rgba(194, 65, 12, 0.24)" : "rgba(253, 230, 138, 0.22)",
+        Math.PI,
+        Math.PI * 2,
+      );
+
+      const { positions, leaderIndex } = computeOrbitPositions(rot);
+      const best = positions[leaderIndex];
+
+      drawOrbitCardsPass(ctx, positions, leaderIndex, true, lightMode);
+      drawMoonHalo(ctx, lightMode);
+
+      if (moonCtx && moonImg) {
+        renderMoonPixels(moonImg.data, MOON_BUF, MOON_R, rot, lightMode, maps);
+        moonCtx.putImageData(moonImg, 0, 0);
+        ctx.drawImage(
+          moonCanvas,
+          MOON_RIG.cx - MOON_BUF * 0.5,
+          MOON_RIG.cy - MOON_BUF * 0.5,
+        );
+      }
+
+      if (best) {
+        drawTopSprite(ctx, best.feat.id, nowSec, lightMode);
+        drawSpeechBubble(ctx, best.feat, lightMode);
+      }
+
+      drawOrbitArc(
+        ctx,
+        lightMode ? "rgba(194, 65, 12, 0.45)" : "rgba(253, 230, 138, 0.44)",
+        0,
+        Math.PI,
+      );
+      drawOrbitCardsPass(ctx, positions, leaderIndex, false, lightMode);
+    }
+
+    function tick() {
+      if (!isVisible) {
+        rafId = null;
+        return;
+      }
+      drawFrame();
+      rot += 0.0045;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    const observer =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries.some((e) => e.isIntersecting);
+              if (isVisible && !reducedMotion && rafId === null) {
+                rafId = requestAnimationFrame(tick);
+              }
+            },
+            { threshold: 0.02 },
+          )
+        : null;
+
+    observer?.observe(canvas);
+
+    drawFrame();
+    if (!reducedMotion) {
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      observer?.disconnect();
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [initialRot, resolvedTheme]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      id="fd-planet-canvas"
+      className="planet-canvas"
+      width={CANVAS_W}
+      height={CANVAS_H}
+      aria-label="Orbiting developer tools showcase around a 3D moon"
+    />
+  );
+}

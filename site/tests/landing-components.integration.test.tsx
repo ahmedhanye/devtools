@@ -1,0 +1,935 @@
+import { describe, expect, it } from "bun:test";
+import React from "react";
+import { GlobalWindow } from "happy-dom";
+
+interface GlobalWithReactAct {
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+}
+
+function createCanvas2DMock(width = 580, height = 500) {
+  const grad = { addColorStop: () => {} };
+  return {
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    globalAlpha: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    setTransform: () => {},
+    clearRect: () => {},
+    fillRect: () => {},
+    strokeRect: () => {},
+    fillText: () => {},
+    measureText: (t: string) => ({ width: t.length * 8 }),
+    beginPath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    closePath: () => {},
+    fill: () => {},
+    stroke: () => {},
+    arc: () => {},
+    ellipse: () => {},
+    save: () => {},
+    restore: () => {},
+    setLineDash: () => {},
+    drawImage: () => {},
+    createLinearGradient: () => grad,
+    createRadialGradient: () => grad,
+    createImageData: (w = width, h = height) => ({
+      width: w,
+      height: h,
+      data: new Uint8ClampedArray(w * h * 4),
+    }),
+    putImageData: () => {},
+  };
+}
+
+async function withHappyDom(
+  fn: (ctx: {
+    win: InstanceType<typeof GlobalWindow>;
+    triggerIntersect: (isIntersecting: boolean) => void;
+    triggerResize: () => void;
+    mount: (
+      el: React.ReactElement,
+    ) => Promise<{ container: HTMLElement; unmount: () => Promise<void> }>;
+  }) => Promise<void>,
+) {
+  const customGlobal = globalThis as typeof globalThis & GlobalWithReactAct;
+  const origAct = customGlobal.IS_REACT_ACT_ENVIRONMENT;
+  customGlobal.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const win = new GlobalWindow();
+  const origWindow = globalThis.window;
+  const origDoc = globalThis.document;
+  const origNav = globalThis.navigator;
+  const origRAF = globalThis.requestAnimationFrame;
+  const origCAF = globalThis.cancelAnimationFrame;
+  const origGCS = globalThis.getComputedStyle;
+  const origNode = (globalThis as unknown as { Node?: unknown }).Node;
+  const origIO = globalThis.IntersectionObserver;
+  const origRO = globalThis.ResizeObserver;
+  const origGetContextDesc = Object.getOwnPropertyDescriptor(
+    win.HTMLCanvasElement.prototype,
+    "getContext",
+  );
+  const origMatchMediaDesc = Object.getOwnPropertyDescriptor(win, "matchMedia");
+  const origRIC = (win as unknown as { requestIdleCallback?: unknown })
+    .requestIdleCallback;
+  const origCIC = (win as unknown as { cancelIdleCallback?: unknown })
+    .cancelIdleCallback;
+
+  const ioCallbacks: IntersectionObserverCallback[] = [];
+  const roCallbacks: ResizeObserverCallback[] = [];
+
+  class MockIntersectionObserver {
+    constructor(cb: IntersectionObserverCallback) {
+      ioCallbacks.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+
+  class MockResizeObserver {
+    constructor(cb: ResizeObserverCallback) {
+      roCallbacks.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  (
+    win as unknown as { requestIdleCallback: (cb: () => void) => number }
+  ).requestIdleCallback = () => 1;
+  (
+    win as unknown as { cancelIdleCallback: (id: number) => void }
+  ).cancelIdleCallback = () => {};
+  win.HTMLCanvasElement.prototype.getContext = ((type: string) =>
+    type === "2d"
+      ? createCanvas2DMock()
+      : null) as typeof win.HTMLCanvasElement.prototype.getContext;
+
+  globalThis.window = win as unknown as Window & typeof globalThis;
+  globalThis.document = win.document as unknown as Document;
+  globalThis.navigator = win.navigator as unknown as Navigator;
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) =>
+    win.requestAnimationFrame(cb)) as unknown as typeof requestAnimationFrame;
+  globalThis.cancelAnimationFrame = (id: number) =>
+    win.cancelAnimationFrame(
+      id as unknown as Parameters<typeof win.cancelAnimationFrame>[0],
+    );
+  globalThis.getComputedStyle = win.getComputedStyle.bind(
+    win,
+  ) as unknown as typeof getComputedStyle;
+  (globalThis as unknown as { Node: unknown }).Node = win.Node;
+  globalThis.IntersectionObserver =
+    MockIntersectionObserver as unknown as typeof IntersectionObserver;
+  globalThis.ResizeObserver = MockResizeObserver;
+
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+
+  const mount = async (el: React.ReactElement) => {
+    const container = win.document.createElement(
+      "div",
+    ) as unknown as HTMLElement;
+    win.document.body.appendChild(
+      container as unknown as Parameters<
+        typeof win.document.body.appendChild
+      >[0],
+    );
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(el);
+    });
+    return {
+      container,
+      unmount: async () => {
+        await act(async () => {
+          root.unmount();
+        });
+      },
+    };
+  };
+
+  const triggerIntersect = (isIntersecting: boolean) => {
+    for (const cb of ioCallbacks) {
+      cb(
+        [{ isIntersecting } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    }
+  };
+
+  const triggerResize = () => {
+    for (const cb of roCallbacks) {
+      cb([], {} as ResizeObserver);
+    }
+  };
+
+  try {
+    await fn({ win, triggerIntersect, triggerResize, mount });
+  } finally {
+    (win as unknown as { requestIdleCallback?: unknown }).requestIdleCallback =
+      origRIC;
+    (win as unknown as { cancelIdleCallback?: unknown }).cancelIdleCallback =
+      origCIC;
+    if (origGetContextDesc) {
+      Object.defineProperty(
+        win.HTMLCanvasElement.prototype,
+        "getContext",
+        origGetContextDesc,
+      );
+    }
+    if (origMatchMediaDesc) {
+      Object.defineProperty(win, "matchMedia", origMatchMediaDesc);
+    }
+    globalThis.IntersectionObserver = origIO;
+    globalThis.ResizeObserver = origRO;
+    (globalThis as unknown as { Node?: unknown }).Node = origNode;
+    globalThis.getComputedStyle = origGCS;
+    globalThis.requestAnimationFrame = origRAF;
+    globalThis.cancelAnimationFrame = origCAF;
+    globalThis.window = origWindow;
+    globalThis.document = origDoc;
+    globalThis.navigator = origNav;
+    customGlobal.IS_REACT_ACT_ENVIRONMENT = origAct;
+  }
+}
+
+describe("landing components integration (Slice A)", () => {
+  it("CopyButton copies text via injected seam, resets after timeout, and handles default fallback", async () => {
+    const { CopyButton } =
+      await import("../src/components/landing/copy-button");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ mount }) => {
+      const copiedValues: string[] = [];
+      const m1 = await mount(
+        React.createElement(CopyButton, {
+          text: "curl -fsSL https://devtools.sh/install | sh",
+          writeClipboard: async (val: string) => {
+            copiedValues.push(val);
+          },
+        }),
+      );
+      const btn = m1.container.querySelector<HTMLButtonElement>("button");
+      expect(btn).not.toBeNull();
+      expect(btn?.getAttribute("data-copied")).toBe("false");
+
+      await act(async () => {
+        btn?.click();
+      });
+      expect(copiedValues).toEqual([
+        "curl -fsSL https://devtools.sh/install | sh",
+      ]);
+      expect(btn?.getAttribute("data-copied")).toBe("true");
+
+      // Re-click clears previous timer and wait for reset
+      await act(async () => {
+        btn?.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 1450));
+      });
+      expect(btn?.getAttribute("data-copied")).toBe("false");
+      await m1.unmount();
+
+      // Default omitted seam path
+      const m2 = await mount(
+        React.createElement(CopyButton, {
+          text: "devtools --help",
+          iconOnly: true,
+          ariaLabel: "Copy command",
+        }),
+      );
+      const btn2 = m2.container.querySelector("button");
+      expect(btn2?.getAttribute("aria-label")).toBe("Copy command");
+      await act(async () => {
+        btn2?.click();
+      });
+      expect(btn2?.getAttribute("data-copied")).toBe("true");
+      await m2.unmount();
+    });
+  });
+
+  it("LandingHeader renders nav links, search trigger (custom + SearchProvider), GitHub link, and theme toggle", async () => {
+    const { LandingHeader } = await import("../src/components/landing/header");
+    const { SearchProvider } = await import("fumadocs-ui/contexts/search");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ mount }) => {
+      let searchOpened = 0;
+      const m = await mount(
+        React.createElement(LandingHeader, {
+          onOpenSearch: () => {
+            searchOpened += 1;
+          },
+        }),
+      );
+      expect(m.container.querySelector("nav")).not.toBeNull();
+      expect(m.container.querySelector('a[href="/docs"]')).not.toBeNull();
+      expect(
+        m.container
+          .querySelector('a[href="https://github.com/AhmedHanye/devtools"]')
+          ?.getAttribute("rel"),
+      ).toBe("noreferrer noopener");
+
+      const searchBtn = m.container.querySelector<HTMLButtonElement>(
+        '[data-action="search"]',
+      );
+      await act(async () => {
+        searchBtn?.click();
+      });
+      expect(searchOpened).toBe(1);
+
+      const themeBtn =
+        m.container.querySelector<HTMLButtonElement>("#fd-theme-toggle");
+      await act(async () => {
+        themeBtn?.click();
+      });
+      await m.unmount();
+
+      // Default SearchProvider path without onOpenSearch seam
+      const mDefault = await mount(
+        React.createElement(
+          SearchProvider,
+          { SearchDialog: () => null },
+          React.createElement(LandingHeader),
+        ),
+      );
+      const defaultSearchBtn =
+        mDefault.container.querySelector<HTMLButtonElement>(
+          '[data-action="search"]',
+        );
+      await act(async () => {
+        defaultSearchBtn?.click();
+      });
+      await mDefault.unmount();
+    });
+  });
+
+  it("LandingHero and HeroMoonCanvas render in light/dark themes and animate across rAF ticks", async () => {
+    const { LandingHero } = await import("../src/components/landing/hero");
+    const { HeroMoonCanvas } =
+      await import("../src/components/landing/hero-moon-canvas");
+    const { ThemeProvider } = await import("next-themes");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, triggerIntersect, mount }) => {
+      win.matchMedia = (() => ({
+        matches: false,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      // Dark theme animation frames
+      const mDark = await mount(
+        React.createElement(
+          ThemeProvider,
+          { attribute: "class", forcedTheme: "dark" },
+          React.createElement(LandingHero),
+        ),
+      );
+      expect(
+        mDark.container.querySelector<HTMLButtonElement>("header#fd-sec-hero"),
+      ).not.toBeNull();
+      expect(
+        mDark.container.querySelector(
+          'a[href="/docs/tutorials/getting-started"]',
+        ),
+      ).not.toBeNull();
+      expect(
+        mDark.container.querySelector("canvas#fd-planet-canvas"),
+      ).not.toBeNull();
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      await act(async () => {
+        triggerIntersect(false);
+      });
+      await act(async () => {
+        triggerIntersect(true);
+      });
+      await mDark.unmount();
+
+      // Light theme render + all 3 leader rotations (lighthouse=1.57, images=3.66, seo=5.76)
+      win.localStorage.setItem("theme", "light");
+      for (const rot of [1.57, 3.66, 5.76]) {
+        const mLight = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", defaultTheme: "light", enableSystem: false },
+            React.createElement(HeroMoonCanvas, {
+              initialRot: rot,
+              forceLight: true,
+            }),
+          ),
+        );
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 25));
+        });
+        await mLight.unmount();
+      }
+    });
+  });
+
+  it("CliAuditSection switches tabs and replays typing animation cleanly", async () => {
+    const { CliAuditSection } =
+      await import("../src/components/landing/cli-audit-section");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, mount }) => {
+      const m = await mount(React.createElement(CliAuditSection));
+      expect(m.container.querySelector("section#fd-sec-audit")).not.toBeNull();
+
+      const agentTab = m.container.querySelector<HTMLButtonElement>(
+        '[data-qa-tab="agent"]',
+      );
+      await act(async () => {
+        agentTab?.click();
+      });
+      expect(agentTab?.getAttribute("aria-pressed")).toBe("true");
+
+      // Reduced-motion replay path
+      win.matchMedia = (() => ({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      const replayBtn =
+        m.container.querySelector<HTMLButtonElement>("#qa-replay");
+      await act(async () => {
+        replayBtn?.click();
+      });
+
+      // Normal animated replay path
+      win.matchMedia = (() => ({
+        matches: false,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      await act(async () => {
+        replayBtn?.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 2500));
+      });
+
+      const jsonTab = m.container.querySelector<HTMLButtonElement>(
+        '[data-qa-tab="json"]',
+      );
+      await act(async () => {
+        jsonTab?.click();
+      });
+      expect(jsonTab?.getAttribute("aria-pressed")).toBe("true");
+      await m.unmount();
+    });
+  });
+});
+
+describe("landing components integration (Slice B)", () => {
+  it("AgentLoopSection switches steps, measures desktop SVG connector, and toggles auto-advance", async () => {
+    const { AgentLoopSection } =
+      await import("../src/components/landing/agent-loop-section");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, triggerResize, mount }) => {
+      (win as unknown as { innerWidth: number }).innerWidth = 1280;
+      const svgProto = (
+        win as unknown as { SVGElement: { prototype: Record<string, unknown> } }
+      ).SVGElement.prototype;
+      const origGetTotal = svgProto["getTotalLength"];
+      const origGetPoint = svgProto["getPointAtLength"];
+      svgProto["getTotalLength"] = () => 120;
+      svgProto["getPointAtLength"] = (d: number) => ({ x: d, y: 100 });
+
+      try {
+        const m = await mount(
+          React.createElement(AgentLoopSection, { autoIntervalMs: 25 }),
+        );
+        expect(
+          m.container.querySelector<HTMLButtonElement>(
+            "section#sec-agent-loop",
+          ),
+        ).not.toBeNull();
+
+        const grid = m.container.querySelector<HTMLElement>("#tb-grid");
+        const previewWin =
+          m.container.querySelector<HTMLElement>("#tb-preview-win");
+        const stepBtns = m.container.querySelectorAll("[data-tb-idx]");
+        if (grid && previewWin) {
+          grid.getBoundingClientRect = () =>
+            ({
+              left: 0,
+              top: 0,
+              width: 1000,
+              height: 400,
+              right: 1000,
+              bottom: 400,
+            }) as DOMRect;
+          previewWin.getBoundingClientRect = () =>
+            ({
+              left: 384,
+              top: 20,
+              width: 600,
+              height: 350,
+              right: 984,
+              bottom: 370,
+            }) as DOMRect;
+        }
+        stepBtns.forEach((btn) => {
+          (btn as HTMLElement).getBoundingClientRect = () =>
+            ({
+              left: 10,
+              top: 40,
+              width: 300,
+              height: 48,
+              right: 310,
+              bottom: 88,
+            }) as DOMRect;
+        });
+
+        await act(async () => {
+          triggerResize();
+          await new Promise((r) => setTimeout(r, 60));
+        });
+
+        const activePath = m.container.querySelector<
+          SVGPathElement & {
+            getTotalLength?: () => number;
+            getPointAtLength?: (d: number) => { x: number; y: number };
+          }
+        >("#tb-svg-active");
+        if (activePath) {
+          activePath.getTotalLength = () => 120;
+          activePath.getPointAtLength = (d: number) =>
+            ({ x: d, y: 100 }) as unknown as DOMPoint;
+        }
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        const step3 =
+          m.container.querySelector<HTMLButtonElement>('[data-tb-idx="2"]');
+        await act(async () => {
+          step3?.click();
+        });
+        expect(step3?.getAttribute("aria-pressed")).toBe("true");
+
+        const autoBtn =
+          m.container.querySelector<HTMLButtonElement>("#tb-auto-btn");
+        expect(autoBtn?.getAttribute("aria-pressed")).toBe("false");
+        await act(async () => {
+          autoBtn?.click();
+        });
+        expect(autoBtn?.getAttribute("aria-pressed")).toBe("true");
+
+        // Mobile width collapses connector
+        (win as unknown as { innerWidth: number }).innerWidth = 600;
+        await act(async () => {
+          triggerResize();
+        });
+        await m.unmount();
+
+        // Reduced-motion path skips rAF & interval
+        win.matchMedia = (() => ({
+          matches: true,
+          media: "(prefers-reduced-motion: reduce)",
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        })) as unknown as typeof win.matchMedia;
+        const mReduced = await mount(React.createElement(AgentLoopSection));
+        await mReduced.unmount();
+      } finally {
+        svgProto["getTotalLength"] = origGetTotal;
+        svgProto["getPointAtLength"] = origGetPoint;
+      }
+    });
+  });
+
+  it("WebUiSection switches modules, toggles play/pause, handles intersection, and closes lightbox via backdrop and ESC", async () => {
+    const { WebUiSection } =
+      await import("../src/components/landing/web-ui-section");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, triggerIntersect, mount }) => {
+      const m = await mount(React.createElement(WebUiSection));
+      expect(
+        m.container.querySelector<HTMLVideoElement>("section#sec-web-ui"),
+      ).not.toBeNull();
+
+      const video = m.container.querySelector<HTMLVideoElement>("video#qa-vid");
+      let pausedState = false;
+      if (video) {
+        Object.defineProperty(video, "paused", {
+          get: () => pausedState,
+          configurable: true,
+        });
+        video.play = async () => {
+          pausedState = false;
+        };
+        video.pause = () => {
+          pausedState = true;
+        };
+      }
+
+      await act(async () => {
+        triggerIntersect(true);
+        triggerIntersect(false);
+      });
+
+      const playToggle = m.container.querySelector<HTMLButtonElement>(
+        '[data-toggle-vid="qa-vid"]',
+      );
+      await act(async () => {
+        playToggle?.click();
+      });
+      await act(async () => {
+        playToggle?.click();
+      });
+
+      const seoCard =
+        m.container.querySelector<HTMLButtonElement>('[data-mod="seo"]');
+      await act(async () => {
+        seoCard?.click();
+      });
+      expect(seoCard?.getAttribute("aria-pressed")).toBe("true");
+      expect(
+        m.container.querySelector<HTMLButtonElement>(".soon-overlay"),
+      ).not.toBeNull();
+
+      const backBtn = m.container.querySelector<HTMLButtonElement>(
+        '[data-back-lh="true"]',
+      );
+      await act(async () => {
+        backBtn?.click();
+      });
+      expect(
+        m.container.querySelector<HTMLButtonElement>(".soon-overlay"),
+      ).toBeNull();
+
+      const expandBtn = m.container.querySelector<HTMLButtonElement>(
+        '[data-expand-vid="true"]',
+      );
+      await act(async () => {
+        expandBtn?.click();
+      });
+      const dialog = m.container.querySelector<HTMLElement>('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+
+      // Backdrop click closes modal
+      await act(async () => {
+        dialog?.click();
+      });
+      expect(m.container.querySelector('[role="dialog"]')).toBeNull();
+
+      // ESC closes modal
+      await act(async () => {
+        expandBtn?.click();
+      });
+      await act(async () => {
+        win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape" }));
+      });
+      expect(m.container.querySelector('[role="dialog"]')).toBeNull();
+
+      await m.unmount();
+    });
+  });
+
+  it("LandingStatusBar renders 5 jump tabs, syncs on scroll, and updates active location on click", async () => {
+    const { LandingStatusBar } =
+      await import("../src/components/landing/status-bar");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, mount }) => {
+      const heroEl = win.document.createElement("div");
+      heroEl.id = "fd-sec-hero";
+      const auditEl = win.document.createElement("div");
+      auditEl.id = "fd-sec-audit";
+      auditEl.getBoundingClientRect = () =>
+        ({ top: 100 }) as unknown as ReturnType<
+          typeof auditEl.getBoundingClientRect
+        >;
+      heroEl.getBoundingClientRect = () =>
+        ({ top: -400 }) as unknown as ReturnType<
+          typeof heroEl.getBoundingClientRect
+        >;
+      win.document.body.appendChild(heroEl);
+      win.document.body.appendChild(auditEl);
+
+      const m = await mount(React.createElement(LandingStatusBar));
+      const tabs = m.container.querySelectorAll("[data-fd-jump]");
+      expect(tabs.length).toBe(5);
+      expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
+
+      await act(async () => {
+        win.dispatchEvent(new win.Event("scroll"));
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(tabs[1]?.getAttribute("aria-current")).toBe("location");
+
+      await act(async () => {
+        (tabs[0] as HTMLAnchorElement | undefined)?.click();
+      });
+      expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
+
+      // Clicking tab whose section element is absent returns early cleanly
+      await act(async () => {
+        (tabs[2] as HTMLAnchorElement | undefined)?.click();
+      });
+      await m.unmount();
+
+      // Fresh mount: dispatch scroll and unmount immediately so pending rAF is cancelled in cleanup
+      const m2 = await mount(React.createElement(LandingStatusBar));
+      win.dispatchEvent(new win.Event("scroll"));
+      await m2.unmount();
+    });
+  });
+
+  it("RoomFinaleSection renders static fallback on reduced-motion and mounts dynamic canvas on intersection", async () => {
+    const { RoomFinaleSection } =
+      await import("../src/components/landing/room-finale");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, triggerIntersect, mount }) => {
+      win.matchMedia = (() => ({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      const mReduced = await mount(React.createElement(RoomFinaleSection));
+      expect(
+        mReduced.container
+          .querySelector("#s5-pin")
+          ?.classList.contains("is-static"),
+      ).toBe(true);
+      await mReduced.unmount();
+
+      // Non-reduced motion intersection triggers dynamic canvas mount (and falls back cleanly in happy-dom)
+      win.matchMedia = (() => ({
+        matches: false,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      const mDynamic = await mount(React.createElement(RoomFinaleSection));
+      await act(async () => {
+        triggerIntersect(true);
+        await new Promise((r) => setTimeout(r, 250));
+      });
+      await mDynamic.unmount();
+
+      // Seam-pair: injected CanvasComponent triggers onFallback -> switches to static mode
+      const mFallback = await mount(
+        React.createElement(RoomFinaleSection, {
+          CanvasComponent: ({
+            onFallback,
+          }: {
+            readonly onFallback: () => void;
+          }) => {
+            React.useEffect(() => {
+              onFallback();
+            }, [onFallback]);
+            return null;
+          },
+        }),
+      );
+      await act(async () => {
+        triggerIntersect(true);
+      });
+      expect(
+        mFallback.container
+          .querySelector("#s5-pin")
+          ?.classList.contains("is-static"),
+      ).toBe(true);
+      await mFallback.unmount();
+
+      // Without matchMedia
+      win.matchMedia = undefined as unknown as typeof win.matchMedia;
+      const mNoMM = await mount(React.createElement(RoomFinaleSection));
+      await mNoMM.unmount();
+    });
+  });
+
+  it("RoomFinaleCanvas handles WebGL failure (injected and default seam) and full lifecycle with mock RoomRenderer", async () => {
+    const { RoomFinaleCanvas } =
+      await import("../src/components/landing/room-finale-canvas");
+    const { ThemeProvider } = await import("next-themes");
+    const { act } = await import("react");
+
+    await withHappyDom(
+      async ({ win, triggerIntersect, triggerResize, mount }) => {
+        const pinEl = win.document.createElement(
+          "div",
+        ) as unknown as HTMLDivElement;
+        win.document.body.appendChild(
+          pinEl as unknown as Parameters<
+            typeof win.document.body.appendChild
+          >[0],
+        );
+
+        // Default omitted createRenderer seam (fails in happy-dom => calls onFallback)
+        let defaultFallback = 0;
+        const mDefault = await mount(
+          React.createElement(RoomFinaleCanvas, {
+            pinRef: { current: pinEl },
+            onProgressChange: () => {},
+            onFallback: () => {
+              defaultFallback += 1;
+            },
+          }),
+        );
+        expect(defaultFallback).toBe(1);
+        await mDefault.unmount();
+
+        // Injected failing createRenderer seam
+        let injectedFallback = 0;
+        const mFail = await mount(
+          React.createElement(RoomFinaleCanvas, {
+            pinRef: { current: pinEl },
+            onProgressChange: () => {},
+            onFallback: () => {
+              injectedFallback += 1;
+            },
+            createRenderer: () => {
+              throw new Error("WebGL unsupported in test");
+            },
+          }),
+        );
+        expect(injectedFallback).toBe(1);
+        await mFail.unmount();
+
+        // Happy-path mock RoomRenderer with resize, intersection, cursor blink, fonts.ready, and theme update
+        (
+          win.document as unknown as { fonts?: { ready: Promise<void> } }
+        ).fonts = {
+          ready: Promise.resolve(),
+        };
+        let renderCount = 0;
+        let disposeCount = 0;
+        let progressCalls = 0;
+        const { ACESFilmicToneMapping } = await import("three");
+        const { ScrollTrigger } = await import("gsap/ScrollTrigger");
+        const mockRenderer = {
+          capabilities: { getMaxAnisotropy: () => 4 },
+          setPixelRatio: () => {},
+          setClearColor: () => {},
+          toneMapping: ACESFilmicToneMapping,
+          toneMappingExposure: 1,
+          setSize: () => {},
+          render: () => {
+            renderCount += 1;
+          },
+          dispose: () => {
+            disposeCount += 1;
+          },
+        };
+
+        const createMockRenderer = () => mockRenderer;
+        const pinRefObj = { current: pinEl };
+        const { createRoot } = await import("react-dom/client");
+        const container = win.document.createElement(
+          "div",
+        ) as unknown as HTMLElement;
+        win.document.body.appendChild(
+          container as unknown as Parameters<
+            typeof win.document.body.appendChild
+          >[0],
+        );
+        const root = createRoot(container);
+
+        await act(async () => {
+          root.render(
+            React.createElement(
+              ThemeProvider,
+              { attribute: "class", forcedTheme: "light" },
+              React.createElement(RoomFinaleCanvas, {
+                pinRef: pinRefObj,
+                onProgressChange: () => {
+                  progressCalls += 1;
+                },
+                onFallback: () => {},
+                createRenderer: createMockRenderer,
+              }),
+            ),
+          );
+        });
+
+        await act(async () => {
+          triggerResize();
+          triggerIntersect(true);
+          await new Promise((r) => setTimeout(r, 600));
+          triggerIntersect(false);
+          await new Promise((r) => setTimeout(r, 30));
+          triggerIntersect(true);
+        });
+
+        await act(async () => {
+          root.render(
+            React.createElement(
+              ThemeProvider,
+              { attribute: "class", forcedTheme: "dark" },
+              React.createElement(RoomFinaleCanvas, {
+                pinRef: pinRefObj,
+                onProgressChange: () => {
+                  progressCalls += 1;
+                },
+                onFallback: () => {},
+                createRenderer: createMockRenderer,
+              }),
+            ),
+          );
+        });
+
+        expect(ScrollTrigger.getAll().length).toBeGreaterThan(0);
+        expect(renderCount).toBeGreaterThanOrEqual(2);
+        expect(progressCalls).toBeGreaterThanOrEqual(2);
+        await act(async () => {
+          root.unmount();
+        });
+        expect(ScrollTrigger.getAll().length).toBe(0);
+        expect(disposeCount).toBe(1);
+      },
+    );
+  });
+});
