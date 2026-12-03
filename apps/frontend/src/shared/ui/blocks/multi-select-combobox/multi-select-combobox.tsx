@@ -317,59 +317,57 @@ function ComboboxPopoverBody({
   );
 
   return (
-    <PopoverContent align="start" padding="none" className="w-80">
-      <div className="flex size-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground">
-        <div className="p-1 pb-0">
-          <InputGroup>
-            <InputGroupInput
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
-            />
-            <InputGroupAddon>
-              <SearchIcon className="size-4 shrink-0 opacity-50" />
-            </InputGroupAddon>
-          </InputGroup>
-        </div>
-        <ScrollArea className="max-h-60 **:data-[slot=scroll-area-viewport]:max-h-60">
-          <div className="p-1">
-            {filteredOptions.length === 0 ? (
-              <div className="py-6 text-center text-sm">{emptyText}</div>
-            ) : (
-              <div
-                ref={listRef}
-                role="list"
-                aria-label="Options"
-                className="flex flex-col"
-              >
-                {filteredOptions.map((option, index) => (
-                  <ComboboxOptionRow
-                    key={option.value}
-                    option={option}
-                    index={index}
-                    optionCount={filteredOptions.length}
-                    selected={selectedSet.has(option.value)}
-                    onlyActionLabel={onlyActionLabel}
-                    onToggle={onToggle}
-                    onSelectOnly={onlyActionLabel ? onSelectOnly : undefined}
-                    onFocusOption={focusOptionAt}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </ScrollArea>
-        <ComboboxFooter
-          footerText={footerText}
-          clearLabel={clearLabel}
-          selectAllLabel={selectAllLabel}
-          onSelectAll={onSelectAll}
-          onClearAll={onClearAll}
-        />
+    <div className="flex size-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground">
+      <div className="p-1 pb-0">
+        <InputGroup>
+          <InputGroupInput
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+          />
+          <InputGroupAddon>
+            <SearchIcon className="size-4 shrink-0 opacity-50" />
+          </InputGroupAddon>
+        </InputGroup>
       </div>
-    </PopoverContent>
+      <ScrollArea className="max-h-60 **:data-[slot=scroll-area-viewport]:max-h-60">
+        <div className="p-1">
+          {filteredOptions.length === 0 ? (
+            <div className="py-6 text-center text-sm">{emptyText}</div>
+          ) : (
+            <div
+              ref={listRef}
+              role="list"
+              aria-label="Options"
+              className="flex flex-col"
+            >
+              {filteredOptions.map((option, index) => (
+                <ComboboxOptionRow
+                  key={option.value}
+                  option={option}
+                  index={index}
+                  optionCount={filteredOptions.length}
+                  selected={selectedSet.has(option.value)}
+                  onlyActionLabel={onlyActionLabel}
+                  onToggle={onToggle}
+                  onSelectOnly={onlyActionLabel ? onSelectOnly : undefined}
+                  onFocusOption={focusOptionAt}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+      <ComboboxFooter
+        footerText={footerText}
+        clearLabel={clearLabel}
+        selectAllLabel={selectAllLabel}
+        onSelectAll={onSelectAll}
+        onClearAll={onClearAll}
+      />
+    </div>
   );
 }
 
@@ -476,20 +474,22 @@ export function MultiSelectCombobox({
         <span className="truncate font-normal">{state.triggerSummary}</span>
         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <ComboboxPopoverBody
-        options={options}
-        selectedSet={state.selectedSet}
-        searchPlaceholder={searchPlaceholder}
-        emptyText={emptyText}
-        onlyActionLabel={onlyActionLabel}
-        footerText={footerText}
-        clearLabel={state.visibleClearLabel}
-        selectAllLabel={state.visibleSelectAllLabel}
-        onToggle={state.handleToggle}
-        onSelectOnly={state.handleSelectOnly}
-        onSelectAll={state.handleSelectAll}
-        onClearAll={state.handleClearAll}
-      />
+      <PopoverContent align="start" padding="none" className="w-80">
+        <ComboboxPopoverBody
+          options={options}
+          selectedSet={state.selectedSet}
+          searchPlaceholder={searchPlaceholder}
+          emptyText={emptyText}
+          onlyActionLabel={onlyActionLabel}
+          footerText={footerText}
+          clearLabel={state.visibleClearLabel}
+          selectAllLabel={state.visibleSelectAllLabel}
+          onToggle={state.handleToggle}
+          onSelectOnly={state.handleSelectOnly}
+          onSelectAll={state.handleSelectAll}
+          onClearAll={state.handleClearAll}
+        />
+      </PopoverContent>
     </Popover>
   );
 }

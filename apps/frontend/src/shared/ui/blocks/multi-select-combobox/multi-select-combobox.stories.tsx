@@ -149,7 +149,27 @@ export const InteractiveSelection: Story = {
     await userEvent.type(searchInput, "zzzz-missing");
     await expect(await body.findByText("No matching items.")).toBeVisible();
 
-    await userEvent.clear(searchInput);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(
+      async () => {
+        await expect(
+          body.queryByText("No matching items."),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
+
+    await userEvent.click(trigger);
+    const reopenedSearch =
+      await body.findByPlaceholderText("Filter options...");
+    await expect(reopenedSearch).toHaveValue("");
+    await waitFor(
+      async () => {
+        await expect(body.getByText("shop.example.com/checkout")).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
+
     await userEvent.keyboard("{Escape}");
     await waitFor(
       async () => {
