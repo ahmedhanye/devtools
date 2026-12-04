@@ -86,14 +86,16 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
             type="button"
             className="fd-search-pill"
             data-action="search"
-            aria-label="Search documentation"
             onClick={openSearch}
           >
             <StrokeIcon size={15} className="fd-search-ico">
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </StrokeIcon>
-            <span className="fd-search-label">Search</span>
+            <span className="fd-search-label" aria-hidden="true">
+              Search
+            </span>
+            <span className="sr-only">Search documentation</span>
             <span className="mono" aria-hidden="true">
               Ctrl K
             </span>

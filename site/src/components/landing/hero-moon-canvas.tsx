@@ -27,7 +27,7 @@ function getLunarMaps(): LunarMaps {
 let cachedPreviewMaps: LunarMaps | null = null;
 function getPreviewLunarMaps(): LunarMaps {
   if (!cachedPreviewMaps) {
-    cachedPreviewMaps = buildLunarMaps(128, 64);
+    cachedPreviewMaps = buildLunarMaps(64, 32);
   }
   return cachedPreviewMaps;
 }
@@ -36,6 +36,8 @@ const CANVAS_W = 580;
 const CANVAS_H = 500;
 const MOON_BUF = 284;
 const MOON_R = 136;
+const PREVIEW_BUF = 96;
+const PREVIEW_R = 46;
 
 interface StarPoint {
   readonly x: number;
@@ -372,6 +374,13 @@ function createMoonRenderer(
     });
   }
 
+  const previewCanvas = moonCanvas.ownerDocument.createElement("canvas");
+  previewCanvas.width = PREVIEW_BUF;
+  previewCanvas.height = PREVIEW_BUF;
+  const previewCtx = previewCanvas.getContext("2d");
+  const previewImg =
+    previewCtx?.createImageData(PREVIEW_BUF, PREVIEW_BUF) ?? null;
+
   function drawMoonBuffer(
     rot: number,
     lightMode: boolean,
@@ -390,12 +399,31 @@ function createMoonRenderer(
     rot: number,
     lightMode: boolean,
   ): void {
+    if (!previewCtx || !previewImg) return;
     if (!hasPreviewFrame || previewLight !== lightMode) {
-      if (!drawMoonBuffer(rot, lightMode, getPreviewLunarMaps())) return;
+      renderMoonPixels(
+        previewImg.data,
+        PREVIEW_BUF,
+        PREVIEW_R,
+        rot,
+        lightMode,
+        getPreviewLunarMaps(),
+      );
+      previewCtx.putImageData(previewImg, 0, 0);
       hasPreviewFrame = true;
       previewLight = lightMode;
     }
-    ctx.drawImage(moonCanvas, dx, dy);
+    ctx.drawImage(
+      previewCanvas,
+      0,
+      0,
+      PREVIEW_BUF,
+      PREVIEW_BUF,
+      dx,
+      dy,
+      MOON_BUF,
+      MOON_BUF,
+    );
   }
 
   return {
@@ -435,7 +463,12 @@ export function HeroMoonCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { resolvedTheme } = useTheme();
   const isLightRef = useRef(false);
-  isLightRef.current = forceLight ?? resolvedTheme === "light";
+  const domLight =
+    typeof document !== "undefined" &&
+    document.documentElement.classList.contains("light");
+  isLightRef.current =
+    forceLight ??
+    (resolvedTheme === undefined ? domLight : resolvedTheme === "light");
   const drawFrameRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -444,7 +477,8 @@ export function HeroMoonCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return undefined;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = window.innerWidth <= 640 ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     canvas.width = CANVAS_W * dpr;
     canvas.height = CANVAS_H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -507,13 +541,21 @@ export function HeroMoonCanvas({
       drawOrbitCardsPass(ctx, positions, leaderIndex, false, lightMode);
     }
 
-    function tick() {
+    const MIN_FRAME_MS = 32;
+    let lastFrameMs: number | null = null;
+
+    function tick(now = performance.now()) {
       if (!isVisible) {
         rafId = null;
         return;
       }
-      drawFrame();
-      rot += 0.0045;
+      if (lastFrameMs === null || now - lastFrameMs >= MIN_FRAME_MS) {
+        const dt =
+          lastFrameMs === null ? 16.667 : Math.min(now - lastFrameMs, 100);
+        lastFrameMs = now;
+        drawFrame();
+        rot += 0.0045 * (dt / 16.667);
+      }
       rafId = requestAnimationFrame(tick);
     }
 

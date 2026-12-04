@@ -283,17 +283,19 @@ describe("landing components integration (Slice A)", () => {
       const searchBtn = m.container.querySelector<HTMLButtonElement>(
         '[data-action="search"]',
       );
+      expect(searchBtn?.getAttribute("aria-label")).toBeNull();
+      expect(searchBtn?.querySelector(":scope > .sr-only")?.textContent).toBe(
+        "Search documentation",
+      );
       expect(
         searchBtn
-          ?.getAttribute("aria-label")
-          ?.toLowerCase()
-          .startsWith("search"),
-      ).toBe(true);
+          ?.querySelector(".fd-search-label")
+          ?.getAttribute("aria-hidden"),
+      ).toBe("true");
       expect(
         searchBtn?.querySelector("span.mono")?.getAttribute("aria-hidden"),
       ).toBe("true");
       expect(searchBtn?.querySelector(".fd-search-ico")).not.toBeNull();
-      expect(searchBtn?.querySelector(".fd-search-label")).not.toBeNull();
       await act(async () => {
         searchBtn?.click();
       });
@@ -629,6 +631,79 @@ describe("landing components integration (Slice A)", () => {
         expect(terminateCount).toBe(1);
       } finally {
         globalThis.Worker = OriginalWorker;
+        if (origGetContextDesc) {
+          Object.defineProperty(
+            win.HTMLCanvasElement.prototype,
+            "getContext",
+            origGetContextDesc,
+          );
+        }
+      }
+    });
+  });
+
+  it("HeroMoonCanvas uses compact 96x96 preview buffer and detects html.light before ThemeProvider hydrates", async () => {
+    const { HeroMoonCanvas } =
+      await import("../src/components/landing/hero-moon-canvas");
+    const { ThemeProvider } = await import("next-themes");
+
+    await withHappyDom(async ({ win, mount }) => {
+      win.document.documentElement.classList.add("light");
+      win.localStorage.setItem("theme", "light");
+      win.matchMedia = (() => ({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      const putImageSizes: Array<{ width: number; height: number }> = [];
+      const origGetContextDesc = Object.getOwnPropertyDescriptor(
+        win.HTMLCanvasElement.prototype,
+        "getContext",
+      );
+      win.HTMLCanvasElement.prototype.getContext = ((type: string) => {
+        const mockCtx = type === "2d" ? createCanvas2DMock() : null;
+        if (!mockCtx) return null;
+        const origPut = mockCtx.putImageData;
+        mockCtx.putImageData = (img?: ImageData) => {
+          if (img) {
+            putImageSizes.push({ width: img.width, height: img.height });
+          }
+          origPut();
+        };
+        return mockCtx as unknown as CanvasRenderingContext2D;
+      }) as typeof win.HTMLCanvasElement.prototype.getContext;
+
+      const OriginalWorker = globalThis.Worker;
+      class NoopMockWorker {
+        addEventListener() {}
+        postMessage() {}
+        terminate() {}
+      }
+      globalThis.Worker = NoopMockWorker as unknown as typeof Worker;
+
+      try {
+        const m = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", defaultTheme: "system", enableSystem: true },
+            React.createElement(HeroMoonCanvas),
+          ),
+        );
+
+        expect(putImageSizes.length).toBe(1);
+        expect(putImageSizes[0]!.width).toBeLessThanOrEqual(96);
+        expect(putImageSizes[0]!.height).toBeLessThanOrEqual(96);
+
+        await m.unmount();
+      } finally {
+        globalThis.Worker = OriginalWorker;
+        win.document.documentElement.classList.remove("light");
         if (origGetContextDesc) {
           Object.defineProperty(
             win.HTMLCanvasElement.prototype,
@@ -1447,6 +1522,9 @@ describe("landing components integration (Slice B)", () => {
         });
         expect(ScrollTrigger.getAll().length).toBe(0);
         expect(disposeCount).toBe(1);
+        const { gsap } = await import("gsap");
+        (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
+        gsap.ticker.sleep();
       },
     );
   });

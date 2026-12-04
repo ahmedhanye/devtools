@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "bun:test";
 import {
   AGENT_LOOP_STEPS,
@@ -211,5 +213,36 @@ describe("room-math unit tests", () => {
     expect(geom?.tx).toBe(364);
     expect(geom?.ty).toBe(155);
     expect(geom?.pathD).toBe("M 300 100 L 332 100 L 332 155 L 364 155");
+  });
+
+  it("html.dark .fd-landing .t-dim meets WCAG AA 4.5:1 contrast on dark terminal surfaces", () => {
+    const css = readFileSync(
+      resolve(import.meta.dir, "../src/app/landing.css"),
+      "utf8",
+    );
+    const match = css.match(
+      /html\.dark\s+\.fd-landing\s+\.t-dim\s*\{\s*color:\s*(#[0-9a-fA-F]{6})\s*;/,
+    );
+    expect(match).not.toBeNull();
+    const fg = match![1]!;
+
+    const luminance = (hex: string): number => {
+      const channels = [1, 3, 5].map((i) => {
+        const srgb = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+        return srgb <= 0.03928
+          ? srgb / 12.92
+          : Math.pow((srgb + 0.055) / 1.055, 2.4);
+      });
+      return (
+        0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!
+      );
+    };
+    const contrastRatio = (a: string, b: string): number => {
+      const [l1, l2] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+      return (l1! + 0.05) / (l2! + 0.05);
+    };
+
+    expect(contrastRatio(fg, "#09090b")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(fg, "#0e0e12")).toBeGreaterThanOrEqual(4.5);
   });
 });

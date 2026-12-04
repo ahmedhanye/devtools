@@ -72,7 +72,7 @@ html.dark body:has(.fd-landing) {
 
 /* Token colors — Dark Mode */
 html.dark .fd-landing .t-dim {
-  color: #71717a;
+  color: #8a8a94;
 }
 html.dark .fd-landing .t-green {
   color: #8fd16a;
