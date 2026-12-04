@@ -9,6 +9,7 @@ export interface CopyButtonProps {
   readonly ariaLabel?: string;
   readonly title?: string;
   readonly writeClipboard?: (value: string) => Promise<void>;
+  readonly resetDelayMs?: number;
 }
 
 async function defaultWriteClipboard(value: string): Promise<void> {
@@ -24,6 +25,7 @@ export function CopyButton({
   ariaLabel,
   title,
   writeClipboard = defaultWriteClipboard,
+  resetDelayMs = 1400,
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,7 +51,7 @@ export function CopyButton({
     timerRef.current = setTimeout(() => {
       setCopied(false);
       timerRef.current = null;
-    }, 1400);
+    }, resetDelayMs);
   }
 
   const labelContent = copied ? (

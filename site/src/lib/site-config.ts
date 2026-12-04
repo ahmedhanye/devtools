@@ -1,4 +1,4 @@
-export const DEFAULT_SITE_URL = "https://ahmedhanye.github.io/devtools";
+const DEFAULT_SITE_URL = "https://ahmedhanye.github.io/devtools";
 export const SITE_NAME = "DevTools";
 export const SITE_TITLE = "DevTools Documentation";
 export const SITE_LANDING_TITLE =

@@ -90,20 +90,33 @@ describe("SEO routes, SVG icon, and 404 page", () => {
     expect(data.name).toBe("DevTools Documentation");
     expect(data.short_name).toBe("DevTools");
     expect(data.start_url).toBe("./");
+    expect(data.display).toBe("standalone");
+    expect(data.background_color).toBe("#0c0b0a");
     expect(data.theme_color).toBe("#0c0b0a");
-    expect(
-      data.icons?.some((icon) =>
-        icon.src.endsWith("/web-app-manifest-192x192.png"),
-      ),
-    ).toBe(true);
-    expect(
-      data.icons?.some((icon) =>
-        icon.src.endsWith("/web-app-manifest-512x512.png"),
-      ),
-    ).toBe(true);
-    expect(data.icons?.some((icon) => icon.src.endsWith("/icon0.svg"))).toBe(
-      true,
+
+    const icon192 = data.icons?.find((icon) =>
+      icon.src.endsWith("/web-app-manifest-192x192.png"),
     );
+    expect(icon192).toMatchObject({
+      sizes: "192x192",
+      type: "image/png",
+      purpose: "maskable",
+    });
+
+    const icon512 = data.icons?.find((icon) =>
+      icon.src.endsWith("/web-app-manifest-512x512.png"),
+    );
+    expect(icon512).toMatchObject({
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "maskable",
+    });
+
+    const iconSvg = data.icons?.find((icon) => icon.src.endsWith("/icon0.svg"));
+    expect(iconSvg).toMatchObject({
+      sizes: "any",
+      type: "image/svg+xml",
+    });
   });
 
   it("renders a 1200x630 PNG shared Open Graph image", async () => {

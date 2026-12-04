@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import React from "react";
 import { GlobalWindow } from "happy-dom";
+import { STATUS_SECTIONS } from "../src/lib/landing/content";
 
 interface GlobalWithReactAct {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -219,6 +220,7 @@ describe("landing components integration (Slice A)", () => {
       const m1 = await mount(
         React.createElement(CopyButton, {
           text: "curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh",
+          resetDelayMs: 10,
           writeClipboard: async (val: string) => {
             copiedValues.push(val);
           },
@@ -241,7 +243,7 @@ describe("landing components integration (Slice A)", () => {
         btn?.click();
       });
       await act(async () => {
-        await new Promise((r) => setTimeout(r, 1450));
+        await new Promise((r) => setTimeout(r, 40));
       });
       expect(btn?.getAttribute("data-copied")).toBe("false");
       await m1.unmount();
@@ -862,7 +864,15 @@ describe("landing components integration (Slice A)", () => {
         replayBtn?.click();
       });
 
-      // Normal animated replay path
+      // Normal animated replay path (fast injected delays)
+      await m.unmount();
+      const mFast = await mount(
+        React.createElement(CliAuditSection, {
+          charDelayMs: 1,
+          progressDelayMs: 1,
+          stdoutDelayMs: 1,
+        }),
+      );
       win.matchMedia = (() => ({
         matches: false,
         media: "(prefers-reduced-motion: reduce)",
@@ -874,21 +884,23 @@ describe("landing components integration (Slice A)", () => {
         dispatchEvent: () => false,
       })) as unknown as typeof win.matchMedia;
 
+      const fastReplayBtn =
+        mFast.container.querySelector<HTMLButtonElement>("#qa-replay");
       await act(async () => {
-        replayBtn?.click();
+        fastReplayBtn?.click();
       });
       await act(async () => {
-        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 150));
       });
 
-      const jsonTab = m.container.querySelector<HTMLButtonElement>(
+      const jsonTab = mFast.container.querySelector<HTMLButtonElement>(
         '[data-qa-tab="json"]',
       );
       await act(async () => {
         jsonTab?.click();
       });
       expect(jsonTab?.getAttribute("aria-pressed")).toBe("true");
-      await m.unmount();
+      await mFast.unmount();
     });
   });
 });
@@ -1228,7 +1240,7 @@ describe("landing components integration (Slice B)", () => {
 
       const m = await mount(React.createElement(LandingStatusBar));
       const tabs = m.container.querySelectorAll("[data-fd-jump]");
-      expect(tabs.length).toBe(5);
+      expect(tabs.length).toBe(STATUS_SECTIONS.length);
       expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
 
       let scrolledTabCount = 0;

@@ -154,7 +154,7 @@ function AgentLoopRail({
           <div className="t-yellow" style={{ fontWeight: 700 }}>
             agent fix loop
           </div>
-          <div className="t-dim" style={{ fontSize: "11px" }}>
+          <div className="t-dim" style={{ fontSize: "12px" }}>
             a41c902b → c7a03058
           </div>
         </div>

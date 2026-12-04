@@ -9,7 +9,7 @@ export default function NotFound() {
     <main className="mx-auto flex min-h-[70dvh] max-w-2xl flex-col items-start justify-center gap-6 px-6 py-16">
       <DevToolsBrandMark size={28} />
       <div className="space-y-2">
-        <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        <p className="text-sm font-medium text-muted-foreground">
           404 · Page not found
         </p>
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">

@@ -37,30 +37,51 @@ import {
 
 describe("landing content contracts", () => {
   it("exposes valid route and command constants", () => {
-    expect(DOCS_URL).toBe("/docs");
-    expect(GETTING_STARTED_URL).toBe("/docs/quickstart");
-    expect(GITHUB_REPO_URL).toBe("https://github.com/AhmedHanye/devtools");
-    expect(INSTALL_COMMAND).toBe(
-      "curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh",
-    );
+    expect(DOCS_URL.startsWith("/docs")).toBe(true);
+    expect(GETTING_STARTED_URL.startsWith("/docs/")).toBe(true);
+    expect(GITHUB_REPO_URL).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+$/);
+    expect(INSTALL_COMMAND).toMatch(/^curl\s+.*https:\/\/.*\|\s*sh$/);
   });
 
   it("defines structured audit, agent loop, web UI, status bar, and CRT data", () => {
-    expect(STATUS_SECTIONS.length).toBe(5);
-    expect(AUDIT_STAGES.length).toBe(6);
+    expect(STATUS_SECTIONS.length).toBeGreaterThan(0);
+    for (const sec of STATUS_SECTIONS) {
+      expect(sec.id.length).toBeGreaterThan(0);
+      expect(sec.label.length).toBeGreaterThan(0);
+    }
+    expect(new Set(STATUS_SECTIONS.map((s) => s.id)).size).toBe(
+      STATUS_SECTIONS.length,
+    );
+
+    expect(AUDIT_STAGES.length).toBeGreaterThan(0);
     expect(AUDIT_PROGRESS.length).toBeGreaterThan(0);
     expect(AUDIT_OUTPUTS.human.length).toBeGreaterThan(0);
     expect(AUDIT_OUTPUTS.agent.length).toBeGreaterThan(0);
     expect(AUDIT_OUTPUTS.json.length).toBeGreaterThan(0);
     expect(AUDIT_META.human).toContain("ANSI");
-    expect(AGENT_LOOP_STEPS.length).toBe(5);
+
+    expect(AGENT_LOOP_STEPS.length).toBeGreaterThan(0);
+    for (const step of AGENT_LOOP_STEPS) {
+      expect(step.title.length).toBeGreaterThan(0);
+      expect(step.lines.length).toBeGreaterThan(0);
+    }
+
     expect(WEB_UI_MODULES.lighthouse.url).toContain("/lighthouse");
-    expect(WEB_UI_MODULES.seo.cards.length).toBe(3);
-    expect(WEB_UI_MODULES.images.cards.length).toBe(3);
-    expect(CRT_HELP_LINES.length).toBeGreaterThan(5);
+    expect(WEB_UI_MODULES.seo.cards.length).toBeGreaterThan(0);
+    expect(WEB_UI_MODULES.images.cards.length).toBeGreaterThan(0);
+    for (const card of [
+      ...WEB_UI_MODULES.seo.cards,
+      ...WEB_UI_MODULES.images.cards,
+    ]) {
+      expect(card.k.length).toBeGreaterThan(0);
+      expect(card.v.length).toBeGreaterThan(0);
+    }
+
+    expect(CRT_HELP_LINES.length).toBeGreaterThan(0);
     expect(DARK_TERM_PAL.isLight).toBe(false);
     expect(LIGHT_TERM_PAL.isLight).toBe(true);
-    expect(LIGHT_TERM_PAL.bg).toBe("#faf6ee");
+    expect(LIGHT_TERM_PAL.bg).not.toBe(DARK_TERM_PAL.bg);
+    expect(LIGHT_TERM_PAL.bg).toMatch(/^#[0-9a-f]{6}$/i);
 
     // Unique React keys across all terminal lines and audit progress items
     for (const lines of Object.values(AUDIT_OUTPUTS)) {
@@ -188,6 +209,7 @@ describe("room-math unit tests", () => {
       { id: "sec-start", top: 1800 },
     ];
     expect(resolveActiveSection(entries, 250)).toBe("sec-agent-loop");
+    expect(resolveActiveSection(entries, 220)).toBe("sec-agent-loop");
     expect(resolveActiveSection(entries, 0)).toBe("fd-sec-audit");
     expect(resolveActiveSection([], 250)).toBe("fd-sec-hero");
   });

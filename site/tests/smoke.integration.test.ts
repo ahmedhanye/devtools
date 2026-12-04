@@ -125,7 +125,8 @@ describe("documentation source loader", () => {
     };
 
     const mdxFiles = collectMdxFiles(docsDir);
-    expect(mdxFiles.length).toBe(13);
+    expect(mdxFiles.length).toBeGreaterThan(0);
+    expect(mdxFiles.length).toBe(source.getPages().length);
     for (const file of mdxFiles) {
       const raw = fs.readFileSync(file, "utf-8");
       const iconMatch = raw.match(/^icon:\s*(.+)$/m);

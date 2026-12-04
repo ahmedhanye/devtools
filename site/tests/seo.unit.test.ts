@@ -1,12 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { buildSiteUrl, resolveSiteUrl } from "../src/lib/site-config";
 import {
-  DEFAULT_SITE_URL,
-  buildSiteUrl,
-  resolveSiteUrl,
-} from "../src/lib/site-config";
-import {
-  SHARED_OG_IMAGE_HEIGHT,
-  SHARED_OG_IMAGE_WIDTH,
   buildDocsJsonLd,
   buildLandingJsonLd,
   buildSharedSocialImages,
@@ -16,7 +10,6 @@ import {
 describe("site URL config and SEO helpers", () => {
   it("resolves default site URL when env is omitted or blank and normalizes trailing slashes", () => {
     expect(resolveSiteUrl()).toBe("https://ahmedhanye.github.io/devtools");
-    expect(DEFAULT_SITE_URL).toBe("https://ahmedhanye.github.io/devtools");
     expect(resolveSiteUrl({ NEXT_PUBLIC_SITE_URL: "   " })).toBe(
       "https://ahmedhanye.github.io/devtools",
     );
@@ -44,10 +37,8 @@ describe("site URL config and SEO helpers", () => {
     expect(images[0]?.url).toBe(
       "https://ahmedhanye.github.io/devtools/opengraph-image",
     );
-    expect(images[0]?.width).toBe(SHARED_OG_IMAGE_WIDTH);
-    expect(images[0]?.height).toBe(SHARED_OG_IMAGE_HEIGHT);
-    expect(SHARED_OG_IMAGE_WIDTH).toBe(1200);
-    expect(SHARED_OG_IMAGE_HEIGHT).toBe(630);
+    expect(images[0]?.width).toBe(1200);
+    expect(images[0]?.height).toBe(630);
   });
 
   it("builds WebSite and SoftwareApplication JSON-LD for landing page", () => {

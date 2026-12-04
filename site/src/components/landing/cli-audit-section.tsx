@@ -15,7 +15,17 @@ const TABS: readonly { readonly mode: AuditMode; readonly label: string }[] = [
   { mode: "json", label: "--json" },
 ];
 
-export function CliAuditSection() {
+export interface CliAuditSectionProps {
+  readonly charDelayMs?: number;
+  readonly progressDelayMs?: number;
+  readonly stdoutDelayMs?: number;
+}
+
+export function CliAuditSection({
+  charDelayMs = 18,
+  progressDelayMs = 85,
+  stdoutDelayMs = 30,
+}: CliAuditSectionProps) {
   const [mode, setMode] = useState<AuditMode>("human");
   const [typedCmdLen, setTypedCmdLen] = useState<number>(Infinity);
   const [progressCount, setProgressCount] = useState<number>(
@@ -79,7 +89,7 @@ export function CliAuditSection() {
       charIdx += 3;
       setTypedCmdLen(charIdx);
       if (charIdx < activeCmd.length) {
-        timersRef.current.push(setTimeout(stepCmd, 18));
+        timersRef.current.push(setTimeout(stepCmd, charDelayMs));
       } else {
         setIsTyping(false);
         stepProgress(0);
@@ -92,7 +102,9 @@ export function CliAuditSection() {
         return;
       }
       setProgressCount(pIdx + 1);
-      timersRef.current.push(setTimeout(() => stepProgress(pIdx + 1), 85));
+      timersRef.current.push(
+        setTimeout(() => stepProgress(pIdx + 1), progressDelayMs),
+      );
     }
 
     function stepStdout(oIdx: number) {
@@ -100,7 +112,9 @@ export function CliAuditSection() {
         return;
       }
       setOutputCount(oIdx + 1);
-      timersRef.current.push(setTimeout(() => stepStdout(oIdx + 1), 30));
+      timersRef.current.push(
+        setTimeout(() => stepStdout(oIdx + 1), stdoutDelayMs),
+      );
     }
 
     stepCmd();
@@ -193,7 +207,7 @@ export function CliAuditSection() {
             <span id="qa-meta">{AUDIT_META[mode]}</span>
             <span
               className="z-pl is-green"
-              style={{ fontSize: "10.5px", padding: "2px 10px" }}
+              style={{ fontSize: "12px", padding: "2px 10px" }}
             >
               exit 0
             </span>
