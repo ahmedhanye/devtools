@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Geist, Geist_Mono, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import { RootProvider } from "fumadocs-ui/provider/next";
 import { buildSharedSocialImages } from "@/lib/seo";
@@ -12,6 +13,24 @@ import {
   resolveSiteUrl,
 } from "@/lib/site-config";
 import "./globals.css";
+
+const geistSans = Geist({
+  subsets: ["latin"],
+  variable: "--font-geist-sans",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
 
 const sharedImages = [...buildSharedSocialImages()];
 
@@ -52,7 +71,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
       <body className="flex min-h-dvh flex-col font-sans antialiased">
         <RootProvider>{children}</RootProvider>
       </body>

@@ -270,6 +270,7 @@ function useConnectorMeasure(
 
 function useConnectorDotAnimation(
   connector: ConnectorGeometry | null,
+  gridRef: RefObject<HTMLDivElement | null>,
   pathRef: RefObject<SVGPathElement | null>,
   dotRef: RefObject<SVGCircleElement | null>,
 ): void {
@@ -277,16 +278,48 @@ function useConnectorDotAnimation(
     if (isReducedMotion()) return undefined;
     let dotT = 0;
     let rafId: number | null = null;
+    const hasIo = typeof IntersectionObserver !== "undefined";
+    let isVisible = !hasIo;
+
     function tick() {
+      if (!isVisible) {
+        rafId = null;
+        return;
+      }
       dotT = (dotT + 0.022) % 1;
       advanceDotOnPath(pathRef.current, dotRef.current, dotT);
       rafId = requestAnimationFrame(tick);
     }
-    rafId = requestAnimationFrame(tick);
+
+    const grid = gridRef.current;
+    const observer =
+      hasIo && grid
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries.some((e) => e.isIntersecting);
+              if (isVisible && rafId === null) {
+                rafId = requestAnimationFrame(tick);
+              } else if (!isVisible && rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+              }
+            },
+            { threshold: 0.02 },
+          )
+        : null;
+
+    if (observer && grid) {
+      observer.observe(grid);
+    } else {
+      isVisible = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
     return () => {
+      observer?.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [connector, dotRef, pathRef]);
+  }, [connector, dotRef, gridRef, pathRef]);
 }
 
 export function AgentLoopSection({
@@ -308,7 +341,7 @@ export function AgentLoopSection({
     previewWinRef,
     stepRefs,
   );
-  useConnectorDotAnimation(connector, pathRef, dotRef);
+  useConnectorDotAnimation(connector, gridRef, pathRef, dotRef);
 
   useEffect(() => {
     if (!autoAdvance || isReducedMotion()) return undefined;

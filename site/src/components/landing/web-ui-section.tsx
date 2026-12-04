@@ -63,12 +63,41 @@ function ModuleIcon({ modKey }: { readonly modKey: ModuleKey }) {
 export function WebUiSection() {
   const [activeMod, setActiveMod] = useState<ModuleKey>("lighthouse");
   const [isPlaying, setIsPlaying] = useState(true);
+  const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const inlineVideoRef = useRef<HTMLVideoElement | null>(null);
   const expandBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    if (shouldLoadVideo) return undefined;
+    const section = sectionRef.current;
+    if (!section) return undefined;
+
+    if (typeof IntersectionObserver === "undefined") {
+      setShouldLoadVideo(true);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldLoadVideo(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px 0px" },
+    );
+
+    observer.observe(section);
+    return () => {
+      observer.disconnect();
+    };
+  }, [shouldLoadVideo]);
+
+  useEffect(() => {
+    if (!shouldLoadVideo) return undefined;
     const video = inlineVideoRef.current;
     if (!video) return undefined;
 
@@ -98,7 +127,7 @@ export function WebUiSection() {
     return () => {
       observer?.disconnect();
     };
-  }, [activeMod, isPlaying, lightboxOpen]);
+  }, [activeMod, isPlaying, lightboxOpen, shouldLoadVideo]);
 
   useEffect(() => {
     if (!lightboxOpen) return undefined;
@@ -115,6 +144,7 @@ export function WebUiSection() {
   }, [lightboxOpen]);
 
   function togglePlayPause() {
+    setShouldLoadVideo(true);
     const video = inlineVideoRef.current;
     if (!video) return;
     if (video.paused) {
@@ -135,6 +165,7 @@ export function WebUiSection() {
 
   return (
     <section
+      ref={sectionRef}
       className="fd-sec"
       id="sec-web-ui"
       data-fd-status="Dashboard · Inspect audit history and Core Web Vitals locally"
@@ -179,7 +210,10 @@ export function WebUiSection() {
                   type="button"
                   className="replay-btn"
                   data-expand-vid="true"
-                  onClick={() => setLightboxOpen(true)}
+                  onClick={() => {
+                    setShouldLoadVideo(true);
+                    setLightboxOpen(true);
+                  }}
                 >
                   ⤢ Expand
                 </button>
@@ -190,13 +224,22 @@ export function WebUiSection() {
               <video
                 ref={inlineVideoRef}
                 id="qa-vid"
-                src="/videos/lighthouse-web.mp4"
-                autoPlay
+                poster="/videos/lighthouse-web-poster.webp"
                 muted
                 loop
                 playsInline
-                preload="metadata"
-              />
+                preload={shouldLoadVideo ? "metadata" : "none"}
+              >
+                {shouldLoadVideo ? (
+                  <>
+                    <source
+                      src="/videos/lighthouse-web.webm"
+                      type="video/webm"
+                    />
+                    <source src="/videos/lighthouse-web.mp4" type="video/mp4" />
+                  </>
+                ) : null}
+              </video>
               {!currentModule.isLive ? (
                 <div className="soon-overlay" id="qa-soon-overlay">
                   <div
@@ -329,13 +372,16 @@ export function WebUiSection() {
             </div>
             <video
               id="lb-vid"
-              src="/videos/lighthouse-web.mp4"
+              poster="/videos/lighthouse-web-poster.webp"
               autoPlay
               muted
               loop
               playsInline
               controls
-            />
+            >
+              <source src="/videos/lighthouse-web.webm" type="video/webm" />
+              <source src="/videos/lighthouse-web.mp4" type="video/mp4" />
+            </video>
           </div>
         </div>
       ) : null}

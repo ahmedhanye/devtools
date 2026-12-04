@@ -13,12 +13,14 @@ void mock.module("next/navigation", () => ({
   },
 }));
 
+void mock.module("next/font/google", () => ({
+  Geist: () => ({ variable: "--font-geist-sans" }),
+  Geist_Mono: () => ({ variable: "--font-geist-mono" }),
+  JetBrains_Mono: () => ({ variable: "--font-jetbrains-mono" }),
+}));
+
 import { RootProvider } from "fumadocs-ui/provider/next";
 import RootDocsLayout from "../src/app/docs/layout";
-import RootSiteLayout, {
-  metadata as rootMetadata,
-  viewport as rootViewport,
-} from "../src/app/layout";
 import HomePage, { metadata as homeMetadata } from "../src/app/page";
 import DocsCatchAllPage, {
   generateMetadata as generateDocsMetadata,
@@ -29,6 +31,12 @@ import sitemap from "../src/app/sitemap";
 import manifest from "../src/app/manifest";
 import OpenGraphImage, { size as ogSize } from "../src/app/opengraph-image";
 import NotFound from "../src/app/not-found";
+
+const {
+  default: RootSiteLayout,
+  metadata: rootMetadata,
+  viewport: rootViewport,
+} = await import("../src/app/layout");
 
 describe("SEO routes, SVG icon, and 404 page", () => {
   it("provides RealFaviconGenerator icon assets matching the DevToolsBrandMark palette and glyph", () => {

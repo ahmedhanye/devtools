@@ -8,7 +8,9 @@ body:has(.fd-landing) {
   color: #1c1917;
   line-height: 1.55;
   overflow-x: clip;
-  font-family: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family:
+    var(--font-geist-sans, "Geist"), -apple-system, BlinkMacSystemFont,
+    sans-serif;
 }
 
 html.dark body:has(.fd-landing) {
@@ -19,7 +21,9 @@ html.dark body:has(.fd-landing) {
 .fd-landing {
   min-height: 100dvh;
   line-height: 1.55;
-  font-family: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family:
+    var(--font-geist-sans, "Geist"), -apple-system, BlinkMacSystemFont,
+    sans-serif;
 }
 
 .fd-landing a {
@@ -38,7 +42,9 @@ html.dark body:has(.fd-landing) {
 .fd-landing code,
 .fd-landing pre,
 .fd-landing .mono {
-  font-family: "Geist Mono", "JetBrains Mono", ui-monospace, monospace;
+  font-family:
+    var(--font-geist-mono, "Geist Mono"),
+    var(--font-jetbrains-mono, "JetBrains Mono"), ui-monospace, monospace;
 }
 
 /* Token colors — Dark Mode */
@@ -136,7 +142,7 @@ html.dark .fd-landing .cursor-block {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 12px;
   padding: 5px 10px;
   transition: all 0.15s ease;
@@ -399,7 +405,7 @@ html.dark .fd-landing .fd-btn-yellow:hover {
   background: #f3efe7;
   color: #1c1917;
   padding: 6px 8px 6px 12px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 12px;
   max-width: 100%;
   overflow: hidden;
@@ -418,7 +424,7 @@ html.dark .fd-landing .fd-curl-box {
 }
 
 .fd-landing .fd-subline {
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 12px;
   color: #57534e;
 }
@@ -505,7 +511,9 @@ html.dark .fd-landing .fd-bullets li::before {
   height: 420px;
   overflow: auto;
   padding: 16px 18px;
-  font-family: "JetBrains Mono", "Geist Mono", monospace;
+  font-family:
+    var(--font-jetbrains-mono, "JetBrains Mono"),
+    var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 12px;
   line-height: 1.55;
   background: #fdfcfa;
@@ -518,7 +526,7 @@ html.dark .fd-landing .term-body-420 {
 }
 
 .fd-landing .replay-btn {
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11px;
   padding: 3px 9px;
   border: 1px solid #d6cfc2;
@@ -549,7 +557,7 @@ html.dark .fd-landing .replay-btn:hover {
   padding: 4px 14px 4px 16px;
   background: #e8e2d6;
   color: #44403c;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-jetbrains-mono, "JetBrains Mono"), monospace;
   font-size: 11.5px;
   font-weight: 600;
   clip-path: polygon(
@@ -651,7 +659,7 @@ html.dark .fd-landing .qa-term {
 .fd-landing .qa-term-bot {
   padding: 6px 12px;
   border-top: 1px solid #e5dfd3;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-jetbrains-mono, "JetBrains Mono"), monospace;
   font-size: 11px;
 }
 
@@ -725,7 +733,7 @@ html.dark .fd-landing .fd-win-sq {
 .fd-landing .fd-win-title {
   background: #faf8f4;
   padding: 1px 10px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11.5px;
   color: #292524;
   border: 1px solid #dfd8cb;
@@ -754,7 +762,7 @@ html.dark .fd-landing .fd-win-title {
   border: 1px solid #e5dfd3;
   background: #f7f4ee;
   color: #292524;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11.5px;
   display: flex;
   justify-content: space-between;
@@ -810,7 +818,7 @@ html.dark .fd-landing .fd-pipe-conn {
   border: 1px solid #dfd8cb;
   background: #f3efe7;
   margin-bottom: 22px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 13px;
   color: #1c1917;
 }
@@ -893,7 +901,7 @@ html.dark .fd-landing .sec-lead code {
   background: #f3efe7;
   color: #1c1917;
   padding: 12px 14px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-jetbrains-mono, "JetBrains Mono"), monospace;
   font-size: 11.5px;
   display: flex;
   justify-content: space-between;
@@ -956,7 +964,7 @@ html.dark .fd-landing .tb-rail::before {
   border: 1px solid #e5dfd3;
   background: #f7f4ee;
   text-align: left;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-jetbrains-mono, "JetBrains Mono"), monospace;
   transition: all 0.15s ease;
 }
 
@@ -1078,7 +1086,7 @@ html.dark .fd-landing .tb-telem {
 .fd-landing .tb-cell {
   padding: 10px 14px;
   border-right: 1px solid #e5dfd3;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
 }
 
 html.dark .fd-landing .tb-cell {
@@ -1111,7 +1119,9 @@ html.dark .fd-landing .tb-cell-k {
   height: 344px;
   overflow: auto;
   padding: 16px 20px;
-  font-family: "JetBrains Mono", "Geist Mono", monospace;
+  font-family:
+    var(--font-jetbrains-mono, "JetBrains Mono"),
+    var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 12px;
   line-height: 1.6;
   background: #fdfcfa;
@@ -1221,7 +1231,7 @@ html.dark .fd-landing .vid-dot {
 }
 
 .fd-landing .vid-url-pill {
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11.5px;
   color: #44403c;
   background: #ffffff;
@@ -1256,7 +1266,7 @@ html.dark .fd-landing .vid-url-pill {
 }
 
 .fd-landing .mod-tag {
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 10px;
   padding: 2px 7px;
   border: 1px solid #d6cfc2;
@@ -1265,9 +1275,9 @@ html.dark .fd-landing .vid-url-pill {
 }
 
 .fd-landing .mod-tag.is-live {
-  color: #15803d;
-  border-color: rgba(21, 128, 61, 0.35);
-  background: rgba(21, 128, 61, 0.08);
+  color: #166534;
+  border-color: rgba(22, 101, 52, 0.35);
+  background: rgba(22, 101, 52, 0.08);
 }
 
 html.dark .fd-landing .mod-tag {
@@ -1305,7 +1315,7 @@ html.dark .fd-landing .mod-tag.is-live {
   border: 1px dashed #2e2e38;
   background: #101014;
   padding: 12px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11px;
 }
 
@@ -1579,7 +1589,7 @@ html.dark .fd-landing .s5-install-bar {
   flex: 1;
   min-width: 0;
   padding: 11px 14px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 12.5px;
   color: #1c1917;
   white-space: nowrap;
@@ -1781,7 +1791,7 @@ html.dark .fd-landing .s5-btn-sec:hover {
   align-items: center;
   justify-content: space-between;
   padding: 0 18px;
-  font-family: "Geist Mono", monospace;
+  font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11.5px;
 }
 

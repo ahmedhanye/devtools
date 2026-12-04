@@ -283,6 +283,15 @@ describe("landing components integration (Slice A)", () => {
       const searchBtn = m.container.querySelector<HTMLButtonElement>(
         '[data-action="search"]',
       );
+      expect(
+        searchBtn
+          ?.getAttribute("aria-label")
+          ?.toLowerCase()
+          .startsWith("search"),
+      ).toBe(true);
+      expect(
+        searchBtn?.querySelector("span.mono")?.getAttribute("aria-hidden"),
+      ).toBe("true");
       await act(async () => {
         searchBtn?.click();
       });
@@ -379,6 +388,53 @@ describe("landing components integration (Slice A)", () => {
           await new Promise((r) => setTimeout(r, 25));
         });
         await mLight.unmount();
+      }
+
+      // Worker path: mock Worker receives render message and delivers frame buffer
+      const OriginalWorker = globalThis.Worker;
+      const postedRequests: unknown[] = [];
+      let terminated = false;
+      class MockWorker {
+        private messageListeners: Array<(e: MessageEvent) => void> = [];
+        addEventListener(type: string, listener: (e: MessageEvent) => void) {
+          if (type === "message") {
+            this.messageListeners.push(listener);
+          }
+        }
+        postMessage(data: { requestId: number; bufSize: number }) {
+          postedRequests.push(data);
+          const buf = new Uint8ClampedArray(data.bufSize * data.bufSize * 4);
+          buf.fill(255);
+          const event = {
+            data: {
+              type: "frame",
+              requestId: data.requestId,
+              bufSize: data.bufSize,
+              buffer: buf.buffer,
+            },
+          } as MessageEvent;
+          for (const listener of this.messageListeners) {
+            listener(event);
+          }
+        }
+        terminate() {
+          terminated = true;
+        }
+      }
+      globalThis.Worker = MockWorker as unknown as typeof Worker;
+      try {
+        const mWorker = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", forcedTheme: "dark" },
+            React.createElement(HeroMoonCanvas),
+          ),
+        );
+        expect(postedRequests.length).toBeGreaterThan(0);
+        await mWorker.unmount();
+        expect(terminated).toBe(true);
+      } finally {
+        globalThis.Worker = OriginalWorker;
       }
     });
   });
@@ -586,6 +642,12 @@ describe("landing components integration (Slice B)", () => {
       ).not.toBeNull();
 
       const video = m.container.querySelector<HTMLVideoElement>("video#qa-vid");
+      expect(video?.getAttribute("poster")).toBe(
+        "/videos/lighthouse-web-poster.webp",
+      );
+      expect(video?.getAttribute("preload")).toBe("none");
+      expect(video?.querySelectorAll("source").length).toBe(0);
+
       let pausedState = false;
       if (video) {
         Object.defineProperty(video, "paused", {
@@ -602,6 +664,15 @@ describe("landing components integration (Slice B)", () => {
 
       await act(async () => {
         triggerIntersect(true);
+      });
+      const sources = Array.from(video?.querySelectorAll("source") ?? []);
+      expect(sources.map((s) => s.getAttribute("src"))).toEqual([
+        "/videos/lighthouse-web.webm",
+        "/videos/lighthouse-web.mp4",
+      ]);
+      expect(video?.getAttribute("preload")).toBe("metadata");
+
+      await act(async () => {
         triggerIntersect(false);
       });
 
@@ -643,6 +714,13 @@ describe("landing components integration (Slice B)", () => {
       });
       const dialog = m.container.querySelector<HTMLElement>('[role="dialog"]');
       expect(dialog).not.toBeNull();
+      const lbSources = Array.from(
+        m.container.querySelectorAll("video#lb-vid source"),
+      );
+      expect(lbSources.map((s) => s.getAttribute("src"))).toEqual([
+        "/videos/lighthouse-web.webm",
+        "/videos/lighthouse-web.mp4",
+      ]);
 
       // Backdrop click closes modal
       await act(async () => {

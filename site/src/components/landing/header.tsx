@@ -59,11 +59,13 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
             type="button"
             className="fd-search-pill"
             data-action="search"
-            aria-label="Open documentation search"
+            aria-label="Search documentation"
             onClick={openSearch}
           >
             <span>Search</span>
-            <span className="mono">Ctrl K</span>
+            <span className="mono" aria-hidden="true">
+              Ctrl K
+            </span>
           </button>
           <a
             href={GITHUB_REPO_URL}

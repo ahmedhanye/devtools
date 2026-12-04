@@ -1,13 +1,14 @@
-@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 
 @source "../../../node_modules/fumadocs-ui/dist/**/*.js";
 
-@theme {
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, monospace;
+@theme inline {
+  --font-sans:
+    var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:
+    var(--font-geist-mono), var(--font-jetbrains-mono), ui-monospace, monospace;
   --color-primary: var(--color-fd-primary);
   --color-primary-foreground: var(--color-fd-primary-foreground);
   --color-background: var(--color-fd-background);

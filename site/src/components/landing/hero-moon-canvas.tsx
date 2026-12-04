@@ -11,6 +11,10 @@ import {
   type OrbitSnapshotItem,
   type PlanetFeature,
 } from "../../lib/landing/moon-math";
+import type {
+  MoonWorkerRequest,
+  MoonWorkerResponse,
+} from "../../lib/landing/moon-worker";
 
 let cachedLunarMaps: LunarMaps | null = null;
 function getLunarMaps(): LunarMaps {
@@ -276,6 +280,151 @@ function drawOrbitCardsPass(
   }
 }
 
+function drawPlaceholderMoon(
+  ctx: CanvasRenderingContext2D,
+  lightMode: boolean,
+): void {
+  const { cx, cy } = MOON_RIG;
+  const grad = ctx.createRadialGradient(
+    cx - MOON_R * 0.34,
+    cy - MOON_R * 0.28,
+    MOON_R * 0.12,
+    cx,
+    cy,
+    MOON_R,
+  );
+  if (lightMode) {
+    grad.addColorStop(0, "#e5ded0");
+    grad.addColorStop(0.62, "#cbc1ae");
+    grad.addColorStop(1, "#9a8f7c");
+  } else {
+    grad.addColorStop(0, "#cbc4b5");
+    grad.addColorStop(0.58, "#7e776a");
+    grad.addColorStop(1, "#1c1a16");
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, MOON_R, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+}
+
+interface MoonRendererHandle {
+  readonly drawMoon: (
+    ctx: CanvasRenderingContext2D,
+    rot: number,
+    lightMode: boolean,
+  ) => void;
+  readonly dispose: () => void;
+}
+
+function spawnMoonWorker(): Worker | null {
+  if (typeof Worker === "undefined") return null;
+  try {
+    return new Worker(
+      new URL("../../lib/landing/moon-worker.ts", import.meta.url),
+      { type: "module" },
+    );
+  } catch {
+    return null;
+  }
+}
+
+function createMoonRenderer(
+  moonCanvas: HTMLCanvasElement,
+  moonCtx: CanvasRenderingContext2D | null,
+  moonImg: ImageData | null,
+  onFrameReady: () => void,
+): MoonRendererHandle {
+  let worker = spawnMoonWorker();
+  let fallbackMode = worker === null;
+  let inFlight = false;
+  let hasMoonFrame = false;
+  let disposed = false;
+  let requestId = 0;
+  let lastRenderedRot = Number.NaN;
+  let lastRenderedLight = false;
+
+  function requestWorkerFrame(targetRot: number, lightMode: boolean): void {
+    if (!worker || inFlight || fallbackMode) return;
+    if (targetRot === lastRenderedRot && lightMode === lastRenderedLight) {
+      return;
+    }
+    requestId += 1;
+    inFlight = true;
+    lastRenderedRot = targetRot;
+    lastRenderedLight = lightMode;
+    const msg: MoonWorkerRequest = {
+      type: "render",
+      requestId,
+      bufSize: MOON_BUF,
+      radius: MOON_R,
+      rot: targetRot,
+      lightMode,
+    };
+    // Worker.postMessage accepts (message, transfer), not targetOrigin
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    worker.postMessage(msg);
+  }
+
+  if (worker) {
+    worker.addEventListener(
+      "message",
+      (event: MessageEvent<MoonWorkerResponse>) => {
+        if (disposed || event.data?.type !== "frame") return;
+        inFlight = false;
+        if (moonCtx && moonImg && event.data.bufSize === MOON_BUF) {
+          moonImg.data.set(new Uint8ClampedArray(event.data.buffer));
+          moonCtx.putImageData(moonImg, 0, 0);
+          hasMoonFrame = true;
+          onFrameReady();
+        }
+      },
+    );
+    worker.addEventListener("error", () => {
+      if (disposed) return;
+      inFlight = false;
+      fallbackMode = true;
+      worker?.terminate();
+      worker = null;
+      onFrameReady();
+    });
+  }
+
+  return {
+    drawMoon(ctx, rot, lightMode) {
+      const dx = MOON_RIG.cx - MOON_BUF * 0.5;
+      const dy = MOON_RIG.cy - MOON_BUF * 0.5;
+      if (fallbackMode || !worker) {
+        if (!moonCtx || !moonImg) return;
+        renderMoonPixels(
+          moonImg.data,
+          MOON_BUF,
+          MOON_R,
+          rot,
+          lightMode,
+          getLunarMaps(),
+        );
+        moonCtx.putImageData(moonImg, 0, 0);
+        ctx.drawImage(moonCanvas, dx, dy);
+        return;
+      }
+      if (hasMoonFrame) {
+        ctx.drawImage(moonCanvas, dx, dy);
+      } else {
+        drawPlaceholderMoon(ctx, lightMode);
+      }
+      requestWorkerFrame(rot, lightMode);
+    },
+    dispose() {
+      disposed = true;
+      worker?.terminate();
+      worker = null;
+    },
+  };
+}
+
 export interface HeroMoonCanvasProps {
   readonly initialRot?: number;
   readonly forceLight?: boolean;
@@ -301,7 +450,6 @@ export function HeroMoonCanvas({
     canvas.height = CANVAS_H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const maps = getLunarMaps();
     const moonCanvas = document.createElement("canvas");
     moonCanvas.width = MOON_BUF;
     moonCanvas.height = MOON_BUF;
@@ -313,6 +461,17 @@ export function HeroMoonCanvas({
     let isVisible = true;
     const reducedMotion =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+    const moonRenderer = createMoonRenderer(
+      moonCanvas,
+      moonCtx,
+      moonImg,
+      () => {
+        if (reducedMotion || !isVisible) {
+          drawFrame();
+        }
+      },
+    );
 
     function drawFrame() {
       if (!ctx) return;
@@ -333,16 +492,7 @@ export function HeroMoonCanvas({
 
       drawOrbitCardsPass(ctx, positions, leaderIndex, true, lightMode);
       drawMoonHalo(ctx, lightMode);
-
-      if (moonCtx && moonImg) {
-        renderMoonPixels(moonImg.data, MOON_BUF, MOON_R, rot, lightMode, maps);
-        moonCtx.putImageData(moonImg, 0, 0);
-        ctx.drawImage(
-          moonCanvas,
-          MOON_RIG.cx - MOON_BUF * 0.5,
-          MOON_RIG.cy - MOON_BUF * 0.5,
-        );
-      }
+      moonRenderer.drawMoon(ctx, rot, lightMode);
 
       if (best) {
         drawTopSprite(ctx, best.feat.id, nowSec, lightMode);
@@ -393,6 +543,7 @@ export function HeroMoonCanvas({
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
+      moonRenderer.dispose();
     };
   }, [initialRot, resolvedTheme]);
 
