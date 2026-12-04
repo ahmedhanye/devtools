@@ -20,7 +20,7 @@ Diagnose command bugs, slow detours, and unhelpful file reads across targeted co
 
 ### 1. Gather targeted session signals
 
-Stop and ask the user to name a target when none is provided. When targeting specific sessions, a branch, a PR, or a time window, narrow candidate logs by matching workspace path, branch, or modification time with `find` or `rg --hidden -l` (since transcript directories may live under hidden folders) before opening any transcript, excluding unrelated workspaces. Inspect compact transcript views first, and read exact line ranges from full logs only for steps with failures, truncation, or stalled subagents.
+Stop and ask the user to name a target when none is provided. When targeting specific sessions, a branch, a PR, or a time window, discover all paths belonging to the current repository before opening any transcript: enumerate active worktrees via `git worktree list --porcelain` and derive the repository name from the shared Git common directory (`git rev-parse --path-format=absolute --git-common-dir`) to also match the repository's worktree parent directory (catching conversations from the main checkout, active sibling worktrees, and already-removed worktrees). Narrow candidate logs by matching those repository paths, branch, or modification time with `find` or `rg --hidden -l` (since transcript directories may live under hidden folders), excluding unrelated repositories. Inspect compact transcript views first, and read exact line ranges from full logs only for steps with failures, truncation, or stalled subagents.
 
 Filter JSON, JSONL, or exported session logs in one `jq` or `rg` pass to extract five metadata slices while skipping file-read bodies, internal reasoning traces, and passing output noise:
 

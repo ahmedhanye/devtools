@@ -149,8 +149,12 @@ gh stack merge [<stack-number> | <pr-number>] --yes --squash
 
 - Because a bare number matches a **stack number** first and then a **PR number**, passing a PR number that matches an active stack number selects that other stack without confirmation under `--yes`. Verify the target stack and merge set with `gh stack view --json` first, and omit the number when checked out on the target stack (or confirm no stack number matches `<pr-number>`) before passing `--yes`. Passing `<pr-number>` squash-merges that PR and every unmerged layer below it.
 - Release Please evaluates each squashed PR title landed on `main`.
-- Clean up local and any pre-split tracking branches afterward:
+- Clean up local branches, linked worktrees, and any pre-split tracking branches afterward:
   ```bash
+  # From the main checkout on main
   git checkout main && git pull && gh stack sync --prune
+
+  # From inside a linked worktree (where main is already checked out in the main clone)
+  git fetch origin && gh stack sync --prune
   ```
-  Audit any leftover initial tracking branch (along with other stale branches) and obtain explicit confirmation before deleting it locally or remotely per [Branches](../branches.md#auditing-and-cleaning-up-stale-branches).
+  Audit any merged linked worktree and leftover initial tracking branch (along with other stale branches) from the main checkout and obtain explicit confirmation before removing or deleting them per [Branches](../branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).

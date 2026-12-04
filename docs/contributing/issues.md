@@ -44,12 +44,15 @@ Because `gh issue create` bypasses issue templates and leaves the native Issue T
 
 ## Branching, updates, and closing
 
-1. **Claim a ticket.** Start from a clean tree on up-to-date `main`, assign `@me`, and check out the linked branch:
+1. **Claim a ticket.** Update `main` from `origin`, assign `@me`, create the linked branch on GitHub without checking it out in the main checkout, and open it in a linked worktree with `bun install` per [Working with Git worktrees](branches.md#working-with-git-worktrees):
    ```bash
+   MAIN_CHECKOUT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
    gh issue edit <ticket_number> --add-assignee @me
-   gh issue develop <ticket_number> --base main --checkout
+   git fetch origin main
+   git -C "$MAIN_CHECKOUT" pull --ff-only origin main
+   gh issue develop <ticket_number> --base main
    ```
-   If a linked branch already exists, list full branch names without PTY truncation (`gh issue develop <ticket_number> --list | cut -f1`), then run `git fetch origin <branch> && git checkout <branch>`.
+   Then run `git fetch origin`, list full branch names without PTY truncation (`gh issue develop <ticket_number> --list | cut -f1`), add the linked worktree at `~/worktrees/<repo_name>/<branch_name>`, and run `bun install` inside it. If a linked branch already exists, skip `gh issue develop <ticket_number> --base main` and attach or reuse its linked worktree directly.
 2. **Keep requirements stable.** Post technical discoveries, blocker updates, and scope decisions as issue comments rather than rewriting ticket requirements. When criteria pass, toggle `- [ ]` to `- [x]` via `gh issue edit <number> --body "$UPDATED_BODY"`.
 3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description so merging closes the ticket automatically. Leave any parent Spec open until all child tickets finish.
 
