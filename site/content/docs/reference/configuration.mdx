@@ -33,8 +33,10 @@ By default, DevTools stores all persistent state inside `~/.devtools/`:
     </Folder>
     <Folder name="artifacts" defaultOpen>
       <Folder name="lighthouse" defaultOpen>
-        <File name="<runId>.json" />
-        <File name="<runId>.report.html" />
+        <Folder name="<runId>" defaultOpen>
+          <File name="report.json" />
+          <File name="report.html" />
+        </Folder>
       </Folder>
     </Folder>
   </Folder>

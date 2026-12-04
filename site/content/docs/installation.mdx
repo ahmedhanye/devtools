@@ -79,8 +79,11 @@ If you prefer to download and verify the binary manually:
 To remove DevTools and its local data directory:
 
 ```bash
-# Remove the binary (adjust path if installed elsewhere)
+# Remove a user-owned installation (adjust path if installed elsewhere)
 rm -f "$(command -v devtools)"
+
+# Or, if installed into /usr/local/bin with sudo mv:
+sudo rm -f /usr/local/bin/devtools
 
 # Optional: remove local history, saved reports, and managed browsers
 rm -rf ~/.devtools

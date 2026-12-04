@@ -118,8 +118,8 @@ devtools update [--json]
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                                 |
-| :---: | :---------------------------------------------------------------------------------------------------------------------- |
-|  `0`  | Success (all commands and **Performance Budgets** passed)                                                               |
-|  `1`  | Failure (invalid arguments, **Performance Budget** failed, missing browser, port conflict in non-TTY, or runtime error) |
-| `130` | Interrupted (`SIGINT` / cancelled interactive prompt)                                                                   |
+| Code  | Meaning                                                                                                                              |
+| :---: | :----------------------------------------------------------------------------------------------------------------------------------- |
+|  `0`  | Success (all commands and **Performance Budgets** passed)                                                                            |
+|  `1`  | Failure (invalid arguments, **Performance Budget** failed, missing browser, port conflict in non-TTY, or runtime error)              |
+| `130` | Interrupted (`SIGINT` / cancelled interactive prompt; `devtools web` catches `SIGINT`/`SIGTERM` after startup and exits `0` cleanly) |
