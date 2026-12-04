@@ -190,6 +190,7 @@ async function withHappyDom(
   try {
     await fn({ win, triggerIntersect, triggerResize, ioOptions, mount });
   } finally {
+    await win.close();
     try {
       const { ScrollTrigger } = await import("gsap/ScrollTrigger");
       if (ScrollTrigger.getAll().length > 0) {
@@ -202,7 +203,6 @@ async function withHappyDom(
     } catch {
       // ScrollTrigger may not be registered for non-GSAP tests.
     }
-    await win.close();
     (win as unknown as { requestIdleCallback?: unknown }).requestIdleCallback =
       origRIC;
     (win as unknown as { cancelIdleCallback?: unknown }).cancelIdleCallback =
@@ -1609,6 +1609,7 @@ describe("landing components integration (Slice B)", () => {
         expect(ScrollTrigger.getAll().length).toBe(0);
         expect(disposeCount).toBe(1);
         const { gsap } = await import("gsap");
+        (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
         gsap.ticker.sleep();
       },
     );
@@ -1814,11 +1815,12 @@ describe("landing components integration (Slice B)", () => {
 
       await mReady.unmount();
       expect(canvasEl?.classList.contains("is-ready")).toBe(false);
+      await win.happyDOM.close();
       ScrollTrigger.killAll();
+      (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
       const { gsap } = await import("gsap");
       gsap.globalTimeline.clear();
       gsap.ticker.sleep();
-      await win.happyDOM.close();
     });
   });
 

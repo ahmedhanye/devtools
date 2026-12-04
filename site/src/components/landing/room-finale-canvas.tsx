@@ -86,7 +86,6 @@ function bindRoomScrollTrigger(
   onUpdate: (progress: number) => void,
 ) {
   gsap.registerPlugin(ScrollTrigger);
-  ScrollTrigger.enable();
   ScrollTrigger.config({ ignoreMobileResize: true });
   const st = ScrollTrigger.create({
     trigger: triggerEl,
