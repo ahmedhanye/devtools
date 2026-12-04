@@ -1477,7 +1477,7 @@ html.dark .fd-landing #sec-start {
   height: calc(100vh - 94px);
   min-height: 580px;
   max-height: 860px;
-  background: #2e2218;
+  background: #faf6ee;
   overflow: hidden;
 }
 
@@ -1680,6 +1680,10 @@ html.dark .fd-landing .s5-btn-sec:hover {
 }
 
 /* Reduced-motion / WebGL unavailable single-viewport Act 3 static fallback */
+.fd-landing .s5-pin.is-static {
+  background: #2e2218;
+}
+
 .fd-landing .s5-pin.is-static .s5-scrim {
   opacity: 1;
 }
