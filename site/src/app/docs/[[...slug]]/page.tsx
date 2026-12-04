@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   DocsBody,
@@ -15,11 +16,16 @@ import { TypeTable } from "fumadocs-ui/components/type-table";
 import { Callout } from "fumadocs-ui/components/callout";
 import { resolveDocPage, source } from "@/lib/source";
 import { resolvePageDetails } from "@/lib/docs-index";
+import { GITHUB_REPO_URL } from "@/lib/landing/content";
+import { buildDocsJsonLd, buildSharedSocialImages } from "@/lib/seo";
+import { SITE_TITLE, buildSiteUrl } from "@/lib/site-config";
+import { DocsPageActions } from "@/components/docs-page-actions";
+import { JsonLd } from "@/components/json-ld";
 import { Mermaid } from "@/components/mermaid";
 
 const BREADCRUMB_CONFIG = { enabled: true } as const;
-const TOC_CONFIG = { enabled: true } as const;
-const TOC_POPOVER_CONFIG = { enabled: true } as const;
+const TOC_CONFIG = { enabled: true, style: "clerk" } as const;
+const TOC_POPOVER_CONFIG = { enabled: true, style: "clerk" } as const;
 
 const MDX_COMPONENTS = {
   ...defaultMdxComponents,
@@ -39,35 +45,10 @@ const MDX_COMPONENTS = {
   Mermaid,
 };
 
-const SECTION_STYLES: Record<string, React.CSSProperties> = {
-  explanation: {
-    "--color-fd-primary": "var(--explanation-color)",
-  },
-  "how-to": {
-    "--color-fd-primary": "var(--how-to-color)",
-  },
-  reference: {
-    "--color-fd-primary": "var(--reference-color)",
-  },
-  tutorials: {
-    "--color-fd-primary": "var(--tutorials-color)",
-  },
-};
-
 interface PageProps {
   params: Promise<{
     slug?: string[];
   }>;
-}
-
-function resolveDocSection(
-  pagePath: string,
-  slug?: string[],
-): string | undefined {
-  if (pagePath === "index.mdx" || pagePath.startsWith("tutorials/")) {
-    return "tutorials";
-  }
-  return slug?.[0];
 }
 
 function resolvePageMetadataText(
@@ -92,8 +73,12 @@ export default async function Page({ params }: PageProps) {
 
   const { title, description, fallbackText } = resolvePageMetadataText(page);
   const MdxContent = page.data.body;
-  const section = resolveDocSection(page.path, slug);
-  const pageStyle = section ? SECTION_STYLES[section] : undefined;
+  const processedMarkdown =
+    typeof page.data.getText === "function"
+      ? await page.data.getText("processed").catch(() => "")
+      : "";
+  const markdown = processedMarkdown || `# ${title}\n\n${fallbackText}`;
+  const githubUrl = `${GITHUB_REPO_URL}/blob/main/site/content/docs/${page.path}`;
 
   return (
     <DocsPage
@@ -102,11 +87,24 @@ export default async function Page({ params }: PageProps) {
       breadcrumb={BREADCRUMB_CONFIG}
       tableOfContent={TOC_CONFIG}
       tableOfContentPopover={TOC_POPOVER_CONFIG}
-      className={section ? `${section} group-${section}` : ""}
-      style={pageStyle}
     >
       <DocsTitle>{title}</DocsTitle>
       {description ? <DocsDescription>{description}</DocsDescription> : null}
+      <DocsPageActions markdown={markdown} githubUrl={githubUrl} />
+      <JsonLd
+        data={buildDocsJsonLd({
+          title,
+          description,
+          url: page.url,
+          slugs: page.slugs,
+          resolveAncestorPage: (prefixSlugs) => {
+            const ancestor = resolveDocPage([...prefixSlugs]);
+            if (!ancestor) return null;
+            const ancestorMeta = resolvePageMetadataText(ancestor);
+            return { title: ancestorMeta.title, url: ancestor.url };
+          },
+        })}
+      />
       <DocsBody>
         {typeof MdxContent === "function" ? (
           <MdxContent components={MDX_COMPONENTS} />
@@ -124,19 +122,45 @@ export async function generateStaticParams() {
   return source.generateParams();
 }
 
-export async function generateMetadata({ params }: PageProps) {
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const page = resolveDocPage(slug);
 
   if (!page) {
     return {
       title: "Not Found",
+      robots: {
+        index: false,
+        follow: false,
+      },
     };
   }
 
   const { title, description } = resolvePageMetadataText(page);
+  const pageUrl = buildSiteUrl(page.url);
+  const images = [...buildSharedSocialImages()];
+
   return {
     title,
     description,
+    alternates: {
+      canonical: pageUrl,
+    },
+    openGraph: {
+      type: "article",
+      siteName: SITE_TITLE,
+      title,
+      description,
+      url: pageUrl,
+      images,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images,
+    },
   };
 }

@@ -1,165 +1,125 @@
 ---
-title: CLI command reference
-description: Complete syntax, options, environment variables, exit codes, and examples for the DevTools CLI.
-icon: TerminalSquare
+title: CLI Reference
+description: Complete command tree, flags, defaults, and exit codes for devtools.
+icon: Terminal
 ---
 
-import { Tab, Tabs } from "fumadocs-ui/components/tabs";
-import { Callout } from "fumadocs-ui/components/callout";
+## Root command
 
-The `devtools` command-line utility controls the local loopback daemon, starts HTTP services, and manages runtime options.
+```text
+devtools [options] [command]
+```
 
-## Command synopsis
+| Flag              | Description                              |
+| :---------------- | :--------------------------------------- |
+| `-V`, `--version` | Output the installed version             |
+| `-h`, `--help`    | Display help for a command or subcommand |
 
-The primary command starts the unified loopback daemon serving the API and static web dashboard:
+---
 
-```bash title="terminal"
+## `devtools web`
+
+Start the local Web Dashboard.
+
+```bash
 devtools web [options]
 ```
 
-To view general CLI help and global version information:
+| Flag                      | Default            | Description                                           |
+| :------------------------ | :----------------- | :---------------------------------------------------- |
+| `-p, --port <number>`     | `4000`             | Port to bind (`PORT` env var supported)               |
+| `-H, --host <string>`     | `127.0.0.1`        | Hostname to bind (`HOST` env var supported)           |
+| `-s, --static-dir <path>` | Built-in dashboard | Custom static asset directory (`DEVTOOLS_STATIC_DIR`) |
 
-```bash title="terminal"
-devtools --help
+---
+
+## `devtools browser`
+
+Inspect and provision Chromium-compatible browsers for browser-powered DevTools features.
+
+### `devtools browser status`
+
+```bash
+devtools browser status [--json] [--chrome-path <path>] [--path <dir>]
 ```
 
-Expected output:
+- `--json` — Emit structured JSON resolution metadata.
+- `--chrome-path <path>` — Test an explicit browser executable path.
+- `--path <dir>` — Probe a custom browser cache directory.
 
-```text
-Usage: devtools [options] [command]
+### `devtools browser install`
 
-DevTools Developer CLI
-
-Options:
-  -V, --version   output the version number
-  -h, --help      display help for command
-
-Commands:
-  web [options]   Start the unified local loopback daemon
-  help [command]  display help for command
+```bash
+devtools browser install [--path <dir>]
 ```
 
-To view options for the `web` subcommand:
+Downloads `chrome-headless-shell@stable` into `~/.devtools/browsers/` (or `--path <dir>`).
 
-```bash title="terminal"
-devtools web --help
+---
+
+## `devtools lighthouse`
+
+Execute Lighthouse audits, enforce **Performance Budgets**, and query saved **Audit Runs**.
+
+### `devtools lighthouse [url]`
+
+```bash
+devtools lighthouse <url> [options]
 ```
 
-Expected output:
+| Flag                                                 | Default                            | Description                                                   |
+| :--------------------------------------------------- | :--------------------------------- | :------------------------------------------------------------ |
+| `--agent`                                            | `false`                            | Format output as compact, zero-ANSI Markdown (~500 tokens)    |
+| `--json`                                             | `false`                            | Emit machine-readable JSON output                             |
+| `-f, --fail-under <rules>`                           | —                                  | Enforce **Performance Budgets** (repeatable, comma-separated) |
+| `-r, --runs <number>`                                | `1`                                | Number of passes to execute in a multi-run batch              |
+| `--form-factor <mobile\|desktop>`                    | `mobile`                           | Device emulation profile                                      |
+| `--throttling-method <simulate\|devtools\|provided>` | `simulate`                         | Network and CPU throttling profile                            |
+| `--chrome-path <path>`                               | —                                  | Explicit Chromium binary path override                        |
+| `--no-sandbox`                                       | `false`                            | Disable Chromium sandboxing (useful in Docker/CI)             |
+| `--artifacts-dir <dir>`                              | `~/.devtools/artifacts/lighthouse` | Custom directory for saved reports                            |
+| `--categories <list>`                                | All 4                              | Comma-separated Lighthouse categories                         |
 
-```text
-Usage: devtools web [options]
+### `devtools lighthouse list`
 
-Start the unified local loopback daemon
-
-Options:
-  -p, --port <number>      Port to bind (default: 4000)
-  -H, --host <string>      Host to bind (default: 127.0.0.1)
-  -s, --static-dir <path>  Static asset directory
-  -h, --help               display help for command
+```bash
+devtools lighthouse list [-u <url>] [-m <mobile|desktop>] [-l <number>] [--json]
 ```
 
-To inspect the installed version:
+Lists saved **Audit Runs** from local history (`--limit` defaults to `10`).
 
-```bash title="terminal"
-devtools --version
+### `devtools lighthouse diff <id1> <id2>`
+
+```bash
+devtools lighthouse diff <id1> <id2> [--json]
 ```
 
-Expected output:
+Compares category scores, Core Web Vitals, and diagnostics between two saved runs (accepts full UUIDs or unique 6+ char prefixes).
 
-```text
-0.0.0
+### `devtools lighthouse open [id]`
+
+```bash
+devtools lighthouse open [id]
 ```
 
-<Callout type="info" title="Version identifiers">
-  `devtools --version` reports the root toolchain package release version
-  (`0.0.0`). The in-process REST API service independently reports its internal
-  service release (`0.1.0`) via GET `/api/health`.
-</Callout>
+Opens the standalone HTML report for `[id]` (or the latest run when omitted) in the default browser, or prints its `file://` URI in headless environments.
 
-## Options
+---
 
-The following flags and parameters configure the `web` subcommand:
+## `devtools update`
 
-| Option                | Short flag | Description                                                                      | Default value        |
-| --------------------- | ---------- | -------------------------------------------------------------------------------- | -------------------- |
-| `--port <number>`     | `-p`       | TCP port number for HTTP server binding. Pass `0` to allocate an ephemeral port. | `4000`               |
-| `--host <string>`     | `-H`       | Host interface address for server binding.                                       | `127.0.0.1`          |
-| `--static-dir <path>` | `-s`       | Path to directory containing pre-built frontend static assets.                   | `apps/frontend/dist` |
-| `--help`              | `-h`       | Display usage information and exit.                                              | None                 |
-| `--version`           | `-V`       | Output version number and exit.                                                  | None                 |
+Check for a newer compatible release, verify checksums, and update the standalone binary in place.
 
-## Environment variables
+```bash
+devtools update [--json]
+```
 
-When command-line flags are omitted, the CLI reads configuration from these environment variables:
-
-| Variable              | Description                                                               | Associated option | Default value        |
-| --------------------- | ------------------------------------------------------------------------- | ----------------- | -------------------- |
-| `PORT`                | Listening TCP port for loopback daemon. Set to `0` for an ephemeral port. | `--port`          | `4000`               |
-| `HOST`                | Loopback network interface address.                                       | `--host`          | `127.0.0.1`          |
-| `DEVTOOLS_STATIC_DIR` | Filesystem path to static assets directory.                               | `--static-dir`    | `apps/frontend/dist` |
-
-<Callout type="info" title="Configuration precedence">
-  Command line flags take precedence over environment variables when both are
-  provided.
-</Callout>
+---
 
 ## Exit codes
 
-The CLI reports process results using standard exit codes:
-
-| Exit code | Status  | Cause                                                                                                                                      |
-| --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`       | Success | Command completed successfully, or daemon received shutdown signal (`SIGINT` or `SIGTERM`) and exited cleanly.                             |
-| `1`       | Error   | Unhandled failure occurred, such as unresolvable port conflict, missing static directory, database connection error, or invalid arguments. |
-
-## Usage examples
-
-Explore common command patterns:
-
-<Tabs items={["Default", "Custom port", "Ephemeral port", "Static assets", "Environment overrides"]} groupId="cli-examples" persist>
-  <Tab value="Default">
-    Start the daemon with standard port and host configurations:
-
-    ```bash title="terminal"
-    devtools web
-    ```
-
-  </Tab>
-
-  <Tab value="Custom port">
-    Bind the daemon to an alternative local port and loopback IP:
-
-    ```bash title="terminal"
-    devtools web --port 8080 --host 127.0.0.1
-    ```
-
-  </Tab>
-
-  <Tab value="Ephemeral port">
-    Bind the daemon to an operating-system assigned dynamic ephemeral port:
-
-    ```bash title="terminal"
-    devtools web --port 0
-    ```
-
-  </Tab>
-
-  <Tab value="Static assets">
-    Serve an alternative static website or dashboard directory:
-
-    ```bash title="terminal"
-    devtools web --static-dir ./custom-dist --port 3030
-    ```
-
-  </Tab>
-
-  <Tab value="Environment overrides">
-    Run the daemon in containerized or headless environments using environment variables:
-
-    ```bash title="terminal"
-    PORT=5000 HOST=127.0.0.1 devtools web
-    ```
-
-  </Tab>
-</Tabs>
+| Code  | Meaning                                                                                                                              |
+| :---: | :----------------------------------------------------------------------------------------------------------------------------------- |
+|  `0`  | Success (all commands and **Performance Budgets** passed)                                                                            |
+|  `1`  | Failure (invalid arguments, **Performance Budget** failed, missing browser, port conflict in non-TTY, or runtime error)              |
+| `130` | Interrupted (`SIGINT` / cancelled interactive prompt; `devtools web` catches `SIGINT`/`SIGTERM` after startup and exits `0` cleanly) |

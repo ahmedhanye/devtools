@@ -1,0 +1,35 @@
+---
+title: Web Dashboard
+description: Launch the local web interface with devtools web to run tools, browse history, watch live progress, and compare results.
+icon: LayoutDashboard
+---
+
+`devtools web` starts the local web interface on `http://127.0.0.1:4000` by default so you can trigger runs, inspect saved history, and review reports visually in your browser.
+
+## Starting the Web Dashboard
+
+```bash
+devtools web
+```
+
+Override the port or host when needed:
+
+```bash
+devtools web --port 4100 --host 127.0.0.1
+```
+
+If the target port is already in use:
+
+- In an interactive terminal, DevTools prompts you to switch to the next available port automatically.
+- In non-interactive environments, DevTools exits with code `1` and suggests `--port <port>` or `PORT=<port>`.
+
+## Dashboard views
+
+- **Overview (`/`):** Summary cards and quick navigation into active and recent runs.
+- **Lighthouse History (`/lighthouse`):** Filterable, paginated list of saved Lighthouse runs plus a form to start a new audit.
+- **Run Detail & Live Progress (`/lighthouse/run`):** Streams live progress stages (`locating_browser`, `launching_browser`, `navigating`, `analyzing`, `generating_report`, `complete`), then displays Core Web Vitals, diagnostics, and an embedded HTML report viewer.
+- **Side-by-Side Compare (`/lighthouse/compare`):** Compares two runs across category scores, Core Web Vitals, and resolved or regressed diagnostics.
+
+## Themes
+
+The dashboard includes a **Light / Dark / System** theme switcher in the sidebar.

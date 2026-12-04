@@ -1,19 +1,64 @@
-import { DiataxisSection } from "../components/landing/diataxis-quadrants";
-import { LandingFooter } from "../components/landing/footer";
+import type { Metadata } from "next";
+import "./landing.css";
+import { JsonLd } from "@/components/json-ld";
+import { buildLandingJsonLd, buildSharedSocialImages } from "@/lib/seo";
+import {
+  SITE_DESCRIPTION,
+  SITE_LANDING_TITLE,
+  SITE_TITLE,
+  buildSiteUrl,
+} from "@/lib/site-config";
+import { AgentLoopSection } from "../components/landing/agent-loop-section";
+import { CliAuditSection } from "../components/landing/cli-audit-section";
 import { LandingHeader } from "../components/landing/header";
 import { LandingHero } from "../components/landing/hero";
-import { PlatformFeaturesSection } from "../components/landing/platform-features";
+import { RoomFinaleSection } from "../components/landing/room-finale";
+import { LandingStatusBar } from "../components/landing/status-bar";
+import { WebUiSection } from "../components/landing/web-ui-section";
+
+const sharedImages = [...buildSharedSocialImages()];
+const landingUrl = buildSiteUrl("/");
+
+export const metadata: Metadata = {
+  title: {
+    absolute: SITE_LANDING_TITLE,
+  },
+  description: SITE_DESCRIPTION,
+  alternates: {
+    canonical: landingUrl,
+  },
+  openGraph: {
+    type: "website",
+    siteName: SITE_TITLE,
+    title: SITE_LANDING_TITLE,
+    description: SITE_DESCRIPTION,
+    url: landingUrl,
+    images: sharedImages,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_LANDING_TITLE,
+    description: SITE_DESCRIPTION,
+    images: sharedImages,
+  },
+};
 
 export default function HomePage() {
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div className="fd-landing">
+      <JsonLd data={buildLandingJsonLd()} />
       <LandingHeader />
-      <main className="flex-1">
+      <div className="fd-rails">
         <LandingHero />
-        <PlatformFeaturesSection />
-        <DiataxisSection />
-      </main>
-      <LandingFooter />
+        <div className="fd-ruler" />
+        <main>
+          <CliAuditSection />
+          <AgentLoopSection />
+          <WebUiSection />
+          <RoomFinaleSection />
+        </main>
+      </div>
+      <LandingStatusBar />
     </div>
   );
 }

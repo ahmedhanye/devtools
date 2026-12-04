@@ -1,0 +1,94 @@
+---
+title: Installation
+description: Install the standalone DevTools binary on Linux or macOS without cloning the repository or installing Bun.
+icon: Download
+---
+
+DevTools is distributed as a self-contained native binary for Linux and macOS. No Node.js, Bun, or repository checkout is required.
+
+## Supported platforms
+
+| Platform          | Architecture            | Binary asset            |
+| :---------------- | :---------------------- | :---------------------- |
+| **macOS**         | Apple Silicon (`arm64`) | `devtools-darwin-arm64` |
+| **macOS**         | Intel (`x64`)           | `devtools-darwin-x64`   |
+| **Linux (glibc)** | `x64`                   | `devtools-linux-x64`    |
+| **Linux (glibc)** | `arm64`                 | `devtools-linux-arm64`  |
+
+<Callout type="info" title="Chromium requirement">
+  The standalone binary does not bundle Chromium. For browser-powered tools such
+  as Lighthouse, DevTools checks for an existing Chrome, Chromium, Edge, Brave,
+  or Playwright browser via [Browser
+  Management](/docs/guides/browser-management), or you can install a managed
+  headless browser with `devtools browser install`.
+</Callout>
+
+## Quick install (recommended)
+
+Run the install script to detect your OS and architecture, verify checksums, and install `devtools` onto your `PATH`:
+
+```bash
+curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
+```
+
+Verify that `devtools` is available:
+
+```bash
+devtools --version
+```
+
+## Manual install from GitHub Releases
+
+If you prefer to download and verify the binary manually:
+
+<Tabs items={["macOS", "Linux"]}>
+  <Tab value="macOS">
+    ```bash
+    # Apple Silicon (arm64) — use devtools-darwin-x64 for Intel Macs
+    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/devtools-darwin-arm64
+    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/SHA256SUMS.txt
+
+    # Verify the checksum
+    shasum -a 256 --check --ignore-missing SHA256SUMS.txt
+
+    # Make executable and move onto your PATH
+    chmod +x devtools-darwin-arm64
+    sudo mv devtools-darwin-arm64 /usr/local/bin/devtools
+    ```
+
+  </Tab>
+  <Tab value="Linux">
+    ```bash
+    # x64 — use devtools-linux-arm64 for ARM64 Linux
+    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/devtools-linux-x64
+    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/SHA256SUMS.txt
+
+    # Verify the checksum
+    sha256sum --check --ignore-missing SHA256SUMS.txt
+
+    # Make executable and move onto your PATH
+    chmod +x devtools-linux-x64
+    sudo mv devtools-linux-x64 /usr/local/bin/devtools
+    ```
+
+  </Tab>
+</Tabs>
+
+## Uninstalling
+
+To remove DevTools and its local data directory:
+
+```bash
+# Remove a user-owned installation (adjust path if installed elsewhere)
+rm -f "$(command -v devtools)"
+
+# Or, if installed into /usr/local/bin with sudo mv:
+sudo rm -f /usr/local/bin/devtools
+
+# Optional: remove local history, saved reports, and managed browsers
+rm -rf ~/.devtools
+```
+
+## Next step
+
+Continue to the [Quickstart](/docs/quickstart) to launch the Web Dashboard or run your first CLI command.

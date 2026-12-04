@@ -1,4 +1,20 @@
 {
   "title": "Documentation",
-  "pages": ["tutorials", "how-to", "reference", "explanation"]
+  "pages": [
+    "---Get Started---",
+    "index",
+    "installation",
+    "quickstart",
+    "updating",
+    "---Features---",
+    "features/lighthouse",
+    "features/web-dashboard",
+    "---Guides---",
+    "guides/output-formats",
+    "guides/browser-management",
+    "guides/troubleshooting",
+    "---Reference---",
+    "reference/cli",
+    "reference/configuration"
+  ]
 }

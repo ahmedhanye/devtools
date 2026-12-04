@@ -1,0 +1,43 @@
+---
+title: Updating
+description: Check your installed DevTools version, update to the latest release, and preserve your local history and browser cache.
+icon: RefreshCw
+---
+
+## Check your current version
+
+```bash
+devtools --version
+```
+
+## Self-update with `devtools update`
+
+For standalone binary installations, run `devtools update` to check for a newer compatible release, verify its checksum integrity before replacing the executable, and keep your existing binary intact if anything fails:
+
+```bash
+devtools update
+```
+
+For scripts and automation, pass `--json`:
+
+```bash
+devtools update --json
+```
+
+<Callout type="info" title="Package-manager safety">
+  If your `devtools` binary is managed by an external package manager, `devtools
+  update` avoids overwriting it and points you to the appropriate upgrade
+  command.
+</Callout>
+
+## Manual update
+
+You can also replace the binary manually by re-running the [Installation](/docs/installation) script or downloading the latest binary and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/AhmedHanye/devtools/releases/latest).
+
+## Data and cache persistence
+
+Updating the `devtools` binary does **not** delete your local state under `~/.devtools/`:
+
+- **Local database** (`~/.devtools/devtools.db`) — Your saved run history remains intact across compatible releases.
+- **Saved reports** (`~/.devtools/artifacts/`) — Saved JSON and HTML reports remain accessible via the CLI and Web Dashboard.
+- **Browser cache** (`~/.devtools/browsers/`) — Installed headless browser binaries are reused without re-downloading.

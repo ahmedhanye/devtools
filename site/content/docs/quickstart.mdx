@@ -1,0 +1,57 @@
+---
+title: Quickstart
+description: Launch the local Web Dashboard or run your first DevTools CLI command in minutes.
+icon: Rocket
+---
+
+Once `devtools` is installed, you can start right away with either the **Web Dashboard** or the **CLI**.
+
+## Path 1: Launch the Web Dashboard
+
+Start the local web interface to trigger runs, inspect saved history, and compare results in your browser:
+
+```bash
+devtools web
+```
+
+Open [http://127.0.0.1:4000](http://127.0.0.1:4000) in your browser. Press `Ctrl+C` in your terminal to stop it cleanly.
+
+## Path 2: Run your first CLI tool
+
+<Steps>
+  <Step>
+    ### Check browser availability
+
+    For browser-powered tools like Lighthouse, check whether a Chromium-compatible browser is already available on your machine:
+
+    ```bash
+    devtools browser status
+    ```
+
+    If no browser is found, install a managed headless browser into `~/.devtools/browsers/`:
+
+    ```bash
+    devtools browser install
+    ```
+
+  </Step>
+  <Step>
+    ### Run a tool from the terminal
+
+    Point `devtools lighthouse` at your local dev server or any `http://` / `https://` URL:
+
+    ```bash
+    devtools lighthouse http://127.0.0.1:3000
+    ```
+
+    DevTools prints category scores and Core Web Vitals, saves the run locally, and writes a standalone HTML report on disk.
+
+  </Step>
+</Steps>
+
+## Next steps
+
+- Explore [Lighthouse](/docs/features/lighthouse) flags, run history, and report comparisons.
+- Enforce score and Core Web Vitals thresholds in CI with [Performance Budgets](/docs/features/lighthouse/performance-budgets).
+- Learn what each view in the [Web Dashboard](/docs/features/web-dashboard) offers.
+- Wire `--agent` and `--json` into coding agents and scripts with [Output Formats](/docs/guides/output-formats).

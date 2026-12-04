@@ -1,0 +1,40 @@
+---
+title: Browser Management
+description: Check detected browsers, install a managed headless browser, and configure Chromium paths for browser-powered tools.
+icon: Globe
+---
+
+Browser-powered DevTools features (such as Lighthouse) need a Chromium-compatible browser. DevTools checks for an existing browser automatically and lets you install a managed headless runtime when needed.
+
+## Checking browser status
+
+```bash
+devtools browser status
+```
+
+Pass `--json` for machine-readable output, `--chrome-path <path>` to test a specific binary, or `--path <dir>` to probe a custom cache directory.
+
+## Installing a managed browser
+
+If no system browser is detected (or you want an isolated headless runtime), install `chrome-headless-shell@stable` into `~/.devtools/browsers/`:
+
+```bash
+devtools browser install
+```
+
+## How DevTools finds a browser
+
+When a browser-powered command runs, DevTools checks in this order and stops at the first valid executable:
+
+1. **Explicit path override:** `--chrome-path`, `DEVTOOLS_CHROME_PATH`, or `CHROME_PATH` (fails immediately if the given path is invalid).
+2. **Managed browser cache:** `~/.devtools/browsers/` (populated by `devtools browser install`).
+3. **System & tool browsers:** Installed Chrome, Chromium, Edge, Brave, or Playwright browsers on your machine.
+4. **Guided stop:** If none are found, DevTools exits with instructions to run `devtools browser install`.
+
+## Linux and CI containers (`--no-sandbox`)
+
+In Docker containers or CI runners where Chromium user namespaces are restricted, pass `--no-sandbox`:
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --no-sandbox
+```

@@ -1,0 +1,55 @@
+---
+title: Output Formats
+description: Compare human terminal tables, compact Agent Mode Markdown (--agent), and structured JSON (--json) for coding agents, scripts, and CI.
+icon: FileOutput
+---
+
+DevTools supports three output formats across its CLI workflows so both developers and automated tools get the right level of detail:
+
+| Format         | Flag      | Best for                                                                       |
+| :------------- | :-------- | :----------------------------------------------------------------------------- |
+| **Human**      | Default   | Interactive terminal reading with colorized tables and progress indicators     |
+| **Agent Mode** | `--agent` | Coding agents (Claude Code, Codex, Cursor) needing compact, actionable context |
+| **JSON**       | `--json`  | Shell scripts, CI pipelines, and tools reading typed fields                    |
+
+## Agent Mode (`--agent`)
+
+**Agent Mode** strips ANSI escape codes and boilerplate while keeping exact scores, Core Web Vitals, budget results, and DOM selectors in roughly 500 tokens.
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --agent --fail-under perf:90,lcp:2500
+```
+
+Example output:
+
+```markdown
+# Lighthouse Audit: http://127.0.0.1:3000/ (mobile)
+
+Scores: Performance: 68 | Accessibility: 100 | Best Practices: 100 | SEO: 91
+
+## Core Web Vitals
+
+| Metric | Value    | Target      | Status | Note                     |
+| :----- | :------- | :---------- | :----- | :----------------------- |
+| LCP    | 3,420 ms | <= 2,500 ms | POOR   | Element: img.hero-banner |
+| CLS    | 0.140    | <= 0.100    | WARN   | Element: img.hero-banner |
+
+> ❌ **Performance Budget Failed**: 2 rules failed.
+```
+
+### The coding-agent fix loop
+
+1. **Baseline:** Run `devtools lighthouse <url> --agent --fail-under ...` to capture failing metrics and exact DOM selectors (`img.hero-banner`).
+2. **Diagnose & patch:** The coding agent reads the compact Markdown without ANSI scraping and patches the target component.
+3. **Re-audit:** Re-run the exact same command; exit code `0` confirms all rules now pass.
+4. **Verify diff:** Run `devtools lighthouse diff <baseline-id> <new-id>` to confirm score gains and zero regressions.
+
+## Structured JSON (`--json`)
+
+When a script or CI step needs typed fields instead of Markdown, pass `--json`:
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --json
+```
+
+Commands that query saved state or system status—such as `devtools lighthouse list`, `devtools lighthouse diff`, `devtools browser status`, and `devtools update`—also support `--json`.

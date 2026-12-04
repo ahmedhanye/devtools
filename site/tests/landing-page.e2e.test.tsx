@@ -6,9 +6,10 @@ import HomePage from "../src/app/page";
 describe("landing-page view seam", () => {
   it("renders page semantic landmarks cleanly without throwing", () => {
     const html = renderToStaticMarkup(React.createElement(HomePage));
+    expect(html).toContain("<nav");
     expect(html).toContain("<header");
     expect(html).toContain("<main");
-    expect(html).toContain("<footer");
+    expect(html).toContain("<aside");
   });
 
   it("renders independently from documentation sidebar shell", () => {

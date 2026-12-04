@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "bun:test";
+import { icons } from "lucide-react";
 import { source } from "../src/lib/source";
 
 describe("documentation source loader", () => {
@@ -44,6 +47,92 @@ describe("documentation source loader", () => {
       if (node.type === "folder") {
         expect(Array.isArray(node.children)).toBe(true);
       }
+    }
+  });
+
+  it("resolves all 13 product docs routes and excludes internal or removed routes", () => {
+    const expectedRoutes = [
+      "/docs",
+      "/docs/installation",
+      "/docs/quickstart",
+      "/docs/updating",
+      "/docs/features/lighthouse",
+      "/docs/features/lighthouse/performance-budgets",
+      "/docs/features/lighthouse/multi-run-audits",
+      "/docs/features/web-dashboard",
+      "/docs/guides/output-formats",
+      "/docs/guides/browser-management",
+      "/docs/guides/troubleshooting",
+      "/docs/reference/cli",
+      "/docs/reference/configuration",
+    ];
+
+    for (const route of expectedRoutes) {
+      expect(source.getPageByUrl(route)?.url).toBe(route);
+    }
+
+    const removedRoutes = [
+      "/docs/reference/api",
+      "/docs/concepts/daemon-and-security",
+      "/docs/concepts/representative-runs-and-storage",
+      "/docs/guides/agent-mode",
+      "/docs/guides/lighthouse-auditing",
+      "/docs/guides/performance-budgets",
+      "/docs/guides/web-dashboard",
+      "/docs/how-to/manage-database",
+      "/docs/how-to/develop-frontend",
+      "/docs/explanation/runtime-stack",
+    ];
+
+    for (const route of removedRoutes) {
+      expect(source.getPageByUrl(route)).toBeUndefined();
+    }
+  });
+
+  it("nests Lighthouse subpages under a clickable Lighthouse parent and renders icons on all sidebar pages", () => {
+    const tree = source.pageTree;
+    const lighthouseFolder = tree.children.find(
+      (node) => node.type === "folder" && node.name === "Lighthouse",
+    );
+    expect(lighthouseFolder).toBeDefined();
+    if (!lighthouseFolder || lighthouseFolder.type !== "folder") {
+      throw new Error("Expected Lighthouse folder in pageTree");
+    }
+
+    expect(lighthouseFolder.index?.url).toBe("/docs/features/lighthouse");
+    const childUrls = lighthouseFolder.children
+      .filter((child) => child.type === "page")
+      .map((child) => child.url);
+    expect(childUrls).toEqual([
+      "/docs/features/lighthouse/performance-budgets",
+      "/docs/features/lighthouse/multi-run-audits",
+    ]);
+
+    expect(lighthouseFolder.icon).toBeDefined();
+
+    const docsDir = path.resolve(import.meta.dir, "../content/docs");
+    const collectMdxFiles = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...collectMdxFiles(fullPath));
+        } else if (entry.name.endsWith(".mdx")) {
+          files.push(fullPath);
+        }
+      }
+      return files;
+    };
+
+    const mdxFiles = collectMdxFiles(docsDir);
+    expect(mdxFiles.length).toBeGreaterThan(0);
+    expect(mdxFiles.length).toBe(source.getPages().length);
+    for (const file of mdxFiles) {
+      const raw = fs.readFileSync(file, "utf-8");
+      const iconMatch = raw.match(/^icon:\s*(.+)$/m);
+      expect(iconMatch?.[1]).toBeDefined();
+      const iconName = iconMatch?.[1]?.trim();
+      expect(iconName && iconName in icons).toBe(true);
     }
   });
 });

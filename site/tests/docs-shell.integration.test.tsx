@@ -11,13 +11,20 @@ void mock.module("next/navigation", () => ({
   },
 }));
 
+void mock.module("next/font/google", () => ({
+  Geist: () => ({ variable: "--font-geist-sans" }),
+  Geist_Mono: () => ({ variable: "--font-geist-mono" }),
+  JetBrains_Mono: () => ({ variable: "--font-jetbrains-mono" }),
+}));
+
 import { RootProvider } from "fumadocs-ui/provider/next";
 import RootDocsLayout from "../src/app/docs/layout";
-import RootSiteLayout from "../src/app/layout";
 import DocsCatchAllPage, {
   generateMetadata,
   generateStaticParams,
 } from "../src/app/docs/[[...slug]]/page";
+
+const { default: RootSiteLayout } = await import("../src/app/layout");
 
 describe("documentation shell and catch-all route seam", () => {
   it("generates static route parameters conforming to next.js catch-all schema", async () => {
@@ -81,9 +88,11 @@ describe("documentation shell and catch-all route seam", () => {
     expect(html).toContain('id="test-content"');
   });
 
-  it("renders non-tutorial documentation section page cleanly within docs layout", async () => {
+  it("renders documentation section page with shared brand mark and page actions", async () => {
     const pageElement = await DocsCatchAllPage({
-      params: Promise.resolve({ slug: ["reference", "cli"] }),
+      params: Promise.resolve({
+        slug: ["features", "lighthouse", "performance-budgets"],
+      }),
     });
     const html = renderToStaticMarkup(
       React.createElement(
@@ -94,5 +103,105 @@ describe("documentation shell and catch-all route seam", () => {
     );
     expect(html).toContain("<article");
     expect(html).toContain("<h1");
+    expect(html).toContain("devtools");
+    expect(html).toContain("Copy Markdown");
+    expect(html).toContain("View on GitHub");
+  });
+
+  it("DocsPageActions copies page markdown and updates button state on click", async () => {
+    const { DocsPageActions } =
+      await import("../src/components/docs-page-actions");
+    const { GlobalWindow } = await import("happy-dom");
+    const { createRoot } = await import("react-dom/client");
+    const { act } = await import("react");
+
+    const customGlobal = globalThis as typeof globalThis & {
+      IS_REACT_ACT_ENVIRONMENT?: boolean;
+    };
+    const origAct = customGlobal.IS_REACT_ACT_ENVIRONMENT;
+    const origWin = globalThis.window;
+    const origDoc = globalThis.document;
+    const origNav = globalThis.navigator;
+    customGlobal.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const win = new GlobalWindow();
+    const copied: string[] = [];
+    Object.defineProperty(win.navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          copied.push(value);
+        },
+      },
+      configurable: true,
+    });
+    globalThis.window = win as unknown as Window & typeof globalThis;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.navigator = win.navigator as unknown as Navigator;
+
+    const container = win.document.createElement("div");
+    win.document.body.appendChild(container);
+    const root = createRoot(container as unknown as HTMLElement);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(DocsPageActions, {
+            markdown: "# Sample Doc\n\nBody",
+            githubUrl: "https://github.com/AhmedHanye/devtools",
+          }),
+        );
+      });
+
+      const button = container.querySelector(
+        'button[aria-label="Copy page as Markdown"]',
+      ) as unknown as HTMLButtonElement | null;
+      expect(button).not.toBeNull();
+      expect(button?.textContent).toContain("Copy Markdown");
+
+      await act(async () => {
+        button?.click();
+      });
+
+      expect(copied).toEqual(["# Sample Doc\n\nBody"]);
+      expect(button?.textContent).toContain("Copied");
+
+      await act(async () => {
+        root.unmount();
+      });
+
+      // Missing clipboard API does not show "Copied"
+      const winNoClip = new GlobalWindow();
+      globalThis.window = winNoClip as unknown as Window & typeof globalThis;
+      globalThis.document = winNoClip.document as unknown as Document;
+      globalThis.navigator = {} as Navigator;
+      const container2 = winNoClip.document.createElement("div");
+      winNoClip.document.body.appendChild(container2);
+      const root2 = createRoot(container2 as unknown as HTMLElement);
+      await act(async () => {
+        root2.render(
+          React.createElement(DocsPageActions, {
+            markdown: "# Sample Doc",
+            githubUrl: "https://github.com/AhmedHanye/devtools",
+          }),
+        );
+      });
+      const button2 = container2.querySelector(
+        'button[aria-label="Copy page as Markdown"]',
+      ) as unknown as HTMLButtonElement | null;
+      await act(async () => {
+        button2?.click();
+      });
+      expect(button2?.textContent).toContain("Copy Markdown");
+      await act(async () => {
+        root2.unmount();
+      });
+      await winNoClip.close();
+    } finally {
+      await win.close();
+      globalThis.window = origWin;
+      globalThis.document = origDoc;
+      globalThis.navigator = origNav;
+      customGlobal.IS_REACT_ACT_ENVIRONMENT = origAct;
+    }
   });
 });

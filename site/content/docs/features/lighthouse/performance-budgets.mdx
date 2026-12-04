@@ -1,0 +1,49 @@
+---
+title: Performance Budgets
+description: Enforce minimum category scores and maximum Core Web Vitals thresholds with --fail-under in local runs and CI.
+icon: ShieldCheck
+---
+
+A **Performance Budget** asserts minimum category scores or maximum Core Web Vitals limits on every audit. When any rule fails, `devtools lighthouse` exits with code `1`.
+
+## Using `--fail-under`
+
+Pass `-f` / `--fail-under` with comma-separated rules (`metric:threshold` or `metric=threshold`), or repeat the flag multiple times:
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --fail-under perf:90,lcp:2500,cls:0.1
+```
+
+A bare number is shorthand for the minimum Performance score:
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --fail-under 85
+```
+
+## Supported metric keys
+
+| Metric             | Accepted keys                                               | Unit / Range | Rule direction           |
+| :----------------- | :---------------------------------------------------------- | :----------- | :----------------------- |
+| **Performance**    | `performance`, `perf`                                       | `0–100`      | Actual `&gt;=` threshold |
+| **Accessibility**  | `accessibility`, `a11y`                                     | `0–100`      | Actual `&gt;=` threshold |
+| **Best Practices** | `best-practices`, `best_practices`, `bestpractices`, `best` | `0–100`      | Actual `&gt;=` threshold |
+| **SEO**            | `seo`                                                       | `0–100`      | Actual `&gt;=` threshold |
+| **LCP**            | `lcp`, `lcp_ms`, `lcpms`                                    | Milliseconds | Actual `&lt;=` threshold |
+| **CLS**            | `cls`                                                       | Unitless     | Actual `&lt;=` threshold |
+| **TBT**            | `tbt`, `tbt_ms`, `tbtms`                                    | Milliseconds | Actual `&lt;=` threshold |
+| **FCP**            | `fcp`, `fcp_ms`, `fcpms`                                    | Milliseconds | Actual `&lt;=` threshold |
+| **Speed Index**    | `si`, `si_ms`, `sims`, `speed-index`                        | Milliseconds | Actual `&lt;=` threshold |
+| **TTFB**           | `ttfb`, `ttfb_ms`, `ttfbms`                                 | Milliseconds | Actual `&lt;=` threshold |
+
+## Output formats & CI usage
+
+- **Human terminal:** Prints a colorized evaluation table and exits `1` if any rule fails.
+- **Agent Mode (`--agent`):** Appends a zero-ANSI Markdown table and pass/fail summary.
+- **JSON (`--json`):** Includes the structured `budgetEvaluation` object alongside `scores`, `metrics`, and `summary`.
+
+```bash
+# Example CI step (headless Linux container)
+devtools lighthouse http://127.0.0.1:3000 \
+  --no-sandbox \
+  --fail-under perf:90,a11y:95,lcp:2500,cls:0.1
+```

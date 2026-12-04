@@ -1,7 +1,0 @@
-{
-  "title": "Tutorials",
-  "description": "Learning-oriented guides",
-  "root": true,
-  "icon": "GraduationCap",
-  "pages": ["getting-started"]
-}
