@@ -24,6 +24,14 @@ function getLunarMaps(): LunarMaps {
   return cachedLunarMaps;
 }
 
+let cachedPreviewMaps: LunarMaps | null = null;
+function getPreviewLunarMaps(): LunarMaps {
+  if (!cachedPreviewMaps) {
+    cachedPreviewMaps = buildLunarMaps(128, 64);
+  }
+  return cachedPreviewMaps;
+}
+
 const CANVAS_W = 580;
 const CANVAS_H = 500;
 const MOON_BUF = 284;
@@ -280,36 +288,6 @@ function drawOrbitCardsPass(
   }
 }
 
-function drawPlaceholderMoon(
-  ctx: CanvasRenderingContext2D,
-  lightMode: boolean,
-): void {
-  const { cx, cy } = MOON_RIG;
-  const grad = ctx.createRadialGradient(
-    cx - MOON_R * 0.34,
-    cy - MOON_R * 0.28,
-    MOON_R * 0.12,
-    cx,
-    cy,
-    MOON_R,
-  );
-  if (lightMode) {
-    grad.addColorStop(0, "#e5ded0");
-    grad.addColorStop(0.62, "#cbc1ae");
-    grad.addColorStop(1, "#9a8f7c");
-  } else {
-    grad.addColorStop(0, "#cbc4b5");
-    grad.addColorStop(0.58, "#7e776a");
-    grad.addColorStop(1, "#1c1a16");
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, MOON_R, 0, Math.PI * 2);
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.restore();
-}
-
 interface MoonRendererHandle {
   readonly drawMoon: (
     ctx: CanvasRenderingContext2D,
@@ -340,7 +318,9 @@ function createMoonRenderer(
   let worker = spawnMoonWorker();
   let fallbackMode = worker === null;
   let inFlight = false;
-  let hasMoonFrame = false;
+  let hasWorkerFrame = false;
+  let hasPreviewFrame = false;
+  let previewLight = false;
   let disposed = false;
   let requestId = 0;
   let lastRenderedRot = Number.NaN;
@@ -377,7 +357,7 @@ function createMoonRenderer(
         if (moonCtx && moonImg && event.data.bufSize === MOON_BUF) {
           moonImg.data.set(new Uint8ClampedArray(event.data.buffer));
           moonCtx.putImageData(moonImg, 0, 0);
-          hasMoonFrame = true;
+          hasWorkerFrame = true;
           onFrameReady();
         }
       },
@@ -392,28 +372,46 @@ function createMoonRenderer(
     });
   }
 
+  function drawMoonBuffer(
+    rot: number,
+    lightMode: boolean,
+    maps: LunarMaps,
+  ): boolean {
+    if (!moonCtx || !moonImg) return false;
+    renderMoonPixels(moonImg.data, MOON_BUF, MOON_R, rot, lightMode, maps);
+    moonCtx.putImageData(moonImg, 0, 0);
+    return true;
+  }
+
+  function drawPreviewMoon(
+    ctx: CanvasRenderingContext2D,
+    dx: number,
+    dy: number,
+    rot: number,
+    lightMode: boolean,
+  ): void {
+    if (!hasPreviewFrame || previewLight !== lightMode) {
+      if (!drawMoonBuffer(rot, lightMode, getPreviewLunarMaps())) return;
+      hasPreviewFrame = true;
+      previewLight = lightMode;
+    }
+    ctx.drawImage(moonCanvas, dx, dy);
+  }
+
   return {
     drawMoon(ctx, rot, lightMode) {
       const dx = MOON_RIG.cx - MOON_BUF * 0.5;
       const dy = MOON_RIG.cy - MOON_BUF * 0.5;
       if (fallbackMode || !worker) {
-        if (!moonCtx || !moonImg) return;
-        renderMoonPixels(
-          moonImg.data,
-          MOON_BUF,
-          MOON_R,
-          rot,
-          lightMode,
-          getLunarMaps(),
-        );
-        moonCtx.putImageData(moonImg, 0, 0);
-        ctx.drawImage(moonCanvas, dx, dy);
+        if (drawMoonBuffer(rot, lightMode, getLunarMaps())) {
+          ctx.drawImage(moonCanvas, dx, dy);
+        }
         return;
       }
-      if (hasMoonFrame) {
+      if (hasWorkerFrame) {
         ctx.drawImage(moonCanvas, dx, dy);
       } else {
-        drawPlaceholderMoon(ctx, lightMode);
+        drawPreviewMoon(ctx, dx, dy, rot, lightMode);
       }
       requestWorkerFrame(rot, lightMode);
     },
@@ -438,6 +436,7 @@ export function HeroMoonCanvas({
   const { resolvedTheme } = useTheme();
   const isLightRef = useRef(false);
   isLightRef.current = forceLight ?? resolvedTheme === "light";
+  const drawFrameRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -533,19 +532,25 @@ export function HeroMoonCanvas({
 
     observer?.observe(canvas);
 
+    drawFrameRef.current = drawFrame;
     drawFrame();
     if (!reducedMotion) {
       rafId = requestAnimationFrame(tick);
     }
 
     return () => {
+      drawFrameRef.current = null;
       observer?.disconnect();
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
       moonRenderer.dispose();
     };
-  }, [initialRot, resolvedTheme]);
+  }, [initialRot]);
+
+  useEffect(() => {
+    drawFrameRef.current?.();
+  }, [resolvedTheme, forceLight]);
 
   return (
     <canvas

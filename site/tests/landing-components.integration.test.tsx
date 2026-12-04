@@ -439,6 +439,171 @@ describe("landing components integration (Slice A)", () => {
     });
   });
 
+  it("HeroMoonCanvas renders textured preview before worker frame and reuses worker across theme toggle", async () => {
+    const { HeroMoonCanvas } =
+      await import("../src/components/landing/hero-moon-canvas");
+    const { ThemeProvider, useTheme } = await import("next-themes");
+    const { act } = await import("react");
+
+    function ThemeToggleHarness() {
+      const { setTheme } = useTheme();
+      return React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(
+          "button",
+          {
+            type: "button",
+            "data-testid": "toggle-light",
+            onClick: () => setTheme("light"),
+          },
+          "Light",
+        ),
+        React.createElement(HeroMoonCanvas),
+      );
+    }
+
+    await withHappyDom(async ({ win, mount }) => {
+      win.localStorage.setItem("theme", "dark");
+      win.matchMedia = (() => ({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      let putImageDataOpaqueCount = 0;
+      let drawImageCount = 0;
+      const origGetContextDesc = Object.getOwnPropertyDescriptor(
+        win.HTMLCanvasElement.prototype,
+        "getContext",
+      );
+      win.HTMLCanvasElement.prototype.getContext = ((type: string) => {
+        const mockCtx = type === "2d" ? createCanvas2DMock() : null;
+        if (!mockCtx) return null;
+        const origPut = mockCtx.putImageData;
+        const origDrawImage = mockCtx.drawImage;
+        mockCtx.putImageData = (img?: ImageData) => {
+          if (img && img.data.some((v, idx) => idx % 4 === 3 && v > 0)) {
+            putImageDataOpaqueCount += 1;
+          }
+          origPut();
+        };
+        mockCtx.drawImage = () => {
+          drawImageCount += 1;
+          origDrawImage();
+        };
+        return mockCtx as unknown as CanvasRenderingContext2D;
+      }) as typeof win.HTMLCanvasElement.prototype.getContext;
+
+      const OriginalWorker = globalThis.Worker;
+      let spawnCount = 0;
+      let terminateCount = 0;
+      const postedRequests: Array<{
+        requestId: number;
+        bufSize: number;
+        lightMode: boolean;
+      }> = [];
+      let activeDeliverFrame:
+        | ((requestId: number, bufSize: number) => void)
+        | null = null;
+
+      class ControllableMockWorker {
+        private messageListeners: Array<(e: MessageEvent) => void> = [];
+        constructor() {
+          spawnCount += 1;
+          activeDeliverFrame = (requestId, bufSize) => {
+            this.deliverFrame(requestId, bufSize);
+          };
+        }
+        addEventListener(type: string, listener: (e: MessageEvent) => void) {
+          if (type === "message") {
+            this.messageListeners.push(listener);
+          }
+        }
+        postMessage(data: {
+          requestId: number;
+          bufSize: number;
+          lightMode: boolean;
+        }) {
+          postedRequests.push(data);
+        }
+        deliverFrame(requestId: number, bufSize: number) {
+          const buf = new Uint8ClampedArray(bufSize * bufSize * 4);
+          buf.fill(255);
+          const event = {
+            data: {
+              type: "frame",
+              requestId,
+              bufSize,
+              buffer: buf.buffer,
+            },
+          } as MessageEvent;
+          for (const listener of this.messageListeners) {
+            listener(event);
+          }
+        }
+        terminate() {
+          terminateCount += 1;
+        }
+      }
+
+      globalThis.Worker = ControllableMockWorker as unknown as typeof Worker;
+      try {
+        const m = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", defaultTheme: "dark", enableSystem: false },
+            React.createElement(ThemeToggleHarness),
+          ),
+        );
+
+        // Before the worker delivers its first frame, a textured preview must be drawn.
+        expect(spawnCount).toBe(1);
+        expect(postedRequests.length).toBeGreaterThan(0);
+        expect(putImageDataOpaqueCount).toBeGreaterThan(0);
+        expect(drawImageCount).toBeGreaterThan(0);
+
+        const firstReq = postedRequests[0]!;
+        await act(async () => {
+          activeDeliverFrame?.(firstReq.requestId, firstReq.bufSize);
+        });
+
+        const reqCountBeforeToggle = postedRequests.length;
+        const toggleBtn = m.container.querySelector<HTMLButtonElement>(
+          '[data-testid="toggle-light"]',
+        );
+        await act(async () => {
+          toggleBtn?.click();
+        });
+
+        // Theme toggle must reuse the existing worker instead of respawning it.
+        expect(spawnCount).toBe(1);
+        expect(terminateCount).toBe(0);
+        const lightRequests = postedRequests
+          .slice(reqCountBeforeToggle)
+          .filter((r) => r.lightMode);
+        expect(lightRequests.length).toBeGreaterThan(0);
+
+        await m.unmount();
+        expect(terminateCount).toBe(1);
+      } finally {
+        globalThis.Worker = OriginalWorker;
+        if (origGetContextDesc) {
+          Object.defineProperty(
+            win.HTMLCanvasElement.prototype,
+            "getContext",
+            origGetContextDesc,
+          );
+        }
+      }
+    });
+  });
+
   it("CliAuditSection switches tabs and replays typing animation cleanly", async () => {
     const { CliAuditSection } =
       await import("../src/components/landing/cli-audit-section");

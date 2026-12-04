@@ -41,6 +41,7 @@ interface Crater3D {
   readonly z: number;
   readonly r: number;
   readonly rays: boolean;
+  readonly maxR2: number;
 }
 
 export const PLANET_FEATURES: readonly PlanetFeature[] = [
@@ -173,12 +174,15 @@ function createCraters(): Crater3D[] {
         : i < 28
           ? 0.042 + hash1(i * 53 + 11) * 0.036
           : 0.018 + hash1(i * 67 + 23) * 0.022;
+    const rays = i < 3;
+    const maxR = rays ? rad * 3.4 : rad * 1.32;
     craters.push({
       x: Math.cos(phi) * rho,
       y: z,
       z: Math.sin(phi) * rho,
       r: rad,
-      rays: i < 3,
+      rays,
+      maxR2: maxR * maxR,
     });
   }
   return craters;
@@ -197,7 +201,12 @@ function applyCraterCarving(
   for (let c = 0; c < craters.length; c++) {
     const cr = craters[c];
     if (!cr) continue;
-    const nd = Math.hypot(sx - cr.x, sy - cr.y, sz - cr.z) / cr.r;
+    const dx = sx - cr.x;
+    const dy = sy - cr.y;
+    const dz = sz - cr.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= cr.maxR2) continue;
+    const nd = Math.sqrt(d2) / cr.r;
     if (nd < 1.32) {
       if (nd < 0.82) {
         const t = nd / 0.82;
@@ -230,7 +239,13 @@ function sampleLunarSurface(
 
   let mariaMask = 0;
   for (const b of MARIA_BASINS) {
-    const d = Math.hypot(sx - b.x, sy - b.y, sz - b.z) + warp;
+    const dx = sx - b.x;
+    const dy = sy - b.y;
+    const dz = sz - b.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const maxD = b.r + 0.08;
+    if (d2 >= maxD * maxD) continue;
+    const d = Math.sqrt(d2) + warp;
     if (d < b.r) {
       const t = 1 - d / b.r;
       mariaMask = Math.max(mariaMask, t * t * (3 - 2 * t) * b.depth);
