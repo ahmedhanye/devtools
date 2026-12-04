@@ -11,13 +11,20 @@ void mock.module("next/navigation", () => ({
   },
 }));
 
+void mock.module("next/font/google", () => ({
+  Geist: () => ({ variable: "--font-geist-sans" }),
+  Geist_Mono: () => ({ variable: "--font-geist-mono" }),
+  JetBrains_Mono: () => ({ variable: "--font-jetbrains-mono" }),
+}));
+
 import { RootProvider } from "fumadocs-ui/provider/next";
 import RootDocsLayout from "../src/app/docs/layout";
-import RootSiteLayout from "../src/app/layout";
 import DocsCatchAllPage, {
   generateMetadata,
   generateStaticParams,
 } from "../src/app/docs/[[...slug]]/page";
+
+const { default: RootSiteLayout } = await import("../src/app/layout");
 
 describe("documentation shell and catch-all route seam", () => {
   it("generates static route parameters conforming to next.js catch-all schema", async () => {
