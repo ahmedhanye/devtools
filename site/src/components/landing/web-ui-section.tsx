@@ -60,7 +60,164 @@ function ModuleIcon({ modKey }: { readonly modKey: ModuleKey }) {
   );
 }
 
-export function WebUiSection() {
+function SoonOverlay({
+  title,
+  desc,
+  cards,
+  onBack,
+}: {
+  readonly title?: string;
+  readonly desc?: string;
+  readonly cards: readonly {
+    readonly k: string;
+    readonly v: string;
+    readonly d: string;
+  }[];
+  readonly onBack: () => void;
+}) {
+  return (
+    <div className="soon-overlay" id="qa-soon-overlay">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          width: "100%",
+          maxWidth: "640px",
+        }}
+      >
+        <span
+          className="mod-tag"
+          style={{ color: "#e2b86b", borderColor: "#e2b86b" }}
+        >
+          coming soon
+        </span>
+        <button
+          type="button"
+          className="replay-btn"
+          data-back-lh="true"
+          onClick={onBack}
+        >
+          ← Back to Lighthouse
+        </button>
+      </div>
+      <div>
+        <div style={{ fontSize: "21px", fontWeight: 600, color: "#ededed" }}>
+          {title}
+        </div>
+        <p
+          className="t-dim"
+          style={{ fontSize: "13px", marginTop: "4px", maxWidth: "56ch" }}
+        >
+          {desc}
+        </p>
+      </div>
+      <div className="soon-wire-grid">
+        {cards.map((c) => (
+          <div key={c.k} className="soon-wire-card">
+            <div className="t-yellow" style={{ marginBottom: "4px" }}>
+              {c.k}
+            </div>
+            <div
+              className="t-white"
+              style={{ fontWeight: 600, marginBottom: "4px" }}
+            >
+              {c.v}
+            </div>
+            <div className="t-dim">{c.d}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WebUiLightbox({ onClose }: { readonly onClose: () => void }) {
+  return (
+    <div
+      className="lb-modal"
+      id="lb-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Lighthouse Web UI preview"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="lb-inner">
+        <div className="vid-chrome">
+          <span className="mono lb-url" style={{ fontSize: "12px" }}>
+            http://127.0.0.1:4000/lighthouse
+          </span>
+          <button
+            type="button"
+            className="replay-btn"
+            id="lb-close"
+            onClick={onClose}
+          >
+            ESC · Close
+          </button>
+        </div>
+        <video
+          id="lb-vid"
+          poster="/videos/lighthouse-web-poster.webp"
+          autoPlay
+          muted
+          loop
+          playsInline
+          controls
+        >
+          <source src="/videos/lighthouse-web.webm" type="video/webm" />
+          <source src="/videos/lighthouse-web.mp4" type="video/mp4" />
+        </video>
+      </div>
+    </div>
+  );
+}
+
+function ModuleCards({
+  activeMod,
+  onSelect,
+}: {
+  readonly activeMod: ModuleKey;
+  readonly onSelect: (key: ModuleKey) => void;
+}) {
+  return (
+    <div className="sbs-cards">
+      {MODULE_LIST.map((mod) => {
+        const active = mod.key === activeMod;
+        return (
+          <button
+            key={mod.key}
+            type="button"
+            className={`sbs-card${active ? " is-active" : ""}`}
+            data-mod={mod.key}
+            aria-pressed={active}
+            onClick={() => onSelect(mod.key)}
+          >
+            <div className="sbs-card-head">
+              <div className="sbs-card-head-left">
+                <span className="sbs-ico">
+                  <ModuleIcon modKey={mod.key} />
+                </span>
+                <span className="sbs-title">{mod.label}</span>
+              </div>
+              <span className={`mod-tag${mod.isLive ? " is-live" : ""}`}>
+                {mod.badge}
+              </span>
+            </div>
+            <div className="sbs-desc">{mod.summary}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function useWebUiController() {
   const [activeMod, setActiveMod] = useState<ModuleKey>("lighthouse");
   const [isPlaying, setIsPlaying] = useState(true);
   const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
@@ -161,6 +318,38 @@ export function WebUiSection() {
     expandBtnRef.current?.focus();
   }
 
+  return {
+    activeMod,
+    setActiveMod,
+    isPlaying,
+    shouldLoadVideo,
+    setShouldLoadVideo,
+    lightboxOpen,
+    setLightboxOpen,
+    sectionRef,
+    inlineVideoRef,
+    expandBtnRef,
+    togglePlayPause,
+    closeLightbox,
+  };
+}
+
+export function WebUiSection() {
+  const {
+    activeMod,
+    setActiveMod,
+    isPlaying,
+    shouldLoadVideo,
+    setShouldLoadVideo,
+    lightboxOpen,
+    setLightboxOpen,
+    sectionRef,
+    inlineVideoRef,
+    expandBtnRef,
+    togglePlayPause,
+    closeLightbox,
+  } = useWebUiController();
+
   const currentModule = WEB_UI_MODULES[activeMod];
 
   return (
@@ -196,7 +385,7 @@ export function WebUiSection() {
               <div className="vid-url-pill" id="qa-url">
                 {currentModule.url}
               </div>
-              <div style={{ display: "flex", gap: "6px" }}>
+              <div className="vid-chrome-actions">
                 <button
                   type="button"
                   className="replay-btn"
@@ -220,7 +409,11 @@ export function WebUiSection() {
               </div>
             </div>
 
-            <div className="vid-viewport">
+            <div
+              className={
+                currentModule.isLive ? "vid-viewport" : "vid-viewport is-soon"
+              }
+            >
               <video
                 ref={inlineVideoRef}
                 id="qa-vid"
@@ -240,151 +433,22 @@ export function WebUiSection() {
                   </>
                 ) : null}
               </video>
-              {!currentModule.isLive ? (
-                <div className="soon-overlay" id="qa-soon-overlay">
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "12px",
-                      width: "100%",
-                      maxWidth: "640px",
-                    }}
-                  >
-                    <span
-                      className="mod-tag"
-                      style={{ color: "#e2b86b", borderColor: "#e2b86b" }}
-                    >
-                      coming soon
-                    </span>
-                    <button
-                      type="button"
-                      className="replay-btn"
-                      data-back-lh="true"
-                      onClick={() => setActiveMod("lighthouse")}
-                    >
-                      ← Back to Lighthouse
-                    </button>
-                  </div>
-                  <div>
-                    <div
-                      style={{
-                        fontSize: "21px",
-                        fontWeight: 600,
-                        color: "#ededed",
-                      }}
-                    >
-                      {currentModule.title}
-                    </div>
-                    <p
-                      className="t-dim"
-                      style={{
-                        fontSize: "13px",
-                        marginTop: "4px",
-                        maxWidth: "56ch",
-                      }}
-                    >
-                      {currentModule.desc}
-                    </p>
-                  </div>
-                  <div className="soon-wire-grid">
-                    {currentModule.cards.map((c) => (
-                      <div key={c.k} className="soon-wire-card">
-                        <div
-                          className="t-yellow"
-                          style={{ marginBottom: "4px" }}
-                        >
-                          {c.k}
-                        </div>
-                        <div
-                          className="t-white"
-                          style={{ fontWeight: 600, marginBottom: "4px" }}
-                        >
-                          {c.v}
-                        </div>
-                        <div className="t-dim">{c.d}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+              {currentModule.isLive ? null : (
+                <SoonOverlay
+                  title={currentModule.title}
+                  desc={currentModule.desc}
+                  cards={currentModule.cards}
+                  onBack={() => setActiveMod("lighthouse")}
+                />
+              )}
             </div>
           </div>
         </div>
 
-        <div className="sbs-cards">
-          {MODULE_LIST.map((mod) => {
-            const active = mod.key === activeMod;
-            return (
-              <button
-                key={mod.key}
-                type="button"
-                className={`sbs-card${active ? " is-active" : ""}`}
-                data-mod={mod.key}
-                aria-pressed={active}
-                onClick={() => setActiveMod(mod.key)}
-              >
-                <div className="sbs-card-head">
-                  <div className="sbs-card-head-left">
-                    <span className="sbs-ico">
-                      <ModuleIcon modKey={mod.key} />
-                    </span>
-                    <span className="sbs-title">{mod.label}</span>
-                  </div>
-                  <span className={`mod-tag${mod.isLive ? " is-live" : ""}`}>
-                    {mod.badge}
-                  </span>
-                </div>
-                <div className="sbs-desc">{mod.summary}</div>
-              </button>
-            );
-          })}
-        </div>
+        <ModuleCards activeMod={activeMod} onSelect={setActiveMod} />
       </div>
 
-      {lightboxOpen ? (
-        <div
-          className="lb-modal"
-          id="lb-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Lighthouse Web UI preview"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              closeLightbox();
-            }
-          }}
-        >
-          <div className="lb-inner">
-            <div className="vid-chrome">
-              <span className="mono" style={{ fontSize: "12px" }}>
-                http://127.0.0.1:4000/lighthouse
-              </span>
-              <button
-                type="button"
-                className="replay-btn"
-                id="lb-close"
-                onClick={closeLightbox}
-              >
-                ESC · Close
-              </button>
-            </div>
-            <video
-              id="lb-vid"
-              poster="/videos/lighthouse-web-poster.webp"
-              autoPlay
-              muted
-              loop
-              playsInline
-              controls
-            >
-              <source src="/videos/lighthouse-web.webm" type="video/webm" />
-              <source src="/videos/lighthouse-web.mp4" type="video/mp4" />
-            </video>
-          </div>
-        </div>
-      ) : null}
+      {lightboxOpen ? <WebUiLightbox onClose={closeLightbox} /> : null}
     </section>
   );
 }

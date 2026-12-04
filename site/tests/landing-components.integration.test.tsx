@@ -292,6 +292,8 @@ describe("landing components integration (Slice A)", () => {
       expect(
         searchBtn?.querySelector("span.mono")?.getAttribute("aria-hidden"),
       ).toBe("true");
+      expect(searchBtn?.querySelector(".fd-search-ico")).not.toBeNull();
+      expect(searchBtn?.querySelector(".fd-search-label")).not.toBeNull();
       await act(async () => {
         searchBtn?.click();
       });
@@ -858,6 +860,11 @@ describe("landing components integration (Slice B)", () => {
       });
       expect(seoCard?.getAttribute("aria-pressed")).toBe("true");
       expect(
+        m.container
+          .querySelector(".vid-viewport")
+          ?.classList.contains("is-soon"),
+      ).toBe(true);
+      expect(
         m.container.querySelector<HTMLButtonElement>(".soon-overlay"),
       ).not.toBeNull();
 
@@ -867,6 +874,11 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         backBtn?.click();
       });
+      expect(
+        m.container
+          .querySelector(".vid-viewport")
+          ?.classList.contains("is-soon"),
+      ).toBe(false);
       expect(
         m.container.querySelector<HTMLButtonElement>(".soon-overlay"),
       ).toBeNull();
@@ -932,11 +944,20 @@ describe("landing components integration (Slice B)", () => {
       expect(tabs.length).toBe(5);
       expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
 
+      let scrolledTabCount = 0;
+      const tab1 = tabs[1] as HTMLAnchorElement | undefined;
+      if (tab1) {
+        tab1.scrollIntoView = () => {
+          scrolledTabCount += 1;
+        };
+      }
+
       await act(async () => {
         win.dispatchEvent(new win.Event("scroll"));
         await new Promise((r) => setTimeout(r, 30));
       });
       expect(tabs[1]?.getAttribute("aria-current")).toBe("location");
+      expect(scrolledTabCount).toBe(1);
 
       await act(async () => {
         (tabs[0] as HTMLAnchorElement | undefined)?.click();
@@ -1023,7 +1044,55 @@ describe("landing components integration (Slice B)", () => {
           .querySelector("#s5-pin")
           ?.classList.contains("is-static"),
       ).toBe(true);
+      expect(
+        mFallback.container
+          .querySelector("#sec-start")
+          ?.classList.contains("is-static"),
+      ).toBe(true);
       await mFallback.unmount();
+
+      // CTA container stays hidden at Act 1 and becomes visible at Act 3, with mobile license notice
+      const { computeRoomFrameState } =
+        await import("../src/lib/landing/room-math");
+      let triggerProgress:
+        | ((state: ReturnType<typeof computeRoomFrameState>) => void)
+        | null = null;
+      let receivedTriggerRef = false;
+      const mCtaVisibility = await mount(
+        React.createElement(RoomFinaleSection, {
+          CanvasComponent: ({
+            triggerRef,
+            onProgressChange,
+          }: {
+            readonly triggerRef?: React.RefObject<HTMLElement | null>;
+            readonly onProgressChange: (
+              state: ReturnType<typeof computeRoomFrameState>,
+            ) => void;
+          }) => {
+            receivedTriggerRef = Boolean(triggerRef?.current);
+            triggerProgress = onProgressChange;
+            return null;
+          },
+        }),
+      );
+      await act(async () => {
+        triggerIntersect(true);
+      });
+      expect(receivedTriggerRef).toBe(true);
+      const ctaEl =
+        mCtaVisibility.container.querySelector<HTMLElement>("#s5-cta");
+      expect(ctaEl?.style.opacity).toBe("0");
+      expect(ctaEl?.style.visibility).toBe("hidden");
+      expect(
+        mCtaVisibility.container.querySelector(".s5-mobile-license"),
+      ).not.toBeNull();
+
+      await act(async () => {
+        triggerProgress?.(computeRoomFrameState(1, 390, 700, 26, false));
+      });
+      expect(ctaEl?.style.opacity).toBe("1");
+      expect(ctaEl?.style.visibility).toBe("visible");
+      await mCtaVisibility.unmount();
 
       // Without matchMedia
       win.matchMedia = undefined as unknown as typeof win.matchMedia;
@@ -1163,6 +1232,8 @@ describe("landing components integration (Slice B)", () => {
         });
 
         expect(ScrollTrigger.getAll().length).toBeGreaterThan(0);
+        const st = ScrollTrigger.getAll()[0];
+        expect(st?.vars.pin).toBe(false);
         expect(renderCount).toBeGreaterThanOrEqual(2);
         expect(progressCalls).toBeGreaterThanOrEqual(2);
         await act(async () => {

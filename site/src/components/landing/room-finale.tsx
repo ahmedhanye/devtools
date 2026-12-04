@@ -91,7 +91,11 @@ function RoomFinaleCta({
       style={
         isStatic
           ? undefined
-          : { pointerEvents: frameState.ctaInteractive ? "auto" : "none" }
+          : {
+              pointerEvents: frameState.ctaInteractive ? "auto" : "none",
+              opacity: frameState.scrimAlpha,
+              visibility: frameState.scrimAlpha <= 0.001 ? "hidden" : "visible",
+            }
       }
     >
       <h2 className="s5-h2" id="s5-h2">
@@ -143,6 +147,10 @@ function RoomFinaleCta({
           Star on GitHub
         </a>
       </div>
+
+      <p className="s5-mobile-license">
+        MIT License · Copyright (c) 2026 Ahmed Hanye
+      </p>
     </div>
   );
 }
@@ -201,6 +209,7 @@ export function RoomFinaleSection({
     <section
       ref={sectionRef}
       id="sec-start"
+      className={isStatic ? "is-static" : undefined}
       data-fd-status="MIT License · Copyright (c) 2026 Ahmed Hanye"
     >
       <div
@@ -211,6 +220,7 @@ export function RoomFinaleSection({
         {!isStatic && shouldMountCanvas ? (
           <CanvasComponent
             pinRef={pinRef}
+            triggerRef={sectionRef}
             onProgressChange={setFrameState}
             onFallback={handleFallback}
           />

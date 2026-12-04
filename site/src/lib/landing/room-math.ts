@@ -167,11 +167,11 @@ export function computeRoomFrameState(
   const act1Scale = 1.04 / Math.min(fracU, fracV);
   const morphT = smoothstep(a2 / 0.48);
 
-  const dist = lerp(act1Z, isMobile ? 16.5 : 14.8, a2);
+  const dist = lerp(act1Z, isMobile ? 17.2 : 14.8, a2);
   const theta = lerp(0, isMobile ? -0.22 : -0.34, a3);
   const camY = lerp(SCREEN_Y, isMobile ? 1.15 : 0.68, a2);
   const targetX = lerp(0, isMobile ? 0.25 : 0.05, a3);
-  const targetY = lerp(SCREEN_Y, isMobile ? lerp(-0.05, -1.25, a3) : 0.14, a2);
+  const targetY = lerp(SCREEN_Y, isMobile ? lerp(-0.05, -1.45, a3) : 0.14, a2);
 
   const s1 = smoothstep((clamped - 0.7) / 0.12);
   const s2 = smoothstep((clamped - 0.74) / 0.12);

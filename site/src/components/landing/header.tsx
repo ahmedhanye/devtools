@@ -22,6 +22,33 @@ function useSafeSearchOpen(onOpenSearch?: () => void): () => void {
   };
 }
 
+function StrokeIcon({
+  size,
+  className,
+  children,
+}: {
+  readonly size: number;
+  readonly className?: string;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
 export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
   const openSearch = useSafeSearchOpen(onOpenSearch);
   const { resolvedTheme, setTheme } = useTheme();
@@ -62,7 +89,11 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
             aria-label="Search documentation"
             onClick={openSearch}
           >
-            <span>Search</span>
+            <StrokeIcon size={15} className="fd-search-ico">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </StrokeIcon>
+            <span className="fd-search-label">Search</span>
             <span className="mono" aria-hidden="true">
               Ctrl K
             </span>
@@ -84,18 +115,7 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
             title="Toggle light/dark theme"
             onClick={handleToggleTheme}
           >
-            <svg
-              className="ico-sun"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
+            <StrokeIcon size={16} className="ico-sun">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2" />
               <path d="M12 20v2" />
@@ -105,21 +125,10 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
               <path d="M20 12h2" />
               <path d="m6.34 17.66-1.41 1.41" />
               <path d="m19.07 4.93-1.41 1.41" />
-            </svg>
-            <svg
-              className="ico-moon"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
+            </StrokeIcon>
+            <StrokeIcon size={16} className="ico-moon">
               <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-            </svg>
+            </StrokeIcon>
           </button>
         </div>
       </div>

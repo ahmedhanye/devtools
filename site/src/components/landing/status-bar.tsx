@@ -10,6 +10,8 @@ export function LandingStatusBar() {
   );
   const jumpLockUntilRef = useRef(0);
   const rafRef = useRef<number | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const hasMountedRef = useRef(false);
 
   useEffect(() => {
     function syncStatusBar() {
@@ -44,6 +46,21 @@ export function LandingStatusBar() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    const activeTab = navRef.current?.querySelector<HTMLElement>(
+      `[data-fd-jump="${activeId}"]`,
+    );
+    activeTab?.scrollIntoView?.({
+      block: "nearest",
+      inline: "nearest",
+      behavior: "smooth",
+    });
+  }, [activeId]);
+
   const activeSection =
     STATUS_SECTIONS.find((sec) => sec.id === activeId) ?? STATUS_SECTIONS[0];
 
@@ -71,7 +88,7 @@ export function LandingStatusBar() {
         </span>
         <span id="fd-status-txt">{activeSection?.statusText}</span>
       </div>
-      <nav className="fd-st-tabs" aria-label="Page sections">
+      <nav ref={navRef} className="fd-st-tabs" aria-label="Page sections">
         {STATUS_SECTIONS.map((sec) => {
           const isActive = sec.id === activeId;
           return (

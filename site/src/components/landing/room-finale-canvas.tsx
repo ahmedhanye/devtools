@@ -38,6 +38,7 @@ export type RendererFactory = (canvas: HTMLCanvasElement) => RoomRenderer;
 
 export interface RoomFinaleCanvasProps {
   readonly pinRef: RefObject<HTMLDivElement | null>;
+  readonly triggerRef?: RefObject<HTMLElement | null>;
   readonly onProgressChange: (state: RoomFrameState) => void;
   readonly onFallback: () => void;
   readonly createRenderer?: RendererFactory;
@@ -52,8 +53,235 @@ function defaultCreateRenderer(canvas: HTMLCanvasElement): RoomRenderer {
   });
 }
 
+function createCanvasTextureFactory(maxAniso: number) {
+  return (
+    w: number,
+    h: number,
+    drawFn: TextureDrawFn,
+    repeatX = 1,
+    repeatY = 1,
+  ): THREE.Texture => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      drawFn(ctx, w, h);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAniso;
+    if (repeatX > 1 || repeatY > 1) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+    }
+    return tex;
+  };
+}
+
+function bindRoomScrollTrigger(
+  pinEl: HTMLDivElement,
+  triggerEl: HTMLElement,
+  onUpdate: (progress: number) => void,
+) {
+  gsap.registerPlugin(ScrollTrigger);
+  ScrollTrigger.config({ ignoreMobileResize: true });
+  const st = ScrollTrigger.create({
+    trigger: triggerEl,
+    start: "top 56px",
+    end: () => `bottom ${56 + pinEl.offsetHeight}px`,
+    pin: false,
+    scrub: 0.6,
+    onUpdate: (self) => onUpdate(self.progress),
+  });
+  ScrollTrigger.refresh();
+  return () => st.kill();
+}
+
+interface RoomCanvasState {
+  progress: number;
+  cursorVisible: boolean;
+  lastTermKey: string;
+  viewSize: { width: number; height: number };
+  rig: RoomSceneRig | null;
+  renderer: RoomRenderer | null;
+  applyProgress: ((p: number) => void) | null;
+}
+
+interface RoomCanvasRefs {
+  readonly isLightRef: RefObject<boolean>;
+  readonly onProgressRef: RefObject<(state: RoomFrameState) => void>;
+  readonly stateRef: RefObject<RoomCanvasState>;
+}
+
+function mountRoomCanvas(
+  pinEl: HTMLDivElement,
+  canvas: HTMLCanvasElement,
+  createRenderer: RendererFactory,
+  onFallback: () => void,
+  refs: RoomCanvasRefs,
+): (() => void) | undefined {
+  let renderer: RoomRenderer;
+  try {
+    renderer = createRenderer(canvas);
+  } catch {
+    onFallback();
+    return undefined;
+  }
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setClearColor(0x0b0a08, 1);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  refs.stateRef.current.renderer = renderer;
+
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const makeTex = createCanvasTextureFactory(maxAniso);
+
+  const termCanvas = document.createElement("canvas");
+  termCanvas.width = 1920;
+  termCanvas.height = 1200;
+  const tctx = termCanvas.getContext("2d");
+  const termTex = new THREE.CanvasTexture(termCanvas);
+  termTex.colorSpace = THREE.SRGBColorSpace;
+  termTex.anisotropy = maxAniso;
+  termTex.minFilter = THREE.LinearMipmapLinearFilter;
+  termTex.magFilter = THREE.LinearFilter;
+
+  const rig = buildRoomScene({ createTexture: makeTex, termTex, dpr });
+  refs.stateRef.current.rig = rig;
+
+  function drawTerminal(tp: number, showCursor: boolean, force: boolean) {
+    if (!tctx) return;
+    const isLight = refs.isLightRef.current;
+    const pal = isLight ? LIGHT_TERM_PAL : DARK_TERM_PAL;
+    const snap = computeTerminalSnapshot(tp);
+    const key = `${isLight ? "light" : "dark"}:${snap.c1}:${snap.curlStep}:${snap.barPct}:${snap.c2}:${snap.helpCount}:${snap.donePrompt ? 1 : 0}:${showCursor ? 1 : 0}`;
+    if (!force && key === refs.stateRef.current.lastTermKey) return;
+    refs.stateRef.current.lastTermKey = key;
+    drawTerminalToContext(
+      tctx,
+      termCanvas.width,
+      termCanvas.height,
+      tp,
+      showCursor,
+      pal,
+    );
+    termTex.needsUpdate = true;
+  }
+
+  function applyProgress(p: number) {
+    const s = refs.stateRef.current;
+    s.progress = clamp01(p);
+    const { width, height } = s.viewSize;
+    const state = computeRoomFrameState(
+      s.progress,
+      width,
+      height,
+      rig.camera.fov,
+      refs.isLightRef.current,
+    );
+    drawTerminal(state.termProgress, s.cursorVisible, false);
+    applyRoomPose(rig, state);
+    refs.onProgressRef.current(state);
+    renderer.render(rig.scene, rig.camera);
+  }
+
+  refs.stateRef.current.applyProgress = applyProgress;
+
+  let prevWidth = 0;
+  function resize() {
+    const rect = pinEl.getBoundingClientRect();
+    const w = Math.max(320, pinEl.clientWidth || rect.width);
+    const h = Math.max(240, pinEl.clientHeight || rect.height);
+    const widthChanged = w !== prevWidth;
+    prevWidth = w;
+    refs.stateRef.current.viewSize = { width: w, height: h };
+    renderer.setSize(w, h, false);
+    rig.camera.aspect = w / h;
+    rig.camera.updateProjectionMatrix();
+    applyProgress(refs.stateRef.current.progress);
+    if (widthChanged) {
+      ScrollTrigger.refresh();
+    }
+  }
+
+  const pinRo =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => resize())
+      : null;
+  pinRo?.observe(pinEl);
+
+  let secVisible = false;
+  let lastCursorToggle = 0;
+  let rafId: number | null = null;
+  let disposed = false;
+
+  function timeLoop(now: number) {
+    if (!secVisible || disposed) {
+      rafId = null;
+      return;
+    }
+    if (now - lastCursorToggle > 550) {
+      lastCursorToggle = now;
+      const s = refs.stateRef.current;
+      s.cursorVisible = !s.cursorVisible;
+      drawTerminal(clamp01(s.progress / 0.34), s.cursorVisible, false);
+      renderer.render(rig.scene, rig.camera);
+    }
+    rafId = requestAnimationFrame(timeLoop);
+  }
+
+  const visIo =
+    typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(
+          (entries) => {
+            secVisible = entries.some((en) => en.isIntersecting);
+            if (secVisible && rafId === null) {
+              rafId = requestAnimationFrame(timeLoop);
+            }
+          },
+          { threshold: 0.02 },
+        )
+      : null;
+  visIo?.observe(pinEl);
+
+  if (document.fonts) {
+    void document.fonts.ready.then(() => {
+      if (disposed) return undefined;
+      refs.stateRef.current.lastTermKey = "";
+      applyProgress(refs.stateRef.current.progress);
+      return undefined;
+    });
+  }
+
+  const lightingCfg = applyRoomLighting(rig, refs.isLightRef.current);
+  renderer.setClearColor(lightingCfg.clearColor, 1);
+  renderer.toneMappingExposure = lightingCfg.toneMappingExposure;
+  resize();
+
+  return () => {
+    disposed = true;
+    pinRo?.disconnect();
+    visIo?.disconnect();
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+    }
+    const s = refs.stateRef.current;
+    s.applyProgress = null;
+    s.rig = null;
+    s.renderer = null;
+    disposeRoomScene(rig);
+    termTex.dispose();
+    renderer.dispose();
+  };
+}
+
 export function RoomFinaleCanvas({
   pinRef,
+  triggerRef,
   onProgressChange,
   onFallback,
   createRenderer = defaultCreateRenderer,
@@ -68,227 +296,51 @@ export function RoomFinaleCanvas({
   const onFallbackRef = useRef(onFallback);
   onFallbackRef.current = onFallback;
 
-  const progressRef = useRef(0);
-  const cursorVisibleRef = useRef(true);
-  const lastTermKeyRef = useRef("");
-  const viewSizeRef = useRef({ width: 1280, height: 720 });
-  const rigRef = useRef<RoomSceneRig | null>(null);
-  const rendererRef = useRef<RoomRenderer | null>(null);
-  const applyProgressFnRef = useRef<((p: number) => void) | null>(null);
+  const stateRef = useRef<RoomCanvasState>({
+    progress: 0,
+    cursorVisible: true,
+    lastTermKey: "",
+    viewSize: { width: 1280, height: 720 },
+    rig: null,
+    renderer: null,
+    applyProgress: null,
+  });
 
   useEffect(() => {
     const pinEl = pinRef.current;
     const canvas = canvasRef.current;
     if (!pinEl || !canvas) return undefined;
-
-    let renderer: RoomRenderer;
-    try {
-      renderer = createRenderer(canvas);
-    } catch {
-      onFallbackRef.current();
-      return undefined;
-    }
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
-    renderer.setClearColor(0x0b0a08, 1);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    rendererRef.current = renderer;
-
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const makeTex = (
-      w: number,
-      h: number,
-      drawFn: TextureDrawFn,
-      repeatX = 1,
-      repeatY = 1,
-    ): THREE.Texture => {
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext("2d");
-      if (ctx) {
-        drawFn(ctx, w, h);
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAniso;
-      if (repeatX > 1 || repeatY > 1) {
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(repeatX, repeatY);
-      }
-      return tex;
-    };
-
-    const termCanvas = document.createElement("canvas");
-    termCanvas.width = 1920;
-    termCanvas.height = 1200;
-    const tctx = termCanvas.getContext("2d");
-    const termTex = new THREE.CanvasTexture(termCanvas);
-    termTex.colorSpace = THREE.SRGBColorSpace;
-    termTex.anisotropy = maxAniso;
-    termTex.minFilter = THREE.LinearMipmapLinearFilter;
-    termTex.magFilter = THREE.LinearFilter;
-
-    const rig = buildRoomScene({ createTexture: makeTex, termTex, dpr });
-    rigRef.current = rig;
-
-    function drawTerminal(tp: number, showCursor: boolean, force: boolean) {
-      if (!tctx) return;
-      const isLight = isLightRef.current;
-      const pal = isLight ? LIGHT_TERM_PAL : DARK_TERM_PAL;
-      const snap = computeTerminalSnapshot(tp);
-      const key = `${isLight ? "light" : "dark"}:${snap.c1}:${snap.curlStep}:${snap.barPct}:${snap.c2}:${snap.helpCount}:${snap.donePrompt ? 1 : 0}:${showCursor ? 1 : 0}`;
-      if (!force && key === lastTermKeyRef.current) return;
-      lastTermKeyRef.current = key;
-      drawTerminalToContext(
-        tctx,
-        termCanvas.width,
-        termCanvas.height,
-        tp,
-        showCursor,
-        pal,
-      );
-      termTex.needsUpdate = true;
-    }
-
-    function applyProgress(p: number) {
-      progressRef.current = clamp01(p);
-      const { width, height } = viewSizeRef.current;
-      const state = computeRoomFrameState(
-        progressRef.current,
-        width,
-        height,
-        rig.camera.fov,
-        isLightRef.current,
-      );
-      drawTerminal(state.termProgress, cursorVisibleRef.current, false);
-      applyRoomPose(rig, state);
-      onProgressRef.current(state);
-      renderer.render(rig.scene, rig.camera);
-    }
-
-    applyProgressFnRef.current = applyProgress;
-
-    function resize() {
-      if (!pinEl) return;
-      const rect = pinEl.getBoundingClientRect();
-      const w = Math.max(320, pinEl.clientWidth || rect.width);
-      const h = Math.max(420, pinEl.clientHeight || rect.height);
-      viewSizeRef.current = { width: w, height: h };
-      renderer.setSize(w, h, false);
-      rig.camera.aspect = w / h;
-      rig.camera.updateProjectionMatrix();
-      applyProgress(progressRef.current);
-      ScrollTrigger.refresh();
-    }
-
-    const pinRo =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(() => resize())
-        : null;
-    pinRo?.observe(pinEl);
-
-    let secVisible = false;
-    let lastCursorToggle = 0;
-    let rafId: number | null = null;
-    let disposed = false;
-
-    function timeLoop(now: number) {
-      if (!secVisible || disposed) {
-        rafId = null;
-        return;
-      }
-      if (now - lastCursorToggle > 550) {
-        lastCursorToggle = now;
-        cursorVisibleRef.current = !cursorVisibleRef.current;
-        drawTerminal(
-          clamp01(progressRef.current / 0.34),
-          cursorVisibleRef.current,
-          false,
-        );
-        renderer.render(rig.scene, rig.camera);
-      }
-      rafId = requestAnimationFrame(timeLoop);
-    }
-
-    const visIo =
-      typeof IntersectionObserver !== "undefined"
-        ? new IntersectionObserver(
-            (entries) => {
-              secVisible = entries.some((en) => en.isIntersecting);
-              if (secVisible && rafId === null) {
-                rafId = requestAnimationFrame(timeLoop);
-              }
-            },
-            { threshold: 0.02 },
-          )
-        : null;
-    visIo?.observe(pinEl);
-
-    if (document.fonts) {
-      void document.fonts.ready.then(() => {
-        if (disposed) return undefined;
-        lastTermKeyRef.current = "";
-        applyProgress(progressRef.current);
-        return undefined;
-      });
-    }
-
-    const lightingCfg = applyRoomLighting(rig, isLightRef.current);
-    renderer.setClearColor(lightingCfg.clearColor, 1);
-    renderer.toneMappingExposure = lightingCfg.toneMappingExposure;
-    resize();
-
-    return () => {
-      disposed = true;
-      pinRo?.disconnect();
-      visIo?.disconnect();
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-      }
-      applyProgressFnRef.current = null;
-      rigRef.current = null;
-      rendererRef.current = null;
-      disposeRoomScene(rig);
-      termTex.dispose();
-      renderer.dispose();
-    };
+    return mountRoomCanvas(
+      pinEl,
+      canvas,
+      createRenderer,
+      () => onFallbackRef.current(),
+      {
+        isLightRef,
+        onProgressRef,
+        stateRef,
+      },
+    );
   }, [createRenderer, pinRef]);
 
   useEffect(() => {
-    const rig = rigRef.current;
-    const renderer = rendererRef.current;
-    if (!rig || !renderer) return;
-    const lightingCfg = applyRoomLighting(rig, resolvedTheme === "light");
-    renderer.setClearColor(lightingCfg.clearColor, 1);
-    renderer.toneMappingExposure = lightingCfg.toneMappingExposure;
-    lastTermKeyRef.current = "";
-    applyProgressFnRef.current?.(progressRef.current);
+    const s = stateRef.current;
+    if (!s.rig || !s.renderer) return;
+    const lightingCfg = applyRoomLighting(s.rig, resolvedTheme === "light");
+    s.renderer.setClearColor(lightingCfg.clearColor, 1);
+    s.renderer.toneMappingExposure = lightingCfg.toneMappingExposure;
+    s.lastTermKey = "";
+    s.applyProgress?.(s.progress);
   }, [resolvedTheme]);
 
   useGSAP(
     () => {
       const pinEl = pinRef.current;
-      if (!pinEl || !pinEl.parentNode) return undefined;
-      gsap.registerPlugin(ScrollTrigger);
-      const st = ScrollTrigger.create({
-        trigger: pinEl,
-        start: "top 56px",
-        end: "+=2800",
-        pin: true,
-        scrub: 0.6,
-        anticipatePin: 1,
-        onUpdate: (self) => {
-          applyProgressFnRef.current?.(self.progress);
-        },
+      const triggerEl = triggerRef?.current ?? pinEl;
+      if (!pinEl || !triggerEl?.parentNode) return undefined;
+      return bindRoomScrollTrigger(pinEl, triggerEl, (progress) => {
+        stateRef.current.applyProgress?.(progress);
       });
-      ScrollTrigger.refresh();
-      return () => {
-        st.kill();
-      };
     },
     { scope: pinRef },
   );

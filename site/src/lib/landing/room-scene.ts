@@ -484,12 +484,14 @@ function drawDriveFaceTex(kind: "pc" | "floppy"): TextureDrawFn {
       ctx.fillStyle = "#27272a";
       ctx.fillRect(vx, 28, 6, 104);
     }
-    ctx.fillStyle = "#beb9aa";
-    ctx.fillRect(258, 24, 150, 112);
-    ctx.fillStyle = "#141416";
-    ctx.fillRect(274, 72, 114, 12);
-    ctx.fillStyle = "#27272a";
-    ctx.fillRect(438, 44, 38, 68);
+    for (const [color, x, y, rw, rh] of [
+      ["#beb9aa", 258, 24, 150, 112],
+      ["#141416", 274, 72, 114, 12],
+      ["#27272a", 438, 44, 38, 68],
+    ] as const) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, rw, rh);
+    }
   };
 }
 

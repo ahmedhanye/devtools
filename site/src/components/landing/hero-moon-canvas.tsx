@@ -82,9 +82,9 @@ function drawOrbitCard(
   ctx.save();
   ctx.globalAlpha = behind ? pal.behindAlpha : 1.0;
   const text = feat.soon ? `${feat.label} · soon` : feat.label;
-  ctx.font = "10.5px Geist Mono, monospace";
-  const w = Math.ceil(ctx.measureText(text).width) + 24;
-  const h = 24;
+  ctx.font = "12.5px Geist Mono, monospace";
+  const w = Math.ceil(ctx.measureText(text).width) + 26;
+  const h = 26;
 
   ctx.fillStyle = pal.bg;
   ctx.fillRect(x - w / 2, y - h / 2, w, h);
@@ -241,7 +241,7 @@ function drawSpeechBubble(
   lightMode: boolean,
 ): void {
   const bt = feat.soon ? `${feat.slogan} (soon)` : feat.slogan;
-  ctx.font = "11px Geist Mono, monospace";
+  ctx.font = "12.5px Geist Mono, monospace";
   const tw = Math.ceil(ctx.measureText(bt).width) + 24;
   const bx = Math.round(MOON_RIG.cx - tw / 2);
   ctx.fillStyle = lightMode ? "#1c1917" : "#eceae2";
