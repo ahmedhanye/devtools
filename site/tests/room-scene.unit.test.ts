@@ -106,11 +106,17 @@ describe("room-scene unit tests", () => {
     expect(rig.matLightCone.opacity).toBe(1);
     expect(rig.screenMat.uniforms["uRadius"]?.value).toBeCloseTo(0.085, 5);
 
+    const multiMat = new THREE.MeshBasicMaterial();
+    let multiMatDisposed = false;
+    multiMat.addEventListener("dispose", () => {
+      multiMatDisposed = true;
+    });
     const multiMatMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [
-      new THREE.MeshBasicMaterial(),
+      multiMat,
     ]);
     rig.scene.add(multiMatMesh);
 
     expect(() => disposeRoomScene(rig)).not.toThrow();
+    expect(multiMatDisposed).toBe(true);
   });
 });

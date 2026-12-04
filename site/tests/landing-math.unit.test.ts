@@ -119,6 +119,7 @@ describe("moon-math unit tests", () => {
 
     const buf = 20;
     const darkData = new Uint8ClampedArray(buf * buf * 4);
+    darkData[3] = 255;
     renderMoonPixels(darkData, buf, 8, 0.35, false, maps);
 
     // Corner pixel is outside radius => transparent

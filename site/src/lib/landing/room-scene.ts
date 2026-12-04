@@ -729,7 +729,7 @@ function buildCrtMonitor(
         vec2 pos = (uv - 0.5) * uSize;
         float sdf = sdRoundedBox(pos, uSize * 0.5, uRadius);
         if (sdf > 0.0) discard;
-        float edgeAA = smoothstep(0.0, -0.008, sdf);
+        float edgeAA = 1.0 - smoothstep(-0.008, 0.0, sdf);
         vec2 tUv = (uv - 0.5) * uUvScale + 0.5;
         float inBounds = step(0.0, tUv.x) * step(tUv.x, 1.0) * step(0.0, tUv.y) * step(tUv.y, 1.0);
         vec3 sampled = texture2D(uMap, clamp(tUv, 0.001, 0.999)).rgb;

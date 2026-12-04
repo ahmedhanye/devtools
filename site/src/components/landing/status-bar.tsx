@@ -2,16 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { STATUS_SECTIONS } from "../../lib/landing/content";
+import { useReducedMotion } from "../../lib/landing/reduced-motion";
 import { resolveActiveSection } from "../../lib/landing/room-math";
 
 export function LandingStatusBar() {
   const [activeId, setActiveId] = useState(
     STATUS_SECTIONS[0]?.id ?? "fd-sec-hero",
   );
+  const reducedMotion = useReducedMotion();
   const jumpLockUntilRef = useRef(0);
+  const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const hasMountedRef = useRef(false);
+  const scheduleSyncRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     function syncStatusBar() {
@@ -34,14 +38,19 @@ export function LandingStatusBar() {
       });
     }
 
+    scheduleSyncRef.current = scheduleSync;
     window.addEventListener("scroll", scheduleSync, { passive: true });
     window.addEventListener("resize", scheduleSync, { passive: true });
+    scheduleSync();
 
     return () => {
       window.removeEventListener("scroll", scheduleSync);
       window.removeEventListener("resize", scheduleSync);
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
+      }
+      if (jumpTimerRef.current !== null) {
+        clearTimeout(jumpTimerRef.current);
       }
     };
   }, []);
@@ -57,9 +66,9 @@ export function LandingStatusBar() {
     activeTab?.scrollIntoView?.({
       block: "nearest",
       inline: "nearest",
-      behavior: "smooth",
+      behavior: reducedMotion ? "auto" : "smooth",
     });
-  }, [activeId]);
+  }, [activeId, reducedMotion]);
 
   const activeSection =
     STATUS_SECTIONS.find((sec) => sec.id === activeId) ?? STATUS_SECTIONS[0];
@@ -67,6 +76,13 @@ export function LandingStatusBar() {
   function handleJump(e: React.MouseEvent<HTMLAnchorElement>, id: string) {
     e.preventDefault();
     jumpLockUntilRef.current = performance.now() + 900;
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+    }
+    jumpTimerRef.current = setTimeout(() => {
+      jumpTimerRef.current = null;
+      scheduleSyncRef.current();
+    }, 910);
     setActiveId(id);
     const el = document.getElementById(id);
     if (!el) return;
@@ -74,7 +90,7 @@ export function LandingStatusBar() {
       0,
       el.getBoundingClientRect().top + window.scrollY - 56,
     );
-    window.scrollTo({ top, behavior: "smooth" });
+    window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
   }
 
   return (

@@ -16,6 +16,7 @@ import {
   computeConnectorGeometry,
   type ConnectorGeometry,
 } from "../../lib/landing/room-math";
+import { useReducedMotion } from "../../lib/landing/reduced-motion";
 
 export interface AgentLoopSectionProps {
   readonly autoIntervalMs?: number;
@@ -216,12 +217,6 @@ function advanceDotOnPath(
   dotEl.setAttribute("cy", String(pt.y));
 }
 
-function isReducedMotion(): boolean {
-  return (
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-  );
-}
-
 function useConnectorMeasure(
   activeIdx: number,
   gridRef: RefObject<HTMLDivElement | null>,
@@ -270,12 +265,13 @@ function useConnectorMeasure(
 
 function useConnectorDotAnimation(
   connector: ConnectorGeometry | null,
+  reducedMotion: boolean,
   gridRef: RefObject<HTMLDivElement | null>,
   pathRef: RefObject<SVGPathElement | null>,
   dotRef: RefObject<SVGCircleElement | null>,
 ): void {
   useEffect(() => {
-    if (isReducedMotion()) return undefined;
+    if (reducedMotion) return undefined;
     let dotT = 0;
     let rafId: number | null = null;
     const hasIo = typeof IntersectionObserver !== "undefined";
@@ -315,7 +311,64 @@ function useConnectorDotAnimation(
       observer?.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [connector, dotRef, gridRef, pathRef]);
+  }, [connector, dotRef, gridRef, pathRef, reducedMotion]);
+}
+
+function useAgentAutoAdvance(
+  autoAdvance: boolean,
+  autoIntervalMs: number,
+  reducedMotion: boolean,
+  setActiveIdx: React.Dispatch<React.SetStateAction<number>>,
+) {
+  useEffect(() => {
+    if (!autoAdvance || reducedMotion) return undefined;
+    const intervalId = setInterval(() => {
+      setActiveIdx((prev) => (prev + 1) % AGENT_LOOP_STEPS.length);
+    }, autoIntervalMs);
+    return () => clearInterval(intervalId);
+  }, [autoAdvance, autoIntervalMs, reducedMotion, setActiveIdx]);
+}
+
+interface AgentLoopStageProps {
+  readonly activeIdx: number;
+  readonly autoAdvance: boolean;
+  readonly isLight: boolean;
+  readonly connector: ConnectorGeometry | null;
+  readonly gridRef: RefObject<HTMLDivElement | null>;
+  readonly previewWinRef: RefObject<HTMLDivElement | null>;
+  readonly stepRefs: RefObject<Array<HTMLButtonElement | null>>;
+  readonly pathRef: RefObject<SVGPathElement | null>;
+  readonly dotRef: RefObject<SVGCircleElement | null>;
+  readonly onToggleAuto: () => void;
+  readonly onSelectStep: (idx: number) => void;
+}
+
+function AgentLoopStage(props: AgentLoopStageProps) {
+  const step = AGENT_LOOP_STEPS[props.activeIdx] ?? AGENT_LOOP_STEPS[0];
+  return (
+    <div className="tb-grid" id="tb-grid" ref={props.gridRef}>
+      <AgentLoopConnectorSvg
+        connector={props.connector}
+        lineCol={props.isLight ? "#8f5b10" : "#e2b86b"}
+        socketFill={props.isLight ? "#faf8f4" : "#0c0b0a"}
+        pathRef={props.pathRef}
+        dotRef={props.dotRef}
+      />
+      <AgentLoopRail
+        activeIdx={props.activeIdx}
+        autoAdvance={props.autoAdvance}
+        onToggleAuto={props.onToggleAuto}
+        onSelectStep={props.onSelectStep}
+        stepRefs={props.stepRefs}
+      />
+      {step ? (
+        <AgentLoopTelemetryWindow
+          step={step}
+          previewWinRef={props.previewWinRef}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 export function AgentLoopSection({
@@ -323,6 +376,7 @@ export function AgentLoopSection({
 }: AgentLoopSectionProps) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [autoAdvance, setAutoAdvance] = useState(true);
+  const reducedMotion = useReducedMotion();
   const { resolvedTheme } = useTheme();
 
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -337,18 +391,8 @@ export function AgentLoopSection({
     previewWinRef,
     stepRefs,
   );
-  useConnectorDotAnimation(connector, gridRef, pathRef, dotRef);
-
-  useEffect(() => {
-    if (!autoAdvance || isReducedMotion()) return undefined;
-    const intervalId = setInterval(() => {
-      setActiveIdx((prev) => (prev + 1) % AGENT_LOOP_STEPS.length);
-    }, autoIntervalMs);
-    return () => clearInterval(intervalId);
-  }, [autoAdvance, autoIntervalMs]);
-
-  const step = AGENT_LOOP_STEPS[activeIdx] ?? AGENT_LOOP_STEPS[0];
-  const isLight = resolvedTheme === "light";
+  useConnectorDotAnimation(connector, reducedMotion, gridRef, pathRef, dotRef);
+  useAgentAutoAdvance(autoAdvance, autoIntervalMs, reducedMotion, setActiveIdx);
 
   return (
     <section
@@ -366,30 +410,22 @@ export function AgentLoopSection({
         let it <span className="or">fix and verify</span>.
       </h2>
 
-      <div className="tb-grid" id="tb-grid" ref={gridRef}>
-        <AgentLoopConnectorSvg
-          connector={connector}
-          lineCol={isLight ? "#8f5b10" : "#e2b86b"}
-          socketFill={isLight ? "#faf8f4" : "#0c0b0a"}
-          pathRef={pathRef}
-          dotRef={dotRef}
-        />
-
-        <AgentLoopRail
-          activeIdx={activeIdx}
-          autoAdvance={autoAdvance}
-          onToggleAuto={() => setAutoAdvance((prev) => !prev)}
-          onSelectStep={(idx) => {
-            setAutoAdvance(false);
-            setActiveIdx(idx);
-          }}
-          stepRefs={stepRefs}
-        />
-
-        {step ? (
-          <AgentLoopTelemetryWindow step={step} previewWinRef={previewWinRef} />
-        ) : null}
-      </div>
+      <AgentLoopStage
+        activeIdx={activeIdx}
+        autoAdvance={autoAdvance}
+        isLight={resolvedTheme === "light"}
+        connector={connector}
+        gridRef={gridRef}
+        previewWinRef={previewWinRef}
+        stepRefs={stepRefs}
+        pathRef={pathRef}
+        dotRef={dotRef}
+        onToggleAuto={() => setAutoAdvance((prev) => !prev)}
+        onSelectStep={(idx) => {
+          setAutoAdvance(false);
+          setActiveIdx(idx);
+        }}
+      />
     </section>
   );
 }

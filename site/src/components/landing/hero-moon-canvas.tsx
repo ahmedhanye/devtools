@@ -15,6 +15,7 @@ import type {
   MoonWorkerRequest,
   MoonWorkerResponse,
 } from "../../lib/landing/moon-worker";
+import { useReducedMotion } from "../../lib/landing/reduced-motion";
 
 let cachedLunarMaps: LunarMaps | null = null;
 function getLunarMaps(): LunarMaps {
@@ -470,6 +471,9 @@ export function HeroMoonCanvas({
     forceLight ??
     (resolvedTheme === undefined ? domLight : resolvedTheme === "light");
   const drawFrameRef = useRef<(() => void) | null>(null);
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -492,15 +496,13 @@ export function HeroMoonCanvas({
     let rot = initialRot;
     let rafId: number | null = null;
     let isVisible = true;
-    const reducedMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
     const moonRenderer = createMoonRenderer(
       moonCanvas,
       moonCtx,
       moonImg,
       () => {
-        if (reducedMotion || !isVisible) {
+        if (reducedMotionRef.current || !isVisible) {
           drawFrame();
         }
       },
@@ -545,7 +547,7 @@ export function HeroMoonCanvas({
     let lastFrameMs: number | null = null;
 
     function tick(now = performance.now()) {
-      if (!isVisible) {
+      if (!isVisible || reducedMotionRef.current) {
         rafId = null;
         return;
       }
@@ -564,7 +566,7 @@ export function HeroMoonCanvas({
         ? new IntersectionObserver(
             (entries) => {
               isVisible = entries.some((e) => e.isIntersecting);
-              if (isVisible && !reducedMotion && rafId === null) {
+              if (isVisible && !reducedMotionRef.current && rafId === null) {
                 rafId = requestAnimationFrame(tick);
               }
             },
@@ -576,7 +578,7 @@ export function HeroMoonCanvas({
 
     drawFrameRef.current = drawFrame;
     drawFrame();
-    if (!reducedMotion) {
+    if (!reducedMotionRef.current) {
       rafId = requestAnimationFrame(tick);
     }
 
@@ -588,7 +590,7 @@ export function HeroMoonCanvas({
       }
       moonRenderer.dispose();
     };
-  }, [initialRot]);
+  }, [initialRot, reducedMotion]);
 
   useEffect(() => {
     drawFrameRef.current?.();

@@ -24,7 +24,8 @@ describe("moon-worker unit tests", () => {
     expect(response.bufSize).toBe(32);
     expect(response.buffer).toBeInstanceOf(ArrayBuffer);
     expect(response.buffer.byteLength).toBe(32 * 32 * 4);
-    expect(transfer).toEqual([response.buffer]);
+    expect(transfer).toHaveLength(1);
+    expect(transfer[0]).toBe(response.buffer);
 
     const pixels = new Uint8ClampedArray(response.buffer);
     // Center pixel (16, 16) is inside the moon sphere and must be opaque.
@@ -78,7 +79,8 @@ describe("moon-worker unit tests", () => {
     expect(message.type).toBe("frame");
     expect(message.requestId).toBe(42);
     expect(message.bufSize).toBe(32);
-    expect(transfer).toEqual([message.buffer]);
+    expect(transfer).toHaveLength(1);
+    expect(transfer[0]).toBe(message.buffer);
 
     const pixels = new Uint8ClampedArray(message.buffer);
     expect(pixels[(16 * 32 + 16) * 4 + 3]).toBe(255);

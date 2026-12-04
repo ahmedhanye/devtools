@@ -90,7 +90,9 @@ describe("documentation shell and catch-all route seam", () => {
 
   it("renders documentation section page with shared brand mark and page actions", async () => {
     const pageElement = await DocsCatchAllPage({
-      params: Promise.resolve({ slug: ["reference", "cli"] }),
+      params: Promise.resolve({
+        slug: ["features", "lighthouse", "performance-budgets"],
+      }),
     });
     const html = renderToStaticMarkup(
       React.createElement(
@@ -166,7 +168,36 @@ describe("documentation shell and catch-all route seam", () => {
       await act(async () => {
         root.unmount();
       });
+
+      // Missing clipboard API does not show "Copied"
+      const winNoClip = new GlobalWindow();
+      globalThis.window = winNoClip as unknown as Window & typeof globalThis;
+      globalThis.document = winNoClip.document as unknown as Document;
+      globalThis.navigator = {} as Navigator;
+      const container2 = winNoClip.document.createElement("div");
+      winNoClip.document.body.appendChild(container2);
+      const root2 = createRoot(container2 as unknown as HTMLElement);
+      await act(async () => {
+        root2.render(
+          React.createElement(DocsPageActions, {
+            markdown: "# Sample Doc",
+            githubUrl: "https://github.com/AhmedHanye/devtools",
+          }),
+        );
+      });
+      const button2 = container2.querySelector(
+        'button[aria-label="Copy page as Markdown"]',
+      ) as unknown as HTMLButtonElement | null;
+      await act(async () => {
+        button2?.click();
+      });
+      expect(button2?.textContent).toContain("Copy Markdown");
+      await act(async () => {
+        root2.unmount();
+      });
+      await winNoClip.close();
     } finally {
+      await win.close();
       globalThis.window = origWin;
       globalThis.document = origDoc;
       globalThis.navigator = origNav;

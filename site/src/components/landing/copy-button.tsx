@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  type CopyStatus,
+  defaultWriteClipboard,
+  useClipboardCopy,
+} from "../../lib/use-clipboard-copy";
 
 export interface CopyButtonProps {
   readonly text: string;
@@ -12,55 +17,11 @@ export interface CopyButtonProps {
   readonly resetDelayMs?: number;
 }
 
-async function defaultWriteClipboard(value: string): Promise<void> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-  }
-}
-
-export function CopyButton({
-  text,
-  className = "copy-btn",
-  iconOnly = false,
-  ariaLabel,
-  title,
-  writeClipboard = defaultWriteClipboard,
-  resetDelayMs = 1400,
-}: CopyButtonProps) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    try {
-      await writeClipboard(text);
-    } catch {
-      // Clipboard API may be unavailable in restricted contexts; still reflect user feedback.
-    }
-    setCopied(true);
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-    }
-    timerRef.current = setTimeout(() => {
-      setCopied(false);
-      timerRef.current = null;
-    }, resetDelayMs);
-  }
-
-  const labelContent = copied ? (
-    iconOnly ? (
-      "✓"
-    ) : (
-      "Copied"
-    )
-  ) : iconOnly ? (
+function renderCopyLabel(status: CopyStatus, iconOnly: boolean): ReactNode {
+  if (status === "copied") return iconOnly ? "✓" : "Copied";
+  if (status === "failed") return iconOnly ? "!" : "Failed";
+  if (!iconOnly) return "Copy";
+  return (
     <svg
       width="15"
       height="15"
@@ -73,22 +34,34 @@ export function CopyButton({
       <rect x="5" y="5" width="9" height="9" rx="1" />
       <path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2" />
     </svg>
-  ) : (
-    "Copy"
   );
+}
+
+export function CopyButton({
+  text,
+  className = "copy-btn",
+  iconOnly = false,
+  ariaLabel,
+  title,
+  writeClipboard = defaultWriteClipboard,
+  resetDelayMs = 1400,
+}: CopyButtonProps) {
+  const { status, copy } = useClipboardCopy(writeClipboard, resetDelayMs);
+  const copied = status === "copied";
 
   return (
     <button
       type="button"
       className={`${className}${copied ? " copied" : ""}`}
       data-copied={copied ? "true" : "false"}
+      data-copy-status={status}
       aria-label={ariaLabel}
       title={title}
       onClick={() => {
-        void handleCopy();
+        void copy(text);
       }}
     >
-      {labelContent}
+      {renderCopyLabel(status, iconOnly)}
     </button>
   );
 }

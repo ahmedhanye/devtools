@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { WEB_UI_MODULES, type WebUiModule } from "../../lib/landing/content";
+import { useReducedMotion } from "../../lib/landing/reduced-motion";
+import { useIntersectionOnce } from "../../lib/landing/use-intersection-once";
+import { buildAssetPath } from "../../lib/site-config";
+
+const VIDEO_POSTER_SRC = buildAssetPath("/videos/lighthouse-web-poster.webp");
+const VIDEO_WEBM_SRC = buildAssetPath("/videos/lighthouse-web.webm");
+const VIDEO_MP4_SRC = buildAssetPath("/videos/lighthouse-web.mp4");
 
 type ModuleKey = WebUiModule["key"];
 
@@ -133,9 +140,51 @@ function SoonOverlay({
   );
 }
 
-function WebUiLightbox({ onClose }: { readonly onClose: () => void }) {
+function isInertCapable(el: Element): el is HTMLElement {
+  return "inert" in el;
+}
+
+function markAncestorsInert(dialog: HTMLElement | null): HTMLElement[] {
+  const madeInert: HTMLElement[] = [];
+  let current: HTMLElement | null = dialog;
+  while (current && current.parentElement && current !== document.body) {
+    const parentEl: HTMLElement = current.parentElement;
+    for (const child of Array.from(parentEl.children)) {
+      if (child !== current && isInertCapable(child) && !child.inert) {
+        child.inert = true;
+        madeInert.push(child);
+      }
+    }
+    current = parentEl;
+  }
+  return madeInert;
+}
+
+function WebUiLightbox({
+  onClose,
+  returnFocusRef,
+}: {
+  readonly onClose: () => void;
+  readonly returnFocusRef: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const madeInert = markAncestorsInert(dialogRef.current);
+    closeBtnRef.current?.focus();
+
+    return () => {
+      for (const el of madeInert) {
+        el.inert = false;
+      }
+      returnFocusRef.current?.focus();
+    };
+  }, [returnFocusRef]);
+
   return (
     <div
+      ref={dialogRef}
       className="lb-modal"
       id="lb-modal"
       role="dialog"
@@ -153,6 +202,7 @@ function WebUiLightbox({ onClose }: { readonly onClose: () => void }) {
             http://127.0.0.1:4000/lighthouse
           </span>
           <button
+            ref={closeBtnRef}
             type="button"
             className="replay-btn"
             id="lb-close"
@@ -163,15 +213,15 @@ function WebUiLightbox({ onClose }: { readonly onClose: () => void }) {
         </div>
         <video
           id="lb-vid"
-          poster="/videos/lighthouse-web-poster.webp"
+          poster={VIDEO_POSTER_SRC}
           autoPlay
           muted
           loop
           playsInline
           controls
         >
-          <source src="/videos/lighthouse-web.webm" type="video/webm" />
-          <source src="/videos/lighthouse-web.mp4" type="video/mp4" />
+          <source src={VIDEO_WEBM_SRC} type="video/webm" />
+          <source src={VIDEO_MP4_SRC} type="video/mp4" />
         </video>
       </div>
     </div>
@@ -218,8 +268,9 @@ function ModuleCards({
 }
 
 function useWebUiController() {
+  const reducedMotion = useReducedMotion();
   const [activeMod, setActiveMod] = useState<ModuleKey>("lighthouse");
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(() => !reducedMotion);
   const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
@@ -228,47 +279,37 @@ function useWebUiController() {
   const expandBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (shouldLoadVideo) return undefined;
-    const section = sectionRef.current;
-    if (!section) return undefined;
-
-    if (typeof IntersectionObserver === "undefined") {
-      setShouldLoadVideo(true);
-      return undefined;
+    if (reducedMotion) {
+      setIsPlaying(false);
     }
+  }, [reducedMotion]);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setShouldLoadVideo(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "300px 0px" },
-    );
+  const handleLoadVideo = useCallback(() => {
+    setShouldLoadVideo(true);
+  }, []);
 
-    observer.observe(section);
-    return () => {
-      observer.disconnect();
-    };
-  }, [shouldLoadVideo]);
+  useIntersectionOnce(sectionRef, {
+    enabled: !shouldLoadVideo,
+    rootMargin: "300px 0px",
+    onIntersect: handleLoadVideo,
+  });
 
   useEffect(() => {
     if (!shouldLoadVideo) return undefined;
     const video = inlineVideoRef.current;
     if (!video) return undefined;
 
-    const reduced =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    if (reduced || lightboxOpen || !isPlaying || activeMod !== "lighthouse") {
+    if (lightboxOpen || !isPlaying || activeMod !== "lighthouse") {
       video.pause();
       return undefined;
     }
 
+    let cancelled = false;
     const observer =
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver(
             (entries) => {
+              if (cancelled) return;
               const visible = entries.some((e) => e.isIntersecting);
               if (visible) {
                 void video.play().catch(() => {});
@@ -282,6 +323,7 @@ function useWebUiController() {
 
     observer?.observe(video);
     return () => {
+      cancelled = true;
       observer?.disconnect();
     };
   }, [activeMod, isPlaying, lightboxOpen, shouldLoadVideo]);
@@ -417,7 +459,7 @@ export function WebUiSection() {
               <video
                 ref={inlineVideoRef}
                 id="qa-vid"
-                poster="/videos/lighthouse-web-poster.webp"
+                poster={VIDEO_POSTER_SRC}
                 muted
                 loop
                 playsInline
@@ -425,11 +467,8 @@ export function WebUiSection() {
               >
                 {shouldLoadVideo ? (
                   <>
-                    <source
-                      src="/videos/lighthouse-web.webm"
-                      type="video/webm"
-                    />
-                    <source src="/videos/lighthouse-web.mp4" type="video/mp4" />
+                    <source src={VIDEO_WEBM_SRC} type="video/webm" />
+                    <source src={VIDEO_MP4_SRC} type="video/mp4" />
                   </>
                 ) : null}
               </video>
@@ -448,7 +487,9 @@ export function WebUiSection() {
         <ModuleCards activeMod={activeMod} onSelect={setActiveMod} />
       </div>
 
-      {lightboxOpen ? <WebUiLightbox onClose={closeLightbox} /> : null}
+      {lightboxOpen ? (
+        <WebUiLightbox onClose={closeLightbox} returnFocusRef={expandBtnRef} />
+      ) : null}
     </section>
   );
 }

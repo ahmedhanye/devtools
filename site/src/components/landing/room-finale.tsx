@@ -8,13 +8,14 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import {
   GETTING_STARTED_URL,
   GITHUB_REPO_URL,
   INSTALL_COMMAND,
 } from "../../lib/landing/content";
+import { useReducedMotion } from "../../lib/landing/reduced-motion";
+import { useIntersectionOnce } from "../../lib/landing/use-intersection-once";
 import {
   computeRoomFrameState,
   lerp,
@@ -59,34 +60,6 @@ const INITIAL_FRAME_STATE: RoomFrameState = computeRoomFrameState(
   false,
 );
 
-function subscribeReducedMotion(callback: () => void): () => void {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return () => {};
-  }
-  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mq.addEventListener("change", callback);
-  return () => {
-    mq.removeEventListener("change", callback);
-  };
-}
-
-function getReducedMotionSnapshot(): boolean {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return false;
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function getReducedMotionServerSnapshot(): boolean {
-  return false;
-}
-
 function getStaggerStyle(
   frameState: RoomFrameState,
   isStatic: boolean,
@@ -111,6 +84,7 @@ function RoomFinaleCta({
     <div
       className="s5-cta"
       id="s5-cta"
+      inert={!isStatic && !frameState.ctaInteractive ? true : undefined}
       style={
         isStatic
           ? undefined
@@ -183,15 +157,8 @@ export interface RoomFinaleSectionProps {
   readonly prefetchCanvas?: () => Promise<unknown>;
 }
 
-export function RoomFinaleSection({
-  CanvasComponent = DynamicRoomFinaleCanvas,
-  prefetchCanvas = loadRoomFinaleCanvas,
-}: RoomFinaleSectionProps) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeReducedMotion,
-    getReducedMotionSnapshot,
-    getReducedMotionServerSnapshot,
-  );
+function useRoomFinaleController(prefetchCanvas: () => Promise<unknown>) {
+  const reducedMotion = useReducedMotion();
   const [shouldMountCanvas, setShouldMountCanvas] = useState(false);
   const [webglFallback, setWebglFallback] = useState(false);
   const [frameState, setFrameState] =
@@ -205,35 +172,44 @@ export function RoomFinaleSection({
     return scheduleIdlePrefetch(prefetchCanvas);
   }, [prefetchCanvas, reducedMotion, shouldMountCanvas]);
 
-  useEffect(() => {
-    if (reducedMotion || shouldMountCanvas) return undefined;
-    const section = sectionRef.current;
-    if (!section) return undefined;
-
-    const observer =
-      typeof IntersectionObserver !== "undefined"
-        ? new IntersectionObserver(
-            (entries) => {
-              if (entries.some((e) => e.isIntersecting)) {
-                setShouldMountCanvas(true);
-                observer?.disconnect();
-              }
-            },
-            { rootMargin: "1800px 0px" },
-          )
-        : null;
-
-    observer?.observe(section);
-    return () => {
-      observer?.disconnect();
-    };
-  }, [reducedMotion, shouldMountCanvas]);
-
+  const handleMountCanvas = useCallback(() => {
+    setShouldMountCanvas(true);
+  }, []);
   const handleFallback = useCallback(() => {
     setWebglFallback(true);
   }, []);
 
-  const isStatic = reducedMotion || webglFallback;
+  useIntersectionOnce(sectionRef, {
+    enabled: !reducedMotion && !shouldMountCanvas,
+    rootMargin: "1800px 0px",
+    onIntersect: handleMountCanvas,
+    onUnsupported: handleFallback,
+  });
+
+  return {
+    isStatic: reducedMotion || webglFallback,
+    shouldMountCanvas,
+    frameState,
+    setFrameState,
+    sectionRef,
+    pinRef,
+    handleFallback,
+  };
+}
+
+export function RoomFinaleSection({
+  CanvasComponent = DynamicRoomFinaleCanvas,
+  prefetchCanvas = loadRoomFinaleCanvas,
+}: RoomFinaleSectionProps) {
+  const {
+    isStatic,
+    shouldMountCanvas,
+    frameState,
+    setFrameState,
+    sectionRef,
+    pinRef,
+    handleFallback,
+  } = useRoomFinaleController(prefetchCanvas);
 
   return (
     <section

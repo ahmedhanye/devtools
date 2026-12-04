@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import React from "react";
 import { GlobalWindow } from "happy-dom";
 import { STATUS_SECTIONS } from "../src/lib/landing/content";
@@ -81,33 +81,41 @@ async function withHappyDom(
   const origCIC = (win as unknown as { cancelIdleCallback?: unknown })
     .cancelIdleCallback;
 
-  const ioCallbacks: IntersectionObserverCallback[] = [];
+  const ioCallbacks = new Set<IntersectionObserverCallback>();
   const ioOptions: (IntersectionObserverInit | undefined)[] = [];
-  const roCallbacks: ResizeObserverCallback[] = [];
+  const roCallbacks = new Set<ResizeObserverCallback>();
 
   class MockIntersectionObserver {
+    private readonly cb: IntersectionObserverCallback;
     constructor(
       cb: IntersectionObserverCallback,
       options?: IntersectionObserverInit,
     ) {
-      ioCallbacks.push(cb);
+      this.cb = cb;
+      ioCallbacks.add(cb);
       ioOptions.push(options);
     }
     observe() {}
     unobserve() {}
-    disconnect() {}
+    disconnect() {
+      ioCallbacks.delete(this.cb);
+    }
     takeRecords() {
       return [];
     }
   }
 
   class MockResizeObserver {
+    private readonly cb: ResizeObserverCallback;
     constructor(cb: ResizeObserverCallback) {
-      roCallbacks.push(cb);
+      this.cb = cb;
+      roCallbacks.add(cb);
     }
     observe() {}
     unobserve() {}
-    disconnect() {}
+    disconnect() {
+      roCallbacks.delete(this.cb);
+    }
   }
 
   (
@@ -165,7 +173,7 @@ async function withHappyDom(
   };
 
   const triggerIntersect = (isIntersecting: boolean) => {
-    for (const cb of ioCallbacks) {
+    for (const cb of Array.from(ioCallbacks)) {
       cb(
         [{ isIntersecting } as IntersectionObserverEntry],
         {} as IntersectionObserver,
@@ -174,7 +182,7 @@ async function withHappyDom(
   };
 
   const triggerResize = () => {
-    for (const cb of roCallbacks) {
+    for (const cb of Array.from(roCallbacks)) {
       cb([], {} as ResizeObserver);
     }
   };
@@ -228,7 +236,7 @@ describe("landing components integration (Slice A)", () => {
       await import("../src/components/landing/copy-button");
     const { act } = await import("react");
 
-    await withHappyDom(async ({ mount }) => {
+    await withHappyDom(async ({ win, mount }) => {
       const copiedValues: string[] = [];
       const m1 = await mount(
         React.createElement(CopyButton, {
@@ -261,7 +269,16 @@ describe("landing components integration (Slice A)", () => {
       expect(btn?.getAttribute("data-copied")).toBe("false");
       await m1.unmount();
 
-      // Default omitted seam path
+      // Default omitted seam path with real clipboard mock
+      const defaultCopied: string[] = [];
+      Object.defineProperty(win.navigator, "clipboard", {
+        value: {
+          writeText: async (val: string) => {
+            defaultCopied.push(val);
+          },
+        },
+        configurable: true,
+      });
       const m2 = await mount(
         React.createElement(CopyButton, {
           text: "devtools --help",
@@ -274,8 +291,34 @@ describe("landing components integration (Slice A)", () => {
       await act(async () => {
         btn2?.click();
       });
+      expect(defaultCopied).toEqual(["devtools --help"]);
       expect(btn2?.getAttribute("data-copied")).toBe("true");
+      expect(btn2?.getAttribute("data-copy-status")).toBe("copied");
       await m2.unmount();
+
+      // Failing write shows failure feedback and never reports copied
+      const m3 = await mount(
+        React.createElement(CopyButton, {
+          text: "devtools --help",
+          resetDelayMs: 10,
+          writeClipboard: async () => {
+            throw new Error("denied");
+          },
+        }),
+      );
+      const btn3 = m3.container.querySelector("button");
+      await act(async () => {
+        btn3?.click();
+      });
+      expect(btn3?.getAttribute("data-copied")).toBe("false");
+      expect(btn3?.getAttribute("data-copy-status")).toBe("failed");
+      expect(btn3?.textContent).toBe("Failed");
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(btn3?.getAttribute("data-copy-status")).toBe("idle");
+      expect(btn3?.textContent).toBe("Copy");
+      await m3.unmount();
     });
   });
 
@@ -1004,6 +1047,17 @@ describe("landing components integration (Slice B)", () => {
             await new Promise((r) => setTimeout(r, 40));
           });
 
+          const step3 =
+            m.container.querySelector<HTMLButtonElement>('[data-tb-idx="2"]');
+          await act(async () => {
+            step3?.click();
+          });
+          expect(step3?.getAttribute("aria-pressed")).toBe("true");
+
+          await act(async () => {
+            await new Promise((r) => setTimeout(r, 40));
+          });
+
           await act(async () => {
             triggerIntersect(true);
             await new Promise((r) => setTimeout(r, 40));
@@ -1016,13 +1070,6 @@ describe("landing components integration (Slice B)", () => {
           await act(async () => {
             triggerIntersect(false);
           });
-
-          const step3 =
-            m.container.querySelector<HTMLButtonElement>('[data-tb-idx="2"]');
-          await act(async () => {
-            step3?.click();
-          });
-          expect(step3?.getAttribute("aria-pressed")).toBe("true");
 
           const autoBtn =
             m.container.querySelector<HTMLButtonElement>("#tb-auto-btn");
@@ -1098,7 +1145,7 @@ describe("landing components integration (Slice B)", () => {
 
       const video = m.container.querySelector<HTMLVideoElement>("video#qa-vid");
       expect(video?.getAttribute("poster")).toBe(
-        "/videos/lighthouse-web-poster.webp",
+        "/devtools/videos/lighthouse-web-poster.webp",
       );
       expect(video?.getAttribute("preload")).toBe("none");
       expect(video?.querySelectorAll("source").length).toBe(0);
@@ -1124,8 +1171,8 @@ describe("landing components integration (Slice B)", () => {
       });
       const sources = Array.from(video?.querySelectorAll("source") ?? []);
       expect(sources.map((s) => s.getAttribute("src"))).toEqual([
-        "/videos/lighthouse-web.webm",
-        "/videos/lighthouse-web.mp4",
+        "/devtools/videos/lighthouse-web.webm",
+        "/devtools/videos/lighthouse-web.mp4",
       ]);
       expect(video?.getAttribute("preload")).toBe("metadata");
 
@@ -1191,9 +1238,10 @@ describe("landing components integration (Slice B)", () => {
         m.container.querySelectorAll("video#lb-vid source"),
       );
       expect(lbSources.map((s) => s.getAttribute("src"))).toEqual([
-        "/videos/lighthouse-web.webm",
-        "/videos/lighthouse-web.mp4",
+        "/devtools/videos/lighthouse-web.webm",
+        "/devtools/videos/lighthouse-web.mp4",
       ]);
+      expect(win.document.activeElement?.id).toBe("lb-close");
 
       // Backdrop click closes modal
       await act(async () => {
@@ -1236,22 +1284,27 @@ describe("landing components integration (Slice B)", () => {
     const { act } = await import("react");
 
     await withHappyDom(async ({ win, mount }) => {
+      let heroTop = 0;
+      let auditTop = 600;
       const heroEl = win.document.createElement("div");
       heroEl.id = "fd-sec-hero";
       const auditEl = win.document.createElement("div");
       auditEl.id = "fd-sec-audit";
       auditEl.getBoundingClientRect = () =>
-        ({ top: 100 }) as unknown as ReturnType<
+        ({ top: auditTop }) as unknown as ReturnType<
           typeof auditEl.getBoundingClientRect
         >;
       heroEl.getBoundingClientRect = () =>
-        ({ top: -400 }) as unknown as ReturnType<
+        ({ top: heroTop }) as unknown as ReturnType<
           typeof heroEl.getBoundingClientRect
         >;
       win.document.body.appendChild(heroEl);
       win.document.body.appendChild(auditEl);
 
       const m = await mount(React.createElement(LandingStatusBar));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
       const tabs = m.container.querySelectorAll("[data-fd-jump]");
       expect(tabs.length).toBe(STATUS_SECTIONS.length);
       expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
@@ -1264,6 +1317,8 @@ describe("landing components integration (Slice B)", () => {
         };
       }
 
+      heroTop = -400;
+      auditTop = 100;
       await act(async () => {
         win.dispatchEvent(new win.Event("scroll"));
         await new Promise((r) => setTimeout(r, 30));
@@ -1554,7 +1609,6 @@ describe("landing components integration (Slice B)", () => {
         expect(ScrollTrigger.getAll().length).toBe(0);
         expect(disposeCount).toBe(1);
         const { gsap } = await import("gsap");
-        (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
         gsap.ticker.sleep();
       },
     );
@@ -1761,11 +1815,159 @@ describe("landing components integration (Slice B)", () => {
       await mReady.unmount();
       expect(canvasEl?.classList.contains("is-ready")).toBe(false);
       ScrollTrigger.killAll();
-      (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
       const { gsap } = await import("gsap");
       gsap.globalTimeline.clear();
       gsap.ticker.sleep();
       await win.happyDOM.close();
     });
   });
+
+  it("WebUiSection syncs reduced-motion Play label, isolates lightbox focus/inert, and guards queued observers", async () => {
+    const { WebUiSection } =
+      await import("../src/components/landing/web-ui-section");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, mount }) => {
+      win.matchMedia = ((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof win.matchMedia;
+
+      const sibling = win.document.createElement("div");
+      sibling.id = "bg-sibling";
+      win.document.body.appendChild(sibling);
+
+      const m = await mount(React.createElement(WebUiSection));
+      const playToggle = m.container.querySelector<HTMLButtonElement>(
+        '[data-toggle-vid="qa-vid"]',
+      );
+      expect(playToggle?.textContent).toBe("Play");
+
+      const expandBtn = m.container.querySelector<HTMLButtonElement>(
+        '[data-expand-vid="true"]',
+      );
+      await act(async () => {
+        expandBtn?.click();
+      });
+      expect(win.document.activeElement?.id).toBe("lb-close");
+      expect(sibling.inert).toBe(true);
+
+      const closeBtn =
+        m.container.querySelector<HTMLButtonElement>("#lb-close");
+      await act(async () => {
+        closeBtn?.click();
+      });
+      expect(sibling.inert).toBe(false);
+      expect(win.document.activeElement?.getAttribute("data-expand-vid")).toBe(
+        "true",
+      );
+
+      await m.unmount();
+      sibling.remove();
+    });
+  });
+
+  it("RoomFinaleSection falls back to static when IntersectionObserver is missing and marks invisible CTA inert", async () => {
+    const { RoomFinaleSection } =
+      await import("../src/components/landing/room-finale");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ mount }) => {
+      const origIO = globalThis.IntersectionObserver;
+      (
+        globalThis as unknown as { IntersectionObserver?: unknown }
+      ).IntersectionObserver = undefined;
+      try {
+        const m = await mount(
+          React.createElement(RoomFinaleSection, {
+            prefetchCanvas: async () => {},
+          }),
+        );
+        expect(
+          m.container
+            .querySelector("#sec-start")
+            ?.classList.contains("is-static"),
+        ).toBe(true);
+        await m.unmount();
+      } finally {
+        globalThis.IntersectionObserver = origIO;
+      }
+
+      const mAnimated = await mount(
+        React.createElement(RoomFinaleSection, {
+          prefetchCanvas: async () => {},
+          CanvasComponent: () => React.createElement("div"),
+        }),
+      );
+      const cta = mAnimated.container.querySelector<HTMLElement>("#s5-cta");
+      expect(cta?.hasAttribute("inert")).toBe(true);
+      await act(async () => {
+        await mAnimated.unmount();
+      });
+    });
+  });
+
+  it("LandingStatusBar respects reduced motion and reconciles after jump lock", async () => {
+    const { LandingStatusBar } =
+      await import("../src/components/landing/status-bar");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, mount }) => {
+      win.matchMedia = ((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof win.matchMedia;
+
+      const secHero = win.document.createElement("section");
+      secHero.id = STATUS_SECTIONS[0]!.id;
+      secHero.getBoundingClientRect = () =>
+        ({ top: 0 }) as unknown as ReturnType<
+          typeof secHero.getBoundingClientRect
+        >;
+      const secCli = win.document.createElement("section");
+      secCli.id = STATUS_SECTIONS[1]!.id;
+      secCli.getBoundingClientRect = () =>
+        ({ top: 600 }) as unknown as ReturnType<
+          typeof secCli.getBoundingClientRect
+        >;
+      win.document.body.append(secHero, secCli);
+
+      const scrollBehaviors: Array<ScrollBehavior | undefined> = [];
+      win.scrollTo = ((opts?: ScrollToOptions) => {
+        scrollBehaviors.push(opts?.behavior);
+      }) as typeof win.scrollTo;
+
+      const m = await mount(React.createElement(LandingStatusBar));
+      const tab = m.container.querySelector<HTMLAnchorElement>(
+        `[data-fd-jump="${STATUS_SECTIONS[1]!.id}"]`,
+      );
+      await act(async () => {
+        tab?.click();
+      });
+      expect(scrollBehaviors).toContain("auto");
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 950));
+      });
+      const tab0 = m.container.querySelector<HTMLAnchorElement>(
+        `[data-fd-jump="${STATUS_SECTIONS[0]!.id}"]`,
+      );
+      expect(tab0?.getAttribute("aria-current")).toBe("location");
+      await m.unmount();
+      secHero.remove();
+      secCli.remove();
+    });
+  });
+});
+
+afterAll(async () => {
+  try {
+    const { ScrollTrigger } = await import("gsap/ScrollTrigger");
+    (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
+  } catch {
+    // ScrollTrigger may not be loaded if tests were filtered.
+  }
 });
