@@ -17,11 +17,19 @@ export interface SocialImageDescriptor {
   readonly alt: string;
 }
 
+export interface DocsBreadcrumbAncestor {
+  readonly title: string;
+  readonly url: string;
+}
+
 export interface DocsJsonLdInput {
   readonly title: string;
   readonly description?: string;
   readonly url: string;
   readonly slugs: readonly string[];
+  readonly resolveAncestorPage?: (
+    prefixSlugs: readonly string[],
+  ) => DocsBreadcrumbAncestor | null;
 }
 
 export interface JsonLdGraph {
@@ -115,12 +123,25 @@ export function buildDocsJsonLd(
       continue;
     }
     const isLast = i === input.slugs.length - 1;
-    const segmentPath = `/docs/${input.slugs.slice(0, i + 1).join("/")}`;
+    if (isLast) {
+      breadcrumbItems.push({
+        "@type": "ListItem",
+        position: breadcrumbItems.length + 1,
+        name: input.title,
+        item: pageUrl,
+      });
+      continue;
+    }
+    const prefixSlugs = input.slugs.slice(0, i + 1);
+    const ancestor = input.resolveAncestorPage?.(prefixSlugs);
+    if (!ancestor) {
+      continue;
+    }
     breadcrumbItems.push({
       "@type": "ListItem",
-      position: i + 3,
-      name: isLast ? input.title : segment,
-      item: buildSiteUrl(segmentPath, env),
+      position: breadcrumbItems.length + 1,
+      name: ancestor.title,
+      item: buildSiteUrl(ancestor.url, env),
     });
   }
 

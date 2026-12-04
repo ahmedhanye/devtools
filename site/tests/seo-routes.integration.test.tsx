@@ -124,6 +124,14 @@ describe("SEO routes, SVG icon, and 404 page", () => {
     const response = await OpenGraphImage();
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("image/png");
+    const buffer = await response.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    expect(Array.from(bytes.slice(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    const view = new DataView(buffer);
+    expect(view.getUint32(16, false)).toBe(1200);
+    expect(view.getUint32(20, false)).toBe(630);
   });
 
   it("renders branded 404 page with navigation back to Home and Docs", () => {

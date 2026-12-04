@@ -26,6 +26,34 @@ export function resolveSiteUrl(
 }
 
 /**
+ * Resolves the configured URL base path (for example `"/devtools"` for GitHub Pages) or `""` for root hosting.
+ *
+ * @param env - Environment variable map used to look up `NEXT_PUBLIC_SITE_URL`.
+ */
+export function resolveSiteBasePath(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const pathname = new URL(resolveSiteUrl(env)).pathname.replace(/\/+$/, "");
+  return pathname === "/" ? "" : pathname;
+}
+
+/**
+ * Builds a base-path-prefixed static asset path (such as `/devtools/videos/...`).
+ *
+ * @param pathname - Site-relative asset path.
+ * @param env - Optional environment variable map forwarded to `resolveSiteBasePath`.
+ */
+export function buildAssetPath(
+  pathname: string,
+  env?: Record<string, string | undefined>,
+): string {
+  const basePath = resolveSiteBasePath(env);
+  const trimmed = pathname.trim();
+  const normalized = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${basePath}${normalized}`;
+}
+
+/**
  * Builds an absolute canonical URL for a site-relative path against the resolved site origin.
  *
  * @param pathname - Site-relative route path or filename.

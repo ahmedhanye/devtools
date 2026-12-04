@@ -7,6 +7,7 @@ import {
   SITE_NAME,
   SITE_OG_IMAGE_ALT,
   SITE_THEME_DARK,
+  resolveSiteUrl,
 } from "@/lib/site-config";
 
 export const dynamic = "force-static";
@@ -93,7 +94,7 @@ export default async function OpenGraphImage() {
       </div>
       <div style={FOOTER_ROW_STYLE}>
         <span>Lighthouse CLI · Performance Budgets · Agent Mode</span>
-        <span>ahmedhanye.github.io/devtools</span>
+        <span>{resolveSiteUrl().replace(/^https?:\/\//, "")}</span>
       </div>
     </div>,
     size,

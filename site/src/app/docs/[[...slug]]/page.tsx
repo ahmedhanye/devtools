@@ -97,6 +97,12 @@ export default async function Page({ params }: PageProps) {
           description,
           url: page.url,
           slugs: page.slugs,
+          resolveAncestorPage: (prefixSlugs) => {
+            const ancestor = resolveDocPage([...prefixSlugs]);
+            if (!ancestor) return null;
+            const ancestorMeta = resolvePageMetadataText(ancestor);
+            return { title: ancestorMeta.title, url: ancestor.url };
+          },
         })}
       />
       <DocsBody>
