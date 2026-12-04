@@ -182,6 +182,18 @@ async function withHappyDom(
   try {
     await fn({ win, triggerIntersect, triggerResize, ioOptions, mount });
   } finally {
+    try {
+      const { ScrollTrigger } = await import("gsap/ScrollTrigger");
+      if (ScrollTrigger.getAll().length > 0) {
+        ScrollTrigger.killAll();
+      }
+      const { gsap } = await import("gsap");
+      gsap.globalTimeline.clear();
+      gsap.ticker.sleep();
+    } catch {
+      // ScrollTrigger may not be registered for non-GSAP tests.
+    }
+    await win.close();
     (win as unknown as { requestIdleCallback?: unknown }).requestIdleCallback =
       origRIC;
     (win as unknown as { cancelIdleCallback?: unknown }).cancelIdleCallback =
