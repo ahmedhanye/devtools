@@ -263,7 +263,7 @@ describe("landing components integration (Slice A)", () => {
     const { SearchProvider } = await import("fumadocs-ui/contexts/search");
     const { act } = await import("react");
 
-    await withHappyDom(async ({ mount }) => {
+    await withHappyDom(async ({ win, mount }) => {
       let searchOpened = 0;
       const m = await mount(
         React.createElement(LandingHeader, {
@@ -322,6 +322,40 @@ describe("landing components integration (Slice A)", () => {
         defaultSearchBtn?.click();
       });
       await mDefault.unmount();
+
+      // ViewTransition path when document.startViewTransition is supported
+      const { ThemeProvider } = await import("next-themes");
+      win.localStorage.removeItem("theme");
+      let viewTransitionCalls = 0;
+      const docWithVt = win.document as unknown as {
+        startViewTransition?: (cb: () => void) => void;
+      };
+      const origVt = docWithVt.startViewTransition;
+      docWithVt.startViewTransition = (cb: () => void) => {
+        viewTransitionCalls += 1;
+        cb();
+      };
+      try {
+        const mVt = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", defaultTheme: "light", enableSystem: false },
+            React.createElement(LandingHeader),
+          ),
+        );
+        const vtThemeBtn =
+          mVt.container.querySelector<HTMLButtonElement>("#fd-theme-toggle");
+        await act(async () => {
+          vtThemeBtn?.click();
+        });
+        expect(viewTransitionCalls).toBe(1);
+        expect(win.document.documentElement.classList.contains("dark")).toBe(
+          true,
+        );
+        await mVt.unmount();
+      } finally {
+        docWithVt.startViewTransition = origVt;
+      }
     });
   });
 
@@ -606,6 +640,112 @@ describe("landing components integration (Slice A)", () => {
     });
   });
 
+  it("HeroMoonCanvas falls back to main-thread rendering when Worker constructor throws or errors", async () => {
+    const { HeroMoonCanvas } =
+      await import("../src/components/landing/hero-moon-canvas");
+    const { ThemeProvider } = await import("next-themes");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, mount }) => {
+      win.matchMedia = (() => ({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      let putImageDataOpaqueCount = 0;
+      let drawImageCount = 0;
+      const origGetContextDesc = Object.getOwnPropertyDescriptor(
+        win.HTMLCanvasElement.prototype,
+        "getContext",
+      );
+      win.HTMLCanvasElement.prototype.getContext = ((type: string) => {
+        const mockCtx = type === "2d" ? createCanvas2DMock() : null;
+        if (!mockCtx) return null;
+        const origPut = mockCtx.putImageData;
+        const origDrawImage = mockCtx.drawImage;
+        mockCtx.putImageData = (img?: ImageData) => {
+          if (img && img.data.some((v, idx) => idx % 4 === 3 && v > 0)) {
+            putImageDataOpaqueCount += 1;
+          }
+          origPut();
+        };
+        mockCtx.drawImage = () => {
+          drawImageCount += 1;
+          origDrawImage();
+        };
+        return mockCtx as unknown as CanvasRenderingContext2D;
+      }) as typeof win.HTMLCanvasElement.prototype.getContext;
+
+      const OriginalWorker = globalThis.Worker;
+      try {
+        // 1. Worker constructor throws -> immediate fallback mode
+        globalThis.Worker = function ThrowingWorker() {
+          throw new Error("Worker blocked");
+        } as unknown as typeof Worker;
+
+        const mThrow = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", forcedTheme: "dark" },
+            React.createElement(HeroMoonCanvas),
+          ),
+        );
+        expect(putImageDataOpaqueCount).toBeGreaterThan(0);
+        expect(drawImageCount).toBeGreaterThan(0);
+        await mThrow.unmount();
+
+        // 2. Worker fires "error" event -> switches to fallback mode and terminates worker
+        const errorListeners: Array<() => void> = [];
+        let terminated = false;
+        class ErroringWorker {
+          addEventListener(type: string, listener: () => void) {
+            if (type === "error") {
+              errorListeners.push(listener);
+            }
+          }
+          postMessage() {}
+          terminate() {
+            terminated = true;
+          }
+        }
+        globalThis.Worker = ErroringWorker as unknown as typeof Worker;
+
+        const mError = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", forcedTheme: "dark" },
+            React.createElement(HeroMoonCanvas),
+          ),
+        );
+        expect(errorListeners.length).toBeGreaterThan(0);
+        const drawCountBeforeError = drawImageCount;
+        await act(async () => {
+          for (const listener of errorListeners) {
+            listener();
+          }
+        });
+        expect(terminated).toBe(true);
+        expect(drawImageCount).toBeGreaterThan(drawCountBeforeError);
+        await mError.unmount();
+      } finally {
+        globalThis.Worker = OriginalWorker;
+        if (origGetContextDesc) {
+          Object.defineProperty(
+            win.HTMLCanvasElement.prototype,
+            "getContext",
+            origGetContextDesc,
+          );
+        }
+      }
+    });
+  });
+
   it("CliAuditSection switches tabs and replays typing animation cleanly", async () => {
     const { CliAuditSection } =
       await import("../src/components/landing/cli-audit-section");
@@ -678,123 +818,165 @@ describe("landing components integration (Slice B)", () => {
       await import("../src/components/landing/agent-loop-section");
     const { act } = await import("react");
 
-    await withHappyDom(async ({ win, triggerResize, mount }) => {
-      (win as unknown as { innerWidth: number }).innerWidth = 1280;
-      const svgProto = (
-        win as unknown as { SVGElement: { prototype: Record<string, unknown> } }
-      ).SVGElement.prototype;
-      const origGetTotal = svgProto["getTotalLength"];
-      const origGetPoint = svgProto["getPointAtLength"];
-      svgProto["getTotalLength"] = () => 120;
-      svgProto["getPointAtLength"] = (d: number) => ({ x: d, y: 100 });
-
-      try {
-        const m = await mount(
-          React.createElement(AgentLoopSection, { autoIntervalMs: 25 }),
-        );
-        expect(
-          m.container.querySelector<HTMLButtonElement>(
-            "section#sec-agent-loop",
-          ),
-        ).not.toBeNull();
-
-        const grid = m.container.querySelector<HTMLElement>("#tb-grid");
-        const previewWin =
-          m.container.querySelector<HTMLElement>("#tb-preview-win");
-        const stepBtns = m.container.querySelectorAll("[data-tb-idx]");
-        if (grid && previewWin) {
-          grid.getBoundingClientRect = () =>
-            ({
-              left: 0,
-              top: 0,
-              width: 1000,
-              height: 400,
-              right: 1000,
-              bottom: 400,
-            }) as DOMRect;
-          previewWin.getBoundingClientRect = () =>
-            ({
-              left: 384,
-              top: 20,
-              width: 600,
-              height: 350,
-              right: 984,
-              bottom: 370,
-            }) as DOMRect;
-        }
-        stepBtns.forEach((btn) => {
-          (btn as HTMLElement).getBoundingClientRect = () =>
-            ({
-              left: 10,
-              top: 40,
-              width: 300,
-              height: 48,
-              right: 310,
-              bottom: 88,
-            }) as DOMRect;
-        });
-
-        await act(async () => {
-          triggerResize();
-          await new Promise((r) => setTimeout(r, 60));
-        });
-
-        const activePath = m.container.querySelector<
-          SVGPathElement & {
-            getTotalLength?: () => number;
-            getPointAtLength?: (d: number) => { x: number; y: number };
+    await withHappyDom(
+      async ({ win, triggerIntersect, triggerResize, mount }) => {
+        (win as unknown as { innerWidth: number }).innerWidth = 1280;
+        const svgProto = (
+          win as unknown as {
+            SVGElement: { prototype: Record<string, unknown> };
           }
-        >("#tb-svg-active");
-        if (activePath) {
-          activePath.getTotalLength = () => 120;
-          activePath.getPointAtLength = (d: number) =>
-            ({ x: d, y: 100 }) as unknown as DOMPoint;
+        ).SVGElement.prototype;
+        const origGetTotal = svgProto["getTotalLength"];
+        const origGetPoint = svgProto["getPointAtLength"];
+        svgProto["getTotalLength"] = () => 120;
+        svgProto["getPointAtLength"] = (d: number) => ({ x: d, y: 100 });
+
+        try {
+          const m = await mount(
+            React.createElement(AgentLoopSection, { autoIntervalMs: 25 }),
+          );
+          expect(
+            m.container.querySelector<HTMLButtonElement>(
+              "section#sec-agent-loop",
+            ),
+          ).not.toBeNull();
+
+          const grid = m.container.querySelector<HTMLElement>("#tb-grid");
+          const previewWin =
+            m.container.querySelector<HTMLElement>("#tb-preview-win");
+          const stepBtns = m.container.querySelectorAll("[data-tb-idx]");
+          if (grid && previewWin) {
+            grid.getBoundingClientRect = () =>
+              ({
+                left: 0,
+                top: 0,
+                width: 1000,
+                height: 400,
+                right: 1000,
+                bottom: 400,
+              }) as DOMRect;
+            previewWin.getBoundingClientRect = () =>
+              ({
+                left: 384,
+                top: 20,
+                width: 600,
+                height: 350,
+                right: 984,
+                bottom: 370,
+              }) as DOMRect;
+          }
+          stepBtns.forEach((btn) => {
+            (btn as HTMLElement).getBoundingClientRect = () =>
+              ({
+                left: 10,
+                top: 40,
+                width: 300,
+                height: 48,
+                right: 310,
+                bottom: 88,
+              }) as DOMRect;
+          });
+
+          await act(async () => {
+            triggerResize();
+            await new Promise((r) => setTimeout(r, 60));
+          });
+
+          const activePath = m.container.querySelector<
+            SVGPathElement & {
+              getTotalLength?: () => number;
+              getPointAtLength?: (d: number) => { x: number; y: number };
+            }
+          >("#tb-svg-active");
+          if (activePath) {
+            activePath.getTotalLength = () => 120;
+            activePath.getPointAtLength = (d: number) =>
+              ({ x: d, y: 100 }) as unknown as DOMPoint;
+          }
+
+          await act(async () => {
+            await new Promise((r) => setTimeout(r, 40));
+          });
+
+          await act(async () => {
+            triggerIntersect(true);
+            await new Promise((r) => setTimeout(r, 40));
+          });
+          const dotEl =
+            m.container.querySelector<SVGCircleElement>("#tb-svg-dot");
+          expect(dotEl?.getAttribute("cy")).toBe("100");
+          expect(Number(dotEl?.getAttribute("cx"))).toBeGreaterThan(0);
+
+          await act(async () => {
+            triggerIntersect(false);
+          });
+
+          const step3 =
+            m.container.querySelector<HTMLButtonElement>('[data-tb-idx="2"]');
+          await act(async () => {
+            step3?.click();
+          });
+          expect(step3?.getAttribute("aria-pressed")).toBe("true");
+
+          const autoBtn =
+            m.container.querySelector<HTMLButtonElement>("#tb-auto-btn");
+          expect(autoBtn?.getAttribute("aria-pressed")).toBe("false");
+          await act(async () => {
+            autoBtn?.click();
+          });
+          expect(autoBtn?.getAttribute("aria-pressed")).toBe("true");
+
+          // Mobile width collapses connector
+          (win as unknown as { innerWidth: number }).innerWidth = 600;
+          await act(async () => {
+            triggerResize();
+          });
+          await m.unmount();
+
+          // Reduced-motion path skips rAF & interval
+          win.matchMedia = (() => ({
+            matches: true,
+            media: "(prefers-reduced-motion: reduce)",
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          })) as unknown as typeof win.matchMedia;
+          const mReduced = await mount(React.createElement(AgentLoopSection));
+          await mReduced.unmount();
+
+          // No-IntersectionObserver fallback path runs rAF immediately
+          win.matchMedia = (() => ({
+            matches: false,
+            media: "(prefers-reduced-motion: reduce)",
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          })) as unknown as typeof win.matchMedia;
+          const origIO = globalThis.IntersectionObserver;
+          (
+            globalThis as unknown as { IntersectionObserver?: unknown }
+          ).IntersectionObserver = undefined;
+          try {
+            const mNoIo = await mount(React.createElement(AgentLoopSection));
+            await act(async () => {
+              await new Promise((r) => setTimeout(r, 30));
+            });
+            await mNoIo.unmount();
+          } finally {
+            globalThis.IntersectionObserver = origIO;
+          }
+        } finally {
+          svgProto["getTotalLength"] = origGetTotal;
+          svgProto["getPointAtLength"] = origGetPoint;
         }
-
-        await act(async () => {
-          await new Promise((r) => setTimeout(r, 40));
-        });
-
-        const step3 =
-          m.container.querySelector<HTMLButtonElement>('[data-tb-idx="2"]');
-        await act(async () => {
-          step3?.click();
-        });
-        expect(step3?.getAttribute("aria-pressed")).toBe("true");
-
-        const autoBtn =
-          m.container.querySelector<HTMLButtonElement>("#tb-auto-btn");
-        expect(autoBtn?.getAttribute("aria-pressed")).toBe("false");
-        await act(async () => {
-          autoBtn?.click();
-        });
-        expect(autoBtn?.getAttribute("aria-pressed")).toBe("true");
-
-        // Mobile width collapses connector
-        (win as unknown as { innerWidth: number }).innerWidth = 600;
-        await act(async () => {
-          triggerResize();
-        });
-        await m.unmount();
-
-        // Reduced-motion path skips rAF & interval
-        win.matchMedia = (() => ({
-          matches: true,
-          media: "(prefers-reduced-motion: reduce)",
-          onchange: null,
-          addListener: () => {},
-          removeListener: () => {},
-          addEventListener: () => {},
-          removeEventListener: () => {},
-          dispatchEvent: () => false,
-        })) as unknown as typeof win.matchMedia;
-        const mReduced = await mount(React.createElement(AgentLoopSection));
-        await mReduced.unmount();
-      } finally {
-        svgProto["getTotalLength"] = origGetTotal;
-        svgProto["getPointAtLength"] = origGetPoint;
-      }
-    });
+      },
+    );
   });
 
   it("WebUiSection switches modules, toggles play/pause, handles intersection, and closes lightbox via backdrop and ESC", async () => {
@@ -816,12 +998,14 @@ describe("landing components integration (Slice B)", () => {
       expect(video?.querySelectorAll("source").length).toBe(0);
 
       let pausedState = false;
+      let playCount = 0;
       if (video) {
         Object.defineProperty(video, "paused", {
           get: () => pausedState,
           configurable: true,
         });
         video.play = async () => {
+          playCount += 1;
           pausedState = false;
         };
         video.pause = () => {
@@ -838,6 +1022,12 @@ describe("landing components integration (Slice B)", () => {
         "/videos/lighthouse-web.mp4",
       ]);
       expect(video?.getAttribute("preload")).toBe("metadata");
+
+      await act(async () => {
+        triggerIntersect(true);
+      });
+      expect(playCount).toBeGreaterThan(0);
+      expect(pausedState).toBe(false);
 
       await act(async () => {
         triggerIntersect(false);
@@ -915,6 +1105,22 @@ describe("landing components integration (Slice B)", () => {
       expect(m.container.querySelector('[role="dialog"]')).toBeNull();
 
       await m.unmount();
+
+      // No-IntersectionObserver fallback loads video sources immediately
+      const origIO = globalThis.IntersectionObserver;
+      (
+        globalThis as unknown as { IntersectionObserver?: unknown }
+      ).IntersectionObserver = undefined;
+      try {
+        const mNoIo = await mount(React.createElement(WebUiSection));
+        const noIoVid =
+          mNoIo.container.querySelector<HTMLVideoElement>("video#qa-vid");
+        expect(noIoVid?.querySelectorAll("source").length).toBe(2);
+        expect(noIoVid?.getAttribute("preload")).toBe("metadata");
+        await mNoIo.unmount();
+      } finally {
+        globalThis.IntersectionObserver = origIO;
+      }
     });
   });
 

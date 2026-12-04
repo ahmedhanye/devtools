@@ -282,10 +282,6 @@ function useConnectorDotAnimation(
     let isVisible = !hasIo;
 
     function tick() {
-      if (!isVisible) {
-        rafId = null;
-        return;
-      }
       dotT = (dotT + 0.022) % 1;
       advanceDotOnPath(pathRef.current, dotRef.current, dotT);
       rafId = requestAnimationFrame(tick);

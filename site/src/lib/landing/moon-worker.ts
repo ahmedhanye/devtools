@@ -56,7 +56,7 @@ export function createMoonWorkerHandler(
   };
 }
 
-interface WorkerGlobalScopeLike {
+export interface WorkerGlobalScopeLike {
   postMessage: (message: MoonWorkerResponse, transfer: Transferable[]) => void;
   addEventListener: (
     type: "message",
@@ -75,12 +75,15 @@ function isWorkerGlobalScope(value: unknown): value is WorkerGlobalScopeLike {
   );
 }
 
-if (
-  typeof globalThis.document === "undefined" &&
-  isWorkerGlobalScope(globalThis)
-) {
-  const workerScope = globalThis;
-  const handleRequest = createMoonWorkerHandler();
+/**
+ * Attaches the lunar pixel renderer message handler to a worker global scope.
+ */
+export function attachMoonWorkerScope(
+  workerScope: WorkerGlobalScopeLike,
+  mapWidth = 768,
+  mapHeight = 384,
+): void {
+  const handleRequest = createMoonWorkerHandler(mapWidth, mapHeight);
 
   workerScope.addEventListener("message", (event) => {
     const req = event.data;
@@ -88,4 +91,12 @@ if (
     const { response, transfer } = handleRequest(req);
     workerScope.postMessage(response, transfer);
   });
+}
+
+const globalScope: unknown = globalThis;
+if (
+  typeof globalThis.document === "undefined" &&
+  isWorkerGlobalScope(globalScope)
+) {
+  attachMoonWorkerScope(globalScope);
 }
