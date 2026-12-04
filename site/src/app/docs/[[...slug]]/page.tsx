@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   DocsBody,
@@ -16,7 +17,10 @@ import { Callout } from "fumadocs-ui/components/callout";
 import { resolveDocPage, source } from "@/lib/source";
 import { resolvePageDetails } from "@/lib/docs-index";
 import { GITHUB_REPO_URL } from "@/lib/landing/content";
+import { buildDocsJsonLd, buildSharedSocialImages } from "@/lib/seo";
+import { SITE_TITLE, buildSiteUrl } from "@/lib/site-config";
 import { DocsPageActions } from "@/components/docs-page-actions";
+import { JsonLd } from "@/components/json-ld";
 import { Mermaid } from "@/components/mermaid";
 
 const BREADCRUMB_CONFIG = { enabled: true } as const;
@@ -87,6 +91,14 @@ export default async function Page({ params }: PageProps) {
       <DocsTitle>{title}</DocsTitle>
       {description ? <DocsDescription>{description}</DocsDescription> : null}
       <DocsPageActions markdown={markdown} githubUrl={githubUrl} />
+      <JsonLd
+        data={buildDocsJsonLd({
+          title,
+          description,
+          url: page.url,
+          slugs: page.slugs,
+        })}
+      />
       <DocsBody>
         {typeof MdxContent === "function" ? (
           <MdxContent components={MDX_COMPONENTS} />
@@ -104,19 +116,45 @@ export async function generateStaticParams() {
   return source.generateParams();
 }
 
-export async function generateMetadata({ params }: PageProps) {
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const page = resolveDocPage(slug);
 
   if (!page) {
     return {
       title: "Not Found",
+      robots: {
+        index: false,
+        follow: false,
+      },
     };
   }
 
   const { title, description } = resolvePageMetadataText(page);
+  const pageUrl = buildSiteUrl(page.url);
+  const images = [...buildSharedSocialImages()];
+
   return {
     title,
     description,
+    alternates: {
+      canonical: pageUrl,
+    },
+    openGraph: {
+      type: "article",
+      siteName: SITE_TITLE,
+      title,
+      description,
+      url: pageUrl,
+      images,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images,
+    },
   };
 }
