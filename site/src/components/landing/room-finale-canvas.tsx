@@ -80,13 +80,18 @@ function createCanvasTextureFactory(maxAniso: number) {
   };
 }
 
+let scrollTriggerConfigured = false;
+
 function bindRoomScrollTrigger(
   pinEl: HTMLDivElement,
   triggerEl: HTMLElement,
   onUpdate: (progress: number) => void,
 ) {
+  if (!scrollTriggerConfigured) {
+    ScrollTrigger.config({ ignoreMobileResize: true });
+    scrollTriggerConfigured = true;
+  }
   gsap.registerPlugin(ScrollTrigger);
-  ScrollTrigger.config({ ignoreMobileResize: true });
   const st = ScrollTrigger.create({
     trigger: triggerEl,
     start: "top 56px",
