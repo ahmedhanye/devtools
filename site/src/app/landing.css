@@ -1573,7 +1573,12 @@ html.dark .fd-landing #sec-start {
 }
 
 html.dark .fd-landing .s5-pin {
-  background: #0b0a08;
+  background: radial-gradient(
+    ellipse 70% 60% at 50% 48%,
+    #1a1510 0%,
+    #0f0d0a 55%,
+    #0b0a08 100%
+  );
 }
 
 .fd-landing .s5-webgl {
@@ -1583,6 +1588,12 @@ html.dark .fd-landing .s5-pin {
   height: 100%;
   display: block;
   z-index: 1;
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+}
+
+.fd-landing .s5-webgl.is-ready {
+  opacity: 1;
 }
 
 .fd-landing .s5-scrim {

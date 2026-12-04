@@ -115,8 +115,19 @@ interface RoomCanvasRefs {
   readonly stateRef: RefObject<RoomCanvasState>;
 }
 
+function computeInitialRoomProgress(
+  triggerEl: HTMLElement,
+  pinEl: HTMLDivElement,
+): number {
+  const triggerRect = triggerEl.getBoundingClientRect();
+  const pinHeight = pinEl.offsetHeight || pinEl.getBoundingClientRect().height;
+  const runway = triggerRect.height - pinHeight;
+  return runway > 0 ? clamp01((56 - triggerRect.top) / runway) : 0;
+}
+
 function mountRoomCanvas(
   pinEl: HTMLDivElement,
+  triggerEl: HTMLElement,
   canvas: HTMLCanvasElement,
   createRenderer: RendererFactory,
   onFallback: () => void,
@@ -260,10 +271,13 @@ function mountRoomCanvas(
   const lightingCfg = applyRoomLighting(rig, refs.isLightRef.current);
   renderer.setClearColor(lightingCfg.clearColor, 1);
   renderer.toneMappingExposure = lightingCfg.toneMappingExposure;
+  refs.stateRef.current.progress = computeInitialRoomProgress(triggerEl, pinEl);
   resize();
+  canvas.classList.add("is-ready");
 
   return () => {
     disposed = true;
+    canvas.classList.remove("is-ready");
     pinRo?.disconnect();
     visIo?.disconnect();
     if (rafId !== null) {
@@ -310,8 +324,10 @@ export function RoomFinaleCanvas({
     const pinEl = pinRef.current;
     const canvas = canvasRef.current;
     if (!pinEl || !canvas) return undefined;
+    const triggerEl = triggerRef?.current ?? pinEl;
     return mountRoomCanvas(
       pinEl,
+      triggerEl,
       canvas,
       createRenderer,
       () => onFallbackRef.current(),
@@ -321,7 +337,7 @@ export function RoomFinaleCanvas({
         stateRef,
       },
     );
-  }, [createRenderer, pinRef]);
+  }, [createRenderer, pinRef, triggerRef]);
 
   useEffect(() => {
     const s = stateRef.current;

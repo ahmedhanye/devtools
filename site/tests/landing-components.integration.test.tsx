@@ -50,6 +50,7 @@ async function withHappyDom(
     win: InstanceType<typeof GlobalWindow>;
     triggerIntersect: (isIntersecting: boolean) => void;
     triggerResize: () => void;
+    ioOptions: (IntersectionObserverInit | undefined)[];
     mount: (
       el: React.ReactElement,
     ) => Promise<{ container: HTMLElement; unmount: () => Promise<void> }>;
@@ -80,11 +81,16 @@ async function withHappyDom(
     .cancelIdleCallback;
 
   const ioCallbacks: IntersectionObserverCallback[] = [];
+  const ioOptions: (IntersectionObserverInit | undefined)[] = [];
   const roCallbacks: ResizeObserverCallback[] = [];
 
   class MockIntersectionObserver {
-    constructor(cb: IntersectionObserverCallback) {
+    constructor(
+      cb: IntersectionObserverCallback,
+      options?: IntersectionObserverInit,
+    ) {
       ioCallbacks.push(cb);
+      ioOptions.push(options);
     }
     observe() {}
     unobserve() {}
@@ -173,7 +179,7 @@ async function withHappyDom(
   };
 
   try {
-    await fn({ win, triggerIntersect, triggerResize, mount });
+    await fn({ win, triggerIntersect, triggerResize, ioOptions, mount });
   } finally {
     (win as unknown as { requestIdleCallback?: unknown }).requestIdleCallback =
       origRIC;
@@ -1527,5 +1533,214 @@ describe("landing components integration (Slice B)", () => {
         gsap.ticker.sleep();
       },
     );
+  });
+
+  it("RoomFinaleSection prefetches on idle with 1800px rootMargin and RoomFinaleCanvas seeds progress + sets is-ready", async () => {
+    const { RoomFinaleSection } =
+      await import("../src/components/landing/room-finale");
+    const { RoomFinaleCanvas } =
+      await import("../src/components/landing/room-finale-canvas");
+    const { ThemeProvider } = await import("next-themes");
+    const { ACESFilmicToneMapping } = await import("three");
+    const { ScrollTrigger } = await import("gsap/ScrollTrigger");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, ioOptions, mount }) => {
+      win.matchMedia = (() => ({
+        matches: false,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      // 1. Idle prefetch via requestIdleCallback + cancellation on unmount + 1800px rootMargin
+      let idleCb: (() => void) | null = null;
+      const cancelledIds: number[] = [];
+      (
+        win as unknown as {
+          requestIdleCallback: (
+            cb: () => void,
+            opts?: { timeout?: number },
+          ) => number;
+        }
+      ).requestIdleCallback = (cb) => {
+        idleCb = cb;
+        return 42;
+      };
+      (
+        win as unknown as { cancelIdleCallback: (id: number) => void }
+      ).cancelIdleCallback = (id) => {
+        cancelledIds.push(id);
+      };
+
+      let prefetchCalls = 0;
+      const mIdle = await mount(
+        React.createElement(RoomFinaleSection, {
+          prefetchCanvas: async () => {
+            prefetchCalls += 1;
+          },
+        }),
+      );
+      expect(ioOptions.some((o) => o?.rootMargin === "1800px 0px")).toBe(true);
+      expect(prefetchCalls).toBe(0);
+      await act(async () => {
+        idleCb?.();
+      });
+      expect(prefetchCalls).toBe(1);
+      await mIdle.unmount();
+      expect(cancelledIds).toEqual([42]);
+
+      // Default prefetchCanvas invokes loadRoomFinaleCanvas cleanly
+      const mDefaultPrefetch = await mount(
+        React.createElement(RoomFinaleSection),
+      );
+      await act(async () => {
+        idleCb?.();
+      });
+      await mDefaultPrefetch.unmount();
+
+      // 2. Fallback to setTimeout when requestIdleCallback is unavailable
+      (
+        win as unknown as { requestIdleCallback?: unknown }
+      ).requestIdleCallback = undefined;
+      let timeoutPrefetchCalls = 0;
+      const mTimeout = await mount(
+        React.createElement(RoomFinaleSection, {
+          prefetchCanvas: async () => {
+            timeoutPrefetchCalls += 1;
+          },
+        }),
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 250));
+      });
+      expect(timeoutPrefetchCalls).toBe(1);
+      await mTimeout.unmount();
+
+      // 3. Reduced motion skips prefetch
+      win.matchMedia = (() => ({
+        matches: true,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+      let reducedPrefetchCalls = 0;
+      const mReduced = await mount(
+        React.createElement(RoomFinaleSection, {
+          prefetchCanvas: async () => {
+            reducedPrefetchCalls += 1;
+          },
+        }),
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 250));
+      });
+      expect(reducedPrefetchCalls).toBe(0);
+      await mReduced.unmount();
+
+      // 4. RoomFinaleCanvas does NOT add is-ready when createRenderer throws
+      const pinEl = win.document.createElement(
+        "div",
+      ) as unknown as HTMLDivElement;
+      win.document.body.appendChild(
+        pinEl as unknown as Parameters<typeof win.document.body.appendChild>[0],
+      );
+      const mFail = await mount(
+        React.createElement(RoomFinaleCanvas, {
+          pinRef: { current: pinEl },
+          onProgressChange: () => {},
+          onFallback: () => {},
+          createRenderer: () => {
+            throw new Error("WebGL unsupported");
+          },
+        }),
+      );
+      expect(
+        mFail.container
+          .querySelector("#s5-webgl")
+          ?.classList.contains("is-ready"),
+      ).toBe(false);
+      await mFail.unmount();
+
+      // 5. RoomFinaleCanvas seeds initial progress from triggerRef and adds is-ready on first render
+      const triggerEl = win.document.createElement(
+        "section",
+      ) as unknown as HTMLElement;
+      win.document.body.appendChild(
+        triggerEl as unknown as Parameters<
+          typeof win.document.body.appendChild
+        >[0],
+      );
+      Object.defineProperty(pinEl, "offsetHeight", {
+        value: 800,
+        configurable: true,
+      });
+      triggerEl.getBoundingClientRect = () => ({
+        top: -2744,
+        height: 3600,
+        bottom: 856,
+        left: 0,
+        right: 1280,
+        width: 1280,
+        x: 0,
+        y: -2744,
+        toJSON: () => ({}),
+      });
+
+      const recordedStates: {
+        ctaInteractive: boolean;
+        scrimAlpha: number;
+      }[] = [];
+      const mockRenderer = {
+        capabilities: { getMaxAnisotropy: () => 4 },
+        setPixelRatio: () => {},
+        setClearColor: () => {},
+        toneMapping: ACESFilmicToneMapping,
+        toneMappingExposure: 1,
+        setSize: () => {},
+        render: () => {},
+        dispose: () => {},
+      };
+      const mReady = await mount(
+        React.createElement(
+          ThemeProvider,
+          { attribute: "class", forcedTheme: "dark" },
+          React.createElement(RoomFinaleCanvas, {
+            pinRef: { current: pinEl },
+            triggerRef: { current: triggerEl },
+            onProgressChange: (state) => {
+              recordedStates.push({
+                ctaInteractive: state.ctaInteractive,
+                scrimAlpha: state.scrimAlpha,
+              });
+            },
+            onFallback: () => {},
+            createRenderer: () => mockRenderer,
+          }),
+        ),
+      );
+      expect(recordedStates.length).toBeGreaterThan(0);
+      expect(recordedStates[0]?.ctaInteractive).toBe(true);
+      expect(recordedStates[0]?.scrimAlpha).toBe(1);
+      const canvasEl = mReady.container.querySelector("#s5-webgl");
+      expect(canvasEl?.classList.contains("is-ready")).toBe(true);
+
+      await mReady.unmount();
+      expect(canvasEl?.classList.contains("is-ready")).toBe(false);
+      ScrollTrigger.killAll();
+      (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
+      const { gsap } = await import("gsap");
+      gsap.globalTimeline.clear();
+      gsap.ticker.sleep();
+      await win.happyDOM.close();
+    });
   });
 });

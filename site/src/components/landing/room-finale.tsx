@@ -23,10 +23,33 @@ import {
 import { CopyButton } from "./copy-button";
 import type { RoomFinaleCanvasProps } from "./room-finale-canvas";
 
+function loadRoomFinaleCanvas() {
+  return import("./room-finale-canvas");
+}
+
 const DynamicRoomFinaleCanvas = dynamic(
-  () => import("./room-finale-canvas").then((mod) => mod.RoomFinaleCanvas),
+  () => loadRoomFinaleCanvas().then((mod) => mod.RoomFinaleCanvas),
   { ssr: false },
 );
+
+function scheduleIdlePrefetch(prefetch: () => Promise<unknown>): () => void {
+  const run = () => {
+    void Promise.resolve(prefetch()).catch(() => {});
+  };
+  if (
+    typeof window !== "undefined" &&
+    typeof window.requestIdleCallback === "function"
+  ) {
+    const id = window.requestIdleCallback(run, { timeout: 1500 });
+    return () => {
+      window.cancelIdleCallback?.(id);
+    };
+  }
+  const timerId = window.setTimeout(run, 200);
+  return () => {
+    window.clearTimeout(timerId);
+  };
+}
 
 const INITIAL_FRAME_STATE: RoomFrameState = computeRoomFrameState(
   0,
@@ -157,10 +180,12 @@ function RoomFinaleCta({
 
 export interface RoomFinaleSectionProps {
   readonly CanvasComponent?: ComponentType<RoomFinaleCanvasProps>;
+  readonly prefetchCanvas?: () => Promise<unknown>;
 }
 
 export function RoomFinaleSection({
   CanvasComponent = DynamicRoomFinaleCanvas,
+  prefetchCanvas = loadRoomFinaleCanvas,
 }: RoomFinaleSectionProps) {
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
@@ -177,6 +202,11 @@ export function RoomFinaleSection({
 
   useEffect(() => {
     if (reducedMotion || shouldMountCanvas) return undefined;
+    return scheduleIdlePrefetch(prefetchCanvas);
+  }, [prefetchCanvas, reducedMotion, shouldMountCanvas]);
+
+  useEffect(() => {
+    if (reducedMotion || shouldMountCanvas) return undefined;
     const section = sectionRef.current;
     if (!section) return undefined;
 
@@ -189,7 +219,7 @@ export function RoomFinaleSection({
                 observer?.disconnect();
               }
             },
-            { rootMargin: "600px 0px" },
+            { rootMargin: "1800px 0px" },
           )
         : null;
 
