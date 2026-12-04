@@ -187,6 +187,7 @@ async function withHappyDom(
       if (ScrollTrigger.getAll().length > 0) {
         ScrollTrigger.killAll();
       }
+      (ScrollTrigger as unknown as { disable?: () => void }).disable?.();
       const { gsap } = await import("gsap");
       gsap.globalTimeline.clear();
       gsap.ticker.sleep();
