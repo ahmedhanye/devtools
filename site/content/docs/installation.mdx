@@ -4,7 +4,7 @@ description: Install the standalone DevTools binary on Linux or macOS without cl
 icon: Download
 ---
 
-DevTools `v0.1.0` is distributed as a self-contained native binary for Linux and macOS. No Node.js, Bun, or repository checkout is required.
+DevTools is distributed as a self-contained native binary for Linux and macOS. No Node.js, Bun, or repository checkout is required.
 
 ## Supported platforms
 
@@ -16,10 +16,11 @@ DevTools `v0.1.0` is distributed as a self-contained native binary for Linux and
 | **Linux (glibc)** | `arm64`                 | `devtools-linux-arm64`  |
 
 <Callout type="info" title="Chromium requirement">
-  The standalone binary does not bundle Chromium. On first audit, DevTools
-  checks for an existing Chrome, Chromium, Edge, Brave, or Playwright browser
-  via the [Browser Resolution Waterfall](/docs/guides/browser-management), or
-  you can install a managed headless browser with `devtools browser install`.
+  The standalone binary does not bundle Chromium. For browser-powered tools such
+  as Lighthouse, DevTools checks for an existing Chrome, Chromium, Edge, Brave,
+  or Playwright browser via [Browser
+  Management](/docs/guides/browser-management), or you can install a managed
+  headless browser with `devtools browser install`.
 </Callout>
 
 ## Quick install (recommended)
@@ -81,10 +82,10 @@ To remove DevTools and its local data directory:
 # Remove the binary (adjust path if installed elsewhere)
 rm -f "$(command -v devtools)"
 
-# Optional: remove local SQLite history, Report Artifacts, and Managed Browser Cache
+# Optional: remove local history, saved reports, and managed browsers
 rm -rf ~/.devtools
 ```
 
 ## Next step
 
-Continue to the [Quickstart](/docs/quickstart) to verify browser detection and run your first Lighthouse audit.
+Continue to the [Quickstart](/docs/quickstart) to launch the Web Dashboard or run your first CLI command.

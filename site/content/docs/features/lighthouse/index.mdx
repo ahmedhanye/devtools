@@ -1,0 +1,66 @@
+---
+title: Lighthouse
+description: Run single or multi-run Lighthouse audits, inspect run history, compare changes, and open HTML reports.
+icon: Gauge
+---
+
+`devtools lighthouse` runs Google Lighthouse locally against any `http://` or `https://` URL, saves the run to your local history, and writes a standalone HTML report on disk.
+
+## Running an audit
+
+```bash
+devtools lighthouse http://127.0.0.1:3000
+```
+
+Common flags:
+
+- `--form-factor <mobile|desktop>` — Emulation profile (default: `mobile`).
+- `--throttling-method <simulate|devtools|provided>` — Network and CPU throttling profile (default: `simulate`).
+- `--categories <list>` — Comma-separated categories (for example `performance,accessibility`).
+- `--runs <N>` — Execute multiple runs in a single batch for more stable results (see [Multi-Run Audits](/docs/features/lighthouse/multi-run-audits)).
+- `--fail-under <rules>` — Fail with exit code `1` if scores or Core Web Vitals regress (see [Performance Budgets](/docs/features/lighthouse/performance-budgets)).
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 \
+  --runs 3 \
+  --form-factor desktop \
+  --throttling-method simulate
+```
+
+## Querying audit history
+
+List recent runs saved locally:
+
+```bash
+devtools lighthouse list --limit 10
+```
+
+Filter by URL or form factor, or emit `--json` for scripts:
+
+```bash
+devtools lighthouse list --url http://127.0.0.1:3000 --form-factor mobile --json
+```
+
+## Comparing two runs
+
+Compare category scores, Core Web Vitals, and diagnostics between any two runs using full UUIDs or unique 6+ character prefixes:
+
+```bash
+devtools lighthouse diff a41c902b c7a03058
+```
+
+## Opening an HTML report
+
+Open the standalone HTML report for a specific run (or the latest run when `[id]` is omitted) in your default browser:
+
+```bash
+devtools lighthouse open
+devtools lighthouse open c7a03058
+```
+
+In headless environments without a desktop browser opener, `devtools lighthouse open` prints the local `file://` path to `report.html`.
+
+## Related pages
+
+- [Performance Budgets](/docs/features/lighthouse/performance-budgets) — Enforce score and Core Web Vitals gates in local runs and CI.
+- [Multi-Run Audits](/docs/features/lighthouse/multi-run-audits) — Reduce measurement noise with `--runs` and representative run selection.

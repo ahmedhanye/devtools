@@ -1,6 +1,6 @@
 ---
 title: Updating
-description: Check your installed DevTools version, update to the latest release, and preserve your local audit history and browser cache.
+description: Check your installed DevTools version, update to the latest release, and preserve your local history and browser cache.
 icon: RefreshCw
 ---
 
@@ -36,8 +36,8 @@ You can also replace the binary manually by re-running the [Installation](/docs/
 
 ## Data and cache persistence
 
-Updating the `devtools` binary does **not** delete your local state:
+Updating the `devtools` binary does **not** delete your local state under `~/.devtools/`:
 
-- **SQLite database** (`~/.devtools/devtools.db`) — Your historical **Audit Runs** and **Audit Summaries** remain intact and upgrade across compatible releases.
-- **Report Artifacts** (`~/.devtools/artifacts/lighthouse/`) — Saved JSON and HTML reports remain accessible via `devtools lighthouse open` and the Web Dashboard.
-- **Managed Browser Cache** (`~/.devtools/browsers/`) — Installed `chrome-headless-shell` binaries are reused without re-downloading.
+- **Local database** (`~/.devtools/devtools.db`) — Your saved run history remains intact across compatible releases.
+- **Saved reports** (`~/.devtools/artifacts/`) — Saved JSON and HTML reports remain accessible via the CLI and Web Dashboard.
+- **Browser cache** (`~/.devtools/browsers/`) — Installed headless browser binaries are reused without re-downloading.

@@ -1,6 +1,6 @@
 ---
 title: CLI Reference
-description: Complete v0.1.0 command tree, flags, defaults, and exit codes for devtools.
+description: Complete command tree, flags, defaults, and exit codes for devtools.
 icon: Terminal
 ---
 
@@ -12,14 +12,14 @@ devtools [options] [command]
 
 | Flag              | Description                              |
 | :---------------- | :--------------------------------------- |
-| `-V`, `--version` | Output the installed version (`0.1.0`)   |
+| `-V`, `--version` | Output the installed version             |
 | `-h`, `--help`    | Display help for a command or subcommand |
 
 ---
 
 ## `devtools web`
 
-Start the local **Daemon** serving the HTTP/SSE API and web dashboard.
+Start the local Web Dashboard.
 
 ```bash
 devtools web [options]
@@ -35,7 +35,7 @@ devtools web [options]
 
 ## `devtools browser`
 
-Inspect and provision Chromium-compatible browsers for Lighthouse audits.
+Inspect and provision Chromium-compatible browsers for browser-powered DevTools features.
 
 ### `devtools browser status`
 
@@ -45,7 +45,7 @@ devtools browser status [--json] [--chrome-path <path>] [--path <dir>]
 
 - `--json` — Emit structured JSON resolution metadata.
 - `--chrome-path <path>` — Test an explicit browser executable path.
-- `--path <dir>` — Probe a custom **Managed Browser Cache** directory.
+- `--path <dir>` — Probe a custom browser cache directory.
 
 ### `devtools browser install`
 
@@ -72,12 +72,12 @@ devtools lighthouse <url> [options]
 | `--agent`                                            | `false`                            | Format output as compact, zero-ANSI Markdown (~500 tokens)    |
 | `--json`                                             | `false`                            | Emit machine-readable JSON output                             |
 | `-f, --fail-under <rules>`                           | —                                  | Enforce **Performance Budgets** (repeatable, comma-separated) |
-| `-r, --runs <number>`                                | `1`                                | Number of **Iterations** to execute in the batch              |
+| `-r, --runs <number>`                                | `1`                                | Number of passes to execute in a multi-run batch              |
 | `--form-factor <mobile\|desktop>`                    | `mobile`                           | Device emulation profile                                      |
 | `--throttling-method <simulate\|devtools\|provided>` | `simulate`                         | Network and CPU throttling profile                            |
 | `--chrome-path <path>`                               | —                                  | Explicit Chromium binary path override                        |
 | `--no-sandbox`                                       | `false`                            | Disable Chromium sandboxing (useful in Docker/CI)             |
-| `--artifacts-dir <dir>`                              | `~/.devtools/artifacts/lighthouse` | Custom directory for **Report Artifacts**                     |
+| `--artifacts-dir <dir>`                              | `~/.devtools/artifacts/lighthouse` | Custom directory for saved reports                            |
 | `--categories <list>`                                | All 4                              | Comma-separated Lighthouse categories                         |
 
 ### `devtools lighthouse list`
@@ -86,7 +86,7 @@ devtools lighthouse <url> [options]
 devtools lighthouse list [-u <url>] [-m <mobile|desktop>] [-l <number>] [--json]
 ```
 
-Lists historical **Audit Runs** from SQLite (`--limit` defaults to `10`).
+Lists saved **Audit Runs** from local history (`--limit` defaults to `10`).
 
 ### `devtools lighthouse diff <id1> <id2>`
 
@@ -94,7 +94,7 @@ Lists historical **Audit Runs** from SQLite (`--limit` defaults to `10`).
 devtools lighthouse diff <id1> <id2> [--json]
 ```
 
-Compares category scores, Core Web Vitals, and **Insight Audits** between two **Audit Runs** (accepts full UUIDs or unique 6+ char prefixes).
+Compares category scores, Core Web Vitals, and diagnostics between two saved runs (accepts full UUIDs or unique 6+ char prefixes).
 
 ### `devtools lighthouse open [id]`
 
@@ -102,7 +102,7 @@ Compares category scores, Core Web Vitals, and **Insight Audits** between two **
 devtools lighthouse open [id]
 ```
 
-Opens the standalone HTML **Report Artifact** for `[id]` (or the latest run when omitted) in the default browser, or prints its `file://` URI in headless environments.
+Opens the standalone HTML report for `[id]` (or the latest run when omitted) in the default browser, or prints its `file://` URI in headless environments.
 
 ---
 

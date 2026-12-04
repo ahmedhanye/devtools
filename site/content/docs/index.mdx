@@ -1,17 +1,21 @@
 ---
 title: Introduction
-description: Local developer tooling for Lighthouse performance auditing, Performance Budgets, Agent Mode, and visual inspection — built for both humans and coding agents.
+description: Local developer tooling suite for humans and coding agents — inspect, audit, and optimize web apps from your terminal and Web Dashboard.
 icon: BookOpen
 ---
 
-DevTools (`v0.1.0`) is a standalone local CLI and loopback web **Daemon** that runs Google Lighthouse audits against your local dev server or any HTTP/HTTPS URL, stores **Audit Runs** in an embedded SQLite database, and gives both humans and coding agents fast, reproducible feedback.
+DevTools is a standalone local CLI and Web Dashboard suite for web developers and coding agents. Run developer tools against your local dev server or any `http://` / `https://` URL, save history locally on your machine, and get fast, actionable feedback in your terminal, coding agent, or browser.
 
-## What ships in v0.1.0
+## What's available today
 
-- **Lighthouse CLI (`devtools lighthouse`)** — Run single or multi-iteration audits, enforce **Performance Budgets** in CI (`--fail-under`), inspect history (`list`), compare regressions (`diff`), and open standalone **Report Artifacts** (`open`).
-- **Agent Mode (`--agent`)** — Emit a compact, ~500-token, zero-ANSI Markdown summary with exact DOM selectors and **Insight Audits** so coding agents can measure, patch, and re-audit in a tight loop.
-- **Local Web Dashboard (`devtools web`)** — Start the local **Daemon** on `http://127.0.0.1:4000` to browse **Audit Runs**, watch live **Audit Job** progress over Server-Sent Events (SSE), inspect sandboxed **Report Artifacts**, and compare runs side by side.
-- **Managed Browser Provisioning (`devtools browser`)** — Automatically resolve an existing Chromium-compatible browser through the **Browser Resolution Waterfall**, or install `chrome-headless-shell@stable` into your **Managed Browser Cache** with one command.
+- **Lighthouse (`devtools lighthouse`)** — Run single or multi-run Lighthouse audits, enforce **Performance Budgets** in CI (`--fail-under`), inspect history (`list`), compare changes (`diff`), and open standalone HTML reports (`open`).
+- **Web Dashboard (`devtools web`)** — Launch the local web interface on `http://127.0.0.1:4000` to browse saved runs, watch live progress, inspect reports, and compare results side by side.
+- **Output Formats (`--agent` & `--json`)** — Emit compact, zero-ANSI Markdown summaries with exact DOM selectors for coding agents, or structured JSON for scripts and CI pipelines.
+- **Browser Management (`devtools browser`)** — Automatically detect an existing Chromium-compatible browser on your machine, or install a managed headless browser with one command.
+
+## Planned features
+
+DevTools is built as an extensible local developer suite. Upcoming tools include **SEO auditing**, **Image Optimization**, and **Chrome extension** integration, all sharing the same CLI, Web Dashboard, and agent-friendly output formats.
 
 ## Where to start
 
@@ -23,35 +27,35 @@ DevTools (`v0.1.0`) is a standalone local CLI and loopback web **Daemon** that r
   />
   <Card
     title="Quickstart"
-    description="Run your first Lighthouse audit, enforce a Performance Budget, and open the web dashboard."
+    description="Launch the Web Dashboard or run your first CLI command in minutes."
     href="/docs/quickstart"
   />
   <Card
-    title="Agent Mode"
-    description="Use --agent output so coding agents can diagnose and fix Core Web Vitals regressions."
-    href="/docs/guides/agent-mode"
+    title="Lighthouse"
+    description="Run performance, accessibility, and SEO audits, enforce budgets, and compare runs."
+    href="/docs/features/lighthouse"
   />
   <Card
     title="Web Dashboard"
-    description="Start the local Daemon and inspect Audit Runs, live SSE progress, and side-by-side diffs."
-    href="/docs/guides/web-dashboard"
+    description="Use the local web interface to inspect history, live progress, and side-by-side diffs."
+    href="/docs/features/web-dashboard"
+  />
+  <Card
+    title="Output Formats"
+    description="Use --agent Markdown and --json output for coding agents, scripts, and CI."
+    href="/docs/guides/output-formats"
   />
   <Card
     title="CLI Reference"
-    description="Complete command tree, flags, defaults, and exit codes for DevTools v0.1.0."
+    description="Complete command tree, flags, defaults, and exit codes for DevTools."
     href="/docs/reference/cli"
-  />
-  <Card
-    title="HTTP API Reference"
-    description="Loopback REST endpoints, SSE event streams, and error contracts."
-    href="/docs/reference/api"
   />
 </Cards>
 
 <Callout type="info" title="Contributing to DevTools?">
-  These **Product Docs** cover installing, configuring, and operating DevTools
-  as an end user. If you are looking for monorepo setup, architecture ADRs,
-  coding standards, or test suites, see the **Engineering Docs** in the
-  [DevTools repository on
+  These docs cover installing and using DevTools as an end user or coding agent.
+  If you are looking for monorepo setup, internal architecture, coding
+  standards, or test suites, see the contributor docs in the [DevTools
+  repository on
   GitHub](https://github.com/AhmedHanye/devtools/blob/main/CONTRIBUTING.md).
 </Callout>

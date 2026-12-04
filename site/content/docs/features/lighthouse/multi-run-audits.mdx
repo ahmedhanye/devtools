@@ -1,0 +1,24 @@
+---
+title: Multi-Run Audits
+description: Reduce measurement noise with --runs and understand how DevTools selects one real representative run.
+icon: Layers
+---
+
+Single Lighthouse runs can fluctuate due to background CPU activity, warm-up timing, or local server jitter. Pass `--runs <N>` to execute multiple isolated passes in one batch and get a steadier result.
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --runs 3
+```
+
+## Why DevTools selects one real run
+
+Instead of computing independent averages per metric—which creates a synthetic result that never actually occurred and would contradict the saved HTML report—DevTools picks one real **Representative Run** (the pass closest to the batch median) as the saved result.
+
+- Every score, Core Web Vital, diagnostic, and HTML report comes from that single real pass.
+- Batch spread (min, median, and max across passes) is preserved alongside the result so variance stays visible.
+
+## Tips for choosing `--runs`
+
+- **Local spot checks (`--runs 1`, default):** Fastest feedback while iterating on a fix.
+- **Before/after comparisons & CI gates (`--runs 3` or `--runs 5`):** Smooths out single-run spikes when comparing with `devtools lighthouse diff` or enforcing `--fail-under` budgets.
+- **Keep your machine quiet during batches:** Avoid heavy builds or extra browser tabs while a multi-run audit is executing so measurements stay consistent.

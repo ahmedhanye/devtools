@@ -6,19 +6,15 @@
     "installation",
     "quickstart",
     "updating",
+    "---Features---",
+    "features/lighthouse",
+    "features/web-dashboard",
     "---Guides---",
-    "guides/lighthouse-auditing",
-    "guides/performance-budgets",
-    "guides/agent-mode",
-    "guides/web-dashboard",
+    "guides/output-formats",
     "guides/browser-management",
     "guides/troubleshooting",
     "---Reference---",
     "reference/cli",
-    "reference/api",
-    "reference/configuration",
-    "---Concepts---",
-    "concepts/daemon-and-security",
-    "concepts/representative-runs-and-storage"
+    "reference/configuration"
   ]
 }

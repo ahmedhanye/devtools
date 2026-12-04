@@ -1,0 +1,6 @@
+{
+  "title": "Lighthouse",
+  "icon": "Gauge",
+  "defaultOpen": true,
+  "pages": ["performance-budgets", "multi-run-audits"]
+}

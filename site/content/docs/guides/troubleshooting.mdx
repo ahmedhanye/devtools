@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Resolve common setup, browser discovery, port conflict, Linux sandbox, and loopback security issues.
+description: Resolve common setup, browser discovery, port conflict, Linux sandbox, and headless report issues.
 icon: Wrench
 ---
 
@@ -31,11 +31,8 @@ icon: Wrench
     ```
 
   </Accordion>
-  <Accordion title="403 Forbidden from the local HTTP API">
-    The **Daemon** enforces loopback-only `Host`, `Origin`, and `Sec-Fetch-Site` checks on all `/api/*` routes. Ensure requests target `http://127.0.0.1:4000` or `http://localhost:4000` and do not send a cross-site `Origin` header.
-  </Accordion>
-  <Accordion title="409 Conflict when triggering a Lighthouse audit">
-    The **Daemon** runs one single-flight **Audit Job** at a time. Check `GET /api/lighthouse/audits/active` or wait for the active job to finish before starting another. When querying `GET /api/lighthouse/runs/:id`, a `409` means your short-ID prefix matched multiple runs — supply more characters or the full UUID.
+  <Accordion title="An audit is already in progress">
+    DevTools runs one active audit at a time from the Web Dashboard. Wait for the current run to finish before starting another. If a short run ID matches multiple saved runs when using `devtools lighthouse diff` or `open`, provide a longer prefix or the full UUID.
   </Accordion>
   <Accordion title="devtools lighthouse open does not launch a browser window">
     In SSH sessions, containers, or headless environments without a desktop opener, `devtools lighthouse open` prints the `file://` URI to `report.html` instead of spawning a GUI browser.
