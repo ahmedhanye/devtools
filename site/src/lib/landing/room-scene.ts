@@ -418,7 +418,7 @@ function drawLighthousePosterTex(
 
   ctx.fillStyle = "#eceae2";
   ctx.fillRect(184, 174, 52, 130);
-  ctx.fillStyle = "#f97a3a";
+  ctx.fillStyle = "#b68a3e";
   ctx.fillRect(184, 216, 52, 24);
   ctx.fillStyle = "#fff1d0";
   ctx.fillRect(192, 140, 36, 32);
@@ -427,7 +427,7 @@ function drawLighthousePosterTex(
   ctx.fillRect(92, 336, 52, 8);
   ctx.fillRect(154, 336, 52, 8);
   ctx.fillRect(216, 336, 52, 8);
-  ctx.fillStyle = "#fde68a";
+  ctx.fillStyle = "#e2b86b";
   ctx.fillRect(278, 336, 50, 8);
 
   ctx.textAlign = "center";

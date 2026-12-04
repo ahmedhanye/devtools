@@ -36,9 +36,11 @@ import {
 describe("landing content contracts", () => {
   it("exposes valid route and command constants", () => {
     expect(DOCS_URL).toBe("/docs");
-    expect(GETTING_STARTED_URL).toBe("/docs/tutorials/getting-started");
+    expect(GETTING_STARTED_URL).toBe("/docs/quickstart");
     expect(GITHUB_REPO_URL).toBe("https://github.com/AhmedHanye/devtools");
-    expect(INSTALL_COMMAND).toBe("curl -fsSL https://devtools.sh/install | sh");
+    expect(INSTALL_COMMAND).toBe(
+      "curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh",
+    );
   });
 
   it("defines structured audit, agent loop, web UI, status bar, and CRT data", () => {

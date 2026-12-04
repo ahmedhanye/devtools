@@ -7,13 +7,14 @@ export const metadata = {
     template: "%s | DevTools Documentation",
     default: "DevTools Documentation",
   },
-  description: "Developer tooling documentation platform and guides",
+  description:
+    "End-user documentation for DevTools — local Lighthouse performance auditing, Performance Budgets, Agent Mode, and web dashboard.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="flex min-h-dvh flex-col">
+      <body className="flex min-h-dvh flex-col font-sans antialiased">
         <RootProvider>{children}</RootProvider>
       </body>
     </html>

@@ -6,22 +6,9 @@ import { icons } from "lucide-react";
 
 const iconRegistry = new Map(Object.entries(icons));
 
-const QUADRANT_OVERVIEWS = [
-  { names: ["How-To Guides", "how-to"], url: "/docs/how-to" },
-  { names: ["Reference", "reference"], url: "/docs/reference" },
-  { names: ["Explanation", "explanation"], url: "/docs/explanation" },
-] as const;
-
-const baseSource = loader({
+export const source = loader({
   baseUrl: "/docs",
   source: docs.toFumadocsSource(),
-  slugs(_file, defaultSlugs) {
-    const s = defaultSlugs();
-    if (s[0] === "tutorials") {
-      return s.slice(1);
-    }
-    return s;
-  },
   plugins: [
     statusBadgesPlugin({
       renderBadge(status) {
@@ -49,73 +36,9 @@ const baseSource = loader({
   },
 });
 
-type PageTreeNode = (typeof baseSource.pageTree.children)[number];
-
-function patchTutorialsFolder(child: PageTreeNode): void {
-  if (
-    child.type === "folder" &&
-    (child.name === "Tutorials" || child.$id === "tutorials")
-  ) {
-    const remainingChildren = (child.children || []).filter(
-      (c) =>
-        !("url" in c) || (c.url !== "/docs/tutorials" && c.url !== "/docs"),
-    );
-    child.children = [
-      {
-        $id: "tutorials:intro",
-        type: "page",
-        name: "Introduction",
-        url: "/docs",
-        $ref: "index.mdx",
-      },
-      ...remainingChildren,
-    ];
-  }
-}
-
-function isMatchingQuadrantFolder(
-  child: PageTreeNode,
-  names: readonly string[],
-): boolean {
-  const nameMatch =
-    typeof child.name === "string" && names.includes(child.name);
-  const idMatch = typeof child.$id === "string" && names.includes(child.$id);
-  return nameMatch || idMatch;
-}
-
-function renameOverviewPage(children: PageTreeNode[], targetUrl: string): void {
-  for (const item of children) {
-    if (item.type === "page" && item.url === targetUrl) {
-      item.name = "Overview";
-    }
-  }
-}
-
-function patchQuadrantOverviewLabels(child: PageTreeNode): void {
-  if (child.type === "folder") {
-    for (const quadrant of QUADRANT_OVERVIEWS) {
-      if (isMatchingQuadrantFolder(child, quadrant.names)) {
-        renameOverviewPage(child.children || [], quadrant.url);
-      }
-    }
-  }
-}
-
-function patchTree(tree: typeof baseSource.pageTree) {
-  if (!tree || !Array.isArray(tree.children)) return tree;
-
-  for (const child of tree.children) {
-    patchTutorialsFolder(child);
-    patchQuadrantOverviewLabels(child);
-  }
-
-  return tree;
-}
-
-baseSource.pageTree = patchTree(baseSource.pageTree);
-
-export const source = baseSource;
-
+/**
+ * Resolves a documentation page from catch-all route segments, falling back to `/docs` for the root index.
+ */
 export function resolveDocPage(slug?: string[]) {
   return !slug || slug.length === 0
     ? source.getPage([]) || source.getPageByUrl("/docs")

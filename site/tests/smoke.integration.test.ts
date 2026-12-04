@@ -46,4 +46,36 @@ describe("documentation source loader", () => {
       }
     }
   });
+
+  it("resolves all 15 v0.1.0 product docs routes and excludes contributor-only routes", () => {
+    const expectedRoutes = [
+      "/docs",
+      "/docs/installation",
+      "/docs/quickstart",
+      "/docs/updating",
+      "/docs/guides/lighthouse-auditing",
+      "/docs/guides/performance-budgets",
+      "/docs/guides/agent-mode",
+      "/docs/guides/web-dashboard",
+      "/docs/guides/browser-management",
+      "/docs/guides/troubleshooting",
+      "/docs/reference/cli",
+      "/docs/reference/api",
+      "/docs/reference/configuration",
+      "/docs/concepts/daemon-and-security",
+      "/docs/concepts/representative-runs-and-storage",
+    ];
+
+    for (const route of expectedRoutes) {
+      expect(source.getPageByUrl(route)?.url).toBe(route);
+    }
+
+    expect(source.getPageByUrl("/docs/how-to/manage-database")).toBeUndefined();
+    expect(
+      source.getPageByUrl("/docs/how-to/develop-frontend"),
+    ).toBeUndefined();
+    expect(
+      source.getPageByUrl("/docs/explanation/runtime-stack"),
+    ).toBeUndefined();
+  });
 });

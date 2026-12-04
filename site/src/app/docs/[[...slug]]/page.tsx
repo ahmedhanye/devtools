@@ -15,11 +15,13 @@ import { TypeTable } from "fumadocs-ui/components/type-table";
 import { Callout } from "fumadocs-ui/components/callout";
 import { resolveDocPage, source } from "@/lib/source";
 import { resolvePageDetails } from "@/lib/docs-index";
+import { GITHUB_REPO_URL } from "@/lib/landing/content";
+import { DocsPageActions } from "@/components/docs-page-actions";
 import { Mermaid } from "@/components/mermaid";
 
 const BREADCRUMB_CONFIG = { enabled: true } as const;
-const TOC_CONFIG = { enabled: true } as const;
-const TOC_POPOVER_CONFIG = { enabled: true } as const;
+const TOC_CONFIG = { enabled: true, style: "clerk" } as const;
+const TOC_POPOVER_CONFIG = { enabled: true, style: "clerk" } as const;
 
 const MDX_COMPONENTS = {
   ...defaultMdxComponents,
@@ -39,35 +41,10 @@ const MDX_COMPONENTS = {
   Mermaid,
 };
 
-const SECTION_STYLES: Record<string, React.CSSProperties> = {
-  explanation: {
-    "--color-fd-primary": "var(--explanation-color)",
-  },
-  "how-to": {
-    "--color-fd-primary": "var(--how-to-color)",
-  },
-  reference: {
-    "--color-fd-primary": "var(--reference-color)",
-  },
-  tutorials: {
-    "--color-fd-primary": "var(--tutorials-color)",
-  },
-};
-
 interface PageProps {
   params: Promise<{
     slug?: string[];
   }>;
-}
-
-function resolveDocSection(
-  pagePath: string,
-  slug?: string[],
-): string | undefined {
-  if (pagePath === "index.mdx" || pagePath.startsWith("tutorials/")) {
-    return "tutorials";
-  }
-  return slug?.[0];
 }
 
 function resolvePageMetadataText(
@@ -92,8 +69,12 @@ export default async function Page({ params }: PageProps) {
 
   const { title, description, fallbackText } = resolvePageMetadataText(page);
   const MdxContent = page.data.body;
-  const section = resolveDocSection(page.path, slug);
-  const pageStyle = section ? SECTION_STYLES[section] : undefined;
+  const processedMarkdown =
+    typeof page.data.getText === "function"
+      ? await page.data.getText("processed").catch(() => "")
+      : "";
+  const markdown = processedMarkdown || `# ${title}\n\n${fallbackText}`;
+  const githubUrl = `${GITHUB_REPO_URL}/blob/main/site/content/docs/${page.path}`;
 
   return (
     <DocsPage
@@ -102,11 +83,10 @@ export default async function Page({ params }: PageProps) {
       breadcrumb={BREADCRUMB_CONFIG}
       tableOfContent={TOC_CONFIG}
       tableOfContentPopover={TOC_POPOVER_CONFIG}
-      className={section ? `${section} group-${section}` : ""}
-      style={pageStyle}
     >
       <DocsTitle>{title}</DocsTitle>
       {description ? <DocsDescription>{description}</DocsDescription> : null}
+      <DocsPageActions markdown={markdown} githubUrl={githubUrl} />
       <DocsBody>
         {typeof MdxContent === "function" ? (
           <MdxContent components={MDX_COMPONENTS} />

@@ -201,7 +201,7 @@ export function RoomFinaleSection({
     <section
       ref={sectionRef}
       id="sec-start"
-      data-fd-status={`Install · ${INSTALL_COMMAND}`}
+      data-fd-status="MIT License · Copyright (c) 2026 Ahmed Hanye"
     >
       <div
         className={`s5-pin${isStatic ? " is-static" : ""}`}

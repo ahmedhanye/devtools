@@ -1,0 +1,24 @@
+---
+title: Representative Runs & Storage
+description: Why multi-iteration audits select one real Representative Run and how DevTools organizes 3-tier storage.
+icon: Database
+---
+
+## Representative Runs vs. synthetic medians
+
+When you run a multi-iteration audit (`devtools lighthouse <url> --runs 3` or `--runs 5`), Lighthouse executes multiple isolated **Iterations**.
+
+Instead of averaging metrics independently across iterations—which creates a synthetic result that never actually occurred and would contradict the saved HTML report—DevTools selects one real **Representative Run** (the iteration closest to the batch median) as the canonical **Audit Run**.
+
+- Every score, Core Web Vital, **Insight Audit**, and **Report Artifact** in an **Audit Run** comes from that single real **Iteration**.
+- Batch distribution metadata (min, median, max across iterations) is preserved in the **Audit Summary** so variance remains visible.
+
+## 3-tier storage model
+
+DevTools separates persisted data into three tiers so queries stay fast without losing full diagnostic detail:
+
+| Tier     | Location                                   | Contents                                                                                                                     |
+| :------- | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| **Hot**  | SQLite (`audit_runs`)                      | Run ID, URL, form factor, timestamps, category scores, and Core Web Vitals for instant `list` and dashboard filtering        |
+| **Warm** | SQLite (`audit_summaries`)                 | Compact **Audit Summary** with **Insight Audits**, DOM element attributions, failed checks, and batch spread                 |
+| **Cold** | Disk (`~/.devtools/artifacts/lighthouse/`) | Complete raw Lighthouse JSON and standalone HTML **Report Artifact** for `devtools lighthouse open` and the dashboard viewer |

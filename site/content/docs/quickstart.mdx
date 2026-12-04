@@ -1,0 +1,68 @@
+---
+title: Quickstart
+description: Verify your browser, run your first Lighthouse audit, enforce a Performance Budget, and launch the local web dashboard.
+icon: Rocket
+---
+
+This walkthrough takes you from a fresh install to a saved **Audit Run**, a **Performance Budget** check, and the local **Web Dashboard**.
+
+<Steps>
+  <Step>
+    ### Check browser availability
+
+    DevTools needs a Chromium-compatible browser to run Lighthouse audits. Check whether one is already available on your machine:
+
+    ```bash
+    devtools browser status
+    ```
+
+    If no browser is found, install `chrome-headless-shell@stable` into your **Managed Browser Cache** (`~/.devtools/browsers/`):
+
+    ```bash
+    devtools browser install
+    ```
+
+  </Step>
+  <Step>
+    ### Run your first Lighthouse audit
+
+    Point `devtools lighthouse` at any local dev server or public `http://` / `https://` URL:
+
+    ```bash
+    devtools lighthouse http://127.0.0.1:3000
+    ```
+
+    DevTools runs Lighthouse (mobile emulation by default), prints category scores and Core Web Vitals, persists an **Audit Run** in `~/.devtools/devtools.db`, and saves the standalone HTML **Report Artifact** on disk.
+
+  </Step>
+  <Step>
+    ### Enforce a Performance Budget
+
+    Add `--fail-under` (`-f`) to fail the command with exit code `1` whenever a score or Core Web Vital regresses:
+
+    ```bash
+    devtools lighthouse http://127.0.0.1:3000 --fail-under perf:90,lcp:2500
+    ```
+
+    For coding agents, add `--agent` to emit a concise, zero-ANSI Markdown report with exact DOM selectors.
+
+  </Step>
+  <Step>
+    ### Open the Web Dashboard
+
+    Start the local **Daemon** to inspect saved **Audit Runs**, trigger new **Audit Jobs**, view embedded **Report Artifacts**, and compare runs side by side:
+
+    ```bash
+    devtools web
+    ```
+
+    Open [http://127.0.0.1:4000](http://127.0.0.1:4000) in your browser. Press `Ctrl+C` to stop the **Daemon** cleanly.
+
+  </Step>
+</Steps>
+
+## Next steps
+
+- Learn multi-iteration runs (`--runs`) and history commands in [Lighthouse Auditing](/docs/guides/lighthouse-auditing).
+- Automate regression gates in CI with [Performance Budgets](/docs/guides/performance-budgets).
+- Wire `--agent` into Claude Code, Cursor, or Codex with [Agent Mode](/docs/guides/agent-mode).

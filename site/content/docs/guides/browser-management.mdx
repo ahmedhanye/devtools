@@ -1,0 +1,46 @@
+---
+title: Browser Management
+description: Understand the Browser Resolution Waterfall, inspect detected browsers, and manage the Managed Browser Cache.
+icon: Globe
+---
+
+DevTools uses a **Browser Resolution Waterfall** to locate a Chromium-compatible executable before launching Lighthouse.
+
+## Checking browser status
+
+```bash
+devtools browser status
+```
+
+Pass `--json` for machine-readable output, `--chrome-path <path>` to test a specific binary, or `--path <dir>` to probe a custom cache directory.
+
+## Installing a managed browser
+
+If no system browser is detected (or you want an isolated headless runtime), install `chrome-headless-shell@stable` into your **Managed Browser Cache** (`~/.devtools/browsers/`):
+
+```bash
+devtools browser install
+```
+
+## Browser Resolution Waterfall
+
+```mermaid
+flowchart TD
+  Start["Resolve Chromium"] --> Override{"Explicit override?\n--chrome-path / DEVTOOLS_CHROME_PATH / CHROME_PATH"}
+  Override -- Yes --> Verify["Verify executable & --version"]
+  Verify -- Valid --> Ready["Use resolved browser"]
+  Verify -- Invalid --> FailOverride["Stop: InvalidBrowserPathError"]
+  Override -- No --> Cache{"Managed Browser Cache\n~/.devtools/browsers/"}
+  Cache -- Found --> Ready
+  Cache -- Not found --> Probes{"System & tool probes\nChrome, Chromium, Edge, Brave, Playwright"}
+  Probes -- Found --> Ready
+  Probes -- Not found --> Stop["Stop: run devtools browser install"]
+```
+
+## Linux and CI containers (`--no-sandbox`)
+
+In Docker containers or CI runners where Chromium user namespaces are restricted, pass `--no-sandbox`:
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --no-sandbox
+```

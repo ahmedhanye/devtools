@@ -41,17 +41,17 @@ const STARS: readonly StarPoint[] = Array.from({ length: 34 }, (_, i) => ({
 
 const LIGHT_CARD_PAL = {
   bg: "#fdfcfa",
-  leader: "#c2410c",
+  leader: "#8f5b10",
   border: "#d6cfc2",
   text: "#1c1917",
   behindAlpha: 0.56,
 } as const;
 
 const DARK_CARD_PAL = {
-  bg: "#0a0a0a",
-  leader: "#fde68a",
+  bg: "#0c0b0a",
+  leader: "#e2b86b",
   border: "#3f3f46",
-  text: "#ededed",
+  text: "#ededeb",
   behindAlpha: 0.48,
 } as const;
 
@@ -106,8 +106,8 @@ function drawLighthouseSprite(
   const alpha =
     (lightMode ? 0.14 : 0.18) + Math.abs(sweep) * (lightMode ? 0.16 : 0.2);
   ctx.fillStyle = lightMode
-    ? `rgba(194, 65, 12, ${alpha})`
-    : `rgba(253, 230, 138, ${alpha})`;
+    ? `rgba(143, 91, 16, ${alpha})`
+    : `rgba(226, 184, 107, ${alpha})`;
   ctx.beginPath();
   ctx.moveTo(lx + 10, ly + 7);
   ctx.lineTo(lx + 10 + dir * 64, ly - 6);
@@ -133,7 +133,7 @@ function drawSeoSprite(
   const pulse = (tick * 1.8) % 1;
   for (const offset of [0, 0.35, 0.7]) {
     const p = (pulse + offset) % 1;
-    const rgb = lightMode ? "194, 65, 12" : "249, 122, 58";
+    const rgb = lightMode ? "143, 91, 16" : "226, 184, 107";
     ctx.strokeStyle = `rgba(${rgb}, ${(1 - p) * 0.85})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -151,8 +151,8 @@ function drawTopSprite(
   const lx = MOON_RIG.cx - 10;
   const ly = MOON_RIG.cy - MOON_RIG.r - 30;
   const bodyCol = lightMode ? "#1c1917" : "#eceae2";
-  const accentCol = lightMode ? "#c2410c" : "#f97a3a";
-  const glowCol = lightMode ? "#d97706" : "#fde68a";
+  const accentCol = lightMode ? "#8f5b10" : "#e2b86b";
+  const glowCol = lightMode ? "#b68a3e" : "#e2b86b";
 
   if (featId === "lighthouse") {
     drawLighthouseSprite(

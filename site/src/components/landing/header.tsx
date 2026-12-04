@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
 import { DOCS_URL, GITHUB_REPO_URL } from "../../lib/landing/content";
+import { DevToolsBrandMark } from "../brand-mark";
 import { GithubIcon } from "../icons";
 
 export interface LandingHeaderProps {
@@ -25,7 +27,19 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
   const { resolvedTheme, setTheme } = useTheme();
 
   function handleToggleTheme() {
-    setTheme(resolvedTheme === "dark" ? "light" : "dark");
+    const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
+    if (
+      typeof document !== "undefined" &&
+      typeof document.startViewTransition === "function"
+    ) {
+      document.startViewTransition(() => {
+        flushSync(() => {
+          setTheme(nextTheme);
+        });
+      });
+    } else {
+      setTheme(nextTheme);
+    }
   }
 
   return (
@@ -33,23 +47,7 @@ export function LandingHeader({ onOpenSearch }: LandingHeaderProps) {
       <div className="fd-nav-inner">
         <div className="fd-nav-left">
           <a href="#fd-sec-hero" className="fd-brand">
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <rect x="0" y="0" width="24" height="24" rx="3" fill="#eab308" />
-              <rect x="0" y="0" width="24" height="21" rx="3" fill="#fde68a" />
-              <path
-                d="M6 7.5L10.5 10.8L6 14.2M12.5 14.2H18"
-                stroke="#0a0a0a"
-                strokeWidth="2.2"
-                strokeLinecap="square"
-              />
-            </svg>
-            <span>devtools</span>
+            <DevToolsBrandMark />
           </a>
           <div className="fd-nav-links">
             <Link href={DOCS_URL}>Docs</Link>

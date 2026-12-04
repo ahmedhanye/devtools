@@ -1,0 +1,35 @@
+---
+title: Web Dashboard
+description: Start the local Daemon with devtools web to browse Audit Runs, watch live Audit Jobs, view Report Artifacts, and compare runs.
+icon: LayoutDashboard
+---
+
+`devtools web` starts the local **Daemon** on a loopback port (`http://127.0.0.1:4000` by default), serving both the HTTP/SSE API and the interactive web dashboard.
+
+## Starting the Daemon
+
+```bash
+devtools web
+```
+
+Override the port, host, or static asset directory when needed:
+
+```bash
+devtools web --port 4100 --host 127.0.0.1
+```
+
+If the target port is already in use:
+
+- In an interactive terminal (TTY), DevTools prompts you to bind the next available port automatically.
+- In non-interactive environments, DevTools exits with code `1` and suggests `--port <port>` or `PORT=<port>`.
+
+## Dashboard views
+
+- **Overview (`/`):** Summary cards and quick navigation into active and recent audits.
+- **Audit Run History (`/lighthouse`):** Filterable, paginated list of saved **Audit Runs** plus a form to trigger a new **Audit Job**.
+- **Run Detail & Live Progress (`/lighthouse/run`):** Streams live **Audit Job** stages (`locating_browser`, `launching_browser`, `navigating`, `analyzing`, `generating_report`, `complete`) over Server-Sent Events (SSE), then displays Core Web Vitals, **Insight Audits**, and an embedded sandboxed **Report Artifact** viewer.
+- **Side-by-Side Compare (`/lighthouse/compare`):** Compares two **Audit Runs** across category scores, Core Web Vitals, and resolved or regressed **Insight Audits**.
+
+## Themes
+
+The dashboard includes a **Light / Dark / System** theme switcher in the sidebar.

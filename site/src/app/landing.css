@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap");
-
 html:has(.fd-landing) {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
@@ -14,8 +12,8 @@ body:has(.fd-landing) {
 }
 
 html.dark body:has(.fd-landing) {
-  background: #0a0a0a;
-  color: #ededed;
+  background: #0c0b0a;
+  color: #ededeb;
 }
 
 .fd-landing {
@@ -54,10 +52,10 @@ html.dark .fd-landing .t-cyan {
   color: #67e8f9;
 }
 html.dark .fd-landing .t-yellow {
-  color: #fde68a;
+  color: #e2b86b;
 }
 html.dark .fd-landing .t-orange {
-  color: #f97a3a;
+  color: #e2b86b;
 }
 html.dark .fd-landing .t-white {
   color: #f4f4f5;
@@ -74,10 +72,10 @@ html:not(.dark) .fd-landing .t-cyan {
   color: #0e7490;
 }
 html:not(.dark) .fd-landing .t-yellow {
-  color: #9a6700;
+  color: #8f5b10;
 }
 html:not(.dark) .fd-landing .t-orange {
-  color: #c2410c;
+  color: #8f5b10;
 }
 html:not(.dark) .fd-landing .t-white {
   color: #1c1917;
@@ -94,10 +92,10 @@ html:not(.dark) .fd-landing .vid-viewport .t-cyan {
   color: #67e8f9;
 }
 html:not(.dark) .fd-landing .vid-viewport .t-yellow {
-  color: #fde68a;
+  color: #e2b86b;
 }
 html:not(.dark) .fd-landing .vid-viewport .t-orange {
-  color: #f97a3a;
+  color: #e2b86b;
 }
 html:not(.dark) .fd-landing .vid-viewport .t-white {
   color: #f4f4f5;
@@ -123,14 +121,14 @@ html:not(.dark) .fd-landing .vid-viewport .t-white {
   display: inline-block;
   width: 7px;
   height: 13px;
-  background: #c2410c;
+  background: #8f5b10;
   vertical-align: middle;
   margin-left: 2px;
   animation: fdBlinkCursor 1s steps(1) infinite;
 }
 
 html.dark .fd-landing .cursor-block {
-  background: #fde68a;
+  background: #e2b86b;
 }
 
 /* Copy button */
@@ -192,8 +190,8 @@ html.dark .fd-landing .copy-btn.copied {
 }
 
 html.dark .fd-landing .fd-nav {
-  border-bottom-color: #262626;
-  background: rgba(10, 10, 10, 0.92);
+  border-bottom-color: #292521;
+  background: rgba(12, 11, 10, 0.92);
 }
 
 .fd-landing .fd-nav-inner {
@@ -351,12 +349,12 @@ html:not(.dark) .fd-landing #fd-theme-toggle .ico-sun {
 
 .fd-landing .fd-h1 .or,
 .fd-landing .sec-h2 .or {
-  color: #c2410c;
+  color: #8f5b10;
 }
 
 html.dark .fd-landing .fd-h1 .or,
 html.dark .fd-landing .sec-h2 .or {
-  color: #f97a3a;
+  color: #e2b86b;
 }
 
 .fd-landing .fd-cta-row {
@@ -371,22 +369,26 @@ html.dark .fd-landing .sec-h2 .or {
   display: inline-flex;
   align-items: center;
   padding: 10px 18px;
-  background: #fde68a;
-  color: #1c1917;
-  border: 1px solid #d6c278;
+  background: #1c1917;
+  color: #faf8f4;
+  border: 1px solid #1c1917;
   font-size: 13.5px;
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .fd-landing .fd-btn-yellow:hover {
-  background: #fef08a;
+  background: #292524;
 }
 
 html.dark .fd-landing .fd-btn-yellow {
-  background: #fde68a;
-  color: #0a0a0a;
-  border-color: #fde68a;
+  background: #ededeb;
+  color: #0c0b0a;
+  border-color: #ededeb;
+}
+
+html.dark .fd-landing .fd-btn-yellow:hover {
+  background: #ffffff;
 }
 
 .fd-landing .fd-curl-box {
@@ -485,7 +487,7 @@ html.dark .fd-landing .fd-sec {
 
 .fd-landing .fd-bullets li::before {
   content: "●";
-  color: #c2410c;
+  color: #8f5b10;
   margin-right: 10px;
   font-size: 10px;
   vertical-align: middle;
@@ -496,7 +498,7 @@ html.dark .fd-landing .fd-bullets {
 }
 
 html.dark .fd-landing .fd-bullets li::before {
-  color: #f97a3a;
+  color: #e2b86b;
 }
 
 .fd-landing .term-body-420 {
@@ -526,8 +528,8 @@ html.dark .fd-landing .term-body-420 {
 }
 
 .fd-landing .replay-btn:hover {
-  border-color: #c2410c;
-  color: #c2410c;
+  border-color: #8f5b10;
+  color: #8f5b10;
 }
 
 html.dark .fd-landing .replay-btn {
@@ -537,8 +539,8 @@ html.dark .fd-landing .replay-btn {
 }
 
 html.dark .fd-landing .replay-btn:hover {
-  border-color: #fde68a;
-  color: #fde68a;
+  border-color: #e2b86b;
+  color: #e2b86b;
 }
 
 .fd-landing .z-pl {
@@ -577,7 +579,7 @@ html.dark .fd-landing .replay-btn:hover {
 }
 
 .fd-landing .z-pl.is-active {
-  background: #fde68a;
+  background: #e2b86b;
   color: #1c1917;
 }
 
@@ -592,8 +594,8 @@ html.dark .fd-landing .z-pl {
 }
 
 html.dark .fd-landing .z-pl.is-active {
-  background: #fde68a;
-  color: #0a0a0a;
+  background: #e2b86b;
+  color: #14110b;
 }
 
 html.dark .fd-landing .z-pl.is-green {
@@ -760,9 +762,9 @@ html.dark .fd-landing .fd-win-title {
 }
 
 .fd-landing .fd-pipe-node.is-lit {
-  border-color: #ca8a04;
-  background: rgba(253, 230, 138, 0.35);
-  color: #854d0e;
+  border-color: #8f5b10;
+  background: rgba(143, 91, 16, 0.12);
+  color: #8f5b10;
 }
 
 .fd-landing .fd-pipe-node.is-done {
@@ -778,9 +780,9 @@ html.dark .fd-landing .fd-pipe-node {
 }
 
 html.dark .fd-landing .fd-pipe-node.is-lit {
-  border-color: #fde68a;
-  background: rgba(253, 230, 138, 0.1);
-  color: #fde68a;
+  border-color: #e2b86b;
+  background: rgba(226, 184, 107, 0.11);
+  color: #e2b86b;
 }
 
 html.dark .fd-landing .fd-pipe-node.is-done {
@@ -823,12 +825,12 @@ html.dark .fd-landing .sec-badge {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #c2410c;
+  background: #8f5b10;
   display: inline-block;
 }
 
 html.dark .fd-landing .sec-badge-dot {
-  background: #f97a3a;
+  background: #e2b86b;
 }
 
 .fd-landing .sec-h2 {
@@ -853,7 +855,7 @@ html.dark .fd-landing .sec-h2 {
 }
 
 .fd-landing .sec-lead code {
-  color: #9a3412;
+  color: #8f5b10;
   background: #f3efe7;
   padding: 2px 6px;
   border: 1px solid #dfd8cb;
@@ -865,7 +867,7 @@ html.dark .fd-landing .sec-lead {
 }
 
 html.dark .fd-landing .sec-lead code {
-  color: #fde68a;
+  color: #e2b86b;
   background: #141418;
   border-color: #262626;
 }
@@ -964,8 +966,8 @@ html.dark .fd-landing .tb-rail::before {
 }
 
 .fd-landing .tb-step.is-active {
-  border-color: #c2410c;
-  background: rgba(194, 65, 12, 0.07);
+  border-color: #8f5b10;
+  background: rgba(143, 91, 16, 0.09);
 }
 
 html.dark .fd-landing .tb-step {
@@ -979,8 +981,8 @@ html.dark .fd-landing .tb-step:hover {
 }
 
 html.dark .fd-landing .tb-step.is-active {
-  border-color: #fde68a;
-  background: rgba(253, 230, 138, 0.08);
+  border-color: #e2b86b;
+  background: rgba(226, 184, 107, 0.11);
 }
 
 .fd-landing .tb-dot {
@@ -998,8 +1000,8 @@ html.dark .fd-landing .tb-step.is-active {
 }
 
 .fd-landing .tb-step.is-fail .tb-dot {
-  border-color: rgba(194, 65, 12, 0.55);
-  color: #c2410c;
+  border-color: rgba(143, 91, 16, 0.55);
+  color: #8f5b10;
 }
 
 .fd-landing .tb-step.is-pass .tb-dot {
@@ -1008,9 +1010,9 @@ html.dark .fd-landing .tb-step.is-active {
 }
 
 .fd-landing .tb-step.is-active .tb-dot {
-  background: #c2410c;
-  border-color: #c2410c;
-  color: #ffffff;
+  background: #8f5b10;
+  border-color: #8f5b10;
+  color: #faf8f4;
 }
 
 html.dark .fd-landing .tb-dot {
@@ -1020,8 +1022,8 @@ html.dark .fd-landing .tb-dot {
 }
 
 html.dark .fd-landing .tb-step.is-fail .tb-dot {
-  border-color: rgba(249, 122, 58, 0.6);
-  color: #f97a3a;
+  border-color: rgba(226, 184, 107, 0.55);
+  color: #e2b86b;
 }
 
 html.dark .fd-landing .tb-step.is-pass .tb-dot {
@@ -1030,9 +1032,9 @@ html.dark .fd-landing .tb-step.is-pass .tb-dot {
 }
 
 html.dark .fd-landing .tb-step.is-active .tb-dot {
-  background: #fde68a;
-  border-color: #fde68a;
-  color: #0a0a0a;
+  background: #e2b86b;
+  border-color: #e2b86b;
+  color: #14110b;
 }
 
 .fd-landing .tb-step-main {
@@ -1152,8 +1154,8 @@ html.dark .fd-landing .tb-body {
   pointer-events: none;
   background: radial-gradient(
     ellipse at center,
-    rgba(194, 65, 12, 0.12),
-    rgba(253, 230, 138, 0.12) 55%,
+    rgba(143, 91, 16, 0.12),
+    rgba(226, 184, 107, 0.1) 55%,
     transparent 78%
   );
   filter: blur(24px);
@@ -1162,8 +1164,8 @@ html.dark .fd-landing .tb-body {
 html.dark .fd-landing .vid-glow::before {
   background: radial-gradient(
     ellipse at center,
-    rgba(249, 122, 58, 0.2),
-    rgba(253, 230, 138, 0.08) 55%,
+    rgba(226, 184, 107, 0.18),
+    rgba(226, 184, 107, 0.06) 55%,
     transparent 78%
   );
 }
@@ -1350,9 +1352,9 @@ html.dark .fd-landing .mod-tag.is-live {
 }
 
 .fd-landing .sbs-card.is-active {
-  border-color: #c2410c;
-  background: rgba(194, 65, 12, 0.06);
-  box-shadow: inset 2px 0 0 #c2410c;
+  border-color: #8f5b10;
+  background: rgba(143, 91, 16, 0.08);
+  box-shadow: inset 2px 0 0 #8f5b10;
 }
 
 html.dark .fd-landing .sbs-card {
@@ -1366,9 +1368,9 @@ html.dark .fd-landing .sbs-card:hover {
 }
 
 html.dark .fd-landing .sbs-card.is-active {
-  border-color: #fde68a;
-  background: rgba(253, 230, 138, 0.07);
-  box-shadow: inset 2px 0 0 #fde68a;
+  border-color: #e2b86b;
+  background: rgba(226, 184, 107, 0.09);
+  box-shadow: inset 2px 0 0 #e2b86b;
 }
 
 .fd-landing .sbs-card-head {
@@ -1398,8 +1400,8 @@ html.dark .fd-landing .sbs-card.is-active {
 }
 
 .fd-landing .sbs-card.is-active .sbs-ico {
-  border-color: #c2410c;
-  color: #c2410c;
+  border-color: #8f5b10;
+  color: #8f5b10;
 }
 
 html.dark .fd-landing .sbs-ico {
@@ -1409,8 +1411,8 @@ html.dark .fd-landing .sbs-ico {
 }
 
 html.dark .fd-landing .sbs-card.is-active .sbs-ico {
-  border-color: #fde68a;
-  color: #fde68a;
+  border-color: #e2b86b;
+  color: #e2b86b;
 }
 
 .fd-landing .sbs-title {
@@ -1549,12 +1551,12 @@ html.dark .fd-landing .s5-h2 {
 }
 
 .fd-landing .s5-h2 .or {
-  color: #fb923c;
+  color: #e2b86b;
   font-weight: 500;
 }
 
 html.dark .fd-landing .s5-h2 .or {
-  color: #f97a3a;
+  color: #e2b86b;
 }
 
 .fd-landing .s5-install-bar {
@@ -1784,8 +1786,8 @@ html.dark .fd-landing .s5-btn-sec:hover {
 }
 
 html.dark .fd-landing .fd-statusbar {
-  background: #0a0a0a;
-  border-top-color: #262626;
+  background: #0c0b0a;
+  border-top-color: #292521;
 }
 
 .fd-landing #fd-sec-hero,
@@ -1806,12 +1808,12 @@ html.dark .fd-landing .fd-statusbar {
 }
 
 .fd-landing .fd-status-dot {
-  color: #c2410c;
+  color: #8f5b10;
   flex-shrink: 0;
 }
 
 html.dark .fd-landing .fd-status-dot {
-  color: #f97a3a;
+  color: #e2b86b;
 }
 
 .fd-landing #fd-status-txt {
@@ -1851,22 +1853,22 @@ html.dark .fd-landing #fd-status-txt {
 }
 
 .fd-landing .fd-st-tab.is-active {
-  background: #fde68a;
+  background: #e2b86b;
   color: #1c1917;
   font-weight: 700;
 }
 
 html.dark .fd-landing .fd-st-tab {
-  color: #8a8a8a;
-  border-left-color: #262626;
+  color: #a19d96;
+  border-left-color: #292521;
 }
 
 html.dark .fd-landing .fd-st-tab:hover:not(.is-active) {
-  color: #ededed;
-  background: #141418;
+  color: #ededeb;
+  background: #1a1815;
 }
 
 html.dark .fd-landing .fd-st-tab.is-active {
-  background: #fde68a;
-  color: #0a0a0a;
+  background: #e2b86b;
+  color: #14110b;
 }

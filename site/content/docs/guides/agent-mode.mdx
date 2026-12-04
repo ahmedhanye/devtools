@@ -1,0 +1,45 @@
+---
+title: Agent Mode
+description: Emit compact, zero-ANSI Markdown summaries with exact DOM selectors so coding agents can measure, patch, and verify fixes.
+icon: Bot
+---
+
+**Agent Mode** (`--agent`) formats Lighthouse results specifically for coding agents (Claude Code, Codex, Cursor, and CI bots). It strips ANSI escape codes and boilerplate while keeping exact scores, Core Web Vitals, **Performance Budget** results, and **Insight Audit** DOM selectors in roughly 500 tokens.
+
+## Running in Agent Mode
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --agent --fail-under perf:90,lcp:2500
+```
+
+Example output:
+
+```markdown
+# Lighthouse Audit: http://127.0.0.1:3000/ (mobile)
+
+Scores: Performance: 68 | Accessibility: 100 | Best Practices: 100 | SEO: 91
+
+## Core Web Vitals
+
+| Metric | Value    | Target      | Status | Note                     |
+| :----- | :------- | :---------- | :----- | :----------------------- |
+| LCP    | 3,420 ms | <= 2,500 ms | POOR   | Element: img.hero-banner |
+| CLS    | 0.140    | <= 0.100    | WARN   | Element: img.hero-banner |
+
+> ❌ **Performance Budget Failed**: 2 rules failed.
+```
+
+## The agent fix loop
+
+1. **Baseline audit:** Run `devtools lighthouse <url> --agent --fail-under ...` to capture failing metrics and exact DOM selectors (`img.hero-banner`).
+2. **Diagnose & patch:** The coding agent reads the compact Markdown without ANSI scraping and patches the target component.
+3. **Re-audit:** Re-run the exact same command; exit code `0` confirms all **Performance Budgets** now pass.
+4. **Verify diff:** Run `devtools lighthouse diff <baseline-id> <new-id>` to confirm score gains and zero new regressions.
+
+## Structured JSON alternative
+
+When a script or tool needs typed fields instead of Markdown, pass `--json`:
+
+```bash
+devtools lighthouse http://127.0.0.1:3000 --json
+```

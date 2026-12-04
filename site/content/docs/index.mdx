@@ -1,99 +1,57 @@
 ---
 title: Introduction
-description: Platform overview and comprehensive documentation guide for DevTools developer tooling services.
+description: Local developer tooling for Lighthouse performance auditing, Performance Budgets, Agent Mode, and visual inspection — built for both humans and coding agents.
 icon: BookOpen
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-import {
-  GraduationCap,
-  Wrench,
-  Library,
-  Lightbulb,
-  Play,
-  Terminal,
-  TerminalSquare,
-  Layers,
-  Server,
-} from "lucide-react";
+DevTools (`v0.1.0`) is a standalone local CLI and loopback web **Daemon** that runs Google Lighthouse audits against your local dev server or any HTTP/HTTPS URL, stores **Audit Runs** in an embedded SQLite database, and gives both humans and coding agents fast, reproducible feedback.
 
-## Platform overview
+## What ships in v0.1.0
 
-DevTools provides unified developer workflows, an embedded loopback daemon, HTTP APIs, and dashboard utilities across CLI and browser interfaces. It eliminates fractured configurations by establishing a single production Bun runtime process for local developer tooling.
+- **Lighthouse CLI (`devtools lighthouse`)** — Run single or multi-iteration audits, enforce **Performance Budgets** in CI (`--fail-under`), inspect history (`list`), compare regressions (`diff`), and open standalone **Report Artifacts** (`open`).
+- **Agent Mode (`--agent`)** — Emit a compact, ~500-token, zero-ANSI Markdown summary with exact DOM selectors and **Insight Audits** so coding agents can measure, patch, and re-audit in a tight loop.
+- **Local Web Dashboard (`devtools web`)** — Start the local **Daemon** on `http://127.0.0.1:4000` to browse **Audit Runs**, watch live **Audit Job** progress over Server-Sent Events (SSE), inspect sandboxed **Report Artifacts**, and compare runs side by side.
+- **Managed Browser Provisioning (`devtools browser`)** — Automatically resolve an existing Chromium-compatible browser through the **Browser Resolution Waterfall**, or install `chrome-headless-shell@stable` into your **Managed Browser Cache** with one command.
 
-## Documentation quadrants
-
-DevTools documentation is organized using the Diátaxis framework across four distinct quadrants, each serving a specific developer mindset:
+## Where to start
 
 <Cards>
   <Card
-    icon={<GraduationCap className="size-4 text-[var(--tutorials-color)]" />}
-    title="Tutorials"
-    href="/docs"
-    description="Learning-oriented guides. Step-by-step paths from clean checkout to a fully functioning local developer environment."
+    title="Installation"
+    description="Install the standalone binary on Linux or macOS and verify your setup."
+    href="/docs/installation"
   />
   <Card
-    icon={<Wrench className="size-4 text-[var(--how-to-color)]" />}
-    title="How-To Guides"
-    href="/docs/how-to"
-    description="Problem-oriented instructions. Actionable procedures for running the daemon, managing databases, and operational workflows."
+    title="Quickstart"
+    description="Run your first Lighthouse audit, enforce a Performance Budget, and open the web dashboard."
+    href="/docs/quickstart"
   />
   <Card
-    icon={<Library className="size-4 text-[var(--reference-color)]" />}
-    title="Reference"
-    href="/docs/reference"
-    description="Information-oriented technical specs. Exact CLI flags, REST endpoints, and schema definitions."
+    title="Agent Mode"
+    description="Use --agent output so coding agents can diagnose and fix Core Web Vitals regressions."
+    href="/docs/guides/agent-mode"
   />
   <Card
-    icon={<Lightbulb className="size-4 text-[var(--explanation-color)]" />}
-    title="Explanation"
-    href="/docs/explanation"
-    description="Understanding-oriented discussions. Daemon architecture, loopback topology, runtime boundaries, and design trade-offs."
-  />
-</Cards>
-
-## Popular topics
-
-Jump directly into key developer guides across the platform:
-
-<Cards>
-  <Card
-    icon={<Play className="size-4 text-[var(--tutorials-color)]" />}
-    title="Getting started with DevTools"
-    href="/docs/getting-started"
-    description="Clone the monorepo, build frontend assets, start the loopback daemon, and verify health."
+    title="Web Dashboard"
+    description="Start the local Daemon and inspect Audit Runs, live SSE progress, and side-by-side diffs."
+    href="/docs/guides/web-dashboard"
   />
   <Card
-    icon={<Terminal className="size-4 text-[var(--how-to-color)]" />}
-    title="Configure and start daemon"
-    href="/docs/how-to/start-daemon"
-    description="Custom port bindings, host flags, conflict resolution, and static asset serving."
-  />
-  <Card
-    icon={<TerminalSquare className="size-4 text-[var(--reference-color)]" />}
-    title="CLI reference"
+    title="CLI Reference"
+    description="Complete command tree, flags, defaults, and exit codes for DevTools v0.1.0."
     href="/docs/reference/cli"
-    description="Options, subcommands, exit codes, and environment variables."
   />
   <Card
-    icon={<Layers className="size-4 text-[var(--explanation-color)]" />}
-    title="Runtime stack"
-    href="/docs/explanation/runtime-stack"
-    description="Monorepo topology, package boundaries, and Feature-Sliced Design v2.1."
+    title="HTTP API Reference"
+    description="Loopback REST endpoints, SSE event streams, and error contracts."
+    href="/docs/reference/api"
   />
 </Cards>
 
-## System architecture
-
-DevTools unifies the local development runtime into a single operating system process powered by Bun. The developer CLI (`devtools web`) boots the daemon in-process, co-locating the Hono REST API, embedded SQLite persistence (with WAL concurrency), and static web asset delivery on a single local port.
-
-The CLI serves as the process launcher and lifecycle manager; it does not issue HTTP requests to the API. Inbound API requests originate from the web browser dashboard or external developer HTTP tools over local loopback interfaces.
-
-<Cards>
-  <Card
-    icon={<Server className="size-4 text-[var(--explanation-color)]" />}
-    title="Loopback daemon architecture"
-    href="/docs/explanation/daemon-architecture"
-    description="Explore the complete system topology, Bun.serve in-process dispatch sequence, and loopback security boundaries."
-  />
-</Cards>
+<Callout type="info" title="Contributing to DevTools?">
+  These **Product Docs** cover installing, configuring, and operating DevTools
+  as an end user. If you are looking for monorepo setup, architecture ADRs,
+  coding standards, or test suites, see the **Engineering Docs** in the
+  [DevTools repository on
+  GitHub](https://github.com/AhmedHanye/devtools/blob/main/CONTRIBUTING.md).
+</Callout>

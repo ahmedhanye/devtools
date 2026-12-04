@@ -1,0 +1,43 @@
+---
+title: Troubleshooting
+description: Resolve common setup, browser discovery, port conflict, Linux sandbox, and loopback security issues.
+icon: Wrench
+---
+
+<Accordions>
+  <Accordion title="No Chromium-compatible browser found">
+    Run `devtools browser status` to inspect what DevTools checked. If no system Chrome, Chromium, Edge, Brave, or Playwright browser is installed, run:
+
+    ```bash
+    devtools browser install
+    ```
+
+    Alternatively, point DevTools to an existing binary with `--chrome-path /path/to/chrome` or `DEVTOOLS_CHROME_PATH`.
+
+  </Accordion>
+  <Accordion title="Chromium fails to launch in Docker or Linux CI">
+    Linux containers without unprivileged user namespaces often reject Chromium's default sandbox. Pass `--no-sandbox`:
+
+    ```bash
+    devtools lighthouse http://127.0.0.1:3000 --no-sandbox
+    ```
+
+  </Accordion>
+  <Accordion title="Port 4000 is already in use when starting devtools web">
+    In an interactive terminal, DevTools offers to switch to the next available port. In scripts or CI, pass an explicit port:
+
+    ```bash
+    devtools web --port 4100
+    ```
+
+  </Accordion>
+  <Accordion title="403 Forbidden from the local HTTP API">
+    The **Daemon** enforces loopback-only `Host`, `Origin`, and `Sec-Fetch-Site` checks on all `/api/*` routes. Ensure requests target `http://127.0.0.1:4000` or `http://localhost:4000` and do not send a cross-site `Origin` header.
+  </Accordion>
+  <Accordion title="409 Conflict when triggering a Lighthouse audit">
+    The **Daemon** runs one single-flight **Audit Job** at a time. Check `GET /api/lighthouse/audits/active` or wait for the active job to finish before starting another. When querying `GET /api/lighthouse/runs/:id`, a `409` means your short-ID prefix matched multiple runs — supply more characters or the full UUID.
+  </Accordion>
+  <Accordion title="devtools lighthouse open does not launch a browser window">
+    In SSH sessions, containers, or headless environments without a desktop opener, `devtools lighthouse open` prints the `file://` URI to `report.html` instead of spawning a GUI browser.
+  </Accordion>
+</Accordions>

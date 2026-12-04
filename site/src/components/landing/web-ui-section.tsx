@@ -211,7 +211,7 @@ export function WebUiSection() {
                   >
                     <span
                       className="mod-tag"
-                      style={{ color: "#fde68a", borderColor: "#fde68a" }}
+                      style={{ color: "#e2b86b", borderColor: "#e2b86b" }}
                     >
                       coming soon
                     </span>

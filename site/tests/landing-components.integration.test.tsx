@@ -212,7 +212,7 @@ describe("landing components integration (Slice A)", () => {
       const copiedValues: string[] = [];
       const m1 = await mount(
         React.createElement(CopyButton, {
-          text: "curl -fsSL https://devtools.sh/install | sh",
+          text: "curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh",
           writeClipboard: async (val: string) => {
             copiedValues.push(val);
           },
@@ -226,7 +226,7 @@ describe("landing components integration (Slice A)", () => {
         btn?.click();
       });
       expect(copiedValues).toEqual([
-        "curl -fsSL https://devtools.sh/install | sh",
+        "curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh",
       ]);
       expect(btn?.getAttribute("data-copied")).toBe("true");
 
@@ -345,9 +345,7 @@ describe("landing components integration (Slice A)", () => {
         mDark.container.querySelector<HTMLButtonElement>("header#fd-sec-hero"),
       ).not.toBeNull();
       expect(
-        mDark.container.querySelector(
-          'a[href="/docs/tutorials/getting-started"]',
-        ),
+        mDark.container.querySelector('a[href="/docs/quickstart"]'),
       ).not.toBeNull();
       expect(
         mDark.container.querySelector("canvas#fd-planet-canvas"),

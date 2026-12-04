@@ -340,8 +340,8 @@ export function AgentLoopSection({
       <div className="tb-grid" id="tb-grid" ref={gridRef}>
         <AgentLoopConnectorSvg
           connector={connector}
-          lineCol={isLight ? "#c2410c" : "#fde68a"}
-          socketFill={isLight ? "#faf8f4" : "#0a0a0a"}
+          lineCol={isLight ? "#8f5b10" : "#e2b86b"}
+          socketFill={isLight ? "#faf8f4" : "#0c0b0a"}
           pathRef={pathRef}
           dotRef={dotRef}
         />

@@ -131,10 +131,11 @@ function makeAgentAuditLines(
   ]);
 }
 
-export const INSTALL_COMMAND = "curl -fsSL https://devtools.sh/install | sh";
+export const INSTALL_COMMAND =
+  "curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh";
 export const GITHUB_REPO_URL = "https://github.com/AhmedHanye/devtools";
 export const DOCS_URL = "/docs";
-export const GETTING_STARTED_URL = "/docs/tutorials/getting-started";
+export const GETTING_STARTED_URL = "/docs/quickstart";
 
 export const STATUS_SECTIONS: readonly StatusSectionMeta[] = [
   {
@@ -160,7 +161,7 @@ export const STATUS_SECTIONS: readonly StatusSectionMeta[] = [
   {
     id: "sec-start",
     label: "Install",
-    statusText: `Install · ${INSTALL_COMMAND}`,
+    statusText: "MIT License · Copyright (c) 2026 Ahmed Hanye",
   },
 ];
 
@@ -563,18 +564,18 @@ export const CRT_HELP_LINES: readonly CrtHelpLine[] = [
 ];
 
 export const DARK_TERM_PAL: TerminalPalette = {
-  bg: "#09090b",
+  bg: "#0c0b0a",
   bloom: "rgba(255, 255, 255, 0.025)",
   prompt: "#8fd16a",
   cmd: "#ffffff",
-  section: "#fde68a",
-  optKey: "#f97a3a",
+  section: "#e2b86b",
+  optKey: "#e2b86b",
   cmdKey: "#67e8f9",
   body: "#e4e4e7",
-  dim: "#a1a1aa",
+  dim: "#a19d96",
   bar: "#8fd16a",
   stats: "#f4f4f5",
-  cursor: "#fde68a",
+  cursor: "#e2b86b",
   isLight: false,
 };
 
@@ -583,13 +584,13 @@ export const LIGHT_TERM_PAL: TerminalPalette = {
   bloom: "rgba(255, 255, 255, 0.25)",
   prompt: "#15803d",
   cmd: "#1c1917",
-  section: "#9a6700",
-  optKey: "#c2410c",
+  section: "#8f5b10",
+  optKey: "#8f5b10",
   cmdKey: "#0e7490",
   body: "#292524",
   dim: "#666057",
   bar: "#15803d",
   stats: "#1c1917",
-  cursor: "#c2410c",
+  cursor: "#8f5b10",
   isLight: true,
 };
