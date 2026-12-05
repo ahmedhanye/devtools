@@ -38,7 +38,7 @@ Verify each signal against current files, recent `git log -n 20 --oneline` histo
 
 - **Command and tool failures.** Classify broken scripts, missing non-interactive flags, unclear CLI `--help` or error output, stale doc recipes, or missing environment prerequisites so the command or its documented reference can be fixed.
 - **Slow tasks and unhelpful file reads.** Compare opened or searched files against what contributed to the final edit, answer, or check. Trace each unhelpful read, redundant re-read, or slow multi-turn detour back to the exact instruction, always-on rule, skill step, context pointer, dead link, or missing navigation cue that sent the agent there.
-- **Skill gaps and reusable learnings.** Note skills that failed to trigger, drifted workflows, or non-obvious facts re-derived from scratch. Read [the writing-for-agents skill](../writing-for-agents/SKILL.md) when present and a finding involves `.agents/` instructions, rules, or skills.
+- **Skill gaps and reusable learnings.** Note skills that failed to trigger, drifted workflows, or non-obvious facts re-derived from scratch. Read [the writing-for-agents skill](../writing-for-agents/SKILL.md) when a finding involves `.agents/` instructions, rules, or skills.
 
 Completion criterion: Every retained finding links session step evidence to an unresolved root cause in current repository truth.
 

@@ -3,8 +3,7 @@ name: qa
 description: Run a black-box, gray-box, and white-box quality assurance review. Use when verifying code changes or a repository across all three boxes or a requested subset, auditing test quality, or running a QA workflow.
 ---
 
-> [!IMPORTANT]
-> Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md` and follow every relevant linked guide inside them as required by each selected box. Halt if any doc is missing.
+Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md` as required by each selected box.
 
 Run a quality assurance review across black-box, gray-box, and white-box domains while keeping tracked repository files untouched. Default to all three boxes, or run only the requested subset when the user asks for specific boxes.
 

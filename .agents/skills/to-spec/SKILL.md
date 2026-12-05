@@ -6,8 +6,7 @@ disable-model-invocation: true
 
 # To spec
 
-> [!IMPORTANT]
-> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt if it is missing.
+Read `CONTRIBUTING.md` before acting.
 
 Turn decisions already made in conversation and repository context into a clear problem-and-outcome spec rather than running a fresh requirements interview.
 

@@ -6,8 +6,7 @@ disable-model-invocation: true
 
 # To tickets
 
-> [!IMPORTANT]
-> Read `CONTRIBUTING.md` and follow every relevant linked guide inside it before acting. Halt if it is missing.
+Read `CONTRIBUTING.md` before acting.
 
 Break a spec, plan, or conversation into vertical tracer-bullet tickets with explicit blocking dependencies.
 

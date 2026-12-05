@@ -6,12 +6,11 @@ disable-model-invocation: true
 
 # Improve codebase architecture
 
-> [!IMPORTANT]
-> Read `ARCHITECTURE.md` and `GLOSSARY.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
+Read `ARCHITECTURE.md` and `GLOSSARY.md` before acting.
 
 Surface substantive architectural friction and propose **deepening opportunities** that turn shallow modules into deep ones for testability and AI-navigability. Keep repository files unmodified during exploration and reporting.
 
-Use the exact vocabulary from [`codebase-design`](../codebase-design/SKILL.md) (**module**, **interface**, **implementation**, **depth**, **seam**, **adapter**, **leverage**, **locality**) rather than substitutes like "component", "service", "API", or "boundary". Ground domain names in `GLOSSARY.md` (when present) and respect decisions in `ARCHITECTURE.md` and its linked guides.
+Use the exact vocabulary from [`codebase-design`](../codebase-design/SKILL.md) (**module**, **interface**, **implementation**, **depth**, **seam**, **adapter**, **leverage**, **locality**) rather than substitutes like "component", "service", "API", or "boundary". Ground domain names in `GLOSSARY.md` and respect decisions in `ARCHITECTURE.md` and its linked guides.
 
 ## Process
 

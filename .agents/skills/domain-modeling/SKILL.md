@@ -5,8 +5,7 @@ description: Build and sharpen a project's domain model. Use when discussing cod
 
 # Domain modeling
 
-> [!IMPORTANT]
-> Read `GLOSSARY.md` and `ARCHITECTURE.md` and follow every relevant linked guide inside them before acting. Halt if any doc is missing.
+Read `GLOSSARY.md` and `ARCHITECTURE.md` before acting.
 
 Actively build and sharpen the project's domain model as you design. Challenge vague terms, test boundaries with concrete scenarios, and record vocabulary and decisions the moment they crystallize.
 
