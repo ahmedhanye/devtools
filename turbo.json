@@ -1,9 +1,8 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "stream",
-  "globalDependencies": ["tsconfig.base.json"],
+  "globalDependencies": ["tsconfig.base.json", "bunfig.toml"],
   "globalEnv": [
-    "CI",
     "NO_COLOR",
     "DO_NOT_TRACK",
     "NEXT_TELEMETRY_DISABLED",
@@ -107,7 +106,7 @@
     },
     "test:a11y:dark": {
       "description": "Run dark-mode Storybook accessibility checks without duplicate coverage",
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:coverage"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "!coverage/**",
@@ -279,6 +278,13 @@
     "//#verify:actions-lock": {
       "description": "Verify GitHub Actions workflow pins via actions-lock",
       "inputs": [".github/workflows/**"],
+      "outputLogs": "errors-only",
+      "outputs": []
+    },
+    "//#verify:security-diff": {
+      "description": "Verify no new Fallow security sinks were introduced on the branch",
+      "cache": false,
+      "passThroughEnv": ["BASE_REF"],
       "outputLogs": "errors-only",
       "outputs": []
     },

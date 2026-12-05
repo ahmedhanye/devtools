@@ -57,7 +57,7 @@
     "verify:diff-coverage": "bun scripts/verify-diff-coverage/verify-diff-coverage.ts",
     "verify:security-diff": "bun scripts/verify-security-diff/verify-security-diff.ts",
     "verify:push-secrets": "bun scripts/verify-staged-secrets/verify-staged-secrets.ts --range",
-    "verify": "turbo run lint format:check boundaries typecheck typecheck:scripts lint:fsd react-doctor:design fallow:check lint:agents verify:db-migrations verify:actions-lock build build-storybook build:bin smoke:bin test:coverage test:coverage:scripts --concurrency=3 && bunx turbo run test:a11y:dark --filter=@devtools/frontend && bun run verify:security-diff && bun scripts/merge-coverage/merge-coverage.ts && bun run verify:diff-coverage"
+    "verify": "status=0; turbo run lint format:check boundaries typecheck typecheck:scripts lint:fsd react-doctor:design fallow:check lint:agents verify:db-migrations verify:actions-lock build build-storybook build:bin smoke:bin test:coverage test:coverage:scripts test:a11y:dark verify:security-diff --concurrency=3 --continue=dependencies-successful || status=1; bun scripts/merge-coverage/merge-coverage.ts && bun run verify:diff-coverage || status=1; exit $status"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
