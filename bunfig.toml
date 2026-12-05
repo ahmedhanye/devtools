@@ -8,3 +8,5 @@ linker = "isolated"
 pathIgnorePatterns = ["apps/frontend/**"]
 coverageReporter = ["text", "lcov"]
 preload = ["./scripts/test-preload/test-preload.ts"]
+isolate = true
+randomize = true
