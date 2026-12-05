@@ -16,7 +16,7 @@ gh pr create \
   --body-file <pr_body_file>
 ```
 
-If tracking the ticket on the GitHub Project board, move it to `In Review` per [Project board status lifecycle](../issues.md#project-board-status-lifecycle).
+If tracking the ticket on the GitHub Project board, move it to `In Review` with `./scripts/workflow/project-status.sh <ticket_number> "In Review"` per [Project board status lifecycle](../issues.md#project-board-status-lifecycle).
 
 ## Merge a single pull request
 

@@ -94,12 +94,9 @@ Submit stacked PRs in two phases because `gh stack submit --auto` falls back to 
    ```bash
    gh stack submit --auto
    ```
-2. **Patch title, body, labels, and assignee bottom-to-top** per [Shared pull request rules](../pull-request.md#shared-pull-request-rules), computing each title from that layer's own cumulative diff and using `Part of #<issue>` on intermediate layers (`Closes #<issue>` on the top layer only):
+2. **Patch title, body, labels, and assignee bottom-to-top** using [`pr-meta.sh`](../../../scripts/workflow/pr-meta.sh) per [Shared pull request rules](../pull-request.md#shared-pull-request-rules), computing each title from that layer's own cumulative diff and using `Part of #<issue>` on intermediate layers (`Closes #<issue>` on the top layer only):
    ```bash
-   GH_LOGIN="$(gh api user --jq .login)"
-   gh api --method PATCH "repos/{owner}/{repo}/pulls/<pr_number>" -f title="<title>" -F body=@<body_file>
-   gh api --method POST "repos/{owner}/{repo}/issues/<pr_number>/labels" -f "labels[]=<area-label>" -f "labels[]=<type-label>"
-   gh api --method POST "repos/{owner}/{repo}/issues/<pr_number>/assignees" -f "assignees[]=$GH_LOGIN"
+   ./scripts/workflow/pr-meta.sh patch <pr_number> --title "<title>" --body-file <body_file> --labels "<area-label>,<type-label>" --assign-self
    ```
 3. **Mark all layers ready for review:**
    ```bash
@@ -143,6 +140,7 @@ Run `gh stack sync --prune` after lower layers squash-merge to advance `main`, `
 > Stacked pull requests cannot use `gh pr merge`, do not support `--auto` merge-when-ready, and cannot bypass `Protect Main Branch` rulesets. Confirm every layer up to the target has `CODEOWNERS` approval (`0` changes requested), all review threads resolved, and all required status checks passing (`gh pr checks <pr_number>`) before merging.
 
 ```bash
+./scripts/workflow/pr-meta.sh stack-ready [<pr-number>]
 gh stack view --json
 gh stack merge [<stack-number> | <pr-number>] --yes --squash
 ```

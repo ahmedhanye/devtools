@@ -21,7 +21,7 @@ External pull requests are not treated as feature requests; new capabilities beg
 - **Check-run polling.** `gh pr checks <number>` exits `8` while checks are pending; pass `--watch` to await completion.
 
 > [!NOTE]
-> On `gh 2.46.0`, bare `gh pr view <number>` and `gh pr edit <number>` fail on deprecated `projectCards` GraphQL queries, and `gh pr checks` does not support `--json`. Pass explicit `--json` fields on `pr view`, use plain `gh pr checks <number>` (or `gh api repos/{owner}/{repo}/commits/<sha>/check-runs`), and use REST `gh api --method PATCH` to update titles, bodies, labels, or assignees.
+> On `gh 2.46.0`, bare `gh pr view <number>` and `gh pr edit <number>` fail on deprecated `projectCards` GraphQL queries, and `gh pr checks` does not support `--json`. Pass explicit `--json` fields on `pr view`, use plain `gh pr checks <number>` (or `gh api repos/{owner}/{repo}/commits/<sha>/check-runs`), and use [`pr-meta.sh`](../../scripts/workflow/pr-meta.sh) (`patch`) to update titles, bodies, labels, or assignees via REST.
 
 ## Shared pull request rules
 
@@ -33,7 +33,7 @@ External pull requests are not treated as feature requests; new capabilities beg
    - **Primary deliverable scope.** Name the title after the primary delivered area using canonical workspace names (`api`, `cli`, `frontend`, `browser`, `core`, `db`, `lighthouse`, `site`, `deps`) or a clear sub-scope (`cli/audit`). Omit the scope for cross-cutting or root work (`feat: ...`, `ci: ...`, `docs: ...`, `chore: ...`). Never use `(repo)` or comma-separated scopes.
    - **Release safety and breaking changes.** Reserve `feat` for end-user runtime capabilities (minor bump), `fix` for runtime bug fixes or security dependency patches (`fix(deps)`, patch bump), `perf`/`revert` for runtime performance or reverts (patch bump), and `ci:` for CI/workflow changes. Never use release-triggering types on non-runtime areas (`site`, `docs`, `agents`, `scripts`, `ci`). Mark breaking runtime changes with `!:` in the title (for example, `feat(cli)!: ...`) so Release Please bumps major without needing a squash body.
 5. **Before and after evidence.** Use `## Evidence` solely for concrete **Before** and **After** proof matching [Evidence](#evidence).
-6. **Sync issue checklists and project status.** Before opening the PR, inspect the linked ticket (`gh issue view <ticket_number> --json number,title,body,state,labels`) and parent Spec (`gh api repos/{owner}/{repo}/issues/<ticket_number>/parent --jq .number 2>/dev/null`), toggle completed `- [ ]` checkboxes to `- [x]` via `gh issue edit`, and move the item to `In Review` per [Project board status lifecycle](issues.md#project-board-status-lifecycle).
+6. **Sync issue checklists and project status.** Before opening the PR, inspect the linked ticket and parent Spec (`./scripts/workflow/issue-helper.sh inspect <ticket_number>`), toggle completed `- [ ]` checkboxes to `- [x]` via `gh issue edit`, and move the item to `In Review` using `./scripts/workflow/project-status.sh <ticket_number> "In Review"` per [Project board status lifecycle](issues.md#project-board-status-lifecycle).
 
 ## Description visuals and evidence
 

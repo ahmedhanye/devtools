@@ -41,6 +41,6 @@ If no pull request exists yet, open one following [Pull requests](pull-request.m
 
 ## Post-push review comment replies
 
-When the branch has an open pull request and the pushed commits address comments on that pull request, reply to each addressed comment right after pushing (never before pushing, so the remote diff shows the updated code) following [Reply to a review comment](pull-request/comments.md#2-reply-to-a-review-comment).
+When the branch has an open pull request and the pushed commits address comments on that pull request, reply to each addressed comment right after pushing (never before pushing, so the remote diff shows the updated code) using `./scripts/workflow/pr-comments.sh reply` per [Reply to a review comment](pull-request/comments.md#2-reply-to-a-review-comment).
 
-For querying open threads before replying, see [Pull request comments](pull-request/comments.md).
+For querying open threads before replying, run `./scripts/workflow/pr-comments.sh list` per [Pull request comments](pull-request/comments.md).

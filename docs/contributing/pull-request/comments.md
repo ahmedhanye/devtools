@@ -25,27 +25,14 @@ Evaluate each open thread along with all follow-up replies and commits pushed si
 
 ## Actions
 
+Use [`pr-comments.sh`](../../../scripts/workflow/pr-comments.sh) to inspect open review threads and post reply-only responses (the script never resolves threads and refuses to reply while local commits remain unpushed unless `--allow-unpushed` is passed).
+
 ### 1. Query unresolved review threads and review summaries
 
-Also inspect top-level `reviews` (`gh pr view <pr_number> --json reviews`) because automated reviewers sometimes place findings in a review summary outside inline threads.
+Fetch unresolved inline threads (with numeric `databaseId`) and non-empty top-level review summaries:
 
 ```bash
-gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F pr=<pr_number> -f query='
-  query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
-    repository(owner: $owner, name: $repo) {
-      pullRequest(number: $pr) {
-        reviewThreads(first: 100, after: $endCursor) {
-          pageInfo { hasNextPage endCursor }
-          nodes {
-            isResolved path line originalLine
-            comments(first: 50) {
-              nodes { databaseId author { login } body createdAt }
-            }
-          }
-        }
-      }
-    }
-  }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)'
+./scripts/workflow/pr-comments.sh list [<pr_number>]
 ```
 
 ### 2. Reply to a review comment
@@ -53,7 +40,7 @@ gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F pr=<pr_number> 
 Reply using the comment's numeric `databaseId` and leave the thread open:
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/<pr_number>/comments/<comment_database_id>/replies -f body="<reply_body>"
+./scripts/workflow/pr-comments.sh reply <pr_number> <comment_database_id> --body "<reply_body>"
 ```
 
 - **For fixes.** Cite the pushed commit SHA (for example, `Addressed in <commit_sha>`).
