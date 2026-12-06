@@ -8,8 +8,7 @@ Run the checks that match the files you changed:
 
 | Changed files                                                           | Command                                                                           |
 | :---------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| Docs only (`*.md`, `docs/**`)                                           | `bun run format:check`                                                            |
-| Agent instructions or skills (`.agents/**`)                             | `bun run lint:agents && bun run format:check`                                     |
+| Docs or agent instructions (`*.md`, `docs/**`, `.agents/**`)            | `bun run lint:docs && bun run format:check`                                       |
 | Code, config, or workflows                                              | `bun run verify`                                                                  |
 | GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)             | Also run `bun run lint:workflows` (not included in `bun run verify`)              |
 | Dependencies or lockfile (`**/package.json`, `bun.lock`, `bunfig.toml`) | Run `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit` |

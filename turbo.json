@@ -125,6 +125,8 @@
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
         "packages/db/drizzle/**",
+        "*.md",
+        "docs/**",
         ".agents/**",
         "bunfig.toml",
         "bun.lock"
@@ -140,6 +142,8 @@
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
         "packages/db/drizzle/**",
+        "*.md",
+        "docs/**",
         ".agents/**",
         "bunfig.toml",
         "bun.lock"
@@ -155,6 +159,8 @@
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
         "packages/db/drizzle/**",
+        "*.md",
+        "docs/**",
         ".agents/**",
         "bunfig.toml",
         "bun.lock"
@@ -257,9 +263,15 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
-    "//#lint:agents": {
-      "description": "Verify agent governance rules and skill manifests",
-      "inputs": [".agents/**", "scripts/verify-agents-governance/**"],
+    "//#lint:docs": {
+      "description": "Verify Engineering Docs and .agents/ governance rules",
+      "inputs": [
+        "*.md",
+        "docs/**",
+        ".agents/**",
+        "skills-lock.json",
+        "scripts/verify-docs/**"
+      ],
       "outputLogs": "errors-only",
       "outputs": []
     },
