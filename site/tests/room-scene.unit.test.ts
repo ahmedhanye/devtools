@@ -9,36 +9,16 @@ import {
   disposeRoomScene,
   drawTerminalToContext,
 } from "../src/lib/landing/room-scene";
+import { createCanvas2DMock } from "./helpers/dom-canvas-mock";
 
 function createMock2DContext() {
   const texts: string[] = [];
-  const gradientStub = { addColorStop: () => {} };
-  const ctx = {
-    fillStyle: "",
-    strokeStyle: "",
-    lineWidth: 1,
-    font: "",
-    textAlign: "left",
-    textBaseline: "alphabetic",
-    setTransform: () => {},
-    fillRect: () => {},
-    strokeRect: () => {},
-    clearRect: () => {},
-    beginPath: () => {},
-    moveTo: () => {},
-    lineTo: () => {},
-    closePath: () => {},
-    fill: () => {},
-    save: () => {},
-    restore: () => {},
-    setLineDash: () => {},
-    createLinearGradient: () => gradientStub,
-    createRadialGradient: () => gradientStub,
-    measureText: (text: string) => ({ width: text.length * 12 }),
-    fillText: (text: string) => {
+  const ctx = createCanvas2DMock({
+    charWidth: 12,
+    onFillText: (text) => {
       texts.push(text);
     },
-  };
+  });
   return { ctx: ctx as unknown as CanvasRenderingContext2D, texts };
 }
 
