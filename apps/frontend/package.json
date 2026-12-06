@@ -18,6 +18,7 @@
     "test:e2e": "vitest run --reporter=agent --project=storybook --project=storybook-dark",
     "test:coverage": "vitest run --coverage --coverage.reporter=lcov --reporter=agent --project=unit --project=storybook",
     "typecheck": "CI=true NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "fallow:mutation": "fallow mutation --config .fallowrc.json",
     "lint:fsd": "steiger --fail-on-warnings ./src",
     "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
     "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build"
