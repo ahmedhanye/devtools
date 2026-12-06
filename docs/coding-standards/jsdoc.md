@@ -1,12 +1,6 @@
 # JSDoc and TSDoc standards
 
-Conventions for TSDoc blocks, inline comments, linter directives, and tracked `TODO` markers across the monorepo.
-
-## Documentation philosophy
-
-- **Self-documenting code first.** Prefer clear symbol and parameter names over comments that restate identifiers.
-- **Document _why_, not _what_.** Capture unwritten conventions, ordering invariants, architectural trade-offs, and failure modes that TypeScript types cannot express.
-- **Tiered coverage.** Enforce TSDoc by architectural boundary rather than arbitrary 100% quotas across private helpers or tests.
+Conventions for tiered TSDoc blocks, Oxlint directives, and tracked `TODO` markers across the monorepo.
 
 ## Tiered documentation boundaries
 
@@ -41,10 +35,9 @@ See `packages/browser/src/waterfall.ts` and `packages/db/src/config.ts` for full
 
 ## Inline comment standards
 
-- **No commented-out code or tests.** Delete unused code (Git preserves history). Use `it.todo("...")` or `it.skip(...)` with a reason instead of commenting out test blocks.
-- **Actionable directives.** Never use `@ts-ignore` or `@ts-nocheck`. Pair `@ts-expect-error` with an explanation of at least 10 characters, and include the exact rule name and rationale on any `oxlint-disable-next-line` directive:
+- **Actionable directives.** Never use `@ts-ignore` or `@ts-nocheck`. Pair `@ts-expect-error` with an explanation (10+ characters per [`.oxlintrc.json`](../../.oxlintrc.json)), and include the exact rule name and rationale on any `oxlint-disable-next-line` directive:
   ```ts
   // oxlint-disable-next-line no-await-in-loop -- sequential waterfall probe order required
   ```
 - **Fake test secrets.** Annotate intentional fake credentials strictly with `// trufflehog:ignore` (or `# trufflehog:ignore` in `#`-comment files).
-- **Tracked `TODO` / `FIXME`.** Scope every marker to a tracking issue (`// TODO(#123): ...`).
+- **Tracked `TODO` / `FIXME`.** Scope every marker to a tracking issue (`// TODO(#123): ...`). When a workaround or hack cannot be fixed in scope, open a tracking issue and replace any excuse comment with a tracked `TODO(#issue)` marker.

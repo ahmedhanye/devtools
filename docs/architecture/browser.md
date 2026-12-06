@@ -13,7 +13,7 @@ Chromium Browser Resolution Waterfall, executable verification, Managed Browser 
 | `packages/browser/src/launcher.ts`  | Headless Chrome session launcher (`launchBrowserSession`) and `AbortSignal` teardown. | `packages/browser/src/index.ts` |
 | `packages/browser/src/errors.ts`    | Actionable errors (`BrowserNotFoundError`, `InvalidBrowserPathError`).                | `packages/browser/src/index.ts` |
 
-## Browser Resolution Waterfall
+## Browser Resolution Waterfall, cache, and probes
 
 ```mermaid
 flowchart TD

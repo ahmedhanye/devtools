@@ -4,14 +4,19 @@ Direct in-process Lighthouse execution with `AbortSignal` cancellation, Represen
 
 ## Module responsibilities
 
-| Path                                   | Responsibility                                                                                               | Entrypoint                                                                      |
-| :------------------------------------- | :----------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| `packages/lighthouse/src/contracts/`   | Actionable errors (`AuditCancelledError`, `WorkerExecutionError`), models, and browser-safe Zod DTOs.        | `packages/lighthouse/src/contracts/schemas.ts` (`@devtools/lighthouse/schemas`) |
-| `packages/lighthouse/src/domain/`      | Pure `AbortSignal` guard, pairwise `diff`, Euclidean `median`, and LHR `normalizer`.                         | `packages/lighthouse/src/domain/index.ts`                                       |
-| `packages/lighthouse/src/application/` | Pure multi-run batch orchestration (`execute-batch.ts`) and single-flight `AuditJobManager` over ports.      | `packages/lighthouse/src/application/index.ts`                                  |
-| `packages/lighthouse/src/config/`      | Artifact directory resolution and symlink confinement (`artifacts-config.ts`).                               | `packages/lighthouse/src/config/index.ts`                                       |
-| `packages/lighthouse/src/infra/`       | SQLite store (`persistence/`) and in-process Chrome iteration + virtual FS shim (`runtime/`).                | `packages/lighthouse/src/wiring.ts`                                             |
-| `packages/lighthouse/src/index.ts`     | Public entrypoint (`createLighthouseStore`, `createAuditJobManager`, `executeLighthouseBatch`, serializers). | `packages/lighthouse/src/index.ts`                                              |
+`packages/lighthouse/package.json` exposes concern-based subpaths rather than a single root barrel:
+
+| Subpath                            | Source location                          | Responsibility                                                                                |
+| :--------------------------------- | :--------------------------------------- | :-------------------------------------------------------------------------------------------- |
+| `@devtools/lighthouse/schemas`     | `packages/lighthouse/src/contracts/`     | Browser-safe Zod DTOs and SSE event contracts (`schemas.ts`).                                 |
+| `@devtools/lighthouse/contracts`   | `packages/lighthouse/src/contracts/`     | Actionable errors (`AuditCancelledError`, `WorkerExecutionError`) and domain models.          |
+| `@devtools/lighthouse/domain`      | `packages/lighthouse/src/domain/`        | Pure `AbortSignal` guard, pairwise `diff`, Euclidean `median`, and LHR `normalizer`.          |
+| `@devtools/lighthouse/application` | `packages/lighthouse/src/application/`   | Pure multi-run batch orchestration (`execute-batch.ts`) and single-flight `AuditJobManager`.  |
+| `@devtools/lighthouse/config`      | `packages/lighthouse/src/config/`        | Artifact directory resolution and symlink confinement (`artifacts-config.ts`).                |
+| `@devtools/lighthouse/serializers` | `packages/lighthouse/src/serializers.ts` | API and CLI response mapping with symlink-confined report paths.                              |
+| `@devtools/lighthouse/wiring`      | `packages/lighthouse/src/wiring.ts`      | `createLighthouseStore`, `createAuditJobManager`, and `executeLighthouseBatch` over `infra/`. |
+
+Internal SQLite persistence (`infra/persistence/`) and Chrome runtime adapters (`infra/runtime/`) stay private behind `wiring.ts`.
 
 ## Direct in-process iteration execution
 
@@ -30,7 +35,7 @@ sequenceDiagram
     App->>JobMgr: startJob(request) / store.runAudit(options)
     Store->>Batch: executeLighthouseBatch(options)
     Batch->>Browser: resolveBrowserPath(options) once
-    loop Each iteration (1..N)
+    loop Each Iteration (1..N)
         Batch->>Iter: executeIteration({ ..., browser })
         Iter->>Browser: launchBrowserSession({ browser, disableSandbox, signal })
         Browser->>Chrome: launch on port 0 (ignoreDefaultFlags, handleSIGINT: false)
@@ -49,19 +54,20 @@ sequenceDiagram
 
 ### Execution lifecycle guarantees
 
-1. **In-process purity and borrowed `DbSession` (ADR 0005 and ADR 0006).** `executeIteration` (`packages/lighthouse/src/infra/runtime/iteration.ts`) runs inside the active runtime with no `Bun.spawn` worker scripts per [ADR 0005](../adr/0005-in-process-lighthouse-execution.md). `loadLighthouseRuntime()` activates `ensureLighthouseVirtualFs()` and `registerBundledModules()` only when `isStandaloneRuntime()` is true (caching the loaded runtime in-process), while `executeIteration` streams live `navigating` and `analyzing` milestones from `lighthouse-logger` (`mapLighthouseStatusToProgress`). `executeBatchWithPorts` yields a macrotask as a best-effort opportunity for queued SSE writes to flush `generating_report` before rendering the standalone HTML report once via `generateLighthouseHtmlReport` for the winning Representative Run (rendering may still begin while the event is pending if an earlier write is in flight). `createLighthouseStore({ db })` (`packages/lighthouse/src/wiring.ts`) operates over a caller-borrowed `DbSession` (never owning or closing the database handle), providing rollback-safe `persistBatch` (artifact directory creation and writes sit inside the `try/catch` alongside best-effort cleanup), read-only artifact path checks without `mkdirSync`, and `BEGIN DEFERRED` snapshot transactions for `listRunsWithTotal` and `diffRuns`.
-2. **Domain-owned single-flight jobs and serializers.** `createAuditJobManager` (`packages/lighthouse/src/application/job-manager.ts`, backed by `packages/lighthouse/src/serializers.ts`) coordinates single-flight active web audit state, progress replay, 5-minute terminal job retention, and `AbortSignal` shutdown so `apps/api` remains a thin HTTP/SSE adapter.
-3. **Batch-once browser resolution and ephemeral ports.** `executeLighthouseBatch` resolves Chromium once per batch and launches Chrome with `port: 0` and `ignoreDefaultFlags: true`.
-4. **Cooperative cancellation.** `signal?: AbortSignal` flows through browser discovery, Chrome launch (`handleSIGINT: false`), iteration loops, and post-batch persistence, with `session.kill()` always running in `finally`.
+1. **In-process execution (ADR 0005).** `executeIteration` (`packages/lighthouse/src/infra/runtime/iteration.ts`) runs inside the active runtime with no `Bun.spawn` worker scripts. `loadLighthouseRuntime()` enables the virtual FS shim only when `isStandaloneRuntime()` is true.
+2. **Progress milestones and HTML rendering.** `executeIteration` streams `navigating` and `analyzing` milestones from `lighthouse-logger`. `executeBatchWithPorts` yields a macrotask so queued SSE writes can flush `generating_report` before rendering the standalone HTML report once for the Representative Run.
+3. **Borrowed `DbSession` and rollback safety (ADR 0006).** `createLighthouseStore({ db })` (`packages/lighthouse/src/wiring.ts`) borrows a caller-owned `DbSession` (see [Persistence architecture](persistence.md)). `persistBatch` wraps artifact directory creation and writes inside `try/catch` with cleanup on failure, while `listRunsWithTotal` and `diffRuns` use `BEGIN DEFERRED` snapshot transactions.
+4. **Domain-owned single-flight jobs.** `createAuditJobManager` (`packages/lighthouse/src/application/job-manager.ts`) coordinates single-flight Audit Job state, progress replay, 5-minute terminal retention, and `AbortSignal` shutdown so `apps/api` stays a thin HTTP/SSE adapter.
+5. **Batch-once browser resolution and cancellation.** `executeLighthouseBatch` resolves Chromium once per batch on ephemeral `port: 0`, propagates `signal?: AbortSignal` through discovery, launch (`handleSIGINT: false`), and persistence, and always runs `session.kill()` in `finally`.
 
 ## Representative Run selection
 
-When an Audit Run batch executes multiple iterations (`--runs <N>`, $N > 1$), `computeRepresentativeRun` selects one actual run closest to the batch median rather than synthesizing contradictory per-metric medians:
+When an Audit Run batch executes multiple Iterations (`--runs <N>`, $N > 1$), `computeRepresentativeRun` selects one actual Iteration closest to the batch median rather than synthesizing contradictory per-metric medians:
 
 1. Compute median First Contentful Paint (`first-contentful-paint`) and median Time to Interactive (`interactive`, falling back to `total-blocking-time` when null).
-2. Minimize squared Euclidean distance per run:
+2. Minimize squared Euclidean distance per Iteration:
    $$D^2 = (FCP_i - \widetilde{FCP})^2 + (TTI_i - \widetilde{TTI})^2$$
-3. Break ties deterministically in favor of the earlier run, and retain distribution statistics inside `summary_json.medianMetadata`.
+3. Break ties deterministically in favor of the earlier Iteration, and retain distribution statistics inside `summary_json.medianMetadata`.
 
 ## 3-tier storage architecture
 
@@ -73,7 +79,9 @@ Per [ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md), `L
 | **Warm** | `summary_json` SQLite column (~5 to 15 KB)  | Normalized Audit Summary: LCP/CLS attributions, prioritized Insight Audits, failed checks, distribution. |
 | **Cold** | `<artifactsDir>/<runId>/report.{json,html}` | Full Lighthouse JSON and standalone HTML Report Artifacts; removed automatically if DB insert fails.     |
 
-The `listLighthouseRuns` query omits `summary_json` to keep paginated responses light, `resolveLighthouseRun` uses a Unicode scalar indexed range scan (`id >= ? AND id < ? LIMIT 6`) for short-ID prefix matching, and serializers hoist `resolveCanonicalArtifactsDir(artifactsDir)` once per response before checking per-row report confinement. The `summary_json` column uses a tolerant JSON read boundary (`tolerantJsonText` in `packages/db/src/schema/lighthouse.ts` paired with `parseRunSummary` in `packages/lighthouse/src/infra/persistence/sqlite-runs.ts`). Unreadable or schema-invalid payloads load as `null` on `LighthouseRunRecord` so `computeRunDeltas` returns neutral insight diffs (`clsCulpritDelta: null`) instead of false improvements or regressions, while API and CLI display boundaries apply `EMPTY_LIGHTHOUSE_RUN_SUMMARY`.
+- **Light list queries.** `listLighthouseRuns` omits `summary_json` and `resolveLighthouseRun` uses a Unicode scalar range scan (`id >= ? AND id < ? LIMIT 6`) for short-ID prefix matching.
+- **Symlink confinement.** Serializers hoist `resolveCanonicalArtifactsDir(artifactsDir)` once per response before checking per-row report confinement.
+- **Tolerant `summary_json` reads.** `tolerantJsonText` (`packages/db/src/schema/lighthouse.ts`) and `parseRunSummary` (`packages/lighthouse/src/infra/persistence/sqlite-runs.ts`) load invalid payloads as `null` so `computeRunDeltas` returns neutral diffs (`clsCulpritDelta: null`), while display boundaries apply `EMPTY_LIGHTHOUSE_RUN_SUMMARY`.
 
 ## Artifact configuration seam
 

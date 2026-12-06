@@ -6,7 +6,7 @@ Setup instructions, development lifecycle, and operational guides for contributi
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) `1.4.2` or higher
+- [Bun](https://bun.sh/) (see `packageManager` in [`package.json`](package.json))
 - [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0` or higher (`2.94.0+` adds native `--parent` and `--blocked-by`; guides below include `gh api` fallbacks)
 - Git `2.40.0` or higher
 
@@ -24,19 +24,19 @@ Follow [Review and verification guide](REVIEW.md) before opening a pull request.
 
 ## Contribution lifecycle
 
-1. **Start from a tracking issue.** Claim an open ticket and check out its linked branch per [Issue tracking and management](docs/contributing/issues.md).
+1. **Start from a tracking issue.** Claim an open ticket and prepare its linked branch in a worktree per [Issue tracking and management](docs/contributing/issues.md).
 2. **Stage and commit logical changes.** Stage files by path and write Conventional Commits following [Commits](docs/contributing/commits.md). Keep issue references out of commit subjects.
 3. **Verify and push.** Run the verification command in [REVIEW.md](REVIEW.md), push commits, and handle post-push review replies per [Pushing changes and review synchronization](docs/contributing/push.md).
-4. **Open, review, and merge the pull request.** Follow [Pull requests](docs/contributing/pull-request.md) for title, template, label, evidence, single-PR, and stacked-PR rules. Squash merge only once all required checks pass and reviewers resolve all threads.
+4. **Open, review, and merge the pull request.** Follow [Pull requests](docs/contributing/pull-request.md) for title, template, label, evidence, single-PR, and stacked-PR rules. Squash merge only once all required checks pass and reviewers resolve all threads, then audit and clean up merged branches and worktrees per [Branches](docs/contributing/branches.md).
 
 ## Contributing guides
 
-| Guide                                                                   | Read when                                                                                                  |
-| :---------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| [Issue tracking and management](docs/contributing/issues.md)            | Creating Specs or Tickets, claiming work, linking sub-issues, or updating project board statuses.          |
-| [Branches](docs/contributing/branches.md)                               | Configuring local Git defaults, naming branches, and auditing or deleting stale local and remote branches. |
-| [Commits](docs/contributing/commits.md)                                 | Choosing commit types and scopes, formatting headers or bodies, or splitting logical changes.              |
-| [Pull requests](docs/contributing/pull-request.md)                      | Opening, updating, stacking, or merging pull requests (routes to single-PR, stacked-PR, and replies).      |
-| [Pull request comments](docs/contributing/pull-request/comments.md)     | Inspecting, classifying, and replying to unresolved pull request review threads.                           |
-| [Pushing changes and review synchronization](docs/contributing/push.md) | Running pre-push gates, pushing branches or stacks, inspecting active PRs, and replying to reviews.        |
-| [Releases and distribution](docs/contributing/releases.md)              | Managing milestones, release cadence, Release Please triggers, version bumps, and binary artifacts.        |
+| Guide                                                                   | Read when                                                                                                              |
+| :---------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| [Issue tracking and management](docs/contributing/issues.md)            | Creating Specs or Tickets, claiming work, linking sub-issues, or updating project board statuses.                      |
+| [Branches](docs/contributing/branches.md)                               | Configuring local Git defaults, naming branches, managing Git worktrees, and cleaning up stale branches and worktrees. |
+| [Commits](docs/contributing/commits.md)                                 | Choosing commit types and scopes, formatting headers or bodies, or splitting logical changes.                          |
+| [Pull requests](docs/contributing/pull-request.md)                      | Opening, updating, stacking, or merging single and stacked pull requests.                                              |
+| [Pull request comments](docs/contributing/pr-comments.md)               | Inspecting, classifying, and replying to unresolved pull request review threads.                                       |
+| [Pushing changes and review synchronization](docs/contributing/push.md) | Running pre-push gates, pushing branches or stacks, inspecting active PRs, and replying to reviews.                    |
+| [Releases and distribution](docs/contributing/releases.md)              | Managing milestones, release cadence, Release Please triggers, version bumps, and binary artifacts.                    |

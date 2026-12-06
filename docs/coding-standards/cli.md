@@ -26,11 +26,11 @@ Remediation: Run 'devtools browser install' to download and configure Chrome for
 
 Exit `0` on success or clean signal shutdown, and non-zero (`1`, or `130` / `143` on signal interrupt) on failure. Never exit `0` after an unhandled error.
 
-## Performance and Programmatic CLI Seams
+## Performance and programmatic CLI seams
 
-- **Fast `--help` cold start (`<20ms`).** Register command metadata synchronously in `apps/cli/src/app/program.ts` and dynamically import `@devtools/db`, `@devtools/lighthouse`, `@devtools/browser`, and daemon modules only inside action handlers or lazy store loaders so `--help`, `--version`, and `browser status` load zero SQLite modules.
+- **Fast `--help` cold start (`< 100ms`).** Register command metadata synchronously in `apps/cli/src/app/program.ts` and dynamically import `@devtools/db`, `@devtools/lighthouse`, `@devtools/browser`, and daemon modules only inside action handlers or lazy store loaders so `--help`, `--version`, and `browser status` load zero SQLite modules.
 - **Minimal binary wrapper.** Keep `apps/cli/bin/devtools.js` as a 4-line shebang delegating to `executeCliMain(import.meta.main)` in `apps/cli/src/app/main.ts`.
-- **Testable seams.** Re-export `createProgram`, `runCli`, and `startDaemon` from `apps/cli/src/index.ts`, use Commander `.exitOverride()` in programmatic runners, and accept optional `options.env?: EnvMap` Configuration Seams and `deps` parameters on command runners (`runWebCommand`, `runBrowserStatusCommand`, `runLighthouseAuditCommand`) instead of reading ambient `process.env`.
+- **Testable seams.** Re-export `createProgram`, `runCli`, and `startDaemon` from `apps/cli/src/index.ts`, use Commander `.exitOverride()` in programmatic runners, and accept optional `options.env?: EnvMap` configuration seams and `deps` parameters on command runners instead of reading ambient `process.env`.
 
 ## Daemon and signal ergonomics
 

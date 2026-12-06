@@ -1,6 +1,6 @@
 # End-to-end testing
 
-Patterns for authoring black-box end-to-end tests (`*.e2e.test.ts` via `test:e2e`) verifying CLI executables (`apps/cli/bin/devtools.js`), `stdout`/`stderr` separation, signal teardown, and full-stack Daemon delivery via `Bun.spawn`. See [`TESTING.md`](../../TESTING.md) and [`box-testing.md`](box-testing.md) for workspace mappings.
+Patterns for authoring black-box end-to-end tests (`*.e2e.test.ts` via `test:e2e`) verifying CLI executables (`apps/cli/bin/devtools.js`), `stdout`/`stderr` separation, signal teardown, and full-stack Daemon delivery via `Bun.spawn`. See [`TESTING.md`](../../TESTING.md) for workspace mappings.
 
 ## Subprocess execution pattern (`Bun.spawn`)
 

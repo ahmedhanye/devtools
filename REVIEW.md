@@ -1,21 +1,31 @@
 # Review and verification guide
 
-Run `bun run verify` after completing work and before opening a pull request.
+Verification commands, Git hook behavior, and Fallow baseline rules for changes in this repository.
 
-## Targeted Turborepo inspection and runs
+## What to run
 
-- **Inspect affected workspaces:** `bunx turbo ls --affected --output=json`
-- **Run targeted tasks with structured JSON logs:** `bunx turbo run typecheck test --affected --json`
-- **Check workspace package boundaries:** `bun run boundaries`
+Run the checks that match the files you changed:
 
-## Review checklist
+| Changed files                                                           | Command                                                                           |
+| :---------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
+| Docs only (`*.md`, `docs/**`)                                           | `bun run format:check`                                                            |
+| Agent instructions or skills (`.agents/**`)                             | `bun run lint:agents && bun run format:check`                                     |
+| Code, config, or workflows                                              | `bun run verify`                                                                  |
+| GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)             | Also run `bun run lint:workflows` (not included in `bun run verify`)              |
+| Dependencies or lockfile (`**/package.json`, `bun.lock`, `bunfig.toml`) | Run `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit` |
 
-- **Run extra CI-parity checks before pushing or publishing a branch or stack layer:**
-  - `.github/**` or `**/*.sh`: `bun run lint:workflows`
-  - `**/package.json`, `bun.lock`, or `bunfig.toml`: `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit`
-  - `apps/frontend/next.config.ts`, `site/next.config.mjs`, or any dependency/linker change above: `CI=true bunx turbo run typecheck build --filter=@devtools/frontend --filter=@devtools/site --force`
-- **Handle `fallow:check` baselines deliberately:**
-  - **Refactor (default):** Simplify or extract logic when new or edited code triggers complexity or duplication findings, or when renaming a baselined function breaks its identity match.
-  - **Prune:** After fixing existing debt tracked in `fallow-baselines/`, shrink the baseline with `bunx fallow baselines prune --health-baseline fallow-baselines/health-baseline.json --dupes-baseline fallow-baselines/dupes-baseline.json`.
-  - **Expand (exceptions only):** Only when a finding is verified boilerplate or a false positive (such as declarative schemas, distinct error subclasses, or third-party primitives). Inspect with `bun run fallow:health` or `bun run fallow:dupes`, update the baseline with `--save-baseline`, and check `git diff fallow-baselines/` to verify only the intended entry changed.
-- **Keep docs in sync.** After code, config, or workflow changes, check affected documentation (`*.md`, `docs/**`) and update anything that drifted.
+## Verification rules
+
+- **Git hooks:** Lefthook (`lefthook.yml`) runs fast staged checks on `pre-commit` and runs `bun run verify` (with `verify:push-secrets`) on `pre-push`.
+- **Do not substitute scoped checks:** Running a single task (such as `bun run test`, `bun run lint`, or a targeted `turbo` command) is fine for fast local iteration, but code, config, and workflow changes require a full `bun run verify` exiting `0`.
+- **Fix every failure on the branch:** Branch-wide checks inside `bun run verify` (`fallow:check`, `verify:security-diff`, `verify:diff-coverage`) evaluate the full diff against `BASE_REF` (default `origin/main`). Resolve every failure on the branch even if an earlier commit introduced it.
+
+## Handling `fallow:check` failures
+
+- **Refactor (default):** Simplify or extract logic when new or edited code triggers complexity or duplication findings, or when renaming a baselined function breaks its identity match.
+- **Prune:** After fixing existing debt tracked in `fallow-baselines/`, shrink the baseline with `bunx fallow baselines prune --health-baseline fallow-baselines/health-baseline.json --dupes-baseline fallow-baselines/dupes-baseline.json`.
+- **Expand (exceptions only):** Only when a finding is verified boilerplate or a false positive (such as declarative schemas, distinct error subclasses, or third-party primitives). Inspect with `bun run fallow:health` or `bun run fallow:dupes`, update the baseline with `--save-baseline`, and check `git diff fallow-baselines/` to verify only the intended entry changed.
+
+## Documentation sync
+
+After code, config, or workflow changes, check affected Engineering Docs (`*.md`, `docs/**`) and update anything that drifted. When user-facing CLI commands, HTTP API routes, or runtime config change, also check Product Docs (`site/content/docs/**`).

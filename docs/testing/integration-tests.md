@@ -1,6 +1,6 @@
 # Integration testing
 
-Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md) and [`box-testing.md`](box-testing.md) for workspace mappings and wire-probe rules.
+Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md) for workspace mappings.
 
 ## 1. Socketless HTTP routes and security middleware (`apps/api`)
 
@@ -28,9 +28,9 @@ afterEach(async () => {
 
 - **Reference suites:** `apps/cli/tests/daemon.integration.test.ts`, `apps/cli/tests/lighthouse.integration.test.ts`.
 
-## 3. In-memory SQLite Database Handles (`packages/db`)
+## 3. In-memory SQLite database handles (`packages/db`)
 
-Use `using handle = openDb({ memory: true })` to verify Lazy Schema Initialization, rollback on throwing `handle.write()` transactions, nested savepoints, and handle disposal with zero disk side effects:
+Use `using handle = openDb({ memory: true })` to verify lazy schema initialization, rollback on throwing `handle.write()` transactions, nested savepoints, and handle disposal with zero disk side effects:
 
 ```ts
 using handle = openDb({ memory: true });

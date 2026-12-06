@@ -11,7 +11,7 @@ Commit messages and pull request titles follow the Conventional Commits specific
 ```
 
 > [!IMPORTANT]
-> **Primary-intent rule (bundle tests with code).** Name each commit after the main outcome it delivers and include its matching tests (`*.test.ts`, `*.test.tsx`, `tests/**`) in the same commit so every commit stays buildable, testable, and revertible. Reserve `test:` strictly for standalone test work with no production code change (missing coverage, flaky test fixes, or test harness refactors).
+> **Primary-intent rule (bundle tests with code).** Name each commit after the main outcome it delivers and include its matching tests (`*.test.ts`, `*.test.tsx`, `tests/**`) in the same commit so every commit stays buildable, testable, and revertible. Reserve `test:` strictly for standalone test work with no production code change (missing coverage, flaky test fixes, or test helper refactors).
 
 ### Commit types
 

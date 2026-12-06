@@ -25,7 +25,7 @@ If you cannot access the GitHub Advisory interface, contact repository maintaine
 ### Required report details
 
 1. **Type of issue.** Vulnerability class (for example, command injection, path traversal, privilege escalation, or credential exposure).
-2. **Affected components.** Impacted packages, applications (`@devtools/cli`, `@devtools/api`, `@devtools/frontend`, `@devtools/core`, `@devtools/db`, `@devtools/browser`, `@devtools/lighthouse`), or workflows.
+2. **Affected components.** Impacted workspaces (listed in [README.md](README.md#workspaces)) or workflows.
 3. **Environment.** Operating system, CPU architecture, and Bun version (`bun --version`).
 4. **Proof of concept.** Step-by-step reproduction instructions or minimal code.
 5. **Impact assessment.** Plausible attack scenarios and consequences.
