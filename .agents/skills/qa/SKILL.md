@@ -3,6 +3,8 @@ name: qa
 description: Run a black-box, gray-box, and white-box quality assurance review. Use when verifying code changes or a repository across all three boxes or a requested subset, auditing test quality, or running a QA workflow.
 ---
 
+Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md` as required by each selected box.
+
 Run a quality assurance review across black-box, gray-box, and white-box domains while keeping tracked repository files untouched. Default to all three boxes, or run only the requested subset when the user asks for specific boxes.
 
 ## Coordinator workflow
@@ -16,8 +18,6 @@ Choose one output directory such as `.scratch/qa/<timestamp>-<slug>/` using UTC 
 - For **Gray-box** and **White-box** (when selected), write `<out_dir>/context.md` with the review scope mode, base ref (when diff- or working-tree-scoped), `git status -s -uall`, exact in-scope file list (for diff or working-tree reviews: `git diff --name-status <base-ref>` plus untracked files enumerated individually via `git ls-files --others --exclude-standard`; for directory or full-repository reviews: the enumerated tracked and untracked files under the target scope), issue or PR context, and relevant `GLOSSARY.md` terms and `ARCHITECTURE.md` ADRs.
 - For **Black-box** (when selected), write a separate `<out_dir>/black-box-context.md` containing only plain-language in-scope user-facing behavior (changed or existing), public entrypoints (CLI commands, UI routes, HTTP endpoints), acceptance criteria, and E2E, UI, or binary test commands. Exclude internal source paths, build configs, test file internals, and ADR references.
 
-Completion criterion: Selected boxes, target scope, and required context files are ready for subagent dispatch.
-
 ### 2. Dispatch selected box subagents
 
 Assign non-overlapping commands and files by lens so shared artifact-mutating steps (such as full coverage or binary builds) have one owner, and keep `references/` playbooks unread by the coordinator unless running boxes sequentially:
@@ -29,8 +29,6 @@ Assign non-overlapping commands and files by lens so shared artifact-mutating st
 | **White-box** | [references/white-box-testing.md](references/white-box-testing.md) | `context.md`, non-exempt source files, unit, E2E, and UI story test files, coverage, static analyzers, and mutation runner; writes `<out_dir>/white-box-testing.md` |
 
 Launch selected subagents in parallel (or run each selected playbook sequentially if parallel delegation is unavailable). Pass each subagent [the shared protocol](references/subagent-protocol.md), its box playbook, its assigned context file, target scope, owned commands, and exact target report path `<out_dir>/<box>-testing.md`. Wait for all selected subagents to finish, verify every expected `<out_dir>/<box>-testing.md` file exists, and run any sequential post-coverage binary smoke check after parallel runs complete.
-
-Completion criterion: Every selected `<out_dir>/<box>-testing.md` report exists and all subagent handoffs are received.
 
 ### 3. Synthesize and report in chat
 
@@ -44,5 +42,3 @@ Reply in chat with a clean, scannable combined dashboard:
 - **Worth a second look:** Combined list of suspicious logic, comment mismatches, brittle tests, or UX/contract hints worth human review (omit if none).
 - **Human checks needed:** Copy-pasteable manual checks when automated checks cannot verify sensory or credentialed behavior (omit completely when automated checks verified everything).
 - **Reports:** Links to all written `<out_dir>/<box>-testing.md` files.
-
-Completion criterion: Combined chat summary delivered with deduplicated findings and links to all written box reports.

@@ -1,8 +1,10 @@
 ---
 name: start-ticket
-description: Claim a ticket, prepare its linked branch from main, and update status following repository conventions. Use when starting work on a ticket or issue.
+description: Claim a ticket, prepare its linked branch in a worktree from the default branch, and update status following repository conventions. Use when starting work on a ticket or issue.
 ---
 
-Read `CONTRIBUTING.md` and its linked issue guide in full. In parallel, inspect working tree status, the target issue's state, details, and blockers, any existing linked branches, and its parent Spec if any. Once the working tree is clean and the issue is open and unblocked, update `main`, check out an existing linked branch or create a new one from `main`, assign the issue to `@me`, and set the ticket and any parent Spec to `In Progress` directly according to those rules without asking for confirmation.
+Read `CONTRIBUTING.md` before acting.
 
-Never discard, stash, or revert uncommitted changes to clean the tree; stop and report if the working tree is dirty, the issue is missing, closed, or blocked, or any branch or tracker update fails.
+In parallel with reading the guides, inspect active worktrees, the target issue's state, blockers, and parent issue, plus working tree status. Once the issue is open and unblocked, prepare the linked branch in a new worktree, run dependency setup, and update issue assignment and tracker status per the loaded issue and branch guides without asking for confirmation.
+
+Never discard, stash, or revert uncommitted changes; stop and report if an in-place checkout has a dirty working tree, the main checkout cannot fast-forward cleanly, the issue is missing, closed, or blocked, or any branch, worktree, setup, or tracker update fails.

@@ -1,25 +1,22 @@
 ---
 name: explain
-description: Explain a concept, codebase area, or question in a visual Markdown session artifact with diagrams and grounded references.
+description: Explain a concept, codebase area, or question in a clear, human-first Markdown session artifact.
 disable-model-invocation: true
 ---
 
 # Explain
 
-Create a clear, visual Markdown artifact in the session artifact directory that answers the user's question or explains the requested topic with diagrams and verified references. Keep tracked repository files and git state unmodified.
+Create a clear, scannable GitHub Flavored Markdown (GFM) artifact in the session artifact directory that answers the user's question directly. Apply [the unslop rules](../unslop/SKILL.md) to all prose. Keep tracked repository files and git state unmodified.
 
 ## Workflow
 
-1. **Ground the explanation.** Inspect relevant codebase files, root documentation, git history, or primary external sources before answering. Verify every file path, symbol name, and behavior directly instead of assuming.
-   Completion criterion: Every claim, file path, and symbol planned for the explanation is verified against observed sources.
-2. **Write the visual explanation artifact.** Create a GitHub Flavored Markdown (GFM) document in the session artifact directory formatted for human reading, with plain headings, short paragraphs, scannable lists or tables, and clean fenced code blocks. Keep the Markdown direct and free of visual noise such as decorative emojis, raw HTML, redundant callouts, heavy bolding, or filler text. Include these sections:
-   - **Summary.** Answer the question or state the core concept in two to three plain sentences.
-   - **Visual diagram.** Include one or more Mermaid diagrams (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`) when architecture, control flow, data flow, or state transitions clarify the explanation. Omit diagrams when prose or a comparison table is clearer.
-   - **Walkthrough.** Break down how the mechanism, subsystem, or concept works step by step, citing concrete files, symbols, or sources.
-   - **Trade-offs and gotchas.** Note constraints, edge cases, or design trade-offs relevant to the question. Omit this section when none apply.
-   - **References.** List the inspected repository files or external sources backing the explanation.
+1. **Ground the explanation.** Inspect only the codebase files, root documentation, git history, or primary external sources needed to answer the question accurately. Verify every claim, file path, symbol name, and behavior directly instead of assuming.
 
-   Completion criterion: The visual explanation artifact is written in clean, human-readable GFM to the session artifact directory.
+2. **Write the explanation artifact.** Write a GFM document in the session artifact directory designed for human reading:
+   - **Lead with the answer.** Open with two to three plain sentences that answer the question or state the mental model directly. Skip a separate `Summary` heading when the opening paragraph already carries the takeaway.
+   - **Use adaptive sections.** Add only the sections the topic needs (such as how it works, key steps, or trade-offs). Omit sections that add no new information or repeat the opening answer.
+   - **Keep length and density tight.** Target 250 to 500 words for normal questions and stay under 700 words for broad architecture overviews. Keep config tables, raw JSON, command logs, and long lists out of the main prose, or tuck optional detail inside a collapsed `<details>` block.
+   - **Use at most one small diagram when it helps.** Include a single Mermaid diagram (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`) only when relationships or flow are clearer visually than in prose. Cap it at 8 nodes with short quoted 2 to 5 word plain labels, and keep CLI flags, file paths, and multi-sentence notes out of diagram nodes.
+   - **Keep prose free of backtick soup.** Write concepts in plain English, mentioning a file path, command, or symbol inline only when the reader needs it to act or edit. Place three to six key clickable file links inside a collapsed `<details>` block labeled `Key files` at the end instead of listing every inspected file.
 
-3. **Link the explanation in chat.** Share a clickable link to the artifact and a two to three sentence takeaway without repeating the full artifact contents in chat.
-   Completion criterion: Chat reply links the artifact and summarizes the main answer.
+3. **Link the explanation in chat.** Share a clickable link to the artifact and a two to three sentence plain-English takeaway without repeating the artifact contents in chat.

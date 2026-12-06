@@ -2,7 +2,7 @@
 
 ## Context
 
-- **Documentation.** Always read the relevant guide before acting: `TESTING.md` for tests, `CODING_STANDARDS.md` for code and APIs, `REVIEW.md` for verification and diffs, `ARCHITECTURE.md` for system design, and `CONTRIBUTING.md` for git, issue, and PR workflows.
+- **Documentation.** Always read the relevant guide and any relevant linked guides inside it before acting: `TESTING.md` for tests, `CODING_STANDARDS.md` for code and APIs, `REVIEW.md` for verification and diffs, `ARCHITECTURE.md` for system design, and `CONTRIBUTING.md` for git, issue, and PR workflows.
 - **Domain vocabulary and ADRs.** Check `GLOSSARY.md` to keep domain naming consistent and `docs/adr/` (indexed in `ARCHITECTURE.md`) to respect settled architectural decisions.
 - **Verify premises.** Treat unverified claims, exploratory framing, and proposed approaches as working hypotheses rather than settled facts. Check them against the codebase and docs, call out flawed premises, blind spots, or simpler alternatives directly, and proceed or agree plainly when the reasoning holds.
 
@@ -15,4 +15,5 @@
 - **Secret handling.** Never write sensitive data or credentials into the repository. Store runtime secrets in gitignored `.env` files. Append `// trufflehog:ignore` in `//`-comment files or `# trufflehog:ignore` in `#`-comment files, and only when a test fixture is completely fake.
 - **Git and GitHub write boundaries.** Keep `git` and `gh` read-only during ordinary code or doc requests: editing files does not authorize committing, pushing, merging, creating or updating PRs, or mutating stacks. Require an explicit user request, an invoked git, PR, or ticket workflow, or confirmation before those writes, and always ask before destructive, force, or protection-altering actions (such as `git reset --hard`, `git push --force`, branch deletion, or ruleset edits).
 - **No remote polling.** After pushing commits, opening or updating PRs, or posting review replies, complete any remaining step of the invoked workflow, such as resolving review threads, then report the result and end your turn. Unless the user explicitly asks to watch a run, never schedule timers, background tasks, `--watch` flags, or polling loops to wait on remote CI checks, automated reviewers, or new PR comments. When the user explicitly asks to watch a run, watch that run before ending the turn.
-- **Package manager and runner.** Use `bun` and `bunx` for package installations and package scripts. Translate `npm`, `npx`, or `pnpm` references to their `bun` equivalents or workspace scripts.
+- **Package manager and runner.** Use `bun` and `bunx` for package installations and package scripts. Translate `npm`, `npx`, or `pnpm` references to their `bun` equivalents or workspace scripts. Run workspace-scoped package probes (such as `bun -e`) from the target workspace directory, and search isolated dependencies under `node_modules/.bun/`.
+- **Verification gate.** Before reporting any code, config, or workflow change complete, run canonical verification per the review guide to exit `0`. Report any non-zero exit as blocked with the failing gates instead of marking work complete.

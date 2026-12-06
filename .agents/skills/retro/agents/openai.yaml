@@ -1,5 +1,5 @@
 interface:
   display_name: "Retro"
-  short_description: "Diagnose command failures, slow tasks, wasted reads, and instruction friction"
+  short_description: "Analyze sessions for speed, token waste, workflows, new skills, and habits"
 policy:
   allow_implicit_invocation: false
