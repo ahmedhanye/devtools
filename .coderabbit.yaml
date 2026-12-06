@@ -69,7 +69,7 @@ reviews:
     - path: "**/*"
       instructions: >-
         Skip formatting, import sorting, style nits, dead code, FSD/monorepo import
-        boundaries, and TypeScript strictness checks—CI enforces them with Prettier,
+        boundaries, and TypeScript strictness checks—CI enforces them with Oxfmt,
         Oxlint, Steiger, Fallow, React Doctor, and tsc. Focus on correctness, runtime
         bugs, security, concurrency/teardown safety, and contract violations. Mention
         repeated patterns once at summary level.
