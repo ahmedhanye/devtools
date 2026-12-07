@@ -8,5 +8,5 @@ linker = "isolated"
 pathIgnorePatterns = ["apps/frontend/**"]
 coverageReporter = ["text", "lcov"]
 preload = ["./scripts/test-preload/test-preload.ts"]
-isolate = true
+# Bun 1.4.2 ignores test.isolate in bunfig.toml; test scripts pass --isolate explicitly.
 randomize = true
