@@ -99,19 +99,6 @@ case "$cmd" in
     fi
 
     stack_json="$(gh stack view --json)"
-    stack_num="$(jq -r '.number // .stackNumber // empty' <<<"$stack_json")"
-
-    if [[ -n "$target" ]]; then
-      stack_list_json="$(gh stack list --json 2>/dev/null || printf '[]')"
-      collides="$(jq -r --arg t "$target" '
-        (if type == "array" then . else (.stacks // []) end)
-        | map(select((.number // .stackNumber // "" | tostring) == $t))
-        | length' <<<"$stack_list_json")"
-      if [[ "$collides" -gt 0 && "$target" != "$stack_num" ]]; then
-        printf 'COLLISION WARNING: %s matches an active stack number! Verify target stack before running gh stack merge --yes.\n' "$target" >&2
-        exit 1
-      fi
-    fi
 
     mapfile -t layer_prs < <(jq -r '
       (.branches // .layers // .prs // [])
@@ -124,12 +111,53 @@ case "$cmd" in
       exit 1
     fi
 
+    stop_pr=""
+    if [[ -n "$target" ]]; then
+      stacks_json="$(gh api --paginate "repos/{owner}/{repo}/stacks" | jq -s 'add // []')"
+      layer_prs_json="$(printf '%s\n' "${layer_prs[@]}" | jq -R 'tonumber' | jq -s '.')"
+
+      current_stack_num="$(jq -r --argjson prs "$layer_prs_json" '
+        [.[] | select(.open == true and ([.pull_requests[].number] | any(. as $p | $prs | index($p)))) | .number]
+        | first // empty' <<<"$stacks_json")"
+
+      collides="$(jq -r --arg t "$target" --arg cur "$current_stack_num" '
+        [.[] | select(.open == true and (.number | tostring) == $t and (($cur == "") or ((.number | tostring) != $cur)))]
+        | length' <<<"$stacks_json")"
+      if [[ "$collides" -gt 0 ]]; then
+        printf 'COLLISION WARNING: %s matches another active stack number! Verify target stack before running gh stack merge --yes.\n' "$target" >&2
+        exit 1
+      fi
+
+      in_current_stack=0
+      if [[ -n "$current_stack_num" && "$target" == "$current_stack_num" ]]; then
+        in_current_stack=1
+        stop_pr=""
+      else
+        for pr in "${layer_prs[@]}"; do
+          if [[ "$pr" == "$target" ]]; then
+            in_current_stack=1
+            stop_pr="$target"
+            break
+          fi
+        done
+      fi
+
+      if [[ "$in_current_stack" -eq 0 ]]; then
+        printf 'target %s is not in the current stack (PRs: %s%s)\n' \
+          "$target" "${layer_prs[*]}" "${current_stack_num:+; stack #$current_stack_num}" >&2
+        exit 1
+      fi
+    fi
+
     ready=0
     printf 'PR    | Review           | Unresolved | Checks       | Title\n'
     for pr in "${layer_prs[@]}"; do
       pr_info="$(gh pr view "$pr" --json number,title,headRefOid,reviewDecision,state)"
       state="$(jq -r '.state' <<<"$pr_info")"
-      [[ "$state" == "MERGED" ]] && continue
+      if [[ "$state" == "MERGED" ]]; then
+        [[ -n "$stop_pr" && "$pr" == "$stop_pr" ]] && break
+        continue
+      fi
 
       sha="$(jq -r '.headRefOid' <<<"$pr_info")"
       decision="$(jq -r '.reviewDecision // "NONE"' <<<"$pr_info")"
@@ -160,11 +188,11 @@ case "$cmd" in
 
       printf '#%-4s | %-16s | %-10s | %-12s | %s\n' "$pr" "$decision" "$unresolved" "$checks_summary" "$pr_title"
 
-      if [[ "$decision" != "APPROVED" || "$unresolved" -gt 0 || "$checks_summary" != "0p/0f" ]]; then
+      if [[ "$state" != "OPEN" || "$decision" != "APPROVED" || "$unresolved" -gt 0 || "$checks_summary" != "0p/0f" ]]; then
         ready=1
       fi
 
-      [[ -n "$target" && "$pr" == "$target" ]] && break
+      [[ -n "$stop_pr" && "$pr" == "$stop_pr" ]] && break
     done
 
     exit "$ready"

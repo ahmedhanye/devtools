@@ -47,17 +47,23 @@ case "$cmd" in
               nodes {
                 isResolved path line originalLine
                 comments(first: 50) {
+                  pageInfo { hasNextPage }
                   nodes { databaseId author { login } body createdAt }
                 }
               }
             }
           }
         }
-      }' --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+      }' --arg pr "$pr" --jq '.data.repository.pullRequest.reviewThreads.nodes[]
         | select(.isResolved == false)
         | "Thread \(.path):\(.line // .originalLine // "file")\n" + (
             [.comments.nodes[] | "  [dbId=\(.databaseId)] @\(.author.login // "unknown") (\(.createdAt)):\n    \(.body | gsub("\n"; "\n    "))"]
             | join("\n")
+          ) + (
+            if .comments.pageInfo.hasNextPage then
+              "\n  [WARNING] Thread truncated at 50 comments; inspect full thread via gh pr view \($pr) --comments or GraphQL comments pagination."
+            else ""
+            end
           )')"
 
     printf '=== PR #%s Unresolved Threads ===\n' "$pr"

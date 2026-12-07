@@ -48,7 +48,10 @@ case "$status" in
 esac
 
 if [[ "$dry_run" -eq 0 ]]; then
-  auth_out="$(gh auth status 2>&1 || true)"
+  if ! auth_out="$(gh auth status 2>&1)"; then
+    printf '%s\n' "$auth_out" >&2
+    exit 1
+  fi
   if ! grep -qE "Token scopes:.*\bproject\b" <<<"$auth_out"; then
     printf "Skipping Project #%s update: active gh token lacks 'project' scope.\n" "$PROJECT_NUMBER"
     exit 0
@@ -87,7 +90,7 @@ if [[ "$with_parent" -eq 1 ]]; then
     printf '[dry-run] Would also check parent Spec of #%s and set to "%s" if present\n' "$issue" "$status"
   else
     parent_err="$(mktemp)"
-    if parent_resp="$(gh api "repos/{owner}/{repo}/issues/${issue}/parent" 2>"$parent_err")"; then
+    if parent_resp="$(gh api "repos/AhmedHanye/devtools/issues/${issue}/parent" 2>"$parent_err")"; then
       rm -f "$parent_err"
       parent_num="$(jq -r '.number // empty' <<<"$parent_resp")"
       if [[ -n "$parent_num" ]]; then

@@ -52,7 +52,14 @@ if [[ -n "$(git -C "$main_checkout" status --short)" ]]; then
   exit 1
 fi
 
-existing_branch="$(gh issue develop "$issue" --list | cut -f1 | head -n 1 || true)"
+main_branch="$(git -C "$main_checkout" symbolic-ref --quiet --short HEAD || true)"
+if [[ "$main_branch" != "main" ]]; then
+  printf 'refusing: main checkout is on %s, not main: %s\n' "${main_branch:-detached HEAD}" "$main_checkout" >&2
+  exit 1
+fi
+
+dev_list="$(gh issue develop "$issue" --list)"
+existing_branch="$(printf '%s\n' "$dev_list" | cut -f1 | head -n 1)"
 
 if [[ "$dry_run" -eq 1 ]]; then
   printf '[dry-run] issue #%s (%s)\n' "$issue" "$issue_title"
@@ -77,7 +84,8 @@ if [[ -z "$existing_branch" ]]; then
 fi
 
 git fetch origin
-branch="$(gh issue develop "$issue" --list | cut -f1 | head -n 1 || true)"
+dev_list="$(gh issue develop "$issue" --list)"
+branch="$(printf '%s\n' "$dev_list" | cut -f1 | head -n 1)"
 if [[ -z "$branch" ]]; then
   printf 'failed to resolve linked branch for issue #%s\n' "$issue" >&2
   exit 1
@@ -97,10 +105,8 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 done < <(git worktree list --porcelain; printf '\n')
 
 if [[ -n "$existing_wt" ]]; then
-  if [[ ! -d "${existing_wt}/node_modules" ]]; then
-    printf 'Installing dependencies in reused worktree: %s\n' "$existing_wt"
-    (cd "$existing_wt" && bun install)
-  fi
+  printf 'Installing dependencies in reused worktree: %s\n' "$existing_wt"
+  (cd "$existing_wt" && bun install)
   printf 'Reusing worktree: %s (branch: %s)\n' "$existing_wt" "$branch"
   exit 0
 fi

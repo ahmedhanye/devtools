@@ -38,14 +38,40 @@ case "$cmd" in
     issue_json="$(gh issue view "$num" --json number,title,state,labels,assignees,url)"
     jq -r '"Issue #\(.number) [\(.state)] \(.title)\nURL: \(.url)\nLabels: \([.labels[].name] | join(", "))\nAssignees: \([.assignees[].login] | join(", "))"' <<<"$issue_json"
 
-    parent_line="$(gh api "repos/{owner}/{repo}/issues/${num}/parent" 2>/dev/null | jq -r 'if .number then "#\(.number) \(.title)" else empty end' || true)"
-    printf 'Parent: %s\n' "${parent_line:-none}"
+    inspect_failed=0
 
-    subs="$(gh api --paginate "repos/{owner}/{repo}/issues/${num}/sub_issues" 2>/dev/null | jq -r '.[] | "  - #\(.number) [\(.state)] \(.title)"' || true)"
-    printf 'Sub-issues:\n%s\n' "${subs:-  (none)}"
+    parent_err="$(mktemp)"
+    if parent_resp="$(gh api "repos/{owner}/{repo}/issues/${num}/parent" 2>"$parent_err")"; then
+      rm -f "$parent_err"
+      parent_line="$(jq -r 'if .number then "#\(.number) \(.title)" else empty end' <<<"$parent_resp")"
+      printf 'Parent: %s\n' "${parent_line:-none}"
+    elif grep -q "HTTP 404" "$parent_err"; then
+      rm -f "$parent_err"
+      printf 'Parent: none\n'
+    else
+      cat "$parent_err" >&2
+      rm -f "$parent_err"
+      printf 'Parent: (unavailable)\n'
+      inspect_failed=1
+    fi
 
-    blockers="$(gh api --paginate "repos/{owner}/{repo}/issues/${num}/dependencies/blocked_by" 2>/dev/null | jq -r '.[] | select(.state == "open") | "  - #\(.number) \(.title)"' || true)"
-    printf 'Open blockers:\n%s\n' "${blockers:-  (none)}"
+    if subs_resp="$(gh api --paginate "repos/{owner}/{repo}/issues/${num}/sub_issues" | jq -sr 'add // []')"; then
+      subs="$(jq -r '.[] | "  - #\(.number) [\(.state)] \(.title)"' <<<"$subs_resp")"
+      printf 'Sub-issues:\n%s\n' "${subs:-  (none)}"
+    else
+      printf 'Sub-issues:\n  (unavailable)\n'
+      inspect_failed=1
+    fi
+
+    if blockers_resp="$(gh api --paginate "repos/{owner}/{repo}/issues/${num}/dependencies/blocked_by" | jq -sr 'add // []')"; then
+      blockers="$(jq -r '.[] | select(.state == "open") | "  - #\(.number) \(.title)"' <<<"$blockers_resp")"
+      printf 'Open blockers:\n%s\n' "${blockers:-  (none)}"
+    else
+      printf 'Open blockers:\n  (unavailable)\n'
+      inspect_failed=1
+    fi
+
+    exit "$inspect_failed"
     ;;
 
   create)

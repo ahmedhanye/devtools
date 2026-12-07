@@ -7,8 +7,8 @@ usage() {
   cat >&2 <<EOF
 usage:
   $0 audit [--no-fetch]
-  $0 delete <branch> [--worktree <path>] [--remote-sha <sha>] [--dry-run]
-  $0 delete-batch [--worktree <path> ...] [--local <branch> ...] [--remote <branch>:<sha> ...] [--dry-run]
+  $0 delete <branch> [--worktree <path>] [--local-sha <sha>] [--remote-sha <sha>] [--dry-run]
+  $0 delete-batch [--worktree <path> ...] [--local <branch>:<sha> ...] [--remote <branch>:<sha> ...] [--dry-run]
 EOF
   exit 2
 }
@@ -51,6 +51,108 @@ is_protected_branch() {
   [[ "$branch" == "main" || "$branch" == release-please--* ]]
 }
 
+canonical_dir() {
+  (cd "$1" && pwd -P)
+}
+
+resolve_active_worktree_root() {
+  local toplevel
+  if toplevel="$(git rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$toplevel" ]]; then
+    canonical_dir "$toplevel"
+  else
+    pwd -P
+  fi
+}
+
+extract_github_nwo() {
+  local url="$1"
+  local nwo=""
+  if [[ "$url" =~ ^https?://[^/]+/([^/]+/[^/]+)$ ]]; then
+    nwo="${BASH_REMATCH[1]}"
+  elif [[ "$url" =~ ^ssh://[^@]+@[^/]+/([^/]+/[^/]+)$ ]]; then
+    nwo="${BASH_REMATCH[1]}"
+  elif [[ "$url" =~ ^[^@]+@[^:]+:([^/]+/[^/]+)$ ]]; then
+    nwo="${BASH_REMATCH[1]}"
+  else
+    return 1
+  fi
+  nwo="${nwo%.git}"
+  printf '%s' "${nwo,,}"
+}
+
+verify_origin_matches_gh_repo() {
+  local gh_nwo origin_url origin_nwo
+  gh_nwo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+  gh_nwo="${gh_nwo,,}"
+  origin_url="$(git remote get-url --push origin 2>/dev/null || git remote get-url origin)"
+  if ! origin_nwo="$(extract_github_nwo "$origin_url")"; then
+    printf 'refusing remote deletion: cannot parse GitHub repository from origin URL: %s\n' "$origin_url" >&2
+    exit 1
+  fi
+  if [[ "$origin_nwo" != "$gh_nwo" ]]; then
+    printf 'refusing remote deletion: origin (%s) does not match audited GitHub repo (%s)\n' "$origin_nwo" "$gh_nwo" >&2
+    exit 1
+  fi
+}
+
+# Populates reg_wt_paths, reg_wt_raw, reg_wt_branch, reg_wt_head, reg_wt_locked.
+load_worktree_registry() {
+  local wt_porcelain line wt_path="" wt_ref="" wt_head="" wt_detached=0 wt_locked=0 wt_key=""
+  wt_porcelain="$(git worktree list --porcelain)"
+  reg_wt_paths=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ -z "$line" ]]; then
+      if [[ -n "$wt_path" ]]; then
+        if [[ -d "$wt_path" ]]; then
+          wt_key="$(canonical_dir "$wt_path")"
+        else
+          wt_key="$wt_path"
+        fi
+        reg_wt_paths+=("$wt_key")
+        reg_wt_raw["$wt_key"]="$wt_path"
+        if [[ "$wt_detached" -eq 1 || -z "$wt_ref" ]]; then
+          reg_wt_branch["$wt_key"]="(detached)"
+        else
+          reg_wt_branch["$wt_key"]="$wt_ref"
+        fi
+        reg_wt_head["$wt_key"]="$wt_head"
+        reg_wt_locked["$wt_key"]="$wt_locked"
+      fi
+      wt_path=""
+      wt_ref=""
+      wt_head=""
+      wt_detached=0
+      wt_locked=0
+    elif [[ "$line" == worktree\ * ]]; then
+      wt_path="${line#worktree }"
+    elif [[ "$line" == HEAD\ * ]]; then
+      wt_head="${line#HEAD }"
+    elif [[ "$line" == branch\ refs/heads/* ]]; then
+      wt_ref="${line#branch refs/heads/}"
+    elif [[ "$line" == "detached" ]]; then
+      wt_detached=1
+    elif [[ "$line" == "locked" || "$line" == locked\ * ]]; then
+      wt_locked=1
+    fi
+  done <<<"$(printf '%s\n' "$wt_porcelain")"
+}
+
+# Returns 0 if clean, 1 if dirty, 2 if git status fails.
+check_worktree_clean() {
+  local wt_dir="$1"
+  local wt_status=""
+  if [[ ! -d "$wt_dir" ]]; then
+    return 2
+  fi
+  if ! wt_status="$(git -C "$wt_dir" status --short 2>/dev/null)"; then
+    return 2
+  fi
+  if [[ -n "$wt_status" ]]; then
+    return 1
+  fi
+  return 0
+}
+
 cmd="${1:-}"
 [[ -n "$cmd" ]] || usage
 shift
@@ -83,6 +185,7 @@ case "$cmd" in
             nodes { name target { oid } }
           }
           openPRs: pullRequests(states: [OPEN], first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+            pageInfo { hasNextPage }
             nodes { number headRefName baseRefName headRefOid state title }
           }
           recentPRs: pullRequests(first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -103,53 +206,65 @@ case "$cmd" in
       rm -f "$fetch_err"
     fi
 
-    pwd_real="$(pwd -P)"
+    active_wt_real="$(resolve_active_worktree_root)"
+
+    declare -A reg_wt_raw reg_wt_branch reg_wt_head reg_wt_locked
+    reg_wt_paths=()
+    load_worktree_registry
 
     wt_paths=()
-    declare -A wt_branch_of wt_dirty wt_primary wt_active branch_wt
-    wt_path=""
-    wt_ref=""
-    wt_detached=0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-      if [[ -z "$line" ]]; then
-        if [[ -n "$wt_path" ]]; then
-          wt_paths+=("$wt_path")
-          if [[ "$wt_detached" -eq 1 || -z "$wt_ref" ]]; then
-            wt_branch_of["$wt_path"]="(detached)"
-          else
-            wt_branch_of["$wt_path"]="$wt_ref"
-            branch_wt["$wt_ref"]="$wt_path"
-          fi
-          if [[ -d "$wt_path/.git" ]]; then
-            wt_primary["$wt_path"]=1
-          else
-            wt_primary["$wt_path"]=0
-          fi
-          if [[ -d "$wt_path" ]] && [[ "$(cd "$wt_path" && pwd -P)" == "$pwd_real" ]]; then
-            wt_active["$wt_path"]=1
-          else
-            wt_active["$wt_path"]=0
-          fi
-          if [[ -n "$(git -C "$wt_path" status --short 2>/dev/null || true)" ]]; then
-            wt_dirty["$wt_path"]=1
-          else
-            wt_dirty["$wt_path"]=0
-          fi
-        fi
-        wt_path=""
-        wt_ref=""
-        wt_detached=0
-      elif [[ "$line" == worktree\ * ]]; then
-        wt_path="${line#worktree }"
-      elif [[ "$line" == branch\ refs/heads/* ]]; then
-        wt_ref="${line#branch refs/heads/}"
-      elif [[ "$line" == "detached" ]]; then
-        wt_detached=1
+    declare -A wt_branch_of wt_dirty wt_status_err wt_primary wt_active wt_head_of branch_wt
+    for wt_key in "${reg_wt_paths[@]}"; do
+      wt_path="${reg_wt_raw[$wt_key]}"
+      wt_b="${reg_wt_branch[$wt_key]}"
+      wt_paths+=("$wt_path")
+      wt_branch_of["$wt_path"]="$wt_b"
+      wt_head_of["$wt_path"]="${reg_wt_head[$wt_key]}"
+      if [[ "$wt_b" != "(detached)" ]]; then
+        branch_wt["$wt_b"]="$wt_path"
       fi
-    done < <(git worktree list --porcelain; printf '\n')
+      if [[ -d "$wt_path/.git" ]]; then
+        wt_primary["$wt_path"]=1
+      else
+        wt_primary["$wt_path"]=0
+      fi
+      if [[ "$wt_key" == "$active_wt_real" ]]; then
+        wt_active["$wt_path"]=1
+      else
+        wt_active["$wt_path"]=0
+      fi
+      status_rc=0
+      check_worktree_clean "$wt_path" || status_rc=$?
+      if [[ "$status_rc" -eq 0 ]]; then
+        wt_dirty["$wt_path"]=0
+        wt_status_err["$wt_path"]=0
+      elif [[ "$status_rc" -eq 1 ]]; then
+        wt_dirty["$wt_path"]=1
+        wt_status_err["$wt_path"]=0
+      else
+        wt_dirty["$wt_path"]=0
+        wt_status_err["$wt_path"]=1
+      fi
+    done
 
     declare -A open_pr_num pr_state pr_num pr_oid remote_sha
     declare -A ticket_open_prs ticket_merged_prs issue_state
+
+    has_more_open_prs="$(jq -r '.data.repository.openPRs.pageInfo.hasNextPage' <<<"$gql_json")"
+    if [[ "$has_more_open_prs" == "true" ]]; then
+      # shellcheck disable=SC2016
+      open_prs_tsv="$(gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -f query='
+        query($owner: String!, $repo: String!, $endCursor: String) {
+          repository(owner: $owner, name: $repo) {
+            pullRequests(states: [OPEN], first: 100, after: $endCursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+              pageInfo { hasNextPage endCursor }
+              nodes { number headRefName }
+            }
+          }
+        }' --jq '.data.repository.pullRequests.nodes[] | [.headRefName, (.number|tostring)] | @tsv')"
+    else
+      open_prs_tsv="$(jq -r '.data.repository.openPRs.nodes[] | [.headRefName, (.number|tostring)] | @tsv' <<<"$gql_json")"
+    fi
 
     while IFS=$'\t' read -r b n; do
       [[ -n "$b" ]] || continue
@@ -158,8 +273,9 @@ case "$cmd" in
       if [[ -n "$t" ]]; then
         ticket_open_prs["$t"]="$(append_unique_csv "${ticket_open_prs[$t]:-}" "#${n}")"
       fi
-    done < <(jq -r '.data.repository.openPRs.nodes[] | [.headRefName, (.number|tostring)] | @tsv' <<<"$gql_json")
+    done <<<"$open_prs_tsv"
 
+    recent_prs_tsv="$(jq -r '.data.repository.recentPRs.nodes[] | [.headRefName, (.number|tostring), .state, .headRefOid] | @tsv' <<<"$gql_json")"
     while IFS=$'\t' read -r b n s o; do
       [[ -n "$b" ]] || continue
       if [[ -z "${pr_num[$b]:-}" ]]; then
@@ -173,32 +289,33 @@ case "$cmd" in
           ticket_merged_prs["$t"]="$(append_unique_csv "${ticket_merged_prs[$t]:-}" "#${n}")"
         fi
       fi
-    done < <(jq -r '.data.repository.recentPRs.nodes[] | [.headRefName, (.number|tostring), .state, .headRefOid] | @tsv' <<<"$gql_json")
+    done <<<"$recent_prs_tsv"
 
+    recent_issues_tsv="$(jq -r '.data.repository.recentIssues.nodes[] | [(.number|tostring), .state] | @tsv' <<<"$gql_json")"
     while IFS=$'\t' read -r num st; do
       [[ -n "$num" ]] && issue_state["$num"]="$st"
-    done < <(jq -r '.data.repository.recentIssues.nodes[] | [(.number|tostring), .state] | @tsv' <<<"$gql_json")
+    done <<<"$recent_issues_tsv"
 
     has_more_refs="$(jq -r '.data.repository.refs.pageInfo.hasNextPage' <<<"$gql_json")"
     if [[ "$has_more_refs" == "true" ]]; then
-      while IFS=$'\t' read -r b sha; do
-        [[ -n "$b" ]] && remote_sha["$b"]="$sha"
-      done < <(gh api "repos/{owner}/{repo}/branches" --paginate --jq '.[] | [.name, .commit.sha] | @tsv')
+      remote_branches_tsv="$(gh api "repos/{owner}/{repo}/branches" --paginate --jq '.[] | [.name, .commit.sha] | @tsv')"
     else
-      while IFS=$'\t' read -r b sha; do
-        [[ -n "$b" ]] && remote_sha["$b"]="$sha"
-      done < <(jq -r '.data.repository.refs.nodes[] | [.name, .target.oid] | @tsv' <<<"$gql_json")
+      remote_branches_tsv="$(jq -r '.data.repository.refs.nodes[] | [.name, .target.oid] | @tsv' <<<"$gql_json")"
     fi
+    while IFS=$'\t' read -r b sha; do
+      [[ -n "$b" ]] && remote_sha["$b"]="$sha"
+    done <<<"$remote_branches_tsv"
 
     local_branches=()
     declare -A local_sha local_track local_wt
-    while IFS='|' read -r branch sha _ track wt; do
+    local_refs_raw="$(git for-each-ref --format="%(refname:short)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track)%1f%(worktreepath)" refs/heads/)"
+    while IFS=$'\x1f' read -r branch sha _ track wt; do
       [[ -n "$branch" ]] || continue
       local_branches+=("$branch")
       local_sha["$branch"]="$sha"
       local_track["$branch"]="$track"
       local_wt["$branch"]="${wt:-${branch_wt[$branch]:-}}"
-    done < <(git for-each-ref --format="%(refname:short)|%(objectname)|%(upstream:short)|%(upstream:track)|%(worktreepath)" refs/heads/)
+    done <<<"$local_refs_raw"
 
     # Lazy fallback for any referenced ticket number missing from recentIssues.
     ensure_issue_state() {
@@ -235,11 +352,12 @@ case "$cmd" in
       local short_sha="${sha:0:7}"
       local disposition="review"
       local reason=""
-      local is_active=0 is_dirty=0
+      local is_active=0 is_dirty=0 is_status_err=0
 
       if [[ "$scope" == "local" && -n "$wt" ]]; then
         [[ "${wt_active[$wt]:-0}" -eq 1 ]] && is_active=1
         [[ "${wt_dirty[$wt]:-0}" -eq 1 ]] && is_dirty=1
+        [[ "${wt_status_err[$wt]:-0}" -eq 1 ]] && is_status_err=1
       fi
 
       if is_protected_branch "$branch"; then
@@ -251,6 +369,9 @@ case "$cmd" in
       elif [[ "$scope" == "local" && "$is_active" -eq 1 ]]; then
         disposition="keep"
         reason="active worktree (\$PWD)"
+      elif [[ "$scope" == "local" && "$is_status_err" -eq 1 ]]; then
+        disposition="review"
+        reason="worktree status check failed: $wt"
       elif [[ "$scope" == "local" && "$is_dirty" -eq 1 ]]; then
         disposition="review"
         reason="dirty worktree: $wt"
@@ -277,10 +398,12 @@ case "$cmd" in
             disposition="keep"
             reason="pre-split branch for open stack #${t} (open PRs ${ticket_open_prs[$t]})"
           elif [[ -n "${ticket_merged_prs[$t]:-}" && "${issue_state[$t]:-}" == "CLOSED" ]]; then
-            disposition="delete"
-            reason="pre-split branch for closed ticket #${t} (merged PRs ${ticket_merged_prs[$t]})"
-            if [[ "$scope" == "local" && "$track" == *"[ahead "* ]]; then
-              reason+="; local $track"
+            if [[ "$track" != *"[ahead "* ]] && git merge-base --is-ancestor "$sha" "refs/remotes/origin/main" 2>/dev/null; then
+              disposition="delete"
+              reason="pre-split branch for closed ticket #${t} (tip in origin/main; merged PRs ${ticket_merged_prs[$t]})"
+            else
+              disposition="review"
+              reason="pre-split branch for closed ticket #${t} (tip not verified in origin/main${track:+; $track}; merged PRs ${ticket_merged_prs[$t]})"
             fi
           elif [[ -n "${ticket_merged_prs[$t]:-}" ]]; then
             disposition="review"
@@ -310,7 +433,7 @@ case "$cmd" in
         branch_reason_local["$branch"]="$reason"
         if [[ "$disposition" == "delete" ]]; then
           branch_delete_local["$branch"]=1
-          del_local+=("$(printf '%-40s | %s | %s' "$branch" "$short_sha" "$reason")")
+          del_local+=("$(printf '%-40s | %s | %s' "$branch" "$sha" "$reason")")
         elif [[ "$disposition" == "review" ]]; then
           review_lines+=("$(printf 'local    | %-40s | %s | %s' "$branch" "$short_sha" "$reason")")
         fi
@@ -334,7 +457,9 @@ case "$cmd" in
 
     for wt in "${wt_paths[@]}"; do
       wt_b="${wt_branch_of[$wt]}"
-      if [[ "${wt_dirty[$wt]:-0}" -eq 1 ]]; then
+      if [[ "${wt_status_err[$wt]:-0}" -eq 1 ]]; then
+        dirty_label="unknown"
+      elif [[ "${wt_dirty[$wt]:-0}" -eq 1 ]]; then
         dirty_label="dirty"
       else
         dirty_label="clean"
@@ -355,6 +480,9 @@ case "$cmd" in
       elif [[ "${wt_active[$wt]:-0}" -eq 1 ]]; then
         wt_disposition="keep"
         wt_reason="active worktree (\$PWD)"
+      elif [[ "${wt_status_err[$wt]:-0}" -eq 1 ]]; then
+        wt_disposition="review"
+        wt_reason="worktree status check failed"
       elif [[ "${wt_dirty[$wt]:-0}" -eq 1 ]]; then
         wt_disposition="review"
         wt_reason="dirty worktree (uncommitted/untracked changes)"
@@ -370,9 +498,15 @@ case "$cmd" in
         fi
       else
         wt_t="$(extract_ticket "$(basename "$wt")")"
+        wt_head="${wt_head_of[$wt]:-}"
         if [[ "$wt_b" == "(detached)" && -n "$wt_t" && -z "${ticket_open_prs[$wt_t]:-}" && -n "${ticket_merged_prs[$wt_t]:-}" && "${issue_state[$wt_t]:-}" == "CLOSED" ]]; then
-          wt_disposition="delete"
-          wt_reason="clean detached worktree for closed ticket #${wt_t} (merged PRs ${ticket_merged_prs[$wt_t]})"
+          if [[ -n "$wt_head" ]] && git merge-base --is-ancestor "$wt_head" "refs/remotes/origin/main" 2>/dev/null; then
+            wt_disposition="delete"
+            wt_reason="clean detached worktree for closed ticket #${wt_t} (HEAD ${wt_head:0:7} in origin/main; merged PRs ${ticket_merged_prs[$wt_t]})"
+          else
+            wt_disposition="review"
+            wt_reason="detached HEAD ${wt_head:0:7} not verified in origin/main; inspect before removing"
+          fi
         else
           wt_disposition="review"
           wt_reason="checked out on ${wt_b}; inspect before removing"
@@ -419,12 +553,14 @@ case "$cmd" in
     shift
 
     wt_path=""
+    target_local_sha=""
     target_remote_sha=""
     dry_run=0
 
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --worktree) wt_path="${2:-}"; [[ -n "$wt_path" ]] || usage; shift 2 ;;
+        --local-sha) target_local_sha="${2:-}"; [[ -n "$target_local_sha" ]] || usage; shift 2 ;;
         --remote-sha) target_remote_sha="${2:-}"; [[ -n "$target_remote_sha" ]] || usage; shift 2 ;;
         --dry-run) dry_run=1; shift ;;
         *) usage ;;
@@ -436,8 +572,12 @@ case "$cmd" in
       exit 1
     fi
 
-    pwd_real="$(pwd -P)"
+    active_wt_real="$(resolve_active_worktree_root)"
+    declare -A reg_wt_raw reg_wt_branch reg_wt_head reg_wt_locked
+    reg_wt_paths=()
+    load_worktree_registry
 
+    wt_real=""
     if [[ -n "$wt_path" ]]; then
       if [[ ! -d "$wt_path" ]]; then
         printf 'worktree path does not exist: %s\n' "$wt_path" >&2
@@ -447,9 +587,17 @@ case "$cmd" in
         printf 'refusing to remove primary clone worktree: %s\n' "$wt_path" >&2
         exit 1
       fi
-      wt_real="$(cd "$wt_path" && pwd -P)"
-      if [[ "$wt_real" == "$pwd_real" ]]; then
+      wt_real="$(canonical_dir "$wt_path")"
+      if [[ "$wt_real" == "$active_wt_real" ]]; then
         printf 'refusing to remove active worktree (PWD): %s\n' "$wt_path" >&2
+        exit 1
+      fi
+      if [[ -z "${reg_wt_branch[$wt_real]+x}" ]]; then
+        printf 'refusing to remove unregistered worktree path: %s\n' "$wt_path" >&2
+        exit 1
+      fi
+      if [[ "${reg_wt_locked[$wt_real]:-0}" -eq 1 ]]; then
+        printf 'refusing to remove locked worktree: %s\n' "$wt_path" >&2
         exit 1
       fi
       wt_branch="$(git -C "$wt_path" branch --show-current 2>/dev/null || true)"
@@ -457,10 +605,41 @@ case "$cmd" in
         printf 'refusing to remove worktree %s: checked out on %q, expected %q\n' "$wt_path" "${wt_branch:-detached HEAD}" "$branch" >&2
         exit 1
       fi
-      if [[ -n "$(git -C "$wt_path" status --short)" ]]; then
+      wt_status="$(git -C "$wt_path" status --short)"
+      if [[ -n "$wt_status" ]]; then
         printf 'refusing to remove dirty worktree (never uses --force): %s\n' "$wt_path" >&2
         exit 1
       fi
+    fi
+
+    if git show-ref --verify --quiet "refs/heads/${branch}"; then
+      if [[ -z "$target_local_sha" ]]; then
+        printf 'refusing to delete local branch %s without --local-sha <sha>\n' "$branch" >&2
+        exit 1
+      fi
+      current_branch="$(git branch --show-current || true)"
+      if [[ "$current_branch" == "$branch" ]]; then
+        printf 'refusing to delete currently checked-out branch: %s\n' "$branch" >&2
+        exit 1
+      fi
+      for reg_wt in "${reg_wt_paths[@]}"; do
+        if [[ "$reg_wt" != "$wt_real" && "${reg_wt_branch[$reg_wt]:-}" == "$branch" ]]; then
+          printf 'refusing to delete branch %s: still checked out in worktree %s\n' "$branch" "${reg_wt_raw[$reg_wt]}" >&2
+          exit 1
+        fi
+      done
+      actual_local_sha="$(git rev-parse "refs/heads/${branch}")"
+      if [[ "$actual_local_sha" != "$target_local_sha" ]]; then
+        printf 'refusing to delete local branch %s: tip %s != expected %s\n' "$branch" "${actual_local_sha:0:7}" "${target_local_sha:0:7}" >&2
+        exit 1
+      fi
+    fi
+
+    if [[ -n "$target_remote_sha" ]]; then
+      verify_origin_matches_gh_repo
+    fi
+
+    if [[ -n "$wt_path" ]]; then
       if [[ "$dry_run" -eq 1 ]]; then
         printf '[dry-run] git worktree remove %q\n' "$wt_path"
         printf '[dry-run] git worktree prune\n'
@@ -471,15 +650,11 @@ case "$cmd" in
     fi
 
     if git show-ref --verify --quiet "refs/heads/${branch}"; then
-      current_branch="$(git branch --show-current || true)"
-      if [[ "$current_branch" == "$branch" ]]; then
-        printf 'refusing to delete currently checked-out branch: %s\n' "$branch" >&2
-        exit 1
-      fi
       if [[ "$dry_run" -eq 1 ]]; then
-        printf '[dry-run] git branch -D %q\n' "$branch"
+        printf '[dry-run] git update-ref -d refs/heads/%s %s\n' "$branch" "$target_local_sha"
       else
-        git branch -D "$branch"
+        git update-ref -d "refs/heads/${branch}" "${target_local_sha}"
+        git config --remove-section "branch.${branch}" 2>/dev/null || true
       fi
     fi
 
@@ -514,9 +689,14 @@ case "$cmd" in
       usage
     fi
 
-    pwd_real="$(pwd -P)"
+    active_wt_real="$(resolve_active_worktree_root)"
     current_branch="$(git branch --show-current || true)"
 
+    declare -A reg_wt_raw reg_wt_branch reg_wt_head reg_wt_locked
+    reg_wt_paths=()
+    load_worktree_registry
+
+    declare -A planned_wt_remove
     for wt_path in "${batch_worktrees[@]}"; do
       if [[ ! -d "$wt_path" ]]; then
         printf 'worktree path does not exist: %s\n' "$wt_path" >&2
@@ -526,9 +706,17 @@ case "$cmd" in
         printf 'refusing to remove primary clone worktree: %s\n' "$wt_path" >&2
         exit 1
       fi
-      wt_real="$(cd "$wt_path" && pwd -P)"
-      if [[ "$wt_real" == "$pwd_real" ]]; then
+      wt_real="$(canonical_dir "$wt_path")"
+      if [[ "$wt_real" == "$active_wt_real" ]]; then
         printf 'refusing to remove active worktree (PWD): %s\n' "$wt_path" >&2
+        exit 1
+      fi
+      if [[ -z "${reg_wt_branch[$wt_real]+x}" ]]; then
+        printf 'refusing to remove unregistered worktree path: %s\n' "$wt_path" >&2
+        exit 1
+      fi
+      if [[ "${reg_wt_locked[$wt_real]:-0}" -eq 1 ]]; then
+        printf 'refusing to remove locked worktree: %s\n' "$wt_path" >&2
         exit 1
       fi
       wt_branch="$(git -C "$wt_path" branch --show-current 2>/dev/null || true)"
@@ -536,20 +724,45 @@ case "$cmd" in
         printf 'refusing to remove worktree checked out on protected branch %s: %s\n' "$wt_branch" "$wt_path" >&2
         exit 1
       fi
-      if [[ -n "$(git -C "$wt_path" status --short)" ]]; then
+      wt_status="$(git -C "$wt_path" status --short)"
+      if [[ -n "$wt_status" ]]; then
         printf 'refusing to remove dirty worktree (never uses --force): %s\n' "$wt_path" >&2
         exit 1
       fi
+      planned_wt_remove["$wt_real"]=1
     done
 
-    for branch in "${batch_locals[@]}"; do
-      if is_protected_branch "$branch"; then
-        printf 'refusing to delete protected local branch: %s\n' "$branch" >&2
+    for spec in "${batch_locals[@]}"; do
+      if [[ "$spec" != *:* ]]; then
+        printf 'invalid --local spec (expected <branch>:<sha>): %s\n' "$spec" >&2
         exit 1
       fi
-      if [[ "$current_branch" == "$branch" ]]; then
-        printf 'refusing to delete currently checked-out branch: %s\n' "$branch" >&2
+      l_branch="${spec%%:*}"
+      l_sha="${spec#*:}"
+      if [[ -z "$l_branch" || -z "$l_sha" ]]; then
+        printf 'invalid --local spec (expected <branch>:<sha>): %s\n' "$spec" >&2
         exit 1
+      fi
+      if is_protected_branch "$l_branch"; then
+        printf 'refusing to delete protected local branch: %s\n' "$l_branch" >&2
+        exit 1
+      fi
+      if [[ "$current_branch" == "$l_branch" ]]; then
+        printf 'refusing to delete currently checked-out branch: %s\n' "$l_branch" >&2
+        exit 1
+      fi
+      for reg_wt in "${reg_wt_paths[@]}"; do
+        if [[ -z "${planned_wt_remove[$reg_wt]:-}" && "${reg_wt_branch[$reg_wt]:-}" == "$l_branch" ]]; then
+          printf 'refusing to delete local branch %s: still checked out in worktree %s\n' "$l_branch" "${reg_wt_raw[$reg_wt]}" >&2
+          exit 1
+        fi
+      done
+      if git show-ref --verify --quiet "refs/heads/${l_branch}"; then
+        actual_local_sha="$(git rev-parse "refs/heads/${l_branch}")"
+        if [[ "$actual_local_sha" != "$l_sha" ]]; then
+          printf 'refusing to delete local branch %s: tip %s != expected %s\n' "$l_branch" "${actual_local_sha:0:7}" "${l_sha:0:7}" >&2
+          exit 1
+        fi
       fi
     done
 
@@ -569,12 +782,26 @@ case "$cmd" in
         exit 1
       fi
     done
+    if [[ ${#batch_remotes[@]} -gt 0 ]]; then
+      verify_origin_matches_gh_repo
+    fi
 
     if [[ ${#batch_worktrees[@]} -gt 0 ]]; then
       for wt_path in "${batch_worktrees[@]}"; do
         if [[ "$dry_run" -eq 1 ]]; then
           printf '[dry-run] git worktree remove %q\n' "$wt_path"
         else
+          # Re-verify protected branch and clean state right before removal to narrow TOCTOU window.
+          wt_branch_now="$(git -C "$wt_path" branch --show-current 2>/dev/null || true)"
+          if [[ -n "$wt_branch_now" ]] && is_protected_branch "$wt_branch_now"; then
+            printf 'refusing to remove worktree checked out on protected branch %s: %s\n' "$wt_branch_now" "$wt_path" >&2
+            exit 1
+          fi
+          wt_status_now="$(git -C "$wt_path" status --short)"
+          if [[ -n "$wt_status_now" ]]; then
+            printf 'refusing to remove dirty worktree (never uses --force): %s\n' "$wt_path" >&2
+            exit 1
+          fi
           git worktree remove "$wt_path"
         fi
       done
@@ -585,12 +812,15 @@ case "$cmd" in
       fi
     fi
 
-    for branch in "${batch_locals[@]}"; do
-      if git show-ref --verify --quiet "refs/heads/${branch}"; then
+    for spec in "${batch_locals[@]}"; do
+      l_branch="${spec%%:*}"
+      l_sha="${spec#*:}"
+      if git show-ref --verify --quiet "refs/heads/${l_branch}"; then
         if [[ "$dry_run" -eq 1 ]]; then
-          printf '[dry-run] git branch -D %q\n' "$branch"
+          printf '[dry-run] git update-ref -d refs/heads/%s %s\n' "$l_branch" "$l_sha"
         else
-          git branch -D "$branch"
+          git update-ref -d "refs/heads/${l_branch}" "${l_sha}"
+          git config --remove-section "branch.${l_branch}" 2>/dev/null || true
         fi
       fi
     done
