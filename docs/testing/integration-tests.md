@@ -13,6 +13,7 @@ expect(res.status).toBe(200);
 expect(HealthResponseSchema.parse(await res.json()).status).toBe("ok");
 ```
 
+- **Raw wire probes:** `app.request()`, `fetch()`, and default `curl` normalize URL paths and restrict headers client-side. Use raw `node:http` sockets or `curl --path-as-is` when probing encoded path traversal (`/%2e%2e/`, `/%252e%252e/`), malformed percent-encoding, or spoofed `Host`/`Origin` headers so the payload reaches the server unmodified.
 - **Reference suites:** `apps/api/tests/health.integration.test.ts`, `apps/api/tests/lighthouse.integration.test.ts`, `apps/api/tests/lighthouse-sse.integration.test.ts`, `apps/api/tests/server.integration.test.ts`.
 
 ## 2. Ephemeral Daemon lifecycle (`apps/cli`)

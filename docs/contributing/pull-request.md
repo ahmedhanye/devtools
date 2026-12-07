@@ -75,7 +75,7 @@ Once `CODEOWNERS` approves, reviewers resolve all threads, and all required chec
 gh pr merge <pr_number> --squash --body "" --delete-branch
 ```
 
-When merging from a linked worktree, omit `--delete-branch` and clean up the local branch and worktree with `branch-cleanup.sh delete` per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).
+When merging from a linked worktree, omit `--delete-branch`, switch to the primary clone (since `branch-cleanup.sh` refuses to remove the active worktree), and run the audit and `branch-cleanup.sh delete` per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).
 
 > [!WARNING]
 > Never use `gh pr merge` on stacked pull requests. Merge stacks exclusively through `gh stack merge`.
