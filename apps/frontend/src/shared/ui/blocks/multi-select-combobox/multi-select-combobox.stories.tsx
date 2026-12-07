@@ -111,8 +111,14 @@ export const InteractiveSelection: Story = {
       throw new Error("Expected Only action button");
     }
     firstOnlyButton.focus();
+    await expect(firstOnlyButton).toHaveFocus();
     await userEvent.keyboard("{Enter}");
-    await expect(trigger).toHaveTextContent("shop.example.com/");
+    await waitFor(
+      async () => {
+        await expect(trigger).toHaveTextContent("shop.example.com/");
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.click(checkoutOption);
     await expect(trigger).toHaveTextContent("2 selected");
@@ -122,32 +128,61 @@ export const InteractiveSelection: Story = {
 
     const selectAllButton = body.getByRole("button", { name: "Select all" });
     await userEvent.click(selectAllButton);
-    await expect(trigger).toHaveTextContent("3 selected");
-    await expect(
-      body.queryByRole("button", { name: "Select all" }),
-    ).not.toBeInTheDocument();
+    await waitFor(
+      async () => {
+        await expect(trigger).toHaveTextContent("3 selected");
+        await expect(
+          body.queryByRole("button", { name: "Select all" }),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
 
     const clearAllButton = body.getByRole("button", { name: "Clear all" });
     await expect(clearAllButton).toBeVisible();
     clearAllButton.focus();
+    await expect(clearAllButton).toHaveFocus();
     await userEvent.keyboard("{Enter}");
-    await expect(trigger).toHaveTextContent("All items included");
-    await expect(
-      body.queryByRole("button", { name: "Clear all" }),
-    ).not.toBeInTheDocument();
+    await waitFor(
+      async () => {
+        await expect(trigger).toHaveTextContent("All items included");
+        await expect(
+          body.queryByRole("button", { name: "Clear all" }),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
     await userEvent.click(body.getByRole("button", { name: "Select all" }));
-    await expect(trigger).toHaveTextContent("3 selected");
+    await waitFor(
+      async () => {
+        await expect(trigger).toHaveTextContent("3 selected");
+      },
+      { timeout: 3000 },
+    );
 
     const searchInput = body.getByPlaceholderText("Filter options...");
+    searchInput.focus();
     await userEvent.type(searchInput, "docs");
-    await expect(await body.findByText("docs.example.com/start")).toBeVisible();
-    await expect(
-      body.queryByText("shop.example.com/checkout"),
-    ).not.toBeInTheDocument();
+    await waitFor(
+      async () => {
+        await expect(searchInput).toHaveValue("docs");
+        await expect(body.getByText("docs.example.com/start")).toBeVisible();
+        await expect(
+          body.queryByText("shop.example.com/checkout"),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.clear(searchInput);
     await userEvent.type(searchInput, "zzzz-missing");
-    await expect(await body.findByText("No matching items.")).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(searchInput).toHaveValue("zzzz-missing");
+        await expect(body.getByText("No matching items.")).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
 
     await userEvent.keyboard("{Escape}");
     await waitFor(
