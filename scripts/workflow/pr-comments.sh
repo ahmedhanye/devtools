@@ -54,7 +54,7 @@ case "$cmd" in
             }
           }
         }
-      }' --arg pr "$pr" --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+      }' | jq -r --arg pr "$pr" '.data.repository.pullRequest.reviewThreads.nodes[]
         | select(.isResolved == false)
         | "Thread \(.path):\(.line // .originalLine // "file")\n" + (
             [.comments.nodes[] | "  [dbId=\(.databaseId)] @\(.author.login // "unknown") (\(.createdAt)):\n    \(.body | gsub("\n"; "\n    "))"]

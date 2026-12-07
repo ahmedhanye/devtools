@@ -51,6 +51,11 @@ is_protected_branch() {
   [[ "$branch" == "main" || "$branch" == release-please--* ]]
 }
 
+is_full_hex_sha() {
+  local sha="$1"
+  [[ "$sha" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] && [[ ! "$sha" =~ ^0+$ ]]
+}
+
 canonical_dir() {
   (cd "$1" && pwd -P)
 }
@@ -95,29 +100,37 @@ verify_origin_matches_gh_repo() {
   fi
 }
 
+record_worktree_entry() {
+  local wt_path="$1" wt_ref="$2" wt_head="$3" wt_detached="$4" wt_locked="$5" wt_key=""
+  [[ -n "$wt_path" ]] || return 0
+  if [[ -d "$wt_path" ]]; then
+    wt_key="$(canonical_dir "$wt_path")"
+  else
+    wt_key="$wt_path"
+  fi
+  reg_wt_paths+=("$wt_key")
+  reg_wt_raw["$wt_key"]="$wt_path"
+  if [[ "$wt_detached" -eq 1 || -z "$wt_ref" ]]; then
+    reg_wt_branch["$wt_key"]="(detached)"
+  else
+    reg_wt_branch["$wt_key"]="$wt_ref"
+  fi
+  reg_wt_head["$wt_key"]="$wt_head"
+  reg_wt_locked["$wt_key"]="$wt_locked"
+}
+
 # Populates reg_wt_paths, reg_wt_raw, reg_wt_branch, reg_wt_head, reg_wt_locked.
 load_worktree_registry() {
-  local wt_porcelain line wt_path="" wt_ref="" wt_head="" wt_detached=0 wt_locked=0 wt_key=""
+  local wt_porcelain line wt_path="" wt_ref="" wt_head="" wt_detached=0 wt_locked=0
   wt_porcelain="$(git worktree list --porcelain)"
   reg_wt_paths=()
+  reg_wt_raw=()
+  reg_wt_branch=()
+  reg_wt_head=()
+  reg_wt_locked=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ -z "$line" ]]; then
-      if [[ -n "$wt_path" ]]; then
-        if [[ -d "$wt_path" ]]; then
-          wt_key="$(canonical_dir "$wt_path")"
-        else
-          wt_key="$wt_path"
-        fi
-        reg_wt_paths+=("$wt_key")
-        reg_wt_raw["$wt_key"]="$wt_path"
-        if [[ "$wt_detached" -eq 1 || -z "$wt_ref" ]]; then
-          reg_wt_branch["$wt_key"]="(detached)"
-        else
-          reg_wt_branch["$wt_key"]="$wt_ref"
-        fi
-        reg_wt_head["$wt_key"]="$wt_head"
-        reg_wt_locked["$wt_key"]="$wt_locked"
-      fi
+      record_worktree_entry "$wt_path" "$wt_ref" "$wt_head" "$wt_detached" "$wt_locked"
       wt_path=""
       wt_ref=""
       wt_head=""
@@ -134,7 +147,27 @@ load_worktree_registry() {
     elif [[ "$line" == "locked" || "$line" == locked\ * ]]; then
       wt_locked=1
     fi
-  done <<<"$(printf '%s\n' "$wt_porcelain")"
+  done <<<"$wt_porcelain"
+  record_worktree_entry "$wt_path" "$wt_ref" "$wt_head" "$wt_detached" "$wt_locked"
+}
+
+# Re-checks active HEAD and the live worktree registry to ensure a local branch
+# is not checked out anywhere before deleting its ref via git update-ref -d.
+assert_local_branch_not_checked_out() {
+  local branch="$1"
+  local cur_branch reg_wt
+  cur_branch="$(git branch --show-current || true)"
+  if [[ "$cur_branch" == "$branch" ]]; then
+    printf 'refusing to delete currently checked-out branch: %s\n' "$branch" >&2
+    exit 1
+  fi
+  load_worktree_registry
+  for reg_wt in "${reg_wt_paths[@]}"; do
+    if [[ "${reg_wt_branch[$reg_wt]:-}" == "$branch" ]]; then
+      printf 'refusing to delete local branch %s: still checked out in worktree %s\n' "$branch" "${reg_wt_raw[$reg_wt]}" >&2
+      exit 1
+    fi
+  done
 }
 
 # Returns 0 if clean, 1 if dirty, 2 if git status fails.
@@ -612,7 +645,20 @@ case "$cmd" in
       fi
     fi
 
+    if [[ -n "$target_local_sha" ]] && ! is_full_hex_sha "$target_local_sha"; then
+      printf 'invalid --local-sha (expected full commit SHA): %s\n' "$target_local_sha" >&2
+      exit 1
+    fi
+    if [[ -n "$target_remote_sha" ]] && ! is_full_hex_sha "$target_remote_sha"; then
+      printf 'invalid --remote-sha (expected full commit SHA): %s\n' "$target_remote_sha" >&2
+      exit 1
+    fi
+
+    local_ref_exists=0
     if git show-ref --verify --quiet "refs/heads/${branch}"; then
+      local_ref_exists=1
+    fi
+    if [[ "$local_ref_exists" -eq 1 || -n "$target_local_sha" ]]; then
       if [[ -z "$target_local_sha" ]]; then
         printf 'refusing to delete local branch %s without --local-sha <sha>\n' "$branch" >&2
         exit 1
@@ -628,10 +674,12 @@ case "$cmd" in
           exit 1
         fi
       done
-      actual_local_sha="$(git rev-parse "refs/heads/${branch}")"
-      if [[ "$actual_local_sha" != "$target_local_sha" ]]; then
-        printf 'refusing to delete local branch %s: tip %s != expected %s\n' "$branch" "${actual_local_sha:0:7}" "${target_local_sha:0:7}" >&2
-        exit 1
+      if [[ "$local_ref_exists" -eq 1 ]]; then
+        actual_local_sha="$(git rev-parse "refs/heads/${branch}")"
+        if [[ "$actual_local_sha" != "$target_local_sha" ]]; then
+          printf 'refusing to delete local branch %s: tip %s != expected %s\n' "$branch" "${actual_local_sha:0:7}" "${target_local_sha:0:7}" >&2
+          exit 1
+        fi
       fi
     fi
 
@@ -650,9 +698,14 @@ case "$cmd" in
     fi
 
     if git show-ref --verify --quiet "refs/heads/${branch}"; then
+      if [[ -z "$target_local_sha" ]] || ! is_full_hex_sha "$target_local_sha"; then
+        printf 'refusing to delete local branch %s without a valid --local-sha <sha>\n' "$branch" >&2
+        exit 1
+      fi
       if [[ "$dry_run" -eq 1 ]]; then
         printf '[dry-run] git update-ref -d refs/heads/%s %s\n' "$branch" "$target_local_sha"
       else
+        assert_local_branch_not_checked_out "$branch"
         git update-ref -d "refs/heads/${branch}" "${target_local_sha}"
         git config --remove-section "branch.${branch}" 2>/dev/null || true
       fi
@@ -729,6 +782,10 @@ case "$cmd" in
         printf 'refusing to remove dirty worktree (never uses --force): %s\n' "$wt_path" >&2
         exit 1
       fi
+      if [[ -n "${planned_wt_remove[$wt_real]:-}" ]]; then
+        printf 'duplicate --worktree target: %s\n' "$wt_path" >&2
+        exit 1
+      fi
       planned_wt_remove["$wt_real"]=1
     done
 
@@ -739,8 +796,8 @@ case "$cmd" in
       fi
       l_branch="${spec%%:*}"
       l_sha="${spec#*:}"
-      if [[ -z "$l_branch" || -z "$l_sha" ]]; then
-        printf 'invalid --local spec (expected <branch>:<sha>): %s\n' "$spec" >&2
+      if [[ -z "$l_branch" || -z "$l_sha" ]] || ! is_full_hex_sha "$l_sha"; then
+        printf 'invalid --local spec (expected <branch>:<full-sha>): %s\n' "$spec" >&2
         exit 1
       fi
       if is_protected_branch "$l_branch"; then
@@ -773,8 +830,8 @@ case "$cmd" in
       fi
       r_branch="${spec%%:*}"
       r_sha="${spec#*:}"
-      if [[ -z "$r_branch" || -z "$r_sha" ]]; then
-        printf 'invalid --remote spec (expected <branch>:<sha>): %s\n' "$spec" >&2
+      if [[ -z "$r_branch" || -z "$r_sha" ]] || ! is_full_hex_sha "$r_sha"; then
+        printf 'invalid --remote spec (expected <branch>:<full-sha>): %s\n' "$spec" >&2
         exit 1
       fi
       if is_protected_branch "$r_branch"; then
@@ -819,6 +876,7 @@ case "$cmd" in
         if [[ "$dry_run" -eq 1 ]]; then
           printf '[dry-run] git update-ref -d refs/heads/%s %s\n' "$l_branch" "$l_sha"
         else
+          assert_local_branch_not_checked_out "$l_branch"
           git update-ref -d "refs/heads/${l_branch}" "${l_sha}"
           git config --remove-section "branch.${l_branch}" 2>/dev/null || true
         fi
