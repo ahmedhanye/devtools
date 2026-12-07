@@ -29,4 +29,4 @@ Place deterministic validation, lookup, or transformation logic in `.agents/skil
 
 - **Executable permissions.** Include a portable shebang such as `#!/usr/bin/env bash` and mark the file executable with `chmod +x`.
 - **Non-interactive CLI.** Accept explicit file or flag arguments and exit `0` on success or non-zero with actionable error messages on failure. Never prompt for interactive TTY input.
-- **Documented invocation.** Show the exact command line and exit-code completion criterion inside `SKILL.md`.
+- **Documented invocation.** Show the exact command line and expected exit code inside `SKILL.md`.

@@ -4,7 +4,7 @@ Guidelines for verifying branch readiness, pushing commits, inspecting active pu
 
 ## Pre-push quality gate
 
-Before pushing to `origin`, run the verification steps in [Review and verification guide](../../REVIEW.md). `lefthook.yml` runs `verify:push-secrets` and `verify` automatically on `git push` (except remote branch-deletion pushes in `branch-cleanup.sh`, which set `LEFTHOOK=0`).
+Before pushing to `origin`, run the verification steps in [Review and verification guide](../../REVIEW.md). `lefthook.yml` runs `verify:push-secrets` and read-only `verify:check` automatically on `git push` (except remote branch-deletion pushes in `branch-cleanup.sh`, which set `LEFTHOOK=0`).
 
 Keep GitHub native Push Protection, non-provider pattern scanning, and token validity checks enabled in repository Code Security settings.
 

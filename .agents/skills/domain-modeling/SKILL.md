@@ -5,11 +5,13 @@ description: Build and sharpen a project's domain model. Use when discussing cod
 
 # Domain modeling
 
+Read `GLOSSARY.md` and `ARCHITECTURE.md` before acting.
+
 Actively build and sharpen the project's domain model as you design. Challenge vague terms, test boundaries with concrete scenarios, and record vocabulary and decisions the moment they crystallize.
 
 (Merely reading `GLOSSARY.md` or ADRs for vocabulary is not this skill. Use this skill only when changing the domain model, not when consuming it.)
 
-Domain vocabulary lives in `GLOSSARY.md` at the repository root. System-wide architectural decisions live under `docs/adr/` indexed in `ARCHITECTURE.md`. Create `GLOSSARY.md` or ADR files only when you have concrete entries to write.
+Domain vocabulary lives in `GLOSSARY.md` at the repository root. System-wide architectural decisions are indexed in `ARCHITECTURE.md`, with their location discovered from links inside `ARCHITECTURE.md`. Create `GLOSSARY.md` or ADR files only when you have concrete entries to write.
 
 ## During the session
 
@@ -33,7 +35,7 @@ When the user states how something works, check whether the code agrees. If you 
 
 When a term is resolved, update `GLOSSARY.md` right there using [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md), placing it under the matching section heading. Capture resolved terms as they happen rather than batching them.
 
-Keep the glossary free of implementation details, code paths, magic numbers, and CI or git workflow rules. Mechanics belong in `docs/architecture/`, verification gates belong in `TESTING.md`, and issue tracking belongs in `CONTRIBUTING.md`.
+Keep the glossary free of implementation details, code paths, magic numbers, and CI or git workflow rules. Mechanics belong in `ARCHITECTURE.md` and its linked architecture guides, verification gates belong in `TESTING.md`, and issue tracking belongs in `CONTRIBUTING.md`.
 
 ### Offer ADRs sparingly
 

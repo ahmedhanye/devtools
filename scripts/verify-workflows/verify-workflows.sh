@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Lint every workflow, composite action, and workflow script in the current repo.
+# Lint every workflow, composite action, and shell script in the repository.
 # Exit 0 only when actionlint, zizmor, and shellcheck are installed and pass.
 #
-#   lint.sh            offline audits
-#   lint.sh --online   adds zizmor's online audits (impostor commits,
-#                      known-vulnerable actions, ref confusion, stale refs);
-#                      needs a GH_TOKEN that can read public repositories
+#   verify-workflows.sh            offline audits
+#   verify-workflows.sh --online   adds zizmor's online audits
 set -euo pipefail
 
 missing=()
@@ -14,7 +12,7 @@ for bin in actionlint zizmor shellcheck; do
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
   echo "missing required tool(s) on PATH: ${missing[*]}" >&2
-  echo "install actionlint, zizmor, and shellcheck before running lint.sh" >&2
+  echo "install actionlint, zizmor, and shellcheck before running verify-workflows.sh" >&2
   exit 1
 fi
 
@@ -31,7 +29,7 @@ zizmor_args=(--offline .)
 [[ "${1:-}" == "--online" ]] && zizmor_args=(.)
 zizmor "${zizmor_args[@]}" || status=1
 
-mapfile -t scripts < <(git ls-files -co --exclude-standard ':(glob).github/**/*.sh' ':(glob)scripts/**/*.sh' ':(glob).agents/**/*.sh')
+mapfile -t scripts < <(git ls-files -co --exclude-standard ':(glob).github/**/*.sh' ':(glob)scripts/**/*.sh')
 if [[ ${#scripts[@]} -gt 0 ]]; then
   echo "== shellcheck"
   shellcheck "${scripts[@]}" || status=1

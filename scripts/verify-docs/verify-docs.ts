@@ -4,48 +4,28 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { YAML } from "bun";
 
 /**
- * Agent Governance Validator
+ * Documentation & Agent Governance Validator
  *
- * Exclusively enforces governance and linting for documents under the `.agents/` directory:
- * - `.agents/rules/*.md`: Frontmatter trigger globs, descriptions, unslop, machine paths, links.
- * - `.agents/skills/<name>/SKILL.md`: Frontmatter name matching directory, description, unslop, machine paths, links.
- * - `.agents/AGENTS.md`: Code fences, unslop, machine paths, links.
- * - `skills-lock.json`: Upstream vendor skill lockfile synchronization and automated exemptions.
- *
- * This script does NOT audit general application code or test suites outside `.agents/`.
+ * Enforces formatting, link integrity, portability, and boundary rules across:
+ * - Root `*.md` and `docs/**\/*.md` (Engineering Docs): code fences, machine paths, relative links, unslop, no `.scratch/` or agent-harness leakage.
+ * - `.agents/rules/*.md`: frontmatter trigger globs, descriptions, and local Markdown checks.
+ * - `.agents/skills/<name>/SKILL.md` and skill references: frontmatter, directory name match, portability, and `skills-lock.json` vendor exemptions.
+ * - `.agents/AGENTS.md`: local Markdown checks.
  */
 
-/**
- * Structured lint finding produced when validating `.agents/` rules, skills, or instructions.
- */
 export interface Finding {
-  /** Repository-relative path to the file containing the violation. */
   file: string;
-  /** 1-based line number where the violation occurred, if applicable. */
   line?: number;
-  /** Machine-readable rule identifier (for example, `"rule/trigger-required"`). */
   rule: string;
-  /** Actionable human-readable explanation of the violation. */
   message: string;
-  /** Severity level (`"error"` blocks verification; `"warning"` is advisory). */
   severity: "error" | "warning";
 }
 
-/**
- * Result of parsing optional `---` YAML frontmatter from a Markdown document.
- */
-export interface ParsedFrontmatter {
-  /** Whether the document begins with a `---` frontmatter block. */
+export interface ParsedFrontmatterError {
   exists: boolean;
-  /** Parsed YAML key-value map, or `null` when absent or malformed. */
   data: Record<string, unknown> | null;
-  /** Markdown body content following the closing `---` delimiter. */
   body: string;
-  /** Diagnostic syntax error message when YAML parsing fails. */
   error?: string;
-  /** Approximate 1-based line number of the YAML syntax error. */
-}
-export interface ParsedFrontmatterError extends ParsedFrontmatter {
   errorLine?: number;
 }
 
@@ -63,6 +43,31 @@ const SKIPPED_LINK_PREFIXES = [
   "/docs/",
   "/path/to/",
   "path/to/",
+] as const;
+
+const HARNESS_TOOL_REGEX =
+  /\b(?:invoke_subagent|write_file|edit_file|read_file|run_command|manage_task|manage_subagents|send_message|ArtifactMetadata|Call the Skill tool|Skill tool)\b/g;
+
+const REPO_PATH_LEAKAGE_REGEX =
+  /(?:^|[\s"'`([<])((?:docs|apps|packages|site)\/[a-zA-Z0-9_.*-]+)/g;
+
+const HARDCODED_AGENTS_LINK_REGEX =
+  /\[[^\]]*\.agents\/skills\/[^\]]*\]\([^)]+\)/g;
+
+const DOCS_HARNESS_RULES = [
+  {
+    regex: /\.scratch\//g,
+    rule: "docs/no-scratch-path",
+    message: (match: string): string =>
+      `Found agent-workflow path "${match}" in Engineering Docs. Use a generic temporary path or move agent conventions to .agents/.`,
+  },
+  {
+    regex:
+      /\b(?:subagent|ArtifactMetadata|invoke_subagent|write_file|edit_file|read_file|run_command|manage_task|manage_subagents|send_message|ask the user for confirmation|mark the task blocked|mark the task complete)\b/g,
+    rule: "docs/no-agent-harness-leakage",
+    message: (match: string): string =>
+      `Found agent-harness term "${match}" in Engineering Docs. Keep Engineering Docs human-first and move orchestration rules to .agents/.`,
+  },
 ] as const;
 
 /**
@@ -84,7 +89,7 @@ export function toRepoRelative(
  * Parses YAML frontmatter delimited by `---` at the start of a Markdown document.
  *
  * @param content - Raw Markdown file content.
- * @returns {@link ParsedFrontmatterError} containing parsed metadata, body text, or syntax error details.
+ * @returns Parsed frontmatter metadata, body text, or syntax error details.
  */
 export function parseFrontmatter(content: string): ParsedFrontmatterError {
   const trimmed = content.trimStart();
@@ -136,7 +141,7 @@ export function parseFrontmatter(content: string): ParsedFrontmatterError {
  *
  * @param content - Raw Markdown file content.
  * @param filePath - File path used in reported {@link Finding} items.
- * @returns Array of unclosed code-fence findings (empty when balanced).
+ * @returns Array of unclosed code-fence findings.
  */
 export function checkCodeFences(content: string, filePath: string): Finding[] {
   const lines = content.split("\n");
@@ -159,9 +164,7 @@ export function checkCodeFences(content: string, filePath: string): Finding[] {
     }
   }
 
-  if (!insideFence) {
-    return [];
-  }
+  if (!insideFence) return [];
 
   return [
     {
@@ -175,10 +178,41 @@ export function checkCodeFences(content: string, filePath: string): Finding[] {
 }
 
 /**
- * Checks for leaked local absolute machine paths (`/home/`, `/Users/`, `file:///`) in tracked files.
+ * Iterates over non-fenced lines in a Markdown document, tracking `` ``` `` and `~~~` code fences.
  *
- * @remarks
- * Allows `.scratch` references and generic `/path/to/` placeholders.
+ * @param content - Raw Markdown content.
+ * @param visitor - Callback invoked with each non-fenced line and its 1-based line number.
+ */
+export function forEachNonFencedLine(
+  content: string,
+  visitor: (line: string, lineNumber: number) => void,
+): void {
+  const lines = content.split("\n");
+  let fenceMarker = "";
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const fenceMatch = line.match(/^(\s*)(`{3,}|~{3,})/);
+    if (fenceMatch?.[2]) {
+      const marker = fenceMatch[2];
+      if (!fenceMarker) {
+        fenceMarker = marker;
+      } else if (
+        marker.length >= fenceMarker.length &&
+        marker[0] === fenceMarker[0]
+      ) {
+        fenceMarker = "";
+      }
+      continue;
+    }
+    if (!fenceMarker) {
+      visitor(line, i + 1);
+    }
+  }
+}
+
+/**
+ * Checks for leaked local absolute machine paths (`/home/`, `/Users/`, `file:///`) in tracked files.
  *
  * @param content - Raw Markdown file content.
  * @param filePath - File path used in reported {@link Finding} items.
@@ -203,51 +237,32 @@ export function checkMachinePaths(
   });
 }
 
-/**
- * Checks whether a Markdown link target should be ignored during local filesystem link verification.
- */
 function shouldSkipLinkTarget(rawTarget: string): boolean {
-  if (rawTarget === "url" || rawTarget === "path") {
-    return true;
-  }
+  if (rawTarget === "url" || rawTarget === "path") return true;
   return SKIPPED_LINK_PREFIXES.some((prefix) => rawTarget.startsWith(prefix));
 }
 
-/**
- * Checks whether a regex match inside `line` is enclosed in inline backticks (`` `[text](url)` ``).
- */
 function isInlineCodeWrapped(line: string, match: RegExpExecArray): boolean {
   const matchIndex = match.index ?? 0;
-  const fullMatch = match[0];
   const beforeChar = matchIndex > 0 ? line[matchIndex - 1] : "";
-  const afterChar = line[matchIndex + fullMatch.length] ?? "";
+  const afterChar = line[matchIndex + match[0].length] ?? "";
   return beforeChar === "`" && afterChar === "`";
 }
 
-/**
- * Extracts a local filesystem link target from a regex match, or returns `null` when exempt.
- */
 function extractLocalLinkTarget(
   line: string,
   match: RegExpExecArray,
 ): { rawTarget: string; cleanTarget: string } | null {
-  if (isInlineCodeWrapped(line, match)) {
-    return null;
-  }
+  if (isInlineCodeWrapped(line, match)) return null;
   const rawTarget = match[2]
     ?.trim()
     .split(/\s+["']/)[0]
     ?.trim();
-  if (!rawTarget || shouldSkipLinkTarget(rawTarget)) {
-    return null;
-  }
+  if (!rawTarget || shouldSkipLinkTarget(rawTarget)) return null;
   const cleanTarget = rawTarget.split("#")[0]?.split("?")[0];
   return cleanTarget ? { rawTarget, cleanTarget } : null;
 }
 
-/**
- * Validates all Markdown links on a single non-fenced line.
- */
 function checkLineMarkdownLinks(
   line: string,
   lineNumber: number,
@@ -296,30 +311,12 @@ export function checkMarkdownLinks(
 ): Finding[] {
   const findings: Finding[] = [];
   const fileDir = dirname(resolve(repoRoot, filePath));
-  const lines = content.split("\n");
-  let fenceMarker = "";
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    const fenceMatch = line.match(/^(\s*)(`{3,}|~{3,})/);
-    if (fenceMatch?.[2]) {
-      const marker = fenceMatch[2];
-      if (!fenceMarker) {
-        fenceMarker = marker;
-      } else if (
-        marker.length >= fenceMarker.length &&
-        marker[0] === fenceMarker[0]
-      ) {
-        fenceMarker = "";
-      }
-      continue;
-    }
-    if (!fenceMarker) {
-      findings.push(
-        ...checkLineMarkdownLinks(line, i + 1, filePath, fileDir, repoRoot),
-      );
-    }
-  }
+  forEachNonFencedLine(content, (line, lineNumber) => {
+    findings.push(
+      ...checkLineMarkdownLinks(line, lineNumber, filePath, fileDir, repoRoot),
+    );
+  });
 
   return findings;
 }
@@ -362,9 +359,6 @@ export function checkUnslop(content: string, filePath: string): Finding[] {
   return findings;
 }
 
-const HARNESS_TOOL_REGEX =
-  /\b(?:invoke_subagent|write_file|edit_file|read_file|run_command|manage_task|manage_subagents|send_message|ArtifactMetadata|Call the Skill tool|Skill tool)\b/g;
-
 /**
  * Checks non-vendor, non-meta skills for hardcoded harness-specific tool names.
  *
@@ -378,32 +372,101 @@ export function checkSkillPortability(
   filePath: string,
   skillDirName?: string,
 ): Finding[] {
-  if (skillDirName === "writing-for-agents") {
-    return [];
-  }
+  if (skillDirName === "writing-for-agents") return [];
 
   const findings: Finding[] = [];
-  const lines = content.split("\n");
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
+  for (const [idx, line] of content.split("\n").entries()) {
     for (const match of line.matchAll(HARNESS_TOOL_REGEX)) {
       findings.push({
         file: filePath,
-        line: i + 1,
+        line: idx + 1,
         rule: "skill/no-harness-tool-name",
         message: `Found harness-specific tool reference "${match[0]}". Keep skill instructions agent-agnostic.`,
         severity: "error",
       });
     }
   }
+  return findings;
+}
+
+/**
+ * Checks non-vendor, non-doc-authoring skills for repository-specific path leakage
+ * and hardcoded `.agents/skills/` link labels.
+ *
+ * @param content - Markdown body content to scan.
+ * @param filePath - Repository-relative path to the skill file.
+ * @param skillDirName - Parent skill directory name under `.agents/skills/`.
+ * @returns Array of repo-path leakage findings.
+ */
+export function checkSkillRepoPathLeakage(
+  content: string,
+  filePath: string,
+  skillDirName?: string,
+): Finding[] {
+  if (
+    skillDirName === "writing-docs" ||
+    skillDirName === "writing-for-agents"
+  ) {
+    return [];
+  }
+
+  const findings: Finding[] = [];
+
+  forEachNonFencedLine(content, (line, lineNumber) => {
+    if (!line.includes("for example,") && !line.includes("For example,")) {
+      for (const match of line.matchAll(REPO_PATH_LEAKAGE_REGEX)) {
+        findings.push({
+          file: filePath,
+          line: lineNumber,
+          rule: "skill/no-repo-path-leakage",
+          message: `Found repo-specific path reference "${match[1]}". Keep general skills repository-agnostic.`,
+          severity: "error",
+        });
+      }
+    }
+
+    for (const match of line.matchAll(HARDCODED_AGENTS_LINK_REGEX)) {
+      findings.push({
+        file: filePath,
+        line: lineNumber,
+        rule: "skill/no-hardcoded-agents-dir-link",
+        message: `Found hardcoded ".agents/skills/" in link display text "${match[0]}". Use relative sibling links without ".agents/skills/" in the label.`,
+        severity: "error",
+      });
+    }
+  });
 
   return findings;
 }
 
 /**
- * Validates that a frontmatter block exists and parsed without YAML syntax errors.
+ * Checks Engineering Docs for agent-harness mechanics and `.scratch/` session paths.
+ *
+ * @param content - Raw Markdown file content.
+ * @param filePath - Repository-relative path to the Engineering Doc.
+ * @returns Array of agent-harness leakage findings.
  */
+export function checkAgentHarnessLeakage(
+  content: string,
+  filePath: string,
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const [idx, line] of content.split("\n").entries()) {
+    for (const spec of DOCS_HARNESS_RULES) {
+      for (const match of line.matchAll(spec.regex)) {
+        findings.push({
+          file: filePath,
+          line: idx + 1,
+          rule: spec.rule,
+          message: spec.message(match[0]),
+          severity: "error",
+        });
+      }
+    }
+  }
+  return findings;
+}
+
 function validateFrontmatterPresence(
   fm: ParsedFrontmatterError,
   filePath: string,
@@ -431,9 +494,6 @@ function validateFrontmatterPresence(
   return null;
 }
 
-/**
- * Validates that frontmatter `description` is a string of at least 10 characters.
- */
 function validateDescriptionField(
   data: Record<string, unknown>,
   filePath: string,
@@ -455,9 +515,6 @@ function validateDescriptionField(
   };
 }
 
-/**
- * Validates the `trigger` field in a `.agents/rules/*.md` frontmatter map.
- */
 function validateRuleTriggerField(
   data: Record<string, unknown>,
   filePath: string,
@@ -494,9 +551,6 @@ function validateRuleTriggerField(
   return null;
 }
 
-/**
- * Runs the standard suite of local Markdown body checks (fences, machine paths, links, unslop).
- */
 function runLocalMarkdownChecks(
   content: string,
   bodyForLinks: string,
@@ -531,9 +585,7 @@ export function validateRuleFile(
     "rule",
     "Rule file",
   );
-  if (envelopeError) {
-    return [envelopeError];
-  }
+  if (envelopeError) return [envelopeError];
 
   const data = fm.data ?? {};
   const findings: Finding[] = [];
@@ -550,9 +602,6 @@ export function validateRuleFile(
   return findings;
 }
 
-/**
- * Validates the `name` field in a `SKILL.md` frontmatter map.
- */
 function validateSkillNameField(
   data: Record<string, unknown>,
   filePath: string,
@@ -613,9 +662,7 @@ export function validateSkillFile(
       "skill",
       "SKILL.md",
     );
-    if (envelopeError) {
-      return [...findings, envelopeError];
-    }
+    if (envelopeError) return [...findings, envelopeError];
 
     const data = fm.data ?? {};
     const nameError = validateSkillNameField(
@@ -648,10 +695,34 @@ export function validateSkillFile(
       ...checkMarkdownLinks(fm.body || content, filePath, repoRoot),
       ...checkUnslop(content, filePath),
       ...checkSkillPortability(content, filePath, options.skillDirName),
+      ...checkSkillRepoPathLeakage(
+        fm.body || content,
+        filePath,
+        options.skillDirName,
+      ),
     );
   }
 
   return findings;
+}
+
+/**
+ * Validates an Engineering Doc file (root `*.md` or `docs/**\/*.md`).
+ *
+ * @param filePath - Repository-relative path to the Markdown file.
+ * @param content - Raw Markdown content.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of validation findings.
+ */
+export function validateDocFile(
+  filePath: string,
+  content: string,
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  return [
+    ...runLocalMarkdownChecks(content, content, filePath, repoRoot),
+    ...checkAgentHarnessLeakage(content, filePath),
+  ];
 }
 
 /**
@@ -664,13 +735,10 @@ export function loadVendorSkillNames(
   repoRoot: string = process.cwd(),
 ): Set<string> {
   const lockPath = join(repoRoot, "skills-lock.json");
-  if (!existsSync(lockPath)) {
-    return new Set();
-  }
+  if (!existsSync(lockPath)) return new Set();
 
   try {
-    const raw = readFileSync(lockPath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(readFileSync(lockPath, "utf8"));
     const skills =
       typeof parsed === "object" &&
       parsed !== null &&
@@ -680,66 +748,63 @@ export function loadVendorSkillNames(
         ? Object.fromEntries(Object.entries(parsed.skills))
         : {};
     return new Set(Object.keys(skills));
-  } catch (err: unknown) {
-    console.warn(
-      `⚠️ Warning: Failed to parse skills-lock.json: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  } catch {
     return new Set();
   }
 }
 
 /**
- * Recursively discovers all `.md` files under `.agents/`.
+ * Recursively collects all `.md` files under `dir` as repository-relative paths.
  *
- * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
- * @returns Array of repository-relative `.md` paths under `.agents/`.
+ * @param dir - Absolute directory path to walk.
+ * @param repoRoot - Repository root directory.
+ * @returns Array of repository-relative `.md` paths.
  */
-export function discoverAgentFiles(repoRoot: string = process.cwd()): string[] {
+export function walkMarkdownFiles(dir: string, repoRoot: string): string[] {
   const discovered: string[] = [];
-  const agentsDir = join(repoRoot, ".agents");
-  if (!existsSync(agentsDir)) return discovered;
+  if (!existsSync(dir)) return discovered;
 
-  function walk(currentDir: string): void {
-    const entries = readdirSync(currentDir, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = join(currentDir, entry.name);
-      if (entry.isDirectory()) {
-        walk(fullPath);
-      } else if (entry.name.endsWith(".md")) {
-        discovered.push(toRepoRelative(fullPath, repoRoot));
-      }
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      discovered.push(...walkMarkdownFiles(fullPath, repoRoot));
+    } else if (entry.name.endsWith(".md")) {
+      discovered.push(toRepoRelative(fullPath, repoRoot));
     }
   }
 
-  walk(agentsDir);
   return discovered;
 }
 
 /**
- * Resolves the list of `.agents/` Markdown files to validate.
+ * Discovers all Engineering Docs (`*.md`, `docs/**\/*.md`) and `.agents/**\/*.md` files.
+ *
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Sorted array of repository-relative Markdown paths.
  */
-function resolveFilesToScan(
-  targetFiles: string[] | undefined,
-  repoRoot: string,
-): string[] {
-  if (!targetFiles || targetFiles.length === 0) {
-    return discoverAgentFiles(repoRoot).filter((f) => f.endsWith(".md"));
-  }
-  return targetFiles
-    .map((file) => toRepoRelative(file, repoRoot))
-    .filter(
-      (rel) =>
-        rel.endsWith(".md") &&
-        (rel.startsWith(".agents/rules/") ||
-          rel.startsWith(".agents/skills/") ||
-          rel === ".agents/AGENTS.md"),
-    );
+export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
+  const rootFiles = readdirSync(repoRoot, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => entry.name);
+
+  return [
+    ...rootFiles,
+    ...walkMarkdownFiles(join(repoRoot, "docs"), repoRoot),
+    ...walkMarkdownFiles(join(repoRoot, ".agents"), repoRoot),
+  ].toSorted();
 }
 
-/**
- * Validates a single `.agents/` file based on its path category (`rules`, `skills`, or `AGENTS.md`).
- */
-function validateSingleAgentFile(
+function isSupportedDocOrAgentPath(rel: string): boolean {
+  if (!rel.endsWith(".md")) return false;
+  if (!rel.includes("/") || rel.startsWith("docs/")) return true;
+  return (
+    rel.startsWith(".agents/rules/") ||
+    rel.startsWith(".agents/skills/") ||
+    rel === ".agents/AGENTS.md"
+  );
+}
+
+function validateSingleFile(
   relFile: string,
   content: string,
   vendorSkills: Set<string>,
@@ -761,22 +826,28 @@ function validateSingleAgentFile(
   if (relFile === ".agents/AGENTS.md") {
     return runLocalMarkdownChecks(content, content, relFile, repoRoot);
   }
-  return [];
+  return validateDocFile(relFile, content, repoRoot);
 }
 
 /**
- * Runs validation across specified or discovered `.agents/` Markdown files.
+ * Runs unified validation across Engineering Docs (`*.md`, `docs/**`) and `.agents/` files.
  *
- * @param targetFiles - Optional explicit list of file paths to validate. When omitted, scans all Markdown files under `.agents/`.
+ * @param targetFiles - Optional explicit list of file paths to validate.
  * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
  * @returns Object containing all `findings` and `scannedCount`.
  */
-export function verifyAgentsGovernance(
+export function verifyDocs(
   targetFiles?: string[],
   repoRoot: string = process.cwd(),
 ): { findings: Finding[]; scannedCount: number } {
   const vendorSkills = loadVendorSkillNames(repoRoot);
-  const filesToScan = resolveFilesToScan(targetFiles, repoRoot);
+  const filesToScan =
+    targetFiles && targetFiles.length > 0
+      ? targetFiles
+          .map((file) => toRepoRelative(file, repoRoot))
+          .filter(isSupportedDocOrAgentPath)
+      : discoverDocsFiles(repoRoot);
+
   const findings: Finding[] = [];
   let scannedCount = 0;
 
@@ -787,69 +858,46 @@ export function verifyAgentsGovernance(
     scannedCount++;
     const content = readFileSync(absPath, "utf8");
     findings.push(
-      ...validateSingleAgentFile(relFile, content, vendorSkills, repoRoot),
+      ...validateSingleFile(relFile, content, vendorSkills, repoRoot),
     );
   }
 
   return { findings, scannedCount };
 }
 
-/** Backwards-compatible alias for {@link verifyAgentsGovernance}. */
-export const verifyAgentRules = verifyAgentsGovernance;
-
 /**
- * CLI execution entrypoint for `bun scripts/verify-agents-governance/verify-agents-governance.ts`.
+ * CLI execution entrypoint for `bun scripts/verify-docs/verify-docs.ts`.
+ *
+ * @param args - Optional explicit file paths to validate.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Process exit code (`0` when clean, `1` when errors exist).
  */
-function run(): void {
+export function runDocsCli(
+  args: string[] = process.argv.slice(2),
+  repoRoot: string = process.cwd(),
+): number {
   const startTime = performance.now();
-  const repoRoot = process.cwd();
-  const args = process.argv.slice(2);
-  const targetFiles = args.length > 0 ? args : undefined;
-
-  const { findings, scannedCount } = verifyAgentsGovernance(
-    targetFiles,
+  const { findings, scannedCount } = verifyDocs(
+    args.length > 0 ? args : undefined,
     repoRoot,
   );
   const elapsed = (performance.now() - startTime).toFixed(1);
 
-  const errors = findings.filter((f) => f.severity === "error");
-  const warnings = findings.filter((f) => f.severity === "warning");
-
-  if (errors.length > 0) {
+  if (findings.length > 0) {
     console.error(
-      `\n❌ Agent governance verification failed with ${errors.length} error(s) across ${scannedCount} file(s) in ${elapsed}ms:\n`,
+      `\n❌ Docs verification failed with ${findings.length} error(s) across ${scannedCount} file(s) in ${elapsed}ms:\n`,
     );
-
-    for (const err of errors) {
+    for (const err of findings) {
       const loc = err.line ? `:${err.line}` : "";
       console.error(`  - ${err.file}${loc} [${err.rule}] ${err.message}`);
     }
-
-    console.error(
-      "\nTo resolve:\n" +
-        "1. Fix YAML syntax errors (e.g. quote descriptions containing colons ': ').\n" +
-        "2. Ensure all code fences ('```') are properly closed.\n" +
-        "3. Replace machine absolute paths with repository-relative paths.\n" +
-        "4. Vendor skills in skills-lock.json receive automatic exemptions for unslop and local link rules.\n",
-    );
-    process.exit(1);
-  }
-
-  if (warnings.length > 0) {
-    console.warn(
-      `\n⚠️ ${warnings.length} warning(s) found during agent governance verification:`,
-    );
-    for (const w of warnings) {
-      const loc = w.line ? `:${w.line}` : "";
-      console.warn(`  - ${w.file}${loc} [${w.rule}] ${w.message}`);
-    }
+    return 1;
   }
 
   console.log(
-    `✅ Agent governance verification passed (${scannedCount} file(s) checked in ${elapsed}ms).`,
+    `✅ Docs verification passed (${scannedCount} file(s) checked in ${elapsed}ms).`,
   );
+  return 0;
 }
 
-if (import.meta.main) {
-  run();
-}
+if (import.meta.main) process.exit(runDocsCli());

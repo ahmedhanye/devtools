@@ -8,15 +8,15 @@ Run the checks that match the files you changed:
 
 | Changed files                                                           | Command                                                                           |
 | :---------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| Docs only (`*.md`, `docs/**`)                                           | `bun run format:check`                                                            |
-| Agent instructions or skills (`.agents/**`)                             | `bun run lint:agents && bun run format:check`                                     |
+| Docs or agent instructions (`*.md`, `docs/**`, `.agents/**`)            | `bun run lint:docs && bun run format:check`                                       |
 | Code, config, or workflows                                              | `bun run verify`                                                                  |
 | GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)             | Also run `bun run lint:workflows` (not included in `bun run verify`)              |
 | Dependencies or lockfile (`**/package.json`, `bun.lock`, `bunfig.toml`) | Run `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit` |
 
 ## Verification rules
 
-- **Git hooks:** Lefthook (`lefthook.yml`) runs fast staged checks on `pre-commit` and runs `bun run verify` (with `verify:push-secrets`) on `pre-push`.
+- **Git hooks:** Lefthook (`lefthook.yml`) runs fast staged checks on `pre-commit` and runs read-only `bun run verify:check` (with `verify:push-secrets`) on `pre-push`.
+- **Pre-flight formatting:** `bun run verify` runs `bun run format` before executing `bun run verify:check` locally, while `pre-push` and CI run read-only checks directly so unformatted commits fail before push or merge.
 - **Do not substitute scoped checks:** Running a single task (such as `bun run test`, `bun run lint`, or a targeted `turbo` command) is fine for fast local iteration, but code, config, and workflow changes require a full `bun run verify` exiting `0`.
 - **Fix every failure on the branch:** Inside `bun run verify`, `fallow:check` compares against saved health and duplication baselines in `fallow-baselines/`, while `verify:security-diff` and `verify:diff-coverage` evaluate the full diff against `BASE_REF` (default `origin/main`). Resolve every failure on the branch even if an earlier commit introduced it.
 

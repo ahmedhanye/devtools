@@ -42,8 +42,8 @@
     "build:darwin-arm64": "bun build apps/cli/bin/devtools.js --compile --minify --bytecode --format=esm --target=bun-darwin-arm64 --outfile dist/devtools-darwin-arm64",
     "audit": "bun audit --audit-level=high",
     "pin:actions": "gh actions-lock",
-    "lint:workflows": ".agents/skills/github-actions/scripts/lint.sh",
-    "lint:agents": "bun scripts/verify-agents-governance/verify-agents-governance.ts",
+    "lint:workflows": "./scripts/verify-workflows/verify-workflows.sh",
+    "lint:docs": "bun scripts/verify-docs/verify-docs.ts",
     "lint:fsd": "turbo run lint:fsd",
     "fallow:check": "fallow --type-aware --health-baseline fallow-baselines/health-baseline.json --dupes-baseline fallow-baselines/dupes-baseline.json --baseline-mode identity --fail-on-issues",
     "fallow:dead-code": "fallow dead-code --type-aware",
@@ -57,7 +57,8 @@
     "verify:diff-coverage": "bun scripts/verify-diff-coverage/verify-diff-coverage.ts",
     "verify:security-diff": "bun scripts/verify-security-diff/verify-security-diff.ts",
     "verify:push-secrets": "bun scripts/verify-staged-secrets/verify-staged-secrets.ts --range",
-    "verify": "status=0; turbo run lint format:check boundaries typecheck typecheck:scripts lint:fsd react-doctor:design fallow:check lint:agents verify:db-migrations verify:actions-lock build build-storybook build:bin smoke:bin test:coverage test:coverage:scripts test:a11y:dark verify:security-diff --concurrency=3 --continue=dependencies-successful || status=1; bun scripts/merge-coverage/merge-coverage.ts && bun run verify:diff-coverage || status=1; exit $status"
+    "verify:check": "status=0; turbo run lint format:check boundaries typecheck typecheck:scripts lint:fsd react-doctor:design fallow:check lint:docs verify:db-migrations verify:actions-lock build build-storybook build:bin smoke:bin test:coverage test:coverage:scripts test:a11y:dark verify:security-diff --concurrency=3 --continue=dependencies-successful || status=1; bun scripts/merge-coverage/merge-coverage.ts && bun run verify:diff-coverage || status=1; exit $status",
+    "verify": "status=0; bun run format || status=1; bun run verify:check || status=1; exit $status"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",

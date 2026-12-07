@@ -43,4 +43,4 @@ _Avoid_: Client, buyer, account
 ## Repository location
 
 - Domain glossary: `GLOSSARY.md` at the repository root.
-- Architectural decisions: `docs/adr/0001-*.md` (indexed in `ARCHITECTURE.md`).
+- Architectural decisions: Sequential ADR files linked and indexed in `ARCHITECTURE.md`.

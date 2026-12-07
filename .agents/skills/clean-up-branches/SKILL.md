@@ -1,15 +1,18 @@
 ---
 name: clean-up-branches
-description: Audit and clean up merged or unneeded local and remote branches with explicit confirmation.
+description: Audit and clean up merged or unneeded local branches, remote branches, and linked worktrees with explicit confirmation.
 disable-model-invocation: true
 ---
 
 # Clean up branches
 
-Read `CONTRIBUTING.md` and its linked branch guide in full first, then run the guide's read-only audit commands (`git fetch --prune`, local branches, worktrees, remote branches, and matching pull request or issue states including `headRefOid`) without deleting any branch.
+Read `CONTRIBUTING.md` before acting.
 
-Present a bulleted list of all existing local and remote branches grouped into **Safe to delete** and **Not safe to delete** (noting why each branch is protected or needs review, including any unpushed commits), and wait for the user to decide which branches to delete.
+Run `./scripts/workflow/branch-cleanup.sh audit` per the branch guide without deleting any branch or worktree.
 
-Delete only the explicitly confirmed branches per the guide, leave protected and unapproved branches untouched, and report the remaining local and remote branches.
+Present the audit output in two clear sections and halt for explicit user confirmation:
 
-Completion criterion: Only explicitly confirmed branches are deleted and the remaining local and remote branches are reported.
+1. **Inventory:** all local branches, GitHub (remote) branches, and worktrees.
+2. **Recommended to delete:** local branches, GitHub branches, and unneeded worktrees (merged PRs, merged stack layers, pre-split branches once all stack PRs for the ticket are merged, and clean worktrees holding them), plus any **Needs review** items.
+
+Remove only explicitly confirmed worktrees and branches via `branch-cleanup.sh delete` or `delete-batch` (never passing force flags without explicit confirmation), leave protected and unapproved items untouched, and report the remaining worktrees and branches.

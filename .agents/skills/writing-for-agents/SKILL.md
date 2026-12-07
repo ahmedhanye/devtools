@@ -35,25 +35,21 @@ A **context pointer** is an always-loaded line that names an out-of-context file
 - **Omit body details.** State what the target file covers and when to load it, leaving implementation steps to the target file.
 - **No duplicate pointers for auto-loaded files.** `.agents/AGENTS.md`, active rule headers, and model-invoked skill `description` fields load into context automatically on every turn. Never add pointers to model-invoked skills, rules, or `.agents/AGENTS.md` inside `.agents/AGENTS.md` or scoped rules.
 
-## Steps and completion criteria
+## Steps and sequence splitting
 
-End every procedural step or workflow with a checkable, exhaustive **completion criterion**.
-
-- **Clarity.** State an observable condition that distinguishes done from not-done, such as a script exiting `0` or a report written to a target path. Vague criteria invite premature completion when later steps remain visible in context.
-- **Demand.** Specify exhaustive scope, such as verifying every modified file or checking every checklist item, to require thorough investigation before advancing.
-- **Sequence splitting.** Sharpen completion criteria first when an agent rushes a step. If visible follow-up steps still pull attention forward, split the sequence across a subagent or handoff boundary so later steps stay out of context until the current step finishes.
+Do not add `Completion criterion:` lines to skills. State real stop conditions (such as an exit-`0` CLI gate, a user approval pause, or a read-only boundary) inline in the step sentence when needed. If visible follow-up steps still pull attention forward, split the sequence across a subagent or handoff boundary so later steps stay out of context until the current step finishes.
 
 ## Leading words, positive framing, and structural encoding
 
 - **Leading words.** Reuse compact domain terms from pretraining to anchor behavior across prompts, pointers, and steps without repeating multi-sentence definitions. Replace "fast, deterministic, low-overhead" with _tight_, and replace "a test that fails on the bug" with _red_.
 - **Positive instructions.** State the target behavior directly rather than naming forbidden behavior. Prohibitions activate the banned pattern in context. Reserve negative rules for hard safety boundaries and pair each prohibition with the positive action to take.
-- **Encode lessons in scripts.** When a recurring rule can be verified deterministically, encode it in an executable script under `<skill>/scripts/` or a repository lint check rather than adding prose warnings. Every bundled script must be executable with `chmod +x` and have its exact CLI invocation and exit-code completion criterion documented in `SKILL.md`.
+- **Encode lessons in scripts.** When a recurring rule can be verified deterministically, encode it in an executable script under `<skill>/scripts/` or a repository lint check rather than adding prose warnings. Every bundled script must be executable with `chmod +x` and have its exact CLI invocation and expected exit code documented in `SKILL.md`.
 
 ## Pruning
 
 - **Brevity is the soul of wit.** Target 30 to 80 lines for focused skills, treating 500 lines as a hard ceiling for complex multi-step workflows. Cut any sentence that does not change agent behavior.
 - **Single-concern scope.** Restrict each skill or rule to its own domain. Never include git, pull request, ticketing, or unrelated workflow instructions inside a domain skill.
-- **Single source of truth.** State each rule once at the boundary where it applies. Reference any skill, rule, or document at most once per file without repeating the link across sections or copying its rules into the body.
+- **Single source of truth.** State each rule once at the boundary where it applies. Reference any skill, rule, or document at most once per file without repeating the link across sections or copying its rules into the body. Use relative sibling links (`../<skill>/SKILL.md`) for cross-skill references and never hardcode `.agents/skills/` in link display text.
 - **No environment caching.** Project manifests, task scripts, directory layouts, config files, and CLI `--help` output are live sources of truth. Document only unwritten conventions, architectural trade-offs, and non-obvious constraints that the agent cannot inspect directly.
 - **File pointers over code copies.** Point to canonical docs, skill-relative files, or `.agents/` paths instead of pasting codebase snippets into instructions where they go stale. Scope codebase-specific file pointers to `.agents/AGENTS.md`, optional scoped rules, or root documentation.
 - **No-op and stale line removal.** Delete instructions that the model already obeys by default or that reference obsolete files and workflows.
@@ -68,9 +64,16 @@ End every procedural step or workflow with a checkable, exhaustive **completion 
 
 ## Repository-agnostic skills
 
-Author skills to work unchanged in any repository that provides standard root documentation, `.github/` templates, and `.scratch/`. Keep project-specific paths, workspace names, and toolchain commands in root docs, `.agents/AGENTS.md`, or `.agents/rules/*.md`.
+Author skills to work unchanged in any repository that follows the same root documentation structure, `.github/` templates, and `.scratch/`. Keep project-specific paths, workspace names, and toolchain commands in root docs, `.agents/AGENTS.md`, or `.agents/rules/*.md`.
 
-- **Restrict direct paths to the standard repository contract.** Skills may directly reference standard root docs such as `README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, and `CODE_OF_CONDUCT.md`, linked guides and directories discovered from them, `.github/` files and workflows, `.agents/` configuration, skill-local `references/` and `scripts/`, and `.scratch/`.
+- **Skill boundary (workflow vs. methodology).** Keep human-first repository docs as the single source of truth for repository-specific engineering, architecture, testing, and contribution policies. Author **workflow skills** strictly for agent orchestration (which root docs to read, confirmation pauses, safety halts, and output format) without duplicating repo policy. Author **methodology skills** for portable general engineering craft (such as QA box-testing or comment hygiene) without hardcoding repo-specific paths, workspaces, or script names.
+- **Root hub docs only.** Skills may directly reference only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/` templates and workflows, `.agents/` configuration, skill-local `references/` and `scripts/`, and `.scratch/`. Never reference `docs/` or nested doc subpaths in any skill except `writing-docs`, which organizes and scaffolds documentation.
+- **Required doc navigation line.** Open every doc-reading skill with a plain line listing only its strictly required root docs, assuming the adopting repository provides them and `.agents/AGENTS.md` handles following linked guides, for example:
+
+  ```markdown
+  Read `CONTRIBUTING.md` and `REVIEW.md` before acting.
+  ```
+
 - **Ban executable codebase assumptions.** Never hardcode repository layout directories such as `apps/`, `packages/`, `site/`, `src/`, or root `scripts/`, internal module or package names, concrete repository artifacts such as actual ADR filenames, or repo-specific task script names inside shell filters, search scopes, or analysis logic unless the skill targets that specific ecosystem.
 - **Discover structure and checks at runtime.** Inspect root docs, project manifests, and `git` to learn the repository's directory layout, language stack, and verification commands. Illustrative prose examples and general workstation CLI runtimes for bundled scripts remain acceptable when every operational step adapts to the active repository.
 

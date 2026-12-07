@@ -25,5 +25,3 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory .scratch/prototypes
 ```
 
 4. **Iterate until settled.** Update `.scratch/prototypes/<topic>/round-<N>.html` across rounds as decisions evolve, then fold the winning design into the real codebase once approved.
-
-Completion criterion: `.scratch/prototypes/<topic>/round-<N>.html` renders all round options under `#q<Q>-<opt>` hashes, the paired grilling round links every option to its preview URL, and tracked source files remain untouched.

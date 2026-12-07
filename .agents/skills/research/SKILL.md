@@ -26,5 +26,3 @@ Use all methods below that are useful for the question and available to you:
 
 - **Report.** Write complete sourced findings (summary, sourced URLs and file refs, trade-offs, and unverified gaps) directly to `.scratch/research/<topic>.md`.
 - **Chat response.** Output only a brief direct answer, key caveats, and a link to the report in chat; keep full breakdowns inside `.scratch/research/<topic>.md`.
-
-Completion criterion: A write-capable subagent was dispatched before main-session searches, complete sourced findings exist on disk at `.scratch/research/<topic>.md`, and chat contains only a brief direct answer, caveats, and the report link.

@@ -105,8 +105,8 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
         run: bun run lint:fsd
 
-      - name: Verify agent skills and rules
-        run: bun run lint:agents
+      - name: Verify docs and agent governance
+        run: bun run lint:docs
 
   architecture-and-health:
     name: Architecture & Health

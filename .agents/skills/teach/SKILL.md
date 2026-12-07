@@ -29,15 +29,11 @@ Run `track.ts status "<topic>"` when a topic is named, or `track.ts status` when
 - **Omitted topic.** If multiple tracks exist and the user is starting a fresh session rather than answering an active drill or interview, list tracks with `completedLessons` and `currentLesson` counts, ask which track to open or what new topic to start, and end your turn. If one track exists, use it. If none exist, ask what topic and outcome the user wants and end your turn.
 - **New track or missing mission.** Interview the user until the real-world outcome, success criteria, constraints, and baseline prior knowledge are settled, ending your turn if any remain open. Once settled, run `track.ts init <topic-slug> --title "<Title>"` only when the track is not yet registered; for an existing track with a missing or empty `MISSION.md`, skip `init` (running `track.ts use <topic-slug>` if inactive) so existing progress stays intact. Write `MISSION.md`, and record newly disclosed baseline knowledge in `learning-records/<NNNN>-<slug>.md` (matching `Next numbers: record=`) and preferences in `NOTES.md` when disclosed.
 
-Completion criterion: Active track is set in `tracks.json`, `MISSION.md` defines concrete success criteria, and all files listed under `Existing files` and `Records` by `track.ts status` are read.
-
 ### 2. Review mastery and plan next concept
 
 - **Evaluate replies and progression.** When the user submits drill answers, demonstrates skill, corrects a misconception, shifts goals, or requests advancing (such as `"next"`), give direct feedback on any answers (or note unverified drill recall if skipped), write `learning-records/<NNNN>-<slug>.md` for non-trivial evidence or corrections, promote demonstrated canonical terms to `GLOSSARY.md`, and run `track.ts complete <topic-slug>`.
 - **Build retention.** Check `NOTES.md` and `learning-records/*.md` to skip mastered material and choose the single next skill advancing `MISSION.md`, unless `NOTES.md` specifies a broader scope. Whenever `completedLessons > 0` or `pendingLesson` is set, include brief spaced recall across prior concepts inside `## Core concepts` or at least one cross-lesson retrieval question, and connect related active tracks when helpful.
 - **Ground facts.** Verify claims against directly read external documentation or inspected repository files, update `RESOURCES.md` with verified sources, practitioner communities, and any unverified access gaps, and cite only directly observed files or URLs in lesson headers and `Primary sources`.
-
-Completion criterion: Observed mastery or progression is persisted in `tracks.json`, spaced recall is planned whenever `completedLessons > 0`, and the next scope is grounded in verified sources.
 
 ### 3. Author and validate deliverable
 
@@ -88,8 +84,6 @@ Test your recall from memory before expanding each answer.
 
 Include two or three drill questions per lesson, match option lengths across choices, and vary the correct answer letter across questions. Add an image in `.scratch/teach/<topic-slug>/assets/<name>.<ext>` embedded by absolute path directly below `---`, or a Mermaid diagram (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`) directly below `---` or under `## Visual workflow: <Title>`, only when visual structure clarifies the concept. Leave Mermaid nodes unstyled for theme contrast or specify high-contrast fill and text colors such as `#14532d` or `#7f1d1d` with `#ffffff`.
 
-Completion criterion: `bun .agents/skills/teach/scripts/track.ts validate <lesson-path> --sync` exits `0` and prints the exact `file://` URI, or the reference file is saved cleanly.
-
 ### 4. Deliver in chat
 
 Keep full lesson prose inside the lesson file and present links directly in plain text rather than callout blocks. Include:
@@ -97,5 +91,3 @@ Keep full lesson prose inside the lesson file and present links directly in plai
 1. Clickable Markdown link using the exact `file://` URI printed by `track.ts validate`.
 2. Core concept and takeaway in two or three sentences.
 3. Prompt asking the user to complete the retrieval drill from memory before expanding answers and reply with their answers or questions.
-
-Completion criterion: Chat response delivers the validated link, takeaway, and drill prompt while keeping lesson prose inside the lesson file.

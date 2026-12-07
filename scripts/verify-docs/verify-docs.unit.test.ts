@@ -1,0 +1,330 @@
+import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  checkAgentHarnessLeakage,
+  checkCodeFences,
+  checkMachinePaths,
+  checkMarkdownLinks,
+  checkSkillPortability,
+  checkSkillRepoPathLeakage,
+  checkUnslop,
+  discoverDocsFiles,
+  loadVendorSkillNames,
+  parseFrontmatter,
+  runDocsCli,
+  toRepoRelative,
+  validateDocFile,
+  validateRuleFile,
+  validateSkillFile,
+  verifyDocs,
+} from "./verify-docs";
+
+describe("verify-docs", () => {
+  describe("toRepoRelative", () => {
+    it("converts absolute and relative paths to repository-relative with forward slashes", () => {
+      const repoRoot = "/workspace/repo";
+      expect(
+        toRepoRelative(
+          "/workspace/repo/.agents/skills/test/SKILL.md",
+          repoRoot,
+        ),
+      ).toBe(".agents/skills/test/SKILL.md");
+      expect(toRepoRelative(".agents/rules/frontend.md", repoRoot)).toBe(
+        ".agents/rules/frontend.md",
+      );
+      expect(toRepoRelative("package.json")).toBe("package.json");
+    });
+  });
+
+  describe("parseFrontmatter", () => {
+    it("parses valid frontmatter, missing frontmatter, unclosed blocks, and YAML errors", () => {
+      const valid = parseFrontmatter(
+        '---\nname: my-skill\ndescription: "A valid skill description."\n---\n# Body',
+      );
+      expect(valid.exists).toBe(true);
+      expect(valid.data).toEqual({
+        name: "my-skill",
+        description: "A valid skill description.",
+      });
+      expect(valid.body.trim()).toBe("# Body");
+
+      const missing = parseFrontmatter("# Just a markdown document");
+      expect(missing.exists).toBe(false);
+
+      const unclosed = parseFrontmatter("---\nname: unclosed\n");
+      expect(unclosed.error).toContain("missing closing '---'");
+
+      const invalidYaml = parseFrontmatter(
+        "---\nname: broken\ndescription: Run tests: generate output\n---\n",
+      );
+      expect(invalidYaml.error).toContain("YAML syntax error");
+    });
+  });
+
+  describe("markdown body checks", () => {
+    it("checks balanced, unclosed, and nested quadruple code fences", () => {
+      expect(
+        checkCodeFences("```ts\nconst x = 1;\n```\n", "test.md"),
+      ).toHaveLength(0);
+
+      const unclosed = checkCodeFences("```ts\nconst x = 1;\n", "test.md");
+      expect(unclosed).toHaveLength(1);
+      expect(unclosed[0]?.rule).toBe("code-fence/unclosed");
+
+      expect(
+        checkCodeFences(
+          "````markdown\n```ts\nconst nested = true;\n```\n````",
+          "test.md",
+        ),
+      ).toHaveLength(0);
+    });
+
+    it("flags leaked machine paths while allowing .scratch and /path/to/", () => {
+      expect(
+        checkMachinePaths(
+          "Output path is /home/agent/workspace/file.txt",
+          "test.md",
+        )[0]?.rule,
+      ).toBe("path-portability/no-absolute-machine-path");
+      expect(
+        checkMachinePaths(
+          "Saved to /home/agent/.scratch/file.md and `file:///path/to/file.md`",
+          "test.md",
+        ),
+      ).toHaveLength(0);
+      expect(
+        checkMachinePaths("apps/frontend/src/pages/home/index.ts", "test.md"),
+      ).toHaveLength(0);
+    });
+
+    it("validates relative markdown links and ignores inline code, examples, and fences", () => {
+      expect(
+        checkMarkdownLinks(
+          "See `[file](nonexistent.md)` and for example, [doc](/docs/sample)",
+          ".agents/rules/test.md",
+        ),
+      ).toHaveLength(0);
+      expect(
+        checkMarkdownLinks(
+          "```ts\nconst res = handlers[type](payload);\n```",
+          ".agents/rules/test.md",
+        ),
+      ).toHaveLength(0);
+      expect(
+        checkMarkdownLinks(
+          'See [package](../../../package.json "Package Root")',
+          ".agents/skills/code-review/SKILL.md",
+        ),
+      ).toHaveLength(0);
+
+      expect(
+        checkMarkdownLinks(
+          "See [missing](does-not-exist-12345.md)",
+          "README.md",
+        )[0]?.rule,
+      ).toBe("markdown/broken-link");
+    });
+
+    it("flags em dashes and en dashes while passing spaced hyphens", () => {
+      expect(checkUnslop("A—B", "test.md")[0]?.rule).toBe("unslop/no-em-dash");
+      expect(checkUnslop("Write 1–3.", "test.md")[0]?.rule).toBe(
+        "unslop/no-en-dash",
+      );
+      expect(checkUnslop("A - B", "test.md")).toHaveLength(0);
+    });
+
+    it("flags .scratch/ paths and agent-harness terms in Engineering Docs", () => {
+      const findings = checkAgentHarnessLeakage(
+        "Save to .scratch/out.json and dispatch a subagent with invoke_subagent.",
+        "docs/testing/test-quality.md",
+      );
+      expect(findings.some((f) => f.rule === "docs/no-scratch-path")).toBe(
+        true,
+      );
+      expect(
+        findings.filter((f) => f.rule === "docs/no-agent-harness-leakage"),
+      ).toHaveLength(2);
+      expect(
+        checkAgentHarnessLeakage("Run `bun run verify`.", "REVIEW.md"),
+      ).toHaveLength(0);
+    });
+  });
+
+  describe("validateRuleFile and validateSkillFile", () => {
+    it("validates rule frontmatter, triggers, and description length", () => {
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: "apps/**"\ndescription: "A valid rule description."\n---\n# Rules',
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(".agents/rules/test.md", "# No frontmatter")[0]?.rule,
+      ).toBe("rule/frontmatter-missing");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          "---\ntrigger: a: b\n---\n",
+        )[0]?.rule,
+      ).toBe("rule/frontmatter-syntax");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ndescription: "Valid description."\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/trigger-required");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger:\n  - "apps/**"\ndescription: "Valid description."\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/trigger-must-be-string");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: " "\ndescription: "short"\n---\n',
+        ).map((f) => f.rule),
+      ).toEqual(["rule/trigger-invalid", "rule/description-required"]);
+    });
+
+    it("validates local skills, vendor exemptions, harness tools, and repo-path leakage", () => {
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\nname: my-skill\ndescription: "A valid local skill description."\n---\n# Skill',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ),
+      ).toHaveLength(0);
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\nname: other\ndescription: "A valid local skill description."\n---\n',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ).some((f) => f.rule === "skill/name-directory-mismatch"),
+      ).toBe(true);
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\ndescription: "Missing name field."\n---\n',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ).some((f) => f.rule === "skill/name-required"),
+      ).toBe(true);
+
+      const badSkill = validateSkillFile(
+        ".agents/skills/my-skill/SKILL.md",
+        [
+          "---",
+          "name: my-skill",
+          "description: Valid skill description.",
+          "---",
+          "Read docs/testing/unit-tests.md and apps/cli/src/index.ts.",
+          "Follow [.agents/skills/tdd/SKILL.md](../tdd/SKILL.md).",
+          "Call invoke_subagent.",
+          "```bash\ncat docs/ignored.md\n```",
+          "For example, apps/web/index.ts is skipped.",
+        ].join("\n"),
+        { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+      );
+      expect(
+        badSkill.filter((f) => f.rule === "skill/no-repo-path-leakage"),
+      ).toHaveLength(2);
+      expect(
+        badSkill.some((f) => f.rule === "skill/no-hardcoded-agents-dir-link"),
+      ).toBe(true);
+      expect(
+        badSkill.some((f) => f.rule === "skill/no-harness-tool-name"),
+      ).toBe(true);
+
+      expect(
+        checkSkillPortability(
+          "Never use invoke_subagent.",
+          ".agents/skills/writing-for-agents/SKILL.md",
+          "writing-for-agents",
+        ),
+      ).toHaveLength(0);
+      expect(
+        checkSkillRepoPathLeakage(
+          "Organize docs/architecture/monorepo.md.",
+          ".agents/skills/writing-docs/SKILL.md",
+          "writing-docs",
+        ),
+      ).toHaveLength(0);
+
+      const vendorFindings = validateSkillFile(
+        ".agents/skills/vendor/SKILL.md",
+        "---\nname: vendor\ndescription: Vendor—dash.\n---\ndocs/ignored.md",
+        { isVendor: true, skillDirName: "vendor", isMainSkillFile: true },
+      );
+      expect(vendorFindings).toHaveLength(0);
+
+      const badRef = validateSkillFile(
+        ".agents/skills/my-skill/references/ref.md",
+        "---\nbad: colon: here\n---\n",
+        { isVendor: false, isMainSkillFile: false },
+      );
+      expect(badRef.some((f) => f.rule === "skill/frontmatter-syntax")).toBe(
+        true,
+      );
+    });
+  });
+
+  describe("discoverDocsFiles, verifyDocs, and runDocsCli", () => {
+    it("loads vendor skill names from skills-lock.json and handles malformed JSON", () => {
+      const vendorNames = loadVendorSkillNames();
+      expect(vendorNames.has("codebase-design")).toBe(true);
+      expect(vendorNames.has("qa")).toBe(false);
+
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-lock-"));
+      try {
+        writeFileSync(join(tempDir, "skills-lock.json"), "{not-valid-json");
+        expect(loadVendorSkillNames(tempDir).size).toBe(0);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it("discovers and passes clean full repository scan", () => {
+      const files = discoverDocsFiles();
+      expect(files.some((f) => f === "README.md")).toBe(true);
+      expect(files.some((f) => f === ".agents/AGENTS.md")).toBe(true);
+
+      const result = verifyDocs();
+      expect(result.scannedCount).toBeGreaterThan(0);
+      expect(result.findings).toHaveLength(0);
+    });
+
+    it("validates explicit targets, Engineering Docs, and CLI exit codes", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-unified-"));
+      try {
+        mkdirSync(join(tempDir, "docs"), { recursive: true });
+        mkdirSync(join(tempDir, ".agents", "rules"), { recursive: true });
+        writeFileSync(join(tempDir, "README.md"), "# Clean\n");
+        writeFileSync(join(tempDir, ".agents", "AGENTS.md"), "# Clean\n");
+        writeFileSync(join(tempDir, "docs", "bad.md"), "Bad — dash.\n");
+        writeFileSync(
+          join(tempDir, ".agents", "rules", "bad.md"),
+          "# Missing frontmatter\n",
+        );
+
+        expect(runDocsCli(["README.md", ".agents/AGENTS.md"], tempDir)).toBe(0);
+        expect(runDocsCli([], tempDir)).toBe(1);
+
+        const scoped = verifyDocs(
+          ["README.md", "missing.md", "scripts/ignored.ts"],
+          tempDir,
+        );
+        expect(scoped.scannedCount).toBe(1);
+        expect(
+          validateDocFile("docs/bad.md", "See .scratch/x.md", tempDir).some(
+            (f) => f.rule === "docs/no-scratch-path",
+          ),
+        ).toBe(true);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
+});
