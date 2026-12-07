@@ -97,6 +97,10 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 done < <(git worktree list --porcelain; printf '\n')
 
 if [[ -n "$existing_wt" ]]; then
+  if [[ ! -d "${existing_wt}/node_modules" ]]; then
+    printf 'Installing dependencies in reused worktree: %s\n' "$existing_wt"
+    (cd "$existing_wt" && bun install)
+  fi
   printf 'Reusing worktree: %s (branch: %s)\n' "$existing_wt" "$branch"
   exit 0
 fi

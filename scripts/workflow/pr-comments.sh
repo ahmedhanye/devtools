@@ -104,10 +104,22 @@ case "$cmd" in
     [[ -n "$body" ]] || usage
 
     if [[ "$allow_unpushed" -eq 0 ]]; then
-      if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-        ahead="$(git rev-list --count '@{u}..HEAD')"
-        if [[ "$ahead" -gt 0 ]]; then
-          printf 'refusing: %s unpushed commit(s) on current branch; push first or pass --allow-unpushed\n' "$ahead" >&2
+      pr_head_json="$(gh pr view "$pr" --json headRefName,headRefOid)"
+      pr_head_ref="$(jq -r '.headRefName' <<<"$pr_head_json")"
+      pr_head_oid="$(jq -r '.headRefOid' <<<"$pr_head_json")"
+      current_branch="$(git branch --show-current || true)"
+      if [[ "$current_branch" == "$pr_head_ref" ]]; then
+        local_head="$(git rev-parse HEAD)"
+        if [[ "$local_head" != "$pr_head_oid" ]]; then
+          printf 'refusing: local HEAD (%s) does not match PR #%s remote head (%s) on %s; push first or pass --allow-unpushed\n' \
+            "${local_head:0:7}" "$pr" "${pr_head_oid:0:7}" "$pr_head_ref" >&2
+          exit 1
+        fi
+      elif git show-ref --verify --quiet "refs/heads/${pr_head_ref}"; then
+        branch_head="$(git rev-parse "refs/heads/${pr_head_ref}")"
+        if [[ "$branch_head" != "$pr_head_oid" ]]; then
+          printf 'refusing: local branch %s (%s) does not match PR #%s remote head (%s); push first or pass --allow-unpushed\n' \
+            "$pr_head_ref" "${branch_head:0:7}" "$pr" "${pr_head_oid:0:7}" >&2
           exit 1
         fi
       fi

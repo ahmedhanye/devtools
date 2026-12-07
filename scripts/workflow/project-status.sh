@@ -86,9 +86,21 @@ if [[ "$with_parent" -eq 1 ]]; then
   if [[ "$dry_run" -eq 1 ]]; then
     printf '[dry-run] Would also check parent Spec of #%s and set to "%s" if present\n' "$issue" "$status"
   else
-    parent_num="$(gh api "repos/{owner}/{repo}/issues/${issue}/parent" 2>/dev/null | jq -r '.number // empty' || true)"
-    if [[ -n "$parent_num" ]]; then
-      update_item "$parent_num"
+    parent_err="$(mktemp)"
+    if parent_resp="$(gh api "repos/{owner}/{repo}/issues/${issue}/parent" 2>"$parent_err")"; then
+      rm -f "$parent_err"
+      parent_num="$(jq -r '.number // empty' <<<"$parent_resp")"
+      if [[ -n "$parent_num" ]]; then
+        update_item "$parent_num"
+      fi
+    else
+      if grep -q "HTTP 404" "$parent_err"; then
+        rm -f "$parent_err"
+      else
+        cat "$parent_err" >&2
+        rm -f "$parent_err"
+        exit 1
+      fi
     fi
   fi
 fi

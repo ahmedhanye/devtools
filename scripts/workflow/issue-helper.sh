@@ -97,8 +97,13 @@ case "$cmd" in
 
     url="$(gh "${create_args[@]}")"
     new_num="${url##*/}"
-    gh api --method PATCH "repos/{owner}/{repo}/issues/${new_num}" -f "type=${issue_type}" >/dev/null
-    printf 'Created #%s (%s): %s\n' "$new_num" "$issue_type" "$url"
+    printf 'Created #%s: %s\n' "$new_num" "$url"
+    if ! gh api --method PATCH "repos/{owner}/{repo}/issues/${new_num}" -f "type=${issue_type}" >/dev/null; then
+      printf 'failed to set native type=%s on #%s; do not re-run create; run: gh api --method PATCH repos/{owner}/{repo}/issues/%s -f type=%s\n' \
+        "$issue_type" "$new_num" "$new_num" "$issue_type" >&2
+      exit 1
+    fi
+    printf 'Set type=%s on #%s\n' "$issue_type" "$new_num"
     ;;
 
   link-sub)

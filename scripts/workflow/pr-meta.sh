@@ -151,9 +151,12 @@ case "$cmd" in
       # shellcheck disable=SC2016
       checks_summary="$(gh api --paginate "repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100" | jq -sr '
         [.[].check_runs[]] as $runs
-        | ($runs | map(select(.status != "completed")) | length) as $pending
-        | ($runs | map(select(.status == "completed" and (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))) | length) as $failed
-        | "\($pending)p/\($failed)f"')"
+        | if ($runs | length) == 0 then "none"
+          else
+            ($runs | map(select(.status != "completed")) | length) as $pending
+            | ($runs | map(select(.status == "completed" and (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))) | length) as $failed
+            | "\($pending)p/\($failed)f"
+          end')"
 
       printf '#%-4s | %-16s | %-10s | %-12s | %s\n' "$pr" "$decision" "$unresolved" "$checks_summary" "$pr_title"
 
