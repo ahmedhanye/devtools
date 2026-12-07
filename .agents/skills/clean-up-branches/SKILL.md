@@ -8,8 +8,11 @@ disable-model-invocation: true
 
 Read `CONTRIBUTING.md` before acting.
 
-Run the branch guide's read-only audit commands across local branches, linked worktrees, remote branches, and pull request or issue states without deleting any branch or worktree.
+Run `./scripts/workflow/branch-cleanup.sh audit` per the branch guide without deleting any branch or worktree.
 
-Present a bulleted list of all audited branches and linked worktrees grouped into **Safe to delete** and **Not safe to delete** (stating the reason per the branch guide), and wait for the user to decide which items to remove.
+Present the audit output in two clear sections and halt for explicit user confirmation:
 
-Remove only explicitly confirmed worktrees and branches per the guide (never passing force flags without explicit confirmation), leave protected and unapproved items untouched, and report the remaining worktrees and branches.
+1. **Inventory:** all local branches, GitHub (remote) branches, and worktrees.
+2. **Recommended to delete:** local branches, GitHub branches, and unneeded worktrees (merged PRs, merged stack layers, pre-split branches once all stack PRs for the ticket are merged, and clean worktrees holding them), plus any **Needs review** items.
+
+Remove only explicitly confirmed worktrees and branches via `branch-cleanup.sh delete` or `delete-batch` (never passing force flags without explicit confirmation), leave protected and unapproved items untouched, and report the remaining worktrees and branches.
