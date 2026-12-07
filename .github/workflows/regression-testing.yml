@@ -126,6 +126,9 @@ jobs:
       - name: Set up Bun environment
         uses: $/.github/actions/setup-bun
 
+      - name: Verify workspace boundaries
+        run: bun run boundaries
+
       - name: Verify dead code, boundaries, private type leaks, health, and duplication (Fallow)
         run: bun run fallow:check
 
@@ -135,12 +138,14 @@ jobs:
       - name: Verify new security sinks (Fallow)
         if: github.event_name == 'pull_request'
         env:
-          BASE_REF: ${{ github.base_ref }}
-        run: bunx fallow security --gate new --changed-since "origin/${BASE_REF}" --workspace 'apps/*,packages/*,site'
+          BASE_REF: origin/${{ github.base_ref }}
+        run: bun run verify:security-diff
 
       - name: Verify new security sinks on push (Fallow)
         if: github.event_name == 'push'
-        run: bunx fallow security --gate new --changed-since HEAD~1 --workspace 'apps/*,packages/*,site'
+        env:
+          BASE_REF: HEAD~1
+        run: bun run verify:security-diff
 
       - name: Scan React design regressions (React Doctor)
         if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.site == 'true'

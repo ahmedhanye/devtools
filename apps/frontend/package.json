@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
-    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "build": "CI=true NEXT_TELEMETRY_DISABLED=1 next build",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start",
     "test": "vitest run --reporter=agent",
     "test:unit": "vitest run --reporter=agent --project=unit",
@@ -17,7 +17,8 @@
     "test:a11y:dark": "vitest run --reporter=agent --project=storybook-dark",
     "test:e2e": "vitest run --reporter=agent --project=storybook --project=storybook-dark",
     "test:coverage": "vitest run --coverage --coverage.reporter=lcov --reporter=agent --project=unit --project=storybook",
-    "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "typecheck": "CI=true NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "fallow:mutation": "fallow mutation --config .fallowrc.json",
     "lint:fsd": "steiger --fail-on-warnings ./src",
     "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
     "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build"
