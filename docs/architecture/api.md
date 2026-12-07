@@ -11,9 +11,11 @@ Route topology, loopback security boundaries, SSE streaming, and HTTP status and
 | `apps/api/src/shared/`  | Canonical error envelope helpers (`http/`) and all-verb loopback guard (`security/`).                             | `apps/api/src/shared/{http,security}/` |
 | `apps/api/src/index.ts` | Curated public exports (`createApp`, `startServer`, `bindManagedServer`, `AppType`).                              | `apps/api/src/index.ts`                |
 
-`createApp(options?: CreateAppOptions)` in `apps/api/src/app/create-app.ts` returns a Hono app extended with `.shutdown()` rather than an ambient singleton. When neither `store` nor `db` is supplied, the `app/` composition root opens a lazy `DbHandle` via `openDb({ env })`, wires `createLighthouseStore({ db })`, and closes the owned handle inside `app.shutdown()` after `lighthouseRoutes.shutdown()` drains active audits. Route modules (`apps/api/src/modules/*`) remain DB-free, letting the Daemon mount `/api/*` in-process and allowing socketless tests via `app.request()` with injected `:memory:` `DbSession`/`LighthouseStore` instances and fake audit runners.
+`createApp(options?: CreateAppOptions)` in `apps/api/src/app/create-app.ts` returns a Hono app extended with `.shutdown()`:
 
-Both `startServer` (`apps/api/src/app/server.ts`) and `startDaemon` (`apps/cli/src/daemon/daemon.ts`) share `bindManagedServer`, registering scoped LIFO cleanup via `createTeardown()` (`server.stop(true)` then `app.shutdown()` then `db.close()`). On bind failure, `bindManagedServer` triggers `teardown.run(error).catch(() => {})` before rethrowing so secondary cleanup errors never cause unhandled rejections.
+- **Lazy composition-root wiring.** When neither `store` nor `db` is supplied, `createApp` opens a lazy `DbHandle` via `openDb({ env })`, wires `createLighthouseStore({ db })`, and closes the handle in `app.shutdown()` after draining active audits.
+- **DB-free route modules.** `apps/api/src/modules/*` never import `@devtools/db`, letting the Daemon mount `/api/*` in-process and enabling socketless `app.request()` tests with `:memory:` stores and fake audit runners. See [Persistence architecture](persistence.md) for `DbHandle` vs. `DbSession` ownership.
+- **Shared server binding.** `startServer` (`apps/api/src/app/server.ts`) and `startDaemon` (`apps/cli/src/daemon/daemon.ts`) both use `bindManagedServer` for scoped LIFO cleanup (`server.stop(true)`, `app.shutdown()`, `db.close()`), running `teardown.run(error).catch(() => {})` on bind failure before rethrowing.
 
 ## Request and SSE lifecycle
 
@@ -31,7 +33,10 @@ flowchart LR
   Runs --> Store["LighthouseStore (borrowed DbSession)"]
 ```
 
-In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/routes.ts`), if a retained terminal job expires or is cleared between `hasJob(jobId)` and `subscribe(jobId, ...)`, the stream handler calls `cleanup()` immediately instead of leaving the connection hanging. The route also sets `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so dev rewrites and reverse proxies flush SSE frames without buffering.
+In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/routes.ts`):
+
+- If a retained terminal job expires between `hasJob(jobId)` and `subscribe(jobId, ...)`, the handler calls `cleanup()` immediately so the connection does not hang.
+- The route sets `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so dev rewrites and proxies flush SSE frames without buffering.
 
 ## Mounted routes and SSE transport
 

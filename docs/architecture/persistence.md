@@ -28,10 +28,10 @@ flowchart TD
   Idle -. "Subsequent read/write before close()" .-> File
 ```
 
-- **Ownership split (`DbSession` vs. `DbHandle`).** `openDb()` returns an owner-only `DbHandle` (exposing `close()` and `[Symbol.dispose]()`) for application composition roots (`apps/cli`, `apps/api`). Feature packages such as `@devtools/lighthouse` accept only a borrowed `DbSession` (`path`, `ensureReady()`, `read()`, `write()`), preventing stores from closing caller-managed connections.
-- **Lazy physical open and automatic 30 s idle-close.** File-backed handles defer opening SQLite until first access. After 30 seconds of inactivity (configurable via `idleTimeoutMs`, disabled when `0` or `:memory:`), an `.unref()`'d timer sets `PRAGMA busy_timeout = 0` so `PRAGMA optimize` skips immediately under external writers instead of stalling the event loop, then calls `sqlite.close(true)` to finalize Drizzle's uncached prepared statements and clean up `-wal` / `-shm` sidecars immediately. Later calls before explicit `handle.close()` reopen transparently (and self-heal if the file was deleted while idle).
-- **Statically bundled schema and SHA-256 migration tracking.** `packages/db/src/migrator.ts` statically imports `packages/db/drizzle/*.sql` (`with { type: "text" }`) and `drizzle/meta/_journal.json` (`with { type: "json" }`) so compiled single-file binaries (`dist/devtools`) initialize and upgrade tables without external SQL files on disk.
-- **Idempotent first-access init and upgrades.** When `autoInit !== false`, first access checks `sqlite_master` and `__devtools_migrations` (`id INTEGER PRIMARY KEY AUTOINCREMENT`, `hash`, `created_at`) read-only without a write lock. Empty databases apply all embedded migrations inside `BEGIN IMMEDIATE`, tracked databases apply only migrations whose SHA-256 hash is missing, up-to-date databases return immediately, and foreign databases with unrelated tables and no `__devtools_migrations` table stay untouched.
+- **Ownership split (`DbSession` vs. `DbHandle`).** `openDb()` returns an owner-only `DbHandle` (`close()`, `[Symbol.dispose]()`) for composition roots (`apps/cli`, `apps/api`). Feature packages such as `@devtools/lighthouse` accept only a borrowed `DbSession` (`path`, `ensureReady()`, `read()`, `write()`).
+- **Lazy open and 30 s idle-close.** File-backed handles defer opening SQLite until first access. After 30 seconds of inactivity (configured via `idleTimeoutMs` on `openDb` in `packages/db/src/client.ts`; disabled for `0` or `:memory:`), an `.unref()`'d timer sets `PRAGMA busy_timeout = 0` so `PRAGMA optimize` skips under external writers, then calls `sqlite.close(true)` to clean up `-wal`/`-shm` sidecars. Later calls before `handle.close()` reopen transparently.
+- **Statically bundled schema.** `packages/db/src/migrator.ts` statically imports `packages/db/drizzle/*.sql` (`with { type: "text" }`) and `drizzle/meta/_journal.json` (`with { type: "json" }`) so standalone binaries initialize and upgrade tables without external SQL files.
+- **Idempotent first-access init.** When `autoInit !== false`, first access checks `sqlite_master` and `__devtools_migrations` read-only. Empty databases apply all embedded migrations inside `BEGIN IMMEDIATE`, tracked databases apply missing SHA-256 hashes, up-to-date databases return immediately, and foreign databases without `__devtools_migrations` stay untouched.
 
 ## SQLite concurrency pragmas (ADR 0001)
 
@@ -46,7 +46,7 @@ Per [ADR 0001](../adr/0001-embedded-database-foundation.md), file-backed connect
 
 ## Multi-environment path resolution
 
-`packages/db/src/config.ts` consumes `@devtools/core/node` (`findWorkspaceRoot`, `isStandaloneRuntime`) with injectable `env`, `cwd`, `memory`, `isStandalone`, and `idleTimeoutMs` configuration seams:
+`packages/db/src/config.ts` consumes `@devtools/core/node` (`findWorkspaceRoot`, `isStandaloneRuntime`) with injectable `env`, `cwd`, `memory`, and `isStandalone` configuration seams:
 
 | Priority | Condition                                                  | Resolved target                                 |
 | :------: | :--------------------------------------------------------- | :---------------------------------------------- |

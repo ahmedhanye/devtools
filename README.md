@@ -19,7 +19,7 @@ Developer tooling monorepo providing local workflows across CLI, Daemon, HTTP AP
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) (`1.4.2` or later)
+- [Bun](https://bun.sh) (see `packageManager` in [`package.json`](package.json))
 
 ### Setup and verification
 
@@ -48,6 +48,7 @@ bun run verify
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | Managing issues, commits, pull requests, pushes, review replies, or releases.          |
 | [GLOSSARY.md](GLOSSARY.md)                 | Checking canonical domain terms and avoided synonyms across bounded contexts.          |
 | [SECURITY.md](SECURITY.md)                 | Reporting a security vulnerability or checking supported release lines.                |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Reviewing community participation and conduct expectations.                            |
 
 ## License
 

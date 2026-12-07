@@ -1,6 +1,6 @@
 # Integration testing
 
-Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md) and [`box-testing.md`](box-testing.md) for workspace mappings and wire-probe rules.
+Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules and [`README.md`](../../README.md#workspaces) for workspace paths.
 
 ## 1. Socketless HTTP routes and security middleware (`apps/api`)
 
@@ -13,6 +13,7 @@ expect(res.status).toBe(200);
 expect(HealthResponseSchema.parse(await res.json()).status).toBe("ok");
 ```
 
+- **Raw wire probes:** `app.request()`, `fetch()`, and default `curl` normalize URL paths and restrict headers client-side. Use raw `node:http` sockets or `curl --path-as-is` when probing encoded path traversal (`/%2e%2e/`, `/%252e%252e/`), malformed percent-encoding, or spoofed `Host`/`Origin` headers so the payload reaches the server unmodified.
 - **Reference suites:** `apps/api/tests/health.integration.test.ts`, `apps/api/tests/lighthouse.integration.test.ts`, `apps/api/tests/lighthouse-sse.integration.test.ts`, `apps/api/tests/server.integration.test.ts`.
 
 ## 2. Ephemeral Daemon lifecycle (`apps/cli`)
@@ -28,9 +29,9 @@ afterEach(async () => {
 
 - **Reference suites:** `apps/cli/tests/daemon.integration.test.ts`, `apps/cli/tests/lighthouse.integration.test.ts`.
 
-## 3. In-memory SQLite Database Handles (`packages/db`)
+## 3. In-memory SQLite database handles (`packages/db`)
 
-Use `using handle = openDb({ memory: true })` to verify Lazy Schema Initialization, rollback on throwing `handle.write()` transactions, nested savepoints, and handle disposal with zero disk side effects:
+Use `using handle = openDb({ memory: true })` to verify lazy schema initialization, rollback on throwing `handle.write()` transactions, nested savepoints, and handle disposal with zero disk side effects:
 
 ```ts
 using handle = openDb({ memory: true });

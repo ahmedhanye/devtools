@@ -3,7 +3,7 @@ status: accepted
 date: 2026-11-11
 ---
 
-# Lighthouse daemon API isolation, SSE transport, and report sandboxing
+# Lighthouse Daemon API isolation, SSE transport, and report sandboxing
 
 Exposing Lighthouse auditing through the local Daemon API uses cooperative `AbortSignal` job cancellation, a two-step `POST` plus `GET` SSE contract, a browser-safe `@devtools/lighthouse/schemas` subpath, all-verb loopback checks, and opaque-origin CSP sandboxing for saved HTML reports.
 

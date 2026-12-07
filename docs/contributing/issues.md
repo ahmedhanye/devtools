@@ -4,7 +4,7 @@ Conventions for creating, linking, and updating GitHub Specs and Tickets in this
 
 ## Specs vs. Tickets
 
-Work splits into two issue kinds in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/):
+Internal issue templates define three issue kinds in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/) (alongside public `bug_report.md` and `feature_request.md` templates):
 
 | Kind       | Template                                                | Native Type                                | Labels                                                          | Milestone                                | Role                                                                                       |
 | :--------- | :------------------------------------------------------ | :----------------------------------------- | :-------------------------------------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------------------- |
@@ -25,52 +25,28 @@ Repository areas group under five labels: `area:backend` (`api`, `core`, `db`, `
 
 ## GitHub CLI and API reference
 
-Because issues and pull requests share one number space on GitHub, resolve an unknown reference with `gh pr view <n> --json number,title` before `gh issue view <n> --json number,title`, and pass `--json` on queries to avoid deprecated project lookups.
+Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create` and fails on bare `gh issue view`, use [`issue-helper.sh`](../../scripts/workflow/issue-helper.sh) for inspection, creation (which automatically `PATCH`es native Issue Type), and dependency linking:
 
-| Action                              | Command                                                                                                                                             |
-| :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create a Spec                       | `gh issue create --title "<title>" --label "type:spec" [--milestone "<milestone>"] --body "..."`                                                    |
-| Create a Ticket                     | `gh issue create --title "<title>" --label "<type-label>" --label "<area-label>" --body "..."`                                                      |
-| Set native Issue Type (`gh 2.46.0`) | `gh api --method PATCH repos/{owner}/{repo}/issues/<number> -f type="<Feature\|Task\|Bug>"`                                                         |
-| List open unassigned tickets        | `gh issue list --state open --assignee "" --json number,title,labels`                                                                               |
-| Resolve database ID                 | `gh api repos/{owner}/{repo}/issues/<number> --jq .id`                                                                                              |
-| Link child Ticket to parent Spec    | `gh api --method POST repos/{owner}/{repo}/issues/<spec_number>/sub_issues -F sub_issue_id=<ticket_db_id>`                                          |
-| Add blocking dependency             | `gh api --method POST repos/{owner}/{repo}/issues/<ticket_number>/dependencies/blocked_by -F issue_id=<blocker_db_id>`                              |
-| Query blocking dependencies         | `gh api --paginate repos/{owner}/{repo}/issues/<ticket_number>/dependencies/blocked_by --jq '[.[] \| select(.state == "open") \| {number, title}]'` |
-| Query child sub-issues              | `gh api --paginate repos/{owner}/{repo}/issues/<spec_number>/sub_issues --jq '.[] \| {number, title, state}'`                                       |
-| Query parent Spec                   | `gh api repos/{owner}/{repo}/issues/<ticket_number>/parent 2>/dev/null \| jq -r '.number // empty'`                                                 |
-
-Because `gh issue create` bypasses issue templates and leaves the native Issue Type unset, run the `PATCH` command immediately after creation to set `Feature`, `Task`, or `Bug`.
+| Action                       | Command                                                                                                                                           |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Inspect PR, Issue & links    | `./scripts/workflow/issue-helper.sh inspect <number>`                                                                                             |
+| Create a Spec or Ticket      | `./scripts/workflow/issue-helper.sh create --title "<title>" --type "<Feature\|Task\|Bug>" --label "<label>" [--milestone "<m>"] --body-file <f>` |
+| Link child Ticket to Spec    | `./scripts/workflow/issue-helper.sh link-sub <spec_number> <ticket_number> [--dry-run]`                                                           |
+| Add blocking dependency      | `./scripts/workflow/issue-helper.sh link-blocker <ticket_number> <blocker_number> [--dry-run]`                                                    |
+| List open unassigned tickets | `gh issue list --state open --assignee "" --json number,title,labels`                                                                             |
 
 ## Branching, updates, and closing
 
-1. **Claim a ticket.** Start from a clean tree on up-to-date `main`, assign `@me`, and check out the linked branch:
-   ```bash
-   gh issue edit <ticket_number> --add-assignee @me
-   gh issue develop <ticket_number> --base main --checkout
-   ```
-   If a linked branch already exists, list full branch names without PTY truncation (`gh issue develop <ticket_number> --list | cut -f1`), then run `git fetch origin <branch> && git checkout <branch>`.
+1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-worktree.sh`](../../scripts/workflow/ticket-worktree.sh) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
 2. **Keep requirements stable.** Post technical discoveries, blocker updates, and scope decisions as issue comments rather than rewriting ticket requirements. When criteria pass, toggle `- [ ]` to `- [x]` via `gh issue edit <number> --body "$UPDATED_BODY"`.
 3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description so merging closes the ticket automatically. Leave any parent Spec open until all child tickets finish.
 
 ## Project board status lifecycle
 
-Project `#8` (`DevTools`) uses `PVT_kwHOBtOqTs4BlBUk` with status field `PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4`:
-
-| Status        | Option ID  |
-| :------------ | :--------- |
-| `Todo`        | `2ed95dcd` |
-| `In Progress` | `47fc9ee4` |
-| `In Review`   | `27903ead` |
-| `Done`        | `98236657` |
-
-Verify `project` scope with `gh auth status` first. Skip the board update and note the skip in your summary only when the active token lacks `project` scope. Otherwise run the commands without suppressing `stderr` so CLI or API errors remain visible:
+Project `#8` (`DevTools`) tracks `Todo`, `In Progress`, `In Review`, and `Done` via [`project-status.sh`](../../scripts/workflow/project-status.sh):
 
 ```bash
-ITEM_ID=$(gh project item-add 8 --owner AhmedHanye --url "https://github.com/AhmedHanye/devtools/issues/<number>" --format json --jq .id)
-gh project item-edit --id "$ITEM_ID" --project-id "PVT_kwHOBtOqTs4BlBUk" --field-id "PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4" --single-select-option-id "<option_id>"
+./scripts/workflow/project-status.sh <number> "<Todo|In Progress|In Review|Done>" [--with-parent] [--dry-run]
 ```
 
-If an existing board item fails to return an ID from `item-add`, query it with `gh project item-list 8 --owner AhmedHanye --limit 100 --format json --jq '.items[] | select(.content.number == <number>) | .id'`.
-
-When starting a child ticket, set both the ticket and any parent Spec to `In Progress`.
+The script checks `gh auth status` for `project` scope first (skipping cleanly with a notice when absent) and leaves `stderr` visible on API errors. When starting a child ticket, pass `--with-parent` to move both the ticket and any parent Spec to `In Progress`.

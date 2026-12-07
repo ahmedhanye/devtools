@@ -1,55 +1,53 @@
 # Test quality and refactoring
 
-Criteria and safe refactoring steps for improving existing test suites without losing fault detection. Read this guide alongside [`TESTING.md`](../../TESTING.md), [`box-testing.md`](box-testing.md), [`integration-tests.md`](integration-tests.md), and [`REVIEW.md`](../../REVIEW.md) when auditing or cleaning up existing tests.
+Prohibited test anti-patterns, false-positive guards, and safe refactoring steps for improving existing suites. Read this guide alongside [`TESTING.md`](../../TESTING.md), [`integration-tests.md`](integration-tests.md), and [`REVIEW.md`](../../REVIEW.md).
 
-## Value and refactor resilience
+## Prohibited testing anti-patterns
 
-Vladimir Khorikov models test value as a product of four factors: protection against regressions, resistance to refactoring, fast feedback, and maintainability. Because the model is multiplicative, a test that scores zero on resistance to refactoring has zero net value. Deleting a brittle test is a valid improvement after confirming it holds no unique fault detection.
+Reject these prohibited anti-patterns across all workspaces:
 
-Apply the Google Testing Blog change-detector litmus test before keeping any unit test. Ask whether inlining, splitting, or rewriting internal helpers while preserving the public contract still leaves the test green. When a test fails that check, replace interaction assertions on internal helpers with state or output assertions at the public seam.
+| Anti-pattern                        | Why it fails                                                                                                                     | What to assert instead                                                                                           |
+| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| **1. Static copy and prose**        | Breaks on wording edits and tests zero logic                                                                                     | Semantic HTML landmarks (`<header>`, `<main>`, `<nav>`, `<footer>`) or structured schema fields                  |
+| **2. Hardcoded content counts**     | `expect(pages.length).toBe(13)` breaks whenever content is added                                                                 | Non-empty collection (`length > 0`) plus per-item schema validation                                              |
+| **3. Exact nav or heading strings** | Couples tests to information architecture labels                                                                                 | Query symmetry (`source.getPage(slug)` resolves the same page as `source.getPageByUrl(url)`)                     |
+| **4. Utility CSS classes**          | `expect(html).toContain("bg-primary")` couples tests to Tailwind tokens                                                          | Accessible ARIA roles (`getByRole`), semantic elements, or `data-slot` attributes                                |
+| **5. Weak coverage padding**        | Calls functions with `expect(res).toBeDefined()` only for LCOV hits                                                              | Exact domain properties, error codes, and mutation-killing boundary values                                       |
+| **6. Tautological assertions**      | Recomputes expected values with the production formula, or asserts mocked return values or trivial truthiness with zero behavior | Independent known-good expected values alongside concrete domain outcomes and state transitions from real inputs |
+| **7. Implementation-coupled mocks** | Stubs internal helpers or private calls instead of external boundaries                                                           | Real collaborators behind public seams or `:memory:` / socketless adapters                                       |
+| **8. Unverified snapshots**         | Accepts large opaque snapshots without asserting contract invariants                                                             | Explicit structural fields, schema validation, or targeted assertions                                            |
 
-## Test level promotion
+### False-positive guards
 
-When a `*.unit.test.ts` file mocks three or more internal modules to simulate a workflow, promote it to a `*.integration.test.ts` suite instead of rewriting the mocks. Use socketless `createApp().request()`, ephemeral Daemons on `port: 0`, `:memory:` SQLite handles, or isolated `fs.mkdtempSync()` directories per [`integration-tests.md`](integration-tests.md).
+Apply these checks before flagging a test during review:
 
-Prefer fakes and stubs over spies and mocks. Reserve interaction assertions for external system boundaries where no local fake exists.
+- **Behavioral counts.** Exact counts that encode a contract (such as spawn counts, stream or reconnect counts, or pagination limits) are not Anti-pattern #2. Reject only counts used as content inventories.
 
-## Additional test smells
+- **CLI `--help` output vs. decorative UI prose.** Asserting command descriptions and flag names in `apps/cli/tests/cli.e2e.test.ts` verifies a public CLI contract and is not Anti-pattern #1.
+- **Interactive vs. stateless portable stories.** Stateful interactive components require `play()` interaction tests; stateless presentational components require only visual render stories per [`stories.md`](stories.md).
+- **Barrel export smoke checks and repository self-checks.** Evaluate full test files and sibling suites before flagging `index.unit.test.ts` barrel checks alongside behavioral tests, or repository self-checks in `scripts/**/*.unit.test.ts`.
+- **Duplication triage.** Filter `fallow:dupes` output to ignore idiomatic boilerplate (TSDoc comments, distinct domain error subclasses, declarative Drizzle ORM column definitions). See [`REVIEW.md`](../../REVIEW.md#handling-fallowcheck-failures) for baseline rules.
 
-These smells supplement the nine prohibited anti-patterns in [`TESTING.md`](../../TESTING.md#prohibited-testing-anti-patterns-and-false-positive-guards).
+## Overmocked unit suites
 
-| Smell                                     | Why it fails                                                                              | What to do instead                                                                           |
-| :---------------------------------------- | :---------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| **Assertion Roulette**                    | Multiple unlabelled assertions in one test hide which condition failed in CI              | Split into focused tests by behavior or add descriptive assertion messages                   |
-| **Mystery Guest**                         | Test depends on external files, shared globals, or magic IDs hidden outside the test body | Inline a fresh fixture using `fs.mkdtempSync()` or `:memory:` SQLite seed data               |
-| **Rotten Green (conditional assertions)** | Assertions inside `if` or `try`/`catch` blocks pass without executing                     | Remove control flow from test bodies and assert errors directly with `expect(...).toThrow()` |
-| **Mock-return mirroring**                 | Test asserts that a mock returned the exact value the test just configured                | Assert observable return values or state changes produced by the system under test           |
+When a `*.unit.test.ts` file mocks three or more internal modules to simulate a workflow, promote it to a `*.integration.test.ts` suite per [`integration-tests.md`](integration-tests.md).
 
 ## Safe test refactoring workflow
 
-Follow this four-phase loop when cleaning up an existing suite:
+1. **Triage.** Read production public seams before judging tests. Classify findings against the anti-patterns and false-positive guards above.
+2. **Capture a protection baseline.** Create a unique temporary baseline path and save a `fallow mutation` JSON baseline before editing tests:
+   ```bash
+   MUTATION_BASELINE="$(mktemp "${TMPDIR:-/tmp}/mutation-before.XXXXXX.json")"
+   bunx fallow mutation <target-src> --allow-dirty --format json --quiet -o "$MUTATION_BASELINE"
+   ```
+   Use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests to confirm whether another test already kills the same mutants.
+3. **Remediate.** Delete redundant change-detector tests, promote overmocked unit tests to integration suites, replace weak assertions with known-good literals, and isolate shared fixtures.
+4. **Verify no regression.** Re-run the scoped test suite, check diff coverage (`bun run verify:diff-coverage`), and compare against the saved baseline without `--recheck` (since `--recheck` skips previously killed mutants):
+   ```bash
+   bunx fallow mutation <target-src> --compare "$MUTATION_BASELINE" --allow-dirty
+   ```
 
-1. **Triage.** Read production public seams before judging tests. Classify findings against [`TESTING.md`](../../TESTING.md), its false-positive guards, and the smells above.
-2. **Capture a protection baseline.** Run the scoped test suite and save a complete `fallow mutation` JSON baseline before editing tests:
-
-```bash
-bunx fallow mutation <target-src> --allow-dirty --format json --quiet -o .scratch/mutation-before.json
-```
-
-Use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests to check whether another test already kills the same mutants.
-
-3. **Remediate.** Delete redundant change-detector tests, promote overmocked unit tests to integration suites, replace weak assertions with independent known-good literals and boundary values, and isolate shared fixtures.
-4. **Verify no regression.** Re-run the scoped test suite, check diff coverage (`bun run verify:diff-coverage` per [`REVIEW.md`](../../REVIEW.md)), and compare against the saved mutation baseline:
-
-```bash
-bunx fallow mutation <target-src> --compare .scratch/mutation-before.json --allow-dirty
-```
-
-Run `fallow mutation` without `--recheck` after editing or deleting tests that previously killed mutants, because `--recheck` only reruns previously open (`survived` or `no_coverage`) mutants.
-
-### Mutation triage
-
-| Outcome               | Action                                                                                         |
+| Mutation outcome      | Action                                                                                         |
 | :-------------------- | :--------------------------------------------------------------------------------------------- |
 | **Test gap**          | Add or strengthen an assertion with a concrete distinguishing input                            |
 | **Equivalent mutant** | Leave untested when the mutation is semantically identical to the original code                |

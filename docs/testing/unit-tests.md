@@ -1,6 +1,6 @@
 # Unit testing
 
-Patterns for authoring white-box unit tests (`*.unit.test.ts` via `test:unit`) across Zod schemas, domain error subclasses, Configuration Seam pairs, property invariants, and custom React hooks. See [`TESTING.md`](../../TESTING.md) and [`box-testing.md`](box-testing.md) for workspace mappings and anti-patterns.
+Patterns for authoring white-box unit tests (`*.unit.test.ts` via `test:unit`) across Zod schemas, domain error subclasses, Configuration Seam pairs, property invariants, and custom React hooks. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules, [`README.md`](../../README.md#workspaces) for workspace paths, and [`test-quality.md`](test-quality.md) for anti-patterns.
 
 ## Unit test patterns (`bun:test`)
 
@@ -16,7 +16,7 @@ Assert `error.name`, machine-readable `error.code`, `error.exitCode` (where appl
 
 - **Reference suites:** `packages/core/tests/errors.unit.test.ts`, `packages/lighthouse/tests/iteration.unit.test.ts`.
 
-### 3. Seam-pair pattern for Configuration Seams
+### 3. Seam-pair pattern for configuration seams
 
 For every function accepting an optional `options.env` or runtime seam per [`docs/coding-standards/packages.md`](../coding-standards/packages.md#configuration-seams), write **two** test cases so both injected branches and the omitted-argument production default execute under `verify:diff-coverage`:
 

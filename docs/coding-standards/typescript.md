@@ -4,26 +4,26 @@ Repository-wide TypeScript compiler baselines, type hygiene, Zod boundary valida
 
 ## Compiler baselines
 
-All workspaces inherit compiler settings from [`tsconfig.base.json`](../../tsconfig.base.json):
+All workspaces inherit strict settings from [`tsconfig.base.json`](../../tsconfig.base.json):
 
-- **Strict checks.** `strict`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noImplicitReturns`, and `verbatimModuleSyntax` are enabled everywhere (`erasableSyntaxOnly` is enabled across non-CSP-evaluator workspaces). Indexed accesses (`arr[i]`, `record[key]`) evaluate to `T | undefined` and require explicit guards.
-- **Target and bundling.** `target: "ES2024"`, `moduleResolution: "bundler"`, and `isolatedModules: true` enable modern syntax, direct TypeScript source imports, and independent per-file transpilation.
+- **Strict checks.** `noUncheckedIndexedAccess` evaluates indexed accesses (`arr[i]`, `record[key]`) as `T | undefined`, requiring explicit guards. `verbatimModuleSyntax` enforces type-only imports.
+- **Erasable syntax.** `erasableSyntaxOnly` is enabled globally and overridden to `false` only in `apps/api`, `apps/cli`, and `packages/lighthouse`.
 
 ## Type hygiene and imports
 
-- **Type-only imports.** Always write `import type { ... }` for types, interfaces, and type aliases (`verbatimModuleSyntax` enforces this).
-- **Ban `any` and unsafe assertions.** Never use `any`, and avoid unsafe narrowing `as` assertions in production source (`typescript/no-unsafe-type-assertion`). Narrow `unknown` inputs with type guards, discriminated unions, or Zod schemas.
+- **Type-only imports.** Always write `import type { ... }` for types, interfaces, and type aliases.
+- **Ban `any` and unsafe assertions.** Never use `any`, and avoid unsafe narrowing `as` assertions in production source (enforced by [`.oxlintrc.json`](../../.oxlintrc.json)). Narrow `unknown` inputs with type guards, discriminated unions, or Zod schemas.
 - **Inference vs. explicit annotations.** Infer local variables and internal helpers; annotate exported functions, class methods, and public entrypoints explicitly to lock down public contracts.
 
 ## Public entrypoints and `index.ts` rules
 
-- **Boundary-only `index.ts` files.** Create `index.ts` files only at `package.json` `exports` entrypoints and mechanically enforced module or slice boundaries (FSD slices, backend/CLI vertical slices, and package concern subpaths), plus standalone frontend UI component folders (`shared/ui/shadcn/<component>/`, `shared/ui/blocks/<component>/`, and `app/layouts/<layout>/`, defined authoritatively in [Frontend application standards](frontend.md#fsd-v21-layer-and-slice-rules)). Never add ad-hoc convenience barrels for internal folders.
+- **Boundary-only `index.ts` files.** Create `index.ts` files only at `package.json` `exports` entrypoints, mechanically enforced module or slice boundaries, and standalone frontend UI component folders per [Frontend application standards](frontend.md#fsd-v21-layer-and-slice-rules). Never add ad-hoc convenience barrels for internal folders.
 - **Pure declarative named re-exports.** Keep every `index.ts` strictly to explicit named `export { ... }` and `export type { ... }` statements with zero runtime logic and zero wildcard re-exports (`export *` / `export type *`).
-- **Automated enforcement.** Oxlint (`oxc/no-barrel-file`) bans wildcard barrels across all workspaces, Fallow (`boundaries.zones[].publicFiles`) enforces `index.ts` entrypoints across backend, CLI, and package zones, Steiger enforces FSD slice public APIs in `apps/frontend`, and `turbo boundaries` enforces workspace `exports`.
+- **Automated enforcement.** Oxlint (`oxc/no-barrel-file`), Fallow ([`.fallowrc.json`](../../.fallowrc.json)), Steiger, and `turbo boundaries` enforce barrel and boundary rules.
 
 ## Schema-first domain contracts (Zod)
 
-Validate all data crossing system boundaries (HTTP payloads, CLI flags, environment config, database rows, IPC messages) with Zod, and derive TypeScript types directly from schemas using `z.infer`:
+Validate data crossing system boundaries (HTTP payloads, CLI flags, environment config, database rows, IPC messages) with Zod and derive types with `z.infer`:
 
 ```ts
 export const ExampleConfigSchema = z
@@ -40,14 +40,5 @@ Use `.strict()` on boundary objects when unexpected keys must fail validation. S
 
 ## Error handling and causes
 
-- **Native `Error` subclasses with `cause`.** Always throw `Error` or domain subclasses (`BrowserNotFoundError`, `InvalidPortError`, `WorkerExecutionError`), attaching lower-level exceptions via `{ cause: error }`:
-  ```ts
-  try {
-    await initializeDatabase();
-  } catch (error) {
-    throw new Error("Failed to initialize persistence engine", {
-      cause: error,
-    });
-  }
-  ```
-- **No primitive throws.** Never throw strings, numbers, or plain objects.
+- **Native `Error` subclasses with `cause`.** Throw `Error` or domain subclasses (`BrowserNotFoundError`, `InvalidPortError`, `WorkerExecutionError`), attaching lower-level exceptions via `{ cause: error }`.
+- **No non-Error throws.** Never throw strings, numbers, or plain objects.
