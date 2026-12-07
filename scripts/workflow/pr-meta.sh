@@ -149,8 +149,8 @@ case "$cmd" in
         }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length' | awk '{s+=$1} END {print s+0}')"
 
       # shellcheck disable=SC2016
-      checks_summary="$(gh api "repos/{owner}/{repo}/commits/${sha}/check-runs" --jq '
-        .check_runs as $runs
+      checks_summary="$(gh api --paginate "repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100" | jq -sr '
+        [.[].check_runs[]] as $runs
         | ($runs | map(select(.status != "completed")) | length) as $pending
         | ($runs | map(select(.status == "completed" and (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))) | length) as $failed
         | "\($pending)p/\($failed)f"')"
