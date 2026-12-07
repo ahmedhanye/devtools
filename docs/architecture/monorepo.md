@@ -34,7 +34,7 @@ Workspace-level imports are enforced by `bun run boundaries` (`turbo boundaries`
 
 1. **Unidirectional package hierarchy.** Headless packages (`packages/*`) never import from `apps/*` or `site/`.
 2. **Browser-safe vs. Node/Bun subpaths.** `@devtools/core` (`.`) and `@devtools/lighthouse/schemas` use zero Node/Bun APIs so `apps/frontend` imports only pure Zod schemas and types.
-3. **Composition-root database ownership.** Only `apps/cli/src/app/**`, `apps/cli/src/daemon/**`, and `apps/api/src/app/**` open or close `@devtools/db` `DbHandle` instances. Route modules and CLI command slices stay DB-free and consume borrowed `DbSession` handles.
+3. **Composition-root database ownership.** Only `apps/cli/src/app/**`, `apps/cli/src/daemon/**`, and `apps/api/src/app/**` open or close `@devtools/db` `DbHandle` instances. API route modules consume `LighthouseStore` instances, and Lighthouse CLI command slices receive stores through `openStore` rather than consuming `DbSession` handles directly.
 4. **Isolated sibling apps.** `apps/api` and `apps/frontend` never cross-import source files. `apps/cli` mounts `@devtools/api` in-process and serves pre-built `apps/frontend/dist` static assets.
 5. **Internal workspace layering.** `packages/lighthouse` separates `contracts/`, `domain/`, `application/`, `config/`, and `infra/` behind subpath exports. `apps/api` and `apps/cli` isolate vertical slices behind `index.ts` barrels, while `apps/frontend` enforces FSD v2.1 via `bun run lint:fsd`.
 

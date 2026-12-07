@@ -1,6 +1,6 @@
 # Unit testing
 
-Patterns for authoring white-box unit tests (`*.unit.test.ts` via `test:unit`) across Zod schemas, domain error subclasses, Configuration Seam pairs, property invariants, and custom React hooks. See [`TESTING.md`](../../TESTING.md) for workspace mappings and [`test-quality.md`](test-quality.md) for anti-patterns.
+Patterns for authoring white-box unit tests (`*.unit.test.ts` via `test:unit`) across Zod schemas, domain error subclasses, Configuration Seam pairs, property invariants, and custom React hooks. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules, [`README.md`](../../README.md#workspaces) for workspace paths, and [`test-quality.md`](test-quality.md) for anti-patterns.
 
 ## Unit test patterns (`bun:test`)
 

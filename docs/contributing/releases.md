@@ -15,7 +15,7 @@ flowchart LR
 
 Configured in [`release-please-config.json`](../../release-please-config.json):
 
-- `fix:`, `perf:`, `revert:` trigger a patch bump (`v0.0.X`); `feat:` triggers a minor bump (`v0.X.0`); `!:` triggers a major bump (`vX.0.0`).
+- `fix:`, `perf:`, `revert:` trigger a patch bump (`v0.0.X`); `feat:` triggers a minor bump (`v0.X.0`); `!:` triggers a major bump (`vX.0.0`). When no prior release exists, Release Please uses `initial-version` from [`release-please-config.json`](../../release-please-config.json) instead of applying a breaking-change major bump.
 - All other Conventional Commit types (`chore:`, `ci:`, `docs:`, `style:`, `refactor:`, `test:`, `build:`) are hidden from the changelog unless paired with `!:`.
 - Commits touching only `exclude-paths` (`.agents`, `.github`, `docs`, `scripts`, `site`) are ignored by Release Please. See [Commits](commits.md#commit-types) for the full type and release-safety rules.
 

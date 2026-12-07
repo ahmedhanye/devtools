@@ -11,18 +11,18 @@ Authoring rules for Feature-Sliced Design (FSD) v2.1 slices, React 19 patterns, 
 - **TanStack Query placement.** Put shared `queryOptions` factories and API clients in `entities/<entity>/api/` (such as `lighthouseQueries`) for shared invalidation; keep page-exclusive queries in `pages/<slice>/api/`.
 - **Barrel layout.** `shared/ui/index.ts` and `shared/lib/index.ts` import concrete component or helper files directly without intermediate subfolder barrels. Standalone component folders (`shared/ui/shadcn/<component>/`, `shared/ui/blocks/<component>/`, and `app/layouts/<layout>/`) expose their public component through a folder-root `index.ts`.
 - **Thin App Router adapters.** Keep `apps/frontend/src/app/` (`page.next.tsx`, `layout.next.tsx`) thin, delegating immediately to `src/pages/`. `app/providers/` holds runtime context providers and `app/layouts/` holds app-wide layout chrome (`AppShell`). Never add dynamic `[id]` segments under static export ([ADR 0007](../adr/0007-static-export-query-param-routing.md)).
-- **Strict `ui/` purity and naming.** Keep `ui/*.tsx` strictly presentational (hooks and controller logic in `model/` with `*.unit.test.ts`; transport and query factories in `api/`). Name files in lowercase `kebab-case` using domain nouns (`service-status-card.tsx`), never generic role names (`component.tsx`, `types.ts`, `utils.ts`).
+- **Strict `ui/` purity and naming.** Keep `ui/*.tsx` presentational: hooks in `ui/*.tsx` are restricted to local visual interaction state (such as chart or dialog toggles), while controller hooks live in `model/` (with `*.unit.test.ts`) and transport/query factories live in `api/`. Name files in lowercase `kebab-case` using domain nouns (`service-status-card.tsx`), never generic role names (`component.tsx`, `types.ts`, `utils.ts`).
 
 ### `ui/` segment layout and 1:1 Storybook colocation
 
 Every UI `.tsx` file exports one React component and pairs 1:1 with a `*.stories.tsx` file per [Storybook component testing](../testing/stories.md). Slice `ui/` directories omit `ui/index.ts` because exports live in the slice root `index.ts`.
 
-| Location                            | Allowed files in `ui/` (or folder root)                           | Internal sub-sections                                   |
-| :---------------------------------- | :---------------------------------------------------------------- | :------------------------------------------------------ |
-| `pages/<slice>/ui/`                 | `page.tsx` and `page.stories.tsx`                                 | Unexported helper functions inside `page.tsx`           |
-| `features/<slice>/ui/`              | `<feature>.tsx` and `<feature>.stories.tsx`                       | Unexported helper functions inside `<feature>.tsx`      |
-| `entities/<slice>/ui/`              | Publicly exported `<component>.tsx` and `<component>.stories.tsx` | Unexported helper functions inside the owning component |
-| `shared/ui/{shadcn,blocks}/<name>/` | `<name>.tsx`, `<name>.stories.tsx`, and `index.ts`                | Unexported helper functions inside `<name>.tsx`         |
+| Location                            | Allowed files in `ui/` (or folder root)                                           | Internal sub-sections                                   |
+| :---------------------------------- | :-------------------------------------------------------------------------------- | :------------------------------------------------------ |
+| `pages/<slice>/ui/`                 | `page.tsx` and `page.stories.tsx`                                                 | Unexported helper functions inside `page.tsx`           |
+| `features/<slice>/ui/`              | `<feature>.tsx` and `<feature>.stories.tsx`                                       | Unexported helper functions inside `<feature>.tsx`      |
+| `entities/<slice>/ui/`              | Publicly exported `<component>.tsx` and `<component>.stories.tsx`                 | Unexported helper functions inside the owning component |
+| `shared/ui/{shadcn,blocks}/<name>/` | `<name>.tsx`, `<name>.stories.tsx`, optional `<name>.variants.ts`, and `index.ts` | Unexported helper functions inside `<name>.tsx`         |
 
 ## React 19 and design system
 

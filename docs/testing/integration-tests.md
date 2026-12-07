@@ -1,6 +1,6 @@
 # Integration testing
 
-Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md) for workspace mappings.
+Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules and [`README.md`](../../README.md#workspaces) for workspace paths.
 
 ## 1. Socketless HTTP routes and security middleware (`apps/api`)
 

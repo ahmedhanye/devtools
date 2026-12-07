@@ -13,7 +13,7 @@ Rules for triaging, titling, describing, opening, stacking, and merging pull req
 ### GitHub CLI (`gh 2.46.0`) workarounds
 
 - **Read or list PRs:** Pass explicit `--json` fields (`gh pr view <number> --json number,title,body,labels,comments`) because bare `gh pr view` and `gh pr edit` fail on deprecated `projectCards` GraphQL queries.
-- **File-filtered diff:** `gh pr diff <number>` takes no path arguments; use `git diff origin/main...HEAD -- <path>`.
+- **File-filtered diff:** `gh pr diff <number>` takes no path arguments; fetch the PR base and head (`git fetch origin <base> <head>`) and run `git diff origin/<base>...origin/<head> -- <path>`.
 - **Checks and metadata:** `gh pr checks <number>` exits `8` while pending (`--json` is unsupported). Use [`pr-meta.sh`](../../scripts/workflow/pr-meta.sh) (`patch`) to update titles, bodies, labels, or assignees via REST.
 
 ## Description visuals and evidence
@@ -75,12 +75,14 @@ Once `CODEOWNERS` approves, reviewers resolve all threads, and all required chec
 gh pr merge <pr_number> --squash --body "" --delete-branch
 ```
 
+When merging from a linked worktree, omit `--delete-branch` and clean up the local branch and worktree with `branch-cleanup.sh delete` per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).
+
 > [!WARNING]
 > Never use `gh pr merge` on stacked pull requests. Merge stacks exclusively through `gh stack merge`.
 
 ## Stacked pull requests
 
-Decompose multi-layer changesets into an ordered chain (`main <- layer-1 <- ... <- layer-N`) using `gh-stack` (`v0.3.0+`):
+Decompose multi-layer changesets into an ordered chain (`main <- layer-1 <- ... <- layer-N`) using `gh-stack` (`v0.3.0+`; install with `gh extension install github/gh-stack`):
 
 1. **Layer 1 (foundation, tooling, or schemas):** Core types, database schemas, scripts, or CI configs.
 2. **Layer 2 (shared packages):** Domain logic, shared libraries, and runtime seams.
@@ -110,7 +112,7 @@ Key `gh-stack` exit codes: `0` (success or non-interactive `Sync aborted`), `2` 
 
 1. **Populate layers.** Build forward (`gh stack init <b1>` then `gh stack add <b2>`) or adopt pre-split branches bottom-to-top (`gh stack init --base main <b1> <b2> ...`). Never open a late layer standalone with `gh pr create`.
 2. **Verify each layer.** Set `BASE_REF="<parent-layer-branch>"` (`origin/main` once lower layers merge) per [`REVIEW.md`](../../REVIEW.md). Confirm `git diff <original-branch>..<top-layer>` is empty and re-verify upper layers when lower branches change.
-3. **Submit drafts, patch metadata, then open.** Because `gh stack submit --auto` copies the PR template verbatim and lacks labels/assignees:
+3. **Submit drafts, patch metadata, then open.** Because `gh stack submit --auto` copies the PR template verbatim and lacks labels/assignees, run `pr-meta.sh patch` for **each** draft PR layer before opening the stack:
    ```bash
    gh stack submit --auto
    ./scripts/workflow/pr-meta.sh patch <pr_number> --title "<title>" --body-file <body_file> --labels "<area-label>,<type-label>" --assign-self
@@ -140,7 +142,7 @@ After lower layers squash-merge, run `gh stack sync --prune` to advance `main`, 
 
 ### Merging and cleanup
 
-Confirm every layer up to the target has `CODEOWNERS` approval, all review threads resolved, and all required checks passing before merging:
+Confirm every layer up to the target has `CODEOWNERS` approval, all review threads resolved, and all required checks passing before merging. Because a bare number matches a **stack number** before a **PR number**, verify the target stack with `gh stack view --json` and use the stack number (or omit the number when checked out on the target stack) before passing `--yes`:
 
 ```bash
 ./scripts/workflow/pr-meta.sh stack-ready [<pr-number>]
@@ -148,4 +150,4 @@ gh stack view --json
 gh stack merge [<stack-number> | <pr-number>] --yes --squash
 ```
 
-Because a bare number matches a **stack number** before a **PR number**, verify the target stack with `gh stack view --json` (or omit the number when checked out on the target stack) before passing `--yes`. Afterward, run `git checkout main && git pull && gh stack sync --prune` (or `git fetch origin && gh stack sync --prune` inside a linked worktree) and audit stale branches/worktrees per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).
+Afterward, run `git checkout main && git pull && gh stack sync --prune` (or `git fetch origin && gh stack sync --prune` inside a linked worktree) and audit stale branches/worktrees per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).

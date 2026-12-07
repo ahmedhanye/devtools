@@ -18,7 +18,7 @@ Run the checks that match the files you changed:
 
 - **Git hooks:** Lefthook (`lefthook.yml`) runs fast staged checks on `pre-commit` and runs `bun run verify` (with `verify:push-secrets`) on `pre-push`.
 - **Do not substitute scoped checks:** Running a single task (such as `bun run test`, `bun run lint`, or a targeted `turbo` command) is fine for fast local iteration, but code, config, and workflow changes require a full `bun run verify` exiting `0`.
-- **Fix every failure on the branch:** Branch-wide checks inside `bun run verify` (`fallow:check`, `verify:security-diff`, `verify:diff-coverage`) evaluate the full diff against `BASE_REF` (default `origin/main`). Resolve every failure on the branch even if an earlier commit introduced it.
+- **Fix every failure on the branch:** Inside `bun run verify`, `fallow:check` compares against saved health and duplication baselines in `fallow-baselines/`, while `verify:security-diff` and `verify:diff-coverage` evaluate the full diff against `BASE_REF` (default `origin/main`). Resolve every failure on the branch even if an earlier commit introduced it.
 
 ## Handling `fallow:check` failures
 

@@ -25,7 +25,7 @@ Evaluate each open thread along with follow-up replies and commits pushed since 
 
 ## Actions
 
-Use [`pr-comments.sh`](../../scripts/workflow/pr-comments.sh) to inspect open review threads and post reply-only responses (refuses to reply while local commits remain unpushed unless `--allow-unpushed` is passed):
+Use [`pr-comments.sh`](../../scripts/workflow/pr-comments.sh) to inspect open review threads and post reply-only responses (refuses to reply while the local PR branch tip differs from the PR's remote head unless `--allow-unpushed` is passed):
 
 ```bash
 # 1. Fetch unresolved inline threads (with numeric databaseId) and review summaries
