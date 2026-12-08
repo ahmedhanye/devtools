@@ -191,7 +191,7 @@ describe("virtual-fs", () => {
       const pkgRaw = fs.readFileSync("/$bunfs/package.json", "utf-8");
       const pkg = JSON.parse(pkgRaw);
       expect(pkg.name).toBe("lighthouse");
-      expect(pkg.version).toBe("13.5.0");
+      expect(pkg.version).toBe("13.6.0");
 
       // HTML template assets
       const standaloneHtml = fs.readFileSync(

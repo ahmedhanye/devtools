@@ -628,7 +628,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       expect(
         ListLighthouseRunsResponseSchema.parse(await runsRes.json()).total,
       ).toBe(0);
-      expect(existsSync(dbPath)).toBe(true);
+      expect(existsSync(dbPath)).toBe(false);
 
       proc.kill("SIGTERM");
       expect(await proc.exited).toBe(0);
@@ -700,6 +700,12 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
 
       const runsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
       expect(runsRes.status).toBe(200);
+      expect(existsSync(expectedHomeDb)).toBe(false);
+      await fetch(`${baseUrl}/api/lighthouse/audits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com" }),
+      });
       expect(existsSync(expectedHomeDb)).toBe(true);
       expect(existsSync(join(outsideCwd, ".devtools", "devtools.db"))).toBe(
         false,
@@ -750,9 +756,9 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       const port = await readDaemonPort(proc.stdout);
       const baseUrl = `http://127.0.0.1:${port}`;
 
-      // Open SQLite in WAL mode before starting the active SSE audit
+      // Read-only GET /api/lighthouse/runs stays zero-file until first write
       expect((await fetch(`${baseUrl}/api/lighthouse/runs`)).status).toBe(200);
-      expect(existsSync(dbPath)).toBe(true);
+      expect(existsSync(dbPath)).toBe(false);
 
       const postRes = await fetch(`${baseUrl}/api/lighthouse/audits`, {
         method: "POST",
@@ -907,5 +913,54 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
     expect(parsed.onImportMain).toEqual([]);
     expect(parsed.afterMetaCommands).toEqual([]);
     expect(parsed.afterBrowserStatus).toEqual([]);
+  });
+
+  test("handles root --version and rejects removed update --version flag", async () => {
+    const versionProc = Bun.spawn(["bun", binPath, "--version"], {
+      env: createSanitizedEnv({ NO_COLOR: "1" }),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const versionExit = await versionProc.exited;
+    const versionOut = (await new Response(versionProc.stdout).text()).trim();
+    const versionErr = (await new Response(versionProc.stderr).text()).trim();
+    expect(versionExit).toBe(0);
+    expect(versionErr).toBe("");
+    expect(versionOut).toBe(APP_VERSION);
+
+    const updateProc = Bun.spawn(
+      ["bun", binPath, "update", "--check", "--json"],
+      {
+        env: createSanitizedEnv({ NO_COLOR: "1" }),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const updateExit = await updateProc.exited;
+    const updateOut = (await new Response(updateProc.stdout).text()).trim();
+    const parsed = JSON.parse(updateOut) as {
+      status: string;
+      currentVersion: string;
+    };
+    expect(parsed.currentVersion).toBe(APP_VERSION);
+    expect(["update_available", "up_to_date", "blocked", "error"]).toContain(
+      parsed.status,
+    );
+    if (
+      parsed.status === "update_available" ||
+      parsed.status === "up_to_date"
+    ) {
+      expect(updateExit).toBe(0);
+    }
+
+    const badFlagProc = Bun.spawn(
+      ["bun", binPath, "update", "--version", "0.2.0"],
+      {
+        env: createSanitizedEnv({ NO_COLOR: "1" }),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(await badFlagProc.exited).not.toBe(0);
   });
 });

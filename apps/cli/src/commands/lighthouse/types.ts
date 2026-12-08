@@ -1,4 +1,5 @@
 import type { EnvMap } from "@devtools/core";
+import type { OutputPort } from "@devtools/core/node";
 import type {
   LighthouseIterationExecutor,
   LighthouseStore,
@@ -88,6 +89,7 @@ export interface LighthouseCliContextDeps {
     env?: EnvMap;
   }) => Promise<LighthouseStore> | LighthouseStore;
   closeStore?: () => void;
+  output?: OutputPort;
   log?: (chunk: string) => void;
   error?: (chunk: string) => void;
   writeStderr?: (chunk: string) => void;

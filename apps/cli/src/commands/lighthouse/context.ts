@@ -17,6 +17,42 @@ export interface LighthouseCliContext {
   closeStore: () => void;
 }
 
+function resolveOutputStream(
+  override: ((chunk: string) => void) | undefined,
+  output: LighthouseCliContextDeps["output"],
+  method: "writeStdout" | "writeStderr",
+  fallback: (chunk: string) => void,
+): (chunk: string) => void {
+  if (override) {
+    return override;
+  }
+  if (output) {
+    return (chunk: string) => output[method](chunk);
+  }
+  return fallback;
+}
+
+function resolveLighthouseIoPorts(deps?: LighthouseCliContextDeps) {
+  const { log, error, writeStderr, exit, output } = deps ?? {};
+  return {
+    log: resolveOutputStream(log, output, "writeStdout", console.log),
+    error: resolveOutputStream(error, output, "writeStderr", console.error),
+    writeStderr: resolveOutputStream(
+      writeStderr,
+      output,
+      "writeStderr",
+      (chunk: string) => process.stderr.write(chunk),
+    ),
+    exit: (code = 1) => {
+      if (exit) {
+        exit(code);
+        return;
+      }
+      process.exit(code);
+    },
+  };
+}
+
 /**
  * Resolves terminal colorization, output/error streams, exit handler, and lazy store loader
  * for Lighthouse CLI commands.
@@ -41,22 +77,11 @@ export function createLighthouseCliContext(
     env: options.env,
     isTTY: isStdoutTTY,
   });
-  const exit = (code = 1) => {
-    if (deps?.exit) {
-      deps.exit(code);
-      return;
-    }
-    process.exit(code);
-  };
 
   return {
     pc,
     pcStdout,
-    log: deps?.log ?? console.log,
-    error: deps?.error ?? console.error,
-    writeStderr:
-      deps?.writeStderr ?? ((chunk: string) => process.stderr.write(chunk)),
-    exit,
+    ...resolveLighthouseIoPorts(deps),
     openStore: async () => {
       if (!deps?.openStore) {
         throw new Error(
