@@ -17,6 +17,8 @@
     { "type": "build", "section": "Build System", "hidden": true },
     { "type": "ci", "section": "Continuous Integration", "hidden": true }
   ],
+  "draft": true,
+  "force-tag-creation": true,
   "packages": {
     ".": {
       "package-name": "devtools",

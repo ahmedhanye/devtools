@@ -1,0 +1,68 @@
+name: Release Binary Verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  STORYBOOK_DISABLE_TELEMETRY: "1"
+  FALLOW_TELEMETRY_DISABLED: "1"
+  REACT_DOCTOR_NO_TELEMETRY: "1"
+
+jobs:
+  verify-native-binaries:
+    name: Verify Standalone Binary (${{ matrix.target.name }})
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: devtools-linux-x64
+            runner: ubuntu-24.04
+          - name: devtools-linux-arm64
+            runner: ubuntu-24.04-arm
+          - name: devtools-darwin-arm64
+            runner: macos-15
+          - name: devtools-darwin-x64
+            runner: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun environment
+        uses: $/.github/actions/setup-bun
+
+      - name: Build standalone binary
+        run: bun run build:bin
+
+      - name: Ad-hoc sign and verify macOS binary
+        if: runner.os == 'macOS'
+        run: |
+          codesign --remove-signature dist/devtools || true
+          codesign --sign - --force dist/devtools
+          codesign -vvv --verify dist/devtools
+
+      - name: Ensure Chromium available on Linux ARM64
+        if: matrix.target.name == 'devtools-linux-arm64'
+        run: |
+          dist/devtools browser install
+          echo "DEVTOOLS_BROWSERS_DIR=$HOME/.devtools/browsers" >> "$GITHUB_ENV"
+
+      - name: Verify compiled binary outside repository
+        run: bun scripts/verify-bin/verify-bin.ts --bin dist/devtools --with-lighthouse

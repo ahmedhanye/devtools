@@ -63,6 +63,8 @@ jobs:
               - 'doctor.config.json'
               - 'lefthook.yml'
               - 'turbo.json'
+              - 'scripts/build-bin/**'
+              - 'scripts/verify-bin/**'
             frontend:
               - 'apps/frontend/**'
               - 'packages/core/**'
@@ -76,6 +78,7 @@ jobs:
               - 'turbo.json'
             site:
               - 'site/**'
+              - 'scripts/install/install.sh'
             scripts:
               - 'scripts/**'
 
@@ -220,11 +223,9 @@ jobs:
 
       - name: Compile and smoke test host CLI binary
         if: needs.changes.outputs.code == 'true'
-        run: bun run build:smoke
-
-      - name: Cross-compile standalone CLI for darwin-arm64
-        if: needs.changes.outputs.code == 'true'
-        run: bun run build:darwin-arm64
+        run: |
+          bun run smoke:bin
+          bun scripts/verify-bin/verify-bin.ts --bin dist/devtools --with-lighthouse
 
   test-workspace:
     name: Test Workspace & Scripts
