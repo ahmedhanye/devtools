@@ -1,0 +1,61 @@
+/**
+ * Classification of database compatibility and readiness failures.
+ */
+export type DatabaseCompatibilityIssue =
+  | "newer"
+  | "foreign"
+  | "diverged"
+  | "corrupt"
+  | "path_error"
+  | "locked"
+  | "unwritable"
+  | "daemon_active";
+
+const ISSUE_REMEDIATION: Record<DatabaseCompatibilityIssue, string> = {
+  newer:
+    "Upgrade the devtools CLI (`devtools update`) to a version compatible with this database schema.",
+  foreign:
+    "Move or remove the non-DevTools SQLite file, or point DEVTOOLS_DB_PATH to a dedicated path.",
+  diverged:
+    "Back up and remove the diverged database file, or point DEVTOOLS_DB_PATH to a clean path.",
+  corrupt:
+    "Restore from a backup in ~/.devtools/backups/ or remove the corrupted database file.",
+  path_error:
+    "Ensure the database path and all parent path components are valid directories/files.",
+  locked:
+    "Wait for the other process holding the SQLite lock to finish and retry.",
+  unwritable:
+    "Fix filesystem permissions on the database file and its parent directory.",
+  daemon_active:
+    "Stop the running `devtools web` daemon before upgrading the database schema.",
+};
+
+/**
+ * Typed error raised when a local SQLite database fails compatibility, permission,
+ * corruption, lock, or daemon-exclusivity checks.
+ */
+export class DatabaseCompatibilityError extends Error {
+  readonly code = "DATABASE_COMPATIBILITY_ERROR";
+  readonly kind: DatabaseCompatibilityIssue;
+  readonly dbPath: string;
+  readonly remediation: string;
+
+  /**
+   * @param kind - Classified compatibility or readiness failure kind.
+   * @param dbPath - Resolved filesystem path of the target database.
+   * @param message - Human-readable description of the failure.
+   * @param remediation - Actionable remediation guidance for the user.
+   */
+  constructor(
+    kind: DatabaseCompatibilityIssue,
+    dbPath: string,
+    message: string,
+    remediation: string = ISSUE_REMEDIATION[kind],
+  ) {
+    super(`${message} ${remediation}`.trim());
+    this.name = "DatabaseCompatibilityError";
+    this.kind = kind;
+    this.dbPath = dbPath;
+    this.remediation = remediation;
+  }
+}

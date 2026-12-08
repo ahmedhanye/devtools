@@ -1,5 +1,10 @@
 import { API_ERROR_CODES, type EnvMap } from "@devtools/core";
-import { openDb, type DbHandle, type DbSession } from "@devtools/db";
+import {
+  DatabaseCompatibilityError,
+  openDb,
+  type DbHandle,
+  type DbSession,
+} from "@devtools/db";
 import type {
   LighthouseAuditRunner,
   LighthouseStore,
@@ -107,6 +112,18 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.onError((err, c) => {
+    if (err instanceof DatabaseCompatibilityError) {
+      const isTransient = err.kind === "locked" || err.kind === "daemon_active";
+      return jsonApiError(
+        c,
+        isTransient ? 503 : 409,
+        isTransient
+          ? API_ERROR_CODES.SERVICE_UNAVAILABLE
+          : API_ERROR_CODES.CONFLICT,
+        err.message,
+        { kind: err.kind, remediation: err.remediation },
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Internal Server Error";
     return jsonApiError(c, 500, API_ERROR_CODES.INTERNAL_ERROR, message);

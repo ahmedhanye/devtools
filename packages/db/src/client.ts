@@ -2,6 +2,9 @@ import { Database } from "bun:sqlite";
 import type { EnvMap } from "@devtools/core";
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { ensureParentDirectory, resolveDatabaseTargetPath } from "./config";
+import { readLiveDaemonInfo, resolveDaemonPidPath } from "./daemon-pid";
+import { DatabaseCompatibilityError } from "./errors";
+import { assertInspectionCompatible, inspectDatabase } from "./inspector";
 import { initializeBaselineSchema } from "./migrator";
 import { schema } from "./schema/schema";
 
@@ -86,19 +89,54 @@ function configureSqlitePragmas(
   }
 }
 
+function assertCompatibleForWrite(targetPath: string): void {
+  assertInspectionCompatible(
+    inspectDatabase({ path: targetPath, mode: "read-write" }),
+  );
+}
+
+function readEmptyInMemory<T>(fn: (db: DevtoolsDb) => T): T {
+  const ephemeral = new Database(":memory:");
+  try {
+    ephemeral.run("PRAGMA foreign_keys = ON;");
+    initializeBaselineSchema(ephemeral);
+    return fn(drizzle(ephemeral, { schema }));
+  } finally {
+    ephemeral.close(true);
+  }
+}
+
 function openPhysicalConnection(
   targetPath: string,
   isMemory: boolean,
   autoInit: boolean,
   busyTimeoutMs: number,
 ): PhysicalConnection {
+  if (!isMemory) {
+    assertCompatibleForWrite(targetPath);
+  }
   ensureParentDirectory(targetPath);
 
   const sqlite = new Database(targetPath, { create: true });
   try {
     configureSqlitePragmas(sqlite, isMemory, busyTimeoutMs);
     if (autoInit) {
-      initializeBaselineSchema(sqlite);
+      initializeBaselineSchema(sqlite, undefined, {
+        dbPath: targetPath,
+        beforeUpgrade: isMemory
+          ? undefined
+          : () => {
+              const pidPath = resolveDaemonPidPath({ dbPath: targetPath });
+              const live = readLiveDaemonInfo(pidPath);
+              if (live && live.pid !== process.pid) {
+                throw new DatabaseCompatibilityError(
+                  "daemon_active",
+                  targetPath,
+                  `Cannot upgrade database while devtools web (PID ${live.pid}) is running.`,
+                );
+              }
+            },
+      });
     }
     const db = drizzle(sqlite, { schema });
     return {
@@ -216,6 +254,25 @@ export function openDb(options: OpenDbOptions = {}): DbHandle {
       scheduleIdleTimer();
     },
     read<T>(fn: (db: DevtoolsDb) => T): T {
+      if (handleClosed) {
+        throw new Error("Database handle is closed");
+      }
+      if (conn === null && !isMemory) {
+        const inspection = inspectDatabase({ path: targetPath, mode: "read" });
+        if (inspection.status === "missing" || inspection.status === "empty") {
+          return readEmptyInMemory(fn);
+        }
+        assertInspectionCompatible(inspection);
+        if (inspection.status === "current" && !inspection.writable) {
+          const roSqlite = new Database(targetPath, { readonly: true });
+          try {
+            roSqlite.run(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
+            return fn(drizzle(roSqlite, { schema }));
+          } finally {
+            roSqlite.close(true);
+          }
+        }
+      }
       const active = ensureConnection();
       try {
         return fn(active.activeTx ?? active.db);

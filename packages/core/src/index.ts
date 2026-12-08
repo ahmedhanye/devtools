@@ -24,3 +24,5 @@ export {
   type HealthResponse,
   type HealthStatus,
 } from "./health";
+export { isPidAlive } from "./process";
+export { UpdateCommandResultSchema, type UpdateCommandResult } from "./update";

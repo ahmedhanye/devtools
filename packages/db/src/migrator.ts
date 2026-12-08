@@ -1,5 +1,7 @@
 import "./declarations.d.ts";
 import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Database } from "bun:sqlite";
 import migration0000 from "../drizzle/0000_init.sql" with { type: "text" };
 import migration0001 from "../drizzle/0001_brave_lilandra.sql" with { type: "text" };
@@ -68,10 +70,15 @@ export function resolveEmbeddedMigrations(
   });
 }
 
-const EMBEDDED_MIGRATIONS: readonly EmbeddedMigration[] =
+export const EMBEDDED_MIGRATIONS: readonly EmbeddedMigration[] =
   resolveEmbeddedMigrations(journal.entries);
 
-function hasUserTables(sqlite: Database): boolean {
+const MAX_PRE_UPGRADE_BACKUPS = 5;
+const BACKUP_PREFIX = "devtools-pre-upgrade-";
+const BACKUP_SUFFIX = ".db";
+let backupSeq = 0;
+
+export function hasUserTables(sqlite: Database): boolean {
   const row = sqlite
     .query(
       "SELECT count(*) as count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -85,7 +92,7 @@ function hasUserTables(sqlite: Database): boolean {
   );
 }
 
-function hasMigrationsTable(sqlite: Database): boolean {
+export function hasMigrationsTable(sqlite: Database): boolean {
   const row = sqlite
     .query<{ found: number }, [string]>(
       "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
@@ -118,46 +125,124 @@ function getPendingMigrations(
 }
 
 /**
+ * Prunes older pre-upgrade database snapshots, keeping at most `keepCount` newest files.
+ */
+function prunePreUpgradeBackups(backupDir: string, keepCount: number): void {
+  const entries = readdirSync(backupDir)
+    .filter(
+      (name) => name.startsWith(BACKUP_PREFIX) && name.endsWith(BACKUP_SUFFIX),
+    )
+    .toSorted()
+    .toReversed();
+
+  for (const stale of entries.slice(keepCount)) {
+    try {
+      unlinkSync(join(backupDir, stale));
+    } catch {
+      // Ignore concurrent cleanup races.
+    }
+  }
+}
+
+/**
+ * Creates a hot atomic SQLite snapshot via `VACUUM INTO` before applying forward migrations,
+ * enforces `0o600` permissions, and retains the 5 most recent snapshots.
+ *
+ * @param sqlite - Open `bun:sqlite` connection.
+ * @param dbPath - Target filesystem database path.
+ * @returns Absolute path to the created backup snapshot.
+ */
+export function createPreUpgradeBackup(
+  sqlite: Database,
+  dbPath: string,
+): string {
+  const backupDir = join(dirname(dbPath), "backups");
+  mkdirSync(backupDir, { recursive: true });
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupPath = join(
+    backupDir,
+    `${BACKUP_PREFIX}${timestamp}-${process.pid}-${String(++backupSeq).padStart(4, "0")}${BACKUP_SUFFIX}`,
+  );
+  const escaped = backupPath.replace(/'/g, "''");
+  sqlite.run(`VACUUM INTO '${escaped}';`);
+  chmodSync(backupPath, 0o600);
+  prunePreUpgradeBackups(backupDir, MAX_PRE_UPGRADE_BACKUPS);
+  return backupPath;
+}
+
+/**
+ * Options for {@link initializeBaselineSchema}.
+ */
+export interface InitializeSchemaOptions {
+  /** Filesystem path of the database (used for `VACUUM INTO` hot backups). */
+  readonly dbPath?: string;
+  /** Optional pre-migration hook (e.g., to reject migrations while Daemon is live). */
+  readonly beforeUpgrade?: () => void;
+}
+
+/**
  * Applies pending embedded schema migrations inside an immediate transaction (`BEGIN IMMEDIATE`).
  *
  * @remarks
  * - Empty databases (zero user tables) receive all embedded migrations and create `__devtools_migrations`.
  * - Tracked databases with `__devtools_migrations` check applied migration SHA-256 hashes via a fast
- *   read-only query before opening a write lock, then re-check inside `BEGIN IMMEDIATE` and apply only
- *   migrations whose hash is not yet recorded.
- * - Foreign databases containing unrelated user tables without `__devtools_migrations` are left untouched.
+ *   read-only query, take a hot `VACUUM INTO` backup when upgrading, toggle `PRAGMA foreign_keys = OFF`
+ *   outside `BEGIN IMMEDIATE`, verify `PRAGMA foreign_key_check` before commit, and restore `ON` in `finally`.
  *
  * @param sqlite - Open `bun:sqlite` database connection.
+ * @param migrations - Ordered embedded migrations to apply.
+ * @param options - Optional filesystem path and pre-upgrade guard hook.
  */
 export function initializeBaselineSchema(
   sqlite: Database,
   migrations: readonly EmbeddedMigration[] = EMBEDDED_MIGRATIONS,
+  options?: InitializeSchemaOptions,
 ): void {
-  if (getPendingMigrations(sqlite, migrations).length === 0) {
+  const initialPending = getPendingMigrations(sqlite, migrations);
+  if (initialPending.length === 0) {
     return;
   }
 
-  const applyImmediate = sqlite.transaction(() => {
-    const pending = getPendingMigrations(sqlite, migrations);
-    if (pending.length > 0) {
-      sqlite.run(`
-        CREATE TABLE IF NOT EXISTS "${DEFAULT_MIGRATIONS_TABLE}" (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          hash text NOT NULL,
-          created_at numeric
-        )
-      `);
-      const insertStmt = sqlite.query(
-        `INSERT INTO "${DEFAULT_MIGRATIONS_TABLE}" ("hash", "created_at") VALUES (?, ?)`,
-      );
-      for (const migration of pending) {
-        for (const statement of migration.statements) {
-          sqlite.run(statement);
-        }
-        insertStmt.run(migration.hash, migration.folderMillis);
-      }
+  const isUpgrade = hasMigrationsTable(sqlite);
+  if (isUpgrade) {
+    options?.beforeUpgrade?.();
+    if (options?.dbPath && options.dbPath !== ":memory:") {
+      createPreUpgradeBackup(sqlite, options.dbPath);
     }
-  });
+  }
 
-  applyImmediate.immediate();
+  sqlite.run("PRAGMA foreign_keys = OFF;");
+  try {
+    const applyImmediate = sqlite.transaction(() => {
+      const pending = getPendingMigrations(sqlite, migrations);
+      if (pending.length > 0) {
+        sqlite.run(`
+          CREATE TABLE IF NOT EXISTS "${DEFAULT_MIGRATIONS_TABLE}" (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            hash text NOT NULL,
+            created_at numeric
+          )
+        `);
+        const insertStmt = sqlite.query(
+          `INSERT INTO "${DEFAULT_MIGRATIONS_TABLE}" ("hash", "created_at") VALUES (?, ?)`,
+        );
+        for (const migration of pending) {
+          for (const statement of migration.statements) {
+            sqlite.run(statement);
+          }
+          insertStmt.run(migration.hash, migration.folderMillis);
+        }
+        const fkViolations = sqlite.query("PRAGMA foreign_key_check;").all();
+        if (fkViolations.length > 0) {
+          throw new Error(
+            `Foreign key integrity check failed after migration (${fkViolations.length} violations).`,
+          );
+        }
+      }
+    });
+
+    applyImmediate.immediate();
+  } finally {
+    sqlite.run("PRAGMA foreign_keys = ON;");
+  }
 }
