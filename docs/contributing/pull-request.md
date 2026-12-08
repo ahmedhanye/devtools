@@ -54,11 +54,11 @@ Keep `## Evidence` strictly to **Before** and **After** on separate lines, with 
 
 Automate all deterministic checks; reserve a sensory verification section at the end of the PR description for visual, typography, or unmocked credential checks:
 
-| Domain                         | Deterministic automated checks                                                                                                       | Sensory verification                                                                                |
-| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| **CLI (`apps/cli`)**           | Exit codes, `stdout`/`stderr` separation, `--json` schema conformance, signal teardown, temp-dir side effects, `bun run build:smoke` | Ergonomics of interactive TTY prompts, readability of `--help` copy for new users                   |
-| **Frontend (`apps/frontend`)** | ARIA roles, DOM visibility, Portable Story `play()` interactions, `react-doctor`, `steiger`, Next.js build                           | Visual hierarchy, typography spacing, responsive feel across zoom levels, real screen-reader pacing |
-| **Docs (`site`)**              | Link integrity, Fumadocs query symmetry, `/llms.txt` and search routes, MDX build                                                    | Narrative flow, diagram legibility, editorial clarity                                               |
+| Domain                         | Deterministic automated checks                                                                                                     | Sensory verification                                                                                |
+| :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| **CLI (`apps/cli`)**           | Exit codes, `stdout`/`stderr` separation, `--json` schema conformance, signal teardown, temp-dir side effects, `bun run smoke:bin` | Ergonomics of interactive TTY prompts, readability of `--help` copy for new users                   |
+| **Frontend (`apps/frontend`)** | ARIA roles, DOM visibility, Portable Story `play()` interactions, `react-doctor`, `steiger`, Next.js build                         | Visual hierarchy, typography spacing, responsive feel across zoom levels, real screen-reader pacing |
+| **Docs (`site`)**              | Link integrity, Fumadocs query symmetry, `/llms.txt` and search routes, MDX build                                                  | Narrative flow, diagram legibility, editorial clarity                                               |
 
 ## Single pull requests
 

@@ -21,12 +21,12 @@ Configured in [`release-please-config.json`](../../release-please-config.json):
 
 ## Release pull request workflow
 
-Release Please maintains an open release pull request (`chore(main): release X.Y.Z`). Merging it into `main` triggers [`.github/workflows/release.yml`](../../.github/workflows/release.yml) to:
+Release Please maintains an open release pull request (`chore(main): release X.Y.Z`) with `"draft": true` and `"force-tag-creation": true`. When a Release Please PR is approved to run, [`.github/workflows/release-verify.yml`](../../.github/workflows/release-verify.yml) verifies all 4 native targets outside the repository. Merging the Release PR into `main` triggers [`.github/workflows/release.yml`](../../.github/workflows/release.yml) to:
 
-1. Create the Git release tag.
-2. Compile standalone native binaries for `devtools-linux-x64`, `devtools-linux-arm64`, `devtools-darwin-x64`, and `devtools-darwin-arm64`.
-3. Compute the `SHA256SUMS.txt` checksum manifest.
-4. Publish the binaries and checksum manifest to the GitHub Release.
+1. Create the Git release tag and draft GitHub Release.
+2. Compile standalone native binaries on `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, and `macos-15-intel` (with ad-hoc `codesign` on macOS), package versionless `.tar.gz` archives (`devtools-linux-x64.tar.gz`, `devtools-linux-arm64.tar.gz`, `devtools-darwin-arm64.tar.gz`, `devtools-darwin-x64.tar.gz`), and verify each archive outside the repository.
+3. Compute `SHA256SUMS.txt` and SLSA build provenance attestations (`actions/attest-build-provenance`).
+4. Upload the archives and checksums to the draft release and un-draft it (`gh release edit --draft=false`) only after every target passes.
 
 ## Milestones and release cadence
 

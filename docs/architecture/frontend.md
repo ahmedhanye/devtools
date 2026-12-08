@@ -14,8 +14,8 @@ flowchart LR
   end
 
   App --> Build["next build<br/>(output: export)"]
-  Build --> Dist["apps/frontend/dist"]
-  Dist --> Daemon["apps/cli Daemon<br/>(serves /* alongside /api/*)"]
+  Build --> Out["apps/frontend/out"]
+  Out --> Daemon["apps/cli Daemon<br/>(serves /* alongside /api/*)"]
 ```
 
 | Layer       | Responsibility                                                                                                                                                                      | Public boundary             |
@@ -28,9 +28,9 @@ flowchart LR
 
 ## Static export and Daemon delivery
 
-`apps/frontend/next.config.ts` sets `output: "export"`, `distDir: "dist"`, and `pageExtensions: ["next.tsx", "next.ts"]`:
+`apps/frontend/next.config.ts` sets `output: "export"` and `pageExtensions: ["next.tsx", "next.ts"]`:
 
-- `bun --filter @devtools/frontend build` compiles static HTML, CSS, and client JS bundles into `apps/frontend/dist`.
+- `bun --filter @devtools/frontend build` compiles static HTML, CSS, and client JS bundles into `apps/frontend/out` (using `.next/` for incremental build cache).
 - `startDaemon` (`apps/cli/src/daemon/daemon.ts`) serves these static files on `/*` while mounting `@devtools/api` on `/api/*`, avoiding a separate production Next.js server process.
 - Runtime entity views route through flat static paths paired with query parameters (`?id=`, `?job=`, `?tab=`, `?runs=`, `?baseline=`) instead of dynamic `[id]` segments, per [ADR 0007](../adr/0007-static-export-query-param-routing.md).
 - Frontend requests use relative `/api/*` paths (including SSE `EventSource` and `<iframe sandbox="allow-scripts allow-popups allow-downloads">` report views), and `apps/frontend` imports only browser-safe workspace packages (`@devtools/core` and `@devtools/lighthouse/schemas`), enforced by `.fallowrc.json`.

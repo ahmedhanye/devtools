@@ -12,22 +12,24 @@ devtools --version
 
 ## Self-update with `devtools update`
 
-For standalone binary installations, run `devtools update` to check for a newer compatible release, verify its checksum integrity before replacing the executable, and keep your existing binary intact if anything fails:
+For standalone binary installations, run `devtools update` to resolve the latest release, verify its `SHA256SUMS.txt` checksum, smoke-test the staged binary, and atomically swap it into place:
 
 ```bash
 devtools update
 ```
 
-For scripts and automation, pass `--json`:
+Available flags:
 
-```bash
-devtools update --json
-```
+- `--check` — Check whether a newer release is available without downloading or replacing the binary.
+- `--force` — Reinstall even if already up to date, or overwrite an installation managed by `mise`, `asdf`, `rtx`, or `aqua`.
+- `--json` — Emit structured JSON output for scripts and automation.
+
+If a `devtools web` daemon is running when you update, `devtools update` warns you to restart `devtools web` so the new binary takes effect.
 
 <Callout type="info" title="Package-manager safety">
-  If your `devtools` binary is managed by an external package manager, `devtools
-  update` avoids overwriting it and points you to the appropriate upgrade
-  command.
+  If your `devtools` binary is managed by Nix, Homebrew, a system package
+  manager, or a `.disable-self-update` packager marker, `devtools update` blocks
+  self-modification and prints the external upgrade command.
 </Callout>
 
 ## Manual update
@@ -38,6 +40,6 @@ You can also replace the binary manually by re-running the [Installation](/docs/
 
 Updating the `devtools` binary does **not** delete your local state under `~/.devtools/`:
 
-- **Local database** (`~/.devtools/devtools.db`) — Your saved run history remains intact across compatible releases.
+- **Local database** (`~/.devtools/devtools.db`) — Your saved run history remains intact and upgrades forward automatically on open, with pre-upgrade `VACUUM INTO` snapshots saved in `~/.devtools/backups/` (keeping the 5 most recent).
 - **Saved reports** (`~/.devtools/artifacts/`) — Saved JSON and HTML reports remain accessible via the CLI and Web Dashboard.
 - **Browser cache** (`~/.devtools/browsers/`) — Installed headless browser binaries are reused without re-downloading.
