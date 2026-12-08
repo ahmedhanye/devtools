@@ -4,8 +4,13 @@
   "tasks": {
     "build:bin": {
       "description": "Compile the standalone devtools CLI binary",
-      "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"],
+      "dependsOn": ["@devtools/frontend#build", "transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/frontend/out/**",
+        "$TURBO_ROOT$/scripts/build-bin/**",
+        "!coverage/**"
+      ],
       "outputLogs": "errors-only",
       "outputs": ["$TURBO_ROOT$/dist/devtools"]
     },

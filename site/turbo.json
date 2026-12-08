@@ -8,8 +8,14 @@
       "outputLogs": "errors-only",
       "outputs": [".source/**"]
     },
+    "sync:install": {
+      "description": "Copy installer script from scripts/install/install.sh into site/public/",
+      "inputs": ["../scripts/install/install.sh"],
+      "outputLogs": "errors-only",
+      "outputs": ["public/install.sh"]
+    },
     "build": {
-      "dependsOn": ["^build", "generate"]
+      "dependsOn": ["^build", "generate", "sync:install"]
     },
     "typecheck": {
       "dependsOn": ["transit", "generate"]
