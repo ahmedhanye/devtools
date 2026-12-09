@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -217,6 +218,246 @@ describe("scripts/install/install.sh (Integration)", () => {
       expect(readFileSync(join(homeDir, ".profile"), "utf8")).toContain(
         join(homeDir, ".local/bin"),
       );
+    } finally {
+      void server.stop(true);
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves relative --install-dir to an absolute path before installing and updating shell profile", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-install-rel-"));
+    const buildDir = join(tmpDir, "pkg");
+    const homeDir = join(tmpDir, "home");
+    const workDir = join(tmpDir, "work");
+    Bun.spawnSync(["mkdir", "-p", buildDir, homeDir, workDir]);
+
+    writeFileSync(join(buildDir, "devtools"), "#!/bin/sh\necho 0.1.0\n");
+    chmodSync(join(buildDir, "devtools"), 0o755);
+    const assetName = resolveTargetAssetName();
+    const tarPath = join(tmpDir, assetName);
+    Bun.spawnSync(["tar", "-czf", tarPath, "-C", buildDir, "devtools"]);
+    const archiveBytes = new Uint8Array(readFileSync(tarPath));
+    const sha256 = createHash("sha256").update(archiveBytes).digest("hex");
+
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req): Response {
+        const { pathname } = new URL(req.url);
+        if (pathname === "/releases/download/v0.1.0/SHA256SUMS.txt") {
+          return new Response(`${sha256}  ${assetName}\n`);
+        }
+        if (pathname === `/releases/download/v0.1.0/${assetName}`) {
+          return new Response(Buffer.from(archiveBytes));
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    try {
+      const proc = Bun.spawn(
+        [
+          "sh",
+          INSTALL_SH_PATH,
+          "--version",
+          "0.1.0",
+          "--install-dir",
+          "./rel-bin",
+        ],
+        {
+          cwd: workDir,
+          env: {
+            HOME: homeDir,
+            SHELL: "/bin/bash",
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+            DEVTOOLS_RELEASE_BASE_URL: `http://127.0.0.1:${server.port}/releases`,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [exitCode, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stderr).text(),
+      ]);
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+
+      const expectedAbsDir = realpathSync(join(workDir, "rel-bin"));
+      expect(existsSync(join(expectedAbsDir, "devtools"))).toBe(true);
+
+      const rcPath =
+        process.platform === "darwin"
+          ? join(homeDir, ".bash_profile")
+          : join(homeDir, ".bashrc");
+      const rcContent = readFileSync(rcPath, "utf8");
+      expect(rcContent).toContain(`export PATH="${expectedAbsDir}:$PATH"`);
+      expect(rcContent).not.toContain("./rel-bin");
+    } finally {
+      void server.stop(true);
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("escapes special shell characters in PATH entries for POSIX and fish profiles idempotently", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-install-escape-"));
+    const buildDir = join(tmpDir, "pkg");
+    const homeDir = join(tmpDir, "home");
+    const specialInstallDir = join(tmpDir, 'dir "q" $HOME `id`');
+    Bun.spawnSync(["mkdir", "-p", buildDir, homeDir, specialInstallDir]);
+
+    writeFileSync(join(buildDir, "devtools"), "#!/bin/sh\necho 0.1.0\n");
+    chmodSync(join(buildDir, "devtools"), 0o755);
+    const assetName = resolveTargetAssetName();
+    const tarPath = join(tmpDir, assetName);
+    Bun.spawnSync(["tar", "-czf", tarPath, "-C", buildDir, "devtools"]);
+    const archiveBytes = new Uint8Array(readFileSync(tarPath));
+    const sha256 = createHash("sha256").update(archiveBytes).digest("hex");
+
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req): Response {
+        const { pathname } = new URL(req.url);
+        if (pathname === "/releases/download/v0.1.0/SHA256SUMS.txt") {
+          return new Response(`${sha256}  ${assetName}\n`);
+        }
+        if (pathname === `/releases/download/v0.1.0/${assetName}`) {
+          return new Response(Buffer.from(archiveBytes));
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    try {
+      const canonicalInstallDir = realpathSync(specialInstallDir);
+
+      // 1. POSIX shell (bash)
+      const bashProc1 = Bun.spawn(
+        [
+          "sh",
+          INSTALL_SH_PATH,
+          "--version",
+          "0.1.0",
+          "--install-dir",
+          specialInstallDir,
+        ],
+        {
+          env: {
+            HOME: homeDir,
+            SHELL: "/bin/bash",
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+            DEVTOOLS_RELEASE_BASE_URL: `http://127.0.0.1:${server.port}/releases`,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(await bashProc1.exited).toBe(0);
+
+      const rcPath =
+        process.platform === "darwin"
+          ? join(homeDir, ".bash_profile")
+          : join(homeDir, ".bashrc");
+      const rcFirst = readFileSync(rcPath, "utf8");
+
+      const bashProc2 = Bun.spawn(
+        [
+          "sh",
+          INSTALL_SH_PATH,
+          "--version",
+          "0.1.0",
+          "--install-dir",
+          specialInstallDir,
+        ],
+        {
+          env: {
+            HOME: homeDir,
+            SHELL: "/bin/bash",
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+            DEVTOOLS_RELEASE_BASE_URL: `http://127.0.0.1:${server.port}/releases`,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(await bashProc2.exited).toBe(0);
+      expect(readFileSync(rcPath, "utf8")).toBe(rcFirst);
+
+      // Source the generated profile in POSIX sh and verify $PATH starts with canonicalInstallDir
+      const evalProc = Bun.spawn(
+        ["sh", "-c", '. "$1"; printf "%s" "$PATH"', "_", rcPath],
+        {
+          env: {
+            HOME: homeDir,
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [evalExit, evalStdout, evalStderr] = await Promise.all([
+        evalProc.exited,
+        new Response(evalProc.stdout).text(),
+        new Response(evalProc.stderr).text(),
+      ]);
+      expect(evalStderr).toBe("");
+      expect(evalExit).toBe(0);
+      expect(evalStdout.startsWith(`${canonicalInstallDir}:`)).toBe(true);
+
+      // 2. Fish shell
+      const fishProc1 = Bun.spawn(
+        [
+          "sh",
+          INSTALL_SH_PATH,
+          "--version",
+          "0.1.0",
+          "--install-dir",
+          specialInstallDir,
+        ],
+        {
+          env: {
+            HOME: homeDir,
+            SHELL: "/usr/bin/fish",
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+            DEVTOOLS_RELEASE_BASE_URL: `http://127.0.0.1:${server.port}/releases`,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(await fishProc1.exited).toBe(0);
+
+      const fishRcPath = join(homeDir, ".config/fish/conf.d/devtools.fish");
+      const fishRcFirst = readFileSync(fishRcPath, "utf8");
+      const expectedFishEscaped = canonicalInstallDir
+        .replace(/\\/g, "\\\\")
+        .replace(/"/g, '\\"')
+        .replace(/\$/g, "\\$");
+      expect(fishRcFirst).toContain(`fish_add_path "${expectedFishEscaped}"`);
+
+      const fishProc2 = Bun.spawn(
+        [
+          "sh",
+          INSTALL_SH_PATH,
+          "--version",
+          "0.1.0",
+          "--install-dir",
+          specialInstallDir,
+        ],
+        {
+          env: {
+            HOME: homeDir,
+            SHELL: "/usr/bin/fish",
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+            DEVTOOLS_RELEASE_BASE_URL: `http://127.0.0.1:${server.port}/releases`,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(await fishProc2.exited).toBe(0);
+      expect(readFileSync(fishRcPath, "utf8")).toBe(fishRcFirst);
     } finally {
       void server.stop(true);
       rmSync(tmpDir, { recursive: true, force: true });

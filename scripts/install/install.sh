@@ -164,6 +164,7 @@ EOF
   fi
 
   mkdir -p "$install_dir"
+  install_dir="$(cd "$install_dir" && pwd -P)"
   tar -xzf "${tmp_dir}/${asset_name}" -C "$tmp_dir" devtools
   staged_bin="${install_dir}/.devtools.tmp.$$"
   cp "${tmp_dir}/devtools" "$staged_bin"
@@ -189,6 +190,16 @@ EOF
   fi
 }
 
+escape_posix_double_quoted() {
+  # shellcheck disable=SC2016
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g; s/`/\\`/g'
+}
+
+escape_fish_double_quoted() {
+  # shellcheck disable=SC2016
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/\\$/g'
+}
+
 configure_path() {
   target_dir="$1"
   target_os="$2"
@@ -211,8 +222,10 @@ configure_path() {
       fish_conf_dir="${HOME}/.config/fish/conf.d"
       mkdir -p "$fish_conf_dir"
       rc_file="${fish_conf_dir}/devtools.fish"
-      if [ ! -f "$rc_file" ] || ! grep -Fq "$target_dir" "$rc_file"; then
-        printf '# devtools\nfish_add_path "%s"\n' "$target_dir" >> "$rc_file"
+      escaped_dir="$(escape_fish_double_quoted "$target_dir")"
+      path_line="fish_add_path \"${escaped_dir}\""
+      if [ ! -f "$rc_file" ] || ! grep -Fqx "$path_line" "$rc_file"; then
+        printf '# devtools\n%s\n' "$path_line" >> "$rc_file"
         printf 'Added %s to PATH in %s\n' "$target_dir" "$rc_file"
       fi
       return 0
@@ -224,9 +237,10 @@ configure_path() {
 
   if [ -n "$rc_file" ]; then
     mkdir -p "$(dirname "$rc_file")"
-    if [ ! -f "$rc_file" ] || ! grep -Fq "$target_dir" "$rc_file"; then
-      # shellcheck disable=SC2016
-      printf '\n# devtools\nexport PATH="%s:$PATH"\n' "$target_dir" >> "$rc_file"
+    escaped_dir="$(escape_posix_double_quoted "$target_dir")"
+    path_line="export PATH=\"${escaped_dir}:\$PATH\""
+    if [ ! -f "$rc_file" ] || ! grep -Fqx "$path_line" "$rc_file"; then
+      printf '\n# devtools\n%s\n' "$path_line" >> "$rc_file"
       printf 'Added %s to PATH in %s\n' "$target_dir" "$rc_file"
     fi
   fi
