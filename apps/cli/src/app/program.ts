@@ -70,6 +70,37 @@ export function resolveCommandDbAccessMode(
   return "none";
 }
 
+async function upgradeOutdatedDatabase(
+  dbPath: string,
+  env?: EnvMap,
+): Promise<void> {
+  const {
+    DatabaseCompatibilityError,
+    openDb,
+    readLiveDaemonInfo,
+    resolveDaemonPidPath,
+  } = await import("@devtools/db");
+
+  const live = readLiveDaemonInfo(resolveDaemonPidPath({ dbPath }));
+  if (live) {
+    throw new DatabaseCompatibilityError(
+      "daemon_active",
+      dbPath,
+      `Cannot upgrade database while devtools web (PID ${live.pid}) is running.`,
+    );
+  }
+  const handle = openDb({
+    path: dbPath,
+    env,
+    idleTimeoutMs: 0,
+  });
+  try {
+    handle.ensureReady();
+  } finally {
+    handle.close();
+  }
+}
+
 async function runDatabasePreflight(
   mode: Exclude<DatabaseAccessMode, "none">,
   deps?: CreateProgramDeps,
@@ -78,9 +109,6 @@ async function runDatabasePreflight(
     DatabaseCompatibilityError,
     assertInspectionCompatible,
     inspectDatabase,
-    openDb,
-    readLiveDaemonInfo,
-    resolveDaemonPidPath,
     resolveDatabaseTargetPath,
   } = await import("@devtools/db");
 
@@ -92,28 +120,19 @@ async function runDatabasePreflight(
   const inspection = inspectDatabase({ path: targetPath, mode });
   assertInspectionCompatible(inspection);
 
-  if (mode === "read-write" && inspection.status === "outdated") {
-    const live = readLiveDaemonInfo(
-      resolveDaemonPidPath({ dbPath: targetPath }),
-    );
-    if (live) {
-      throw new DatabaseCompatibilityError(
-        "daemon_active",
-        targetPath,
-        `Cannot upgrade database while devtools web (PID ${live.pid}) is running.`,
-      );
-    }
-    const handle = openDb({
-      path: targetPath,
-      env: deps?.env,
-      idleTimeoutMs: 0,
-    });
-    try {
-      handle.ensureReady();
-    } finally {
-      handle.close();
-    }
+  if (inspection.status !== "outdated") {
+    return;
   }
+
+  if (mode === "read") {
+    throw new DatabaseCompatibilityError(
+      "outdated",
+      inspection.path,
+      `Database "${inspection.path}" schema is outdated (${inspection.pendingCount} pending migration${inspection.pendingCount === 1 ? "" : "s"}).`,
+    );
+  }
+
+  await upgradeOutdatedDatabase(inspection.path, deps?.env);
 }
 
 /**

@@ -1,7 +1,11 @@
 import { Database } from "bun:sqlite";
 import type { EnvMap } from "@devtools/core";
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { ensureParentDirectory, resolveDatabaseTargetPath } from "./config";
+import {
+  canonicalizeExistingPath,
+  ensureParentDirectory,
+  resolveDatabaseTargetPath,
+} from "./config";
 import { listLiveDaemons, resolveDaemonPidPath } from "./daemon-pid";
 import { DatabaseCompatibilityError } from "./errors";
 import { assertInspectionCompatible, inspectDatabase } from "./inspector";
@@ -121,11 +125,15 @@ function readDisconnected<T>(
     return readEmptyInMemory(fn, autoInit);
   }
   assertInspectionCompatible(inspection);
-  if (
-    inspection.status === "outdated" ||
-    (inspection.status === "current" && !inspection.writable)
-  ) {
-    return readWithReadOnlyConnection(targetPath, busyTimeoutMs, fn);
+  if (inspection.status === "outdated") {
+    throw new DatabaseCompatibilityError(
+      "outdated",
+      inspection.path,
+      `Database "${inspection.path}" schema is outdated (${inspection.pendingCount} pending migration${inspection.pendingCount === 1 ? "" : "s"}).`,
+    );
+  }
+  if (inspection.status === "current" && !inspection.writable) {
+    return readWithReadOnlyConnection(inspection.path, busyTimeoutMs, fn);
   }
   return fallback();
 }
@@ -149,28 +157,31 @@ function openPhysicalConnection(
   autoInit: boolean,
   busyTimeoutMs: number,
 ): PhysicalConnection {
+  const resolvedPath = isMemory
+    ? targetPath
+    : canonicalizeExistingPath(targetPath);
   if (!isMemory) {
-    assertCompatibleForWrite(targetPath);
+    assertCompatibleForWrite(resolvedPath);
   }
-  ensureParentDirectory(targetPath);
+  ensureParentDirectory(resolvedPath);
 
-  const sqlite = new Database(targetPath, { create: true });
+  const sqlite = new Database(resolvedPath, { create: true });
   try {
     configureSqlitePragmas(sqlite, isMemory, busyTimeoutMs);
     if (autoInit) {
       initializeBaselineSchema(sqlite, undefined, {
-        dbPath: targetPath,
+        dbPath: resolvedPath,
         beforeUpgrade: isMemory
           ? undefined
           : () => {
-              const pidPath = resolveDaemonPidPath({ dbPath: targetPath });
+              const pidPath = resolveDaemonPidPath({ dbPath: resolvedPath });
               const peer = listLiveDaemons(pidPath).find(
                 (daemon) => daemon.pid !== process.pid,
               );
               if (peer) {
                 throw new DatabaseCompatibilityError(
                   "daemon_active",
-                  targetPath,
+                  resolvedPath,
                   `Cannot upgrade database while devtools web (PID ${peer.pid}) is running.`,
                 );
               }
@@ -203,13 +214,15 @@ function openPhysicalConnection(
  * @throws {RangeError} When `busyTimeoutMs` or `idleTimeoutMs` is negative or non-integer.
  */
 export function openDb(options: OpenDbOptions = {}): DbHandle {
-  const targetPath = resolveDatabaseTargetPath({
-    customPath: options.path,
-    memory: options.memory,
-    env: options.env,
-    cwd: options.cwd,
-    isStandalone: options.isStandalone,
-  });
+  const targetPath = canonicalizeExistingPath(
+    resolveDatabaseTargetPath({
+      customPath: options.path,
+      memory: options.memory,
+      env: options.env,
+      cwd: options.cwd,
+      isStandalone: options.isStandalone,
+    }),
+  );
   const isMemory = targetPath === ":memory:";
   const autoInit = options.autoInit ?? true;
   const busyTimeoutMs = assertNonNegativeInt(

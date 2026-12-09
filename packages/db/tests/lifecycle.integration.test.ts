@@ -360,6 +360,8 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         "Database is corrupt.",
       );
       expect(corruptErr.remediation).toContain(resolveBackupDir(currentPath));
+      expect(corruptErr.remediation).toContain("move the corrupted file aside");
+      expect(corruptErr.remediation).not.toContain("remove");
       expect(corruptErr.remediation).not.toContain("~/.devtools/backups/");
 
       // 17. Mid-page corruption fails PRAGMA quick_check(1)
@@ -398,10 +400,15 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       }
       chmodSync(roDbPath, 0o444);
       try {
-        using roHandle = openDb({ path: roDbPath, idleTimeoutMs: 0 });
-        expect(
-          roHandle.read((db) => db.select().from(systemMetadata).all()),
-        ).toEqual([]);
+        if (deniesWriteAccess(roDbPath)) {
+          expect(
+            inspectDatabase({ path: roDbPath, mode: "read" }).writable,
+          ).toBe(false);
+          using roHandle = openDb({ path: roDbPath, idleTimeoutMs: 0 });
+          expect(
+            roHandle.read((db) => db.select().from(systemMetadata).all()),
+          ).toEqual([]);
+        }
       } finally {
         chmodSync(roDbPath, 0o644);
       }
@@ -463,7 +470,7 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
     }
   });
 
-  it("opens outdated databases read-only in read() without upgrading or creating backups", () => {
+  it("rejects outdated databases on read() with upgrade guidance without mutating or creating backups", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-outdated-ro-"));
     try {
       const dbPath = join(tmpDir, "outdated.db");
@@ -481,9 +488,17 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       raw.close(true);
 
       using handle = openDb({ path: dbPath, idleTimeoutMs: 0 });
-      expect(
-        handle.read((db) => db.select().from(systemMetadata).all()),
-      ).toEqual([]);
+      let caught: unknown;
+      try {
+        handle.read((db) => db.select().from(systemMetadata).all());
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(DatabaseCompatibilityError);
+      expect((caught as DatabaseCompatibilityError).kind).toBe("outdated");
+      expect((caught as DatabaseCompatibilityError).remediation).toContain(
+        "devtools web",
+      );
       expect(inspectDatabase({ path: dbPath, mode: "read" }).status).toBe(
         "outdated",
       );
@@ -515,10 +530,21 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       raw.run("PRAGMA journal_mode = WAL;");
       initializeBaselineSchema(raw, m1);
 
-      // Create 6 backups for devtools.db and 1 backup for other.db to verify per-DB retention
+      // Create 6 backups for devtools.db, 1 for other.db, and verify collision-resistant retention (a b.db vs a_b.db)
       const otherDbPath = join(tmpDir, "other.db");
       const otherBackup = createPreUpgradeBackup(raw, otherDbPath);
       expect(existsSync(otherBackup)).toBe(true);
+
+      const spaceDbPath = join(tmpDir, "a b.db");
+      const spaceBackup = createPreUpgradeBackup(raw, spaceDbPath);
+      expect(existsSync(spaceBackup)).toBe(true);
+
+      const underscoreDbPath = join(tmpDir, "a_b.db");
+      for (let i = 0; i < 6; i++) {
+        const b = createPreUpgradeBackup(raw, underscoreDbPath);
+        expect(existsSync(b)).toBe(true);
+      }
+      expect(existsSync(spaceBackup)).toBe(true);
 
       for (let i = 0; i < 6; i++) {
         const b = createPreUpgradeBackup(raw, dbPath);
@@ -528,7 +554,9 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       const backupDir = join(tmpDir, "backups");
       expect(statSync(backupDir).mode & 0o777).toBe(0o700);
       expect(existsSync(otherBackup)).toBe(true);
-      expect(readdirSync(backupDir)).toHaveLength(6);
+      expect(existsSync(spaceBackup)).toBe(true);
+      // 5 for devtools.db + 5 for a_b.db + 1 for a b.db + 1 for other.db = 12
+      expect(readdirSync(backupDir)).toHaveLength(12);
 
       // Now upgrade m1 -> m1And2 with automatic backup + foreign_keys toggle
       initializeBaselineSchema(raw, m1And2, { dbPath });
@@ -695,6 +723,69 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         upgraded.read((db) => db.select().from(systemMetadata).all()),
       ).toEqual([]);
       expect(readdirSync(join(tmpDir, "backups"))).toHaveLength(1);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("canonicalizes existing symlinked database paths across inspection, daemon lookup, backups, and openDb", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-symlink-canon-"));
+    try {
+      const realDir = join(tmpDir, "real");
+      const aliasDir = join(tmpDir, "alias");
+      mkdirSync(realDir, { recursive: true });
+      mkdirSync(aliasDir, { recursive: true });
+
+      const realDbPath = join(realDir, "devtools.db");
+      const linkDbPath = join(aliasDir, "link.db");
+
+      const raw = new Database(realDbPath, { create: true });
+      const firstOnly = resolveEmbeddedMigrations(
+        [{ tag: "0000_init", when: 1000 }],
+        {
+          "0000_init": readFileSync(
+            join(import.meta.dir, "../drizzle/0000_init.sql"),
+            "utf8",
+          ),
+        },
+      );
+      initializeBaselineSchema(raw, firstOnly);
+      raw.close(true);
+
+      symlinkSync(realDbPath, linkDbPath);
+
+      const inspected = inspectDatabase({ path: linkDbPath, mode: "read" });
+      expect(inspected.status).toBe("outdated");
+      expect(inspected.path).toBe(realDbPath);
+
+      const realPidDir = resolveDaemonPidPath({ dbPath: realDbPath });
+      expect(resolveDaemonPidPath({ dbPath: linkDbPath })).toBe(realPidDir);
+
+      const peerDaemon = Bun.spawn(["sleep", "30"], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      try {
+        writeDaemonInfo(realPidDir, {
+          pid: peerDaemon.pid,
+          port: 4000,
+          hostname: "127.0.0.1",
+          startedAt: new Date().toISOString(),
+        });
+
+        using blockedHandle = openDb({ path: linkDbPath, idleTimeoutMs: 0 });
+        expect(() => blockedHandle.ensureReady()).toThrow("devtools web");
+      } finally {
+        peerDaemon.kill();
+        await peerDaemon.exited;
+        removeDaemonInfo(realPidDir, peerDaemon.pid);
+      }
+
+      using upgradeHandle = openDb({ path: linkDbPath, idleTimeoutMs: 0 });
+      expect(upgradeHandle.path).toBe(realDbPath);
+      upgradeHandle.ensureReady();
+      expect(existsSync(join(realDir, "backups"))).toBe(true);
+      expect(existsSync(join(aliasDir, "backups"))).toBe(false);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

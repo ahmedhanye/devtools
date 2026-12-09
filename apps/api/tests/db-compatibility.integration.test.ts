@@ -1,9 +1,20 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { API_ERROR_CODES } from "@devtools/core";
-import { DatabaseCompatibilityError } from "@devtools/db";
+import {
+  DatabaseCompatibilityError,
+  initializeBaselineSchema,
+  resolveEmbeddedMigrations,
+} from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { createApp } from "../src/app";
 
@@ -92,6 +103,46 @@ describe("API database compatibility error mapping (apps/api)", () => {
       expect(postJson.error.details?.kind).toBe("locked");
     } finally {
       await app.shutdown();
+    }
+  });
+
+  it("maps outdated database reads on GET /api/lighthouse/runs to 409 CONFLICT without mutating or creating backups", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-api-db-outdated-"));
+    try {
+      const dbPath = join(tmpDir, "outdated.db");
+      const raw = new Database(dbPath, { create: true });
+      const firstOnly = resolveEmbeddedMigrations(
+        [{ tag: "0000_init", when: 1000 }],
+        {
+          "0000_init": readFileSync(
+            join(import.meta.dir, "../../../packages/db/drizzle/0000_init.sql"),
+            "utf8",
+          ),
+        },
+      );
+      initializeBaselineSchema(raw, firstOnly);
+      raw.close(true);
+
+      const app = createApp({ env: { DEVTOOLS_DB_PATH: dbPath } });
+      try {
+        const listRes = await app.request("/api/lighthouse/runs");
+        expect(listRes.status).toBe(409);
+        const listJson = (await listRes.json()) as {
+          error: {
+            code: string;
+            message: string;
+            details?: { kind?: string; remediation?: string };
+          };
+        };
+        expect(listJson.error.code).toBe(API_ERROR_CODES.CONFLICT);
+        expect(listJson.error.details?.kind).toBe("outdated");
+        expect(listJson.error.details?.remediation).toContain("devtools web");
+        expect(existsSync(join(tmpDir, "backups"))).toBe(false);
+      } finally {
+        await app.shutdown();
+      }
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

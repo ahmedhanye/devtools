@@ -183,6 +183,10 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
       }
 
       using upgraded = openDb({ path: upgradeDbPath });
+      expect(() =>
+        upgraded.read((db) => db.select().from(systemMetadata).all()),
+      ).toThrow("outdated");
+      upgraded.ensureReady();
       const legacyRow = upgraded.read((db) =>
         db
           .select()

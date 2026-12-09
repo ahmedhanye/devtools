@@ -136,6 +136,49 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
     }
   });
 
+  it("rejects outdated DB on read-only lighthouse list in preAction with upgrade guidance and zero backups", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-outdated-read-"));
+    try {
+      const dbPath = join(tmpDir, "outdated.db");
+      const raw = new Database(dbPath, { create: true });
+      const firstOnly = resolveEmbeddedMigrations(
+        [{ tag: "0000_init", when: 1000 }],
+        {
+          "0000_init": readFileSync(
+            join(import.meta.dir, "../../../packages/db/drizzle/0000_init.sql"),
+            "utf8",
+          ),
+        },
+      );
+      initializeBaselineSchema(raw, firstOnly);
+      raw.close(true);
+
+      const stderr: string[] = [];
+      const exitCodes: number[] = [];
+
+      const program = createProgram({
+        env: { DEVTOOLS_DB_PATH: dbPath },
+        output: {
+          writeStdout: () => {},
+          writeStderr: (msg) => stderr.push(msg),
+        },
+        exit: (code = 1) => exitCodes.push(code),
+      });
+      program.exitOverride();
+
+      await expect(
+        program.parseAsync(["node", "devtools", "lighthouse", "list"]),
+      ).rejects.toThrow();
+
+      expect(exitCodes).toEqual([1]);
+      expect(stderr.join("\n")).toContain("outdated");
+      expect(stderr.join("\n")).toContain("devtools web");
+      expect(existsSync(join(tmpDir, "backups"))).toBe(false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("leaves zero files on disk when running read-only lighthouse list against missing DB", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-zerofile-"));
     try {

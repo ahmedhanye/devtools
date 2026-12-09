@@ -79,8 +79,13 @@ const BACKUP_SUFFIX = ".db";
 let backupSeq = 0;
 
 function formatBackupPrefix(dbPath: string): string {
-  const dbStem = basename(dbPath).replace(/[^a-zA-Z0-9._-]/g, "_");
-  return `${dbStem}-pre-upgrade-`;
+  const rawName = basename(dbPath);
+  const dbStem = rawName.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const nameHash = createHash("sha256")
+    .update(rawName)
+    .digest("hex")
+    .slice(0, 8);
+  return `${dbStem}-${nameHash}-pre-upgrade-`;
 }
 
 export function hasUserTables(sqlite: Database): boolean {

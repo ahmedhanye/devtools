@@ -14,6 +14,7 @@ export function resolveBackupDir(dbPath: string): string {
  * Classification of database compatibility and readiness failures.
  */
 export type DatabaseCompatibilityIssue =
+  | "outdated"
   | "newer"
   | "foreign"
   | "diverged"
@@ -27,6 +28,8 @@ const ISSUE_REMEDIATION: Record<
   Exclude<DatabaseCompatibilityIssue, "corrupt">,
   string
 > = {
+  outdated:
+    "Run a write command (such as `devtools web` or `devtools lighthouse <url>`) to back up and upgrade the database schema.",
   newer:
     "Upgrade the devtools CLI (`devtools update`) to a version compatible with this database schema.",
   foreign:
@@ -49,7 +52,7 @@ function defaultRemediation(
 ): string {
   if (kind === "corrupt") {
     const backupDir = resolveBackupDir(dbPath);
-    return `If you have a backup in "${backupDir}", restore it, or remove the corrupted database file.`;
+    return `If you have a backup in "${backupDir}", restore it, or move the corrupted file aside (or point DEVTOOLS_DB_PATH to a clean path).`;
   }
   return ISSUE_REMEDIATION[kind];
 }

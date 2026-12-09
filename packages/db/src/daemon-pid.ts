@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isPidAlive, type EnvMap } from "@devtools/core";
-import { resolveDatabaseTargetPath } from "./config";
+import { canonicalizeExistingPath, resolveDatabaseTargetPath } from "./config";
 
 export { isPidAlive };
 
@@ -89,7 +89,8 @@ export function resolveDaemonPidPath(
   if (targetDbPath === ":memory:") {
     return null;
   }
-  return join(dirname(targetDbPath), "daemons");
+  const resolvedDbPath = canonicalizeExistingPath(targetDbPath);
+  return join(dirname(resolvedDbPath), "daemons");
 }
 
 function readDaemonRecordFile(filePath: string): DaemonPidRecord | null {

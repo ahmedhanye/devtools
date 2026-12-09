@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
+import { canonicalizeExistingPath } from "./config";
 import { DatabaseCompatibilityError } from "./errors";
 import {
   EMBEDDED_MIGRATIONS,
@@ -460,5 +461,6 @@ export function inspectDatabase(
     };
   }
 
-  return inspectExistingFile(path, stat, mode, migrations);
+  const resolvedPath = canonicalizeExistingPath(path);
+  return inspectExistingFile(resolvedPath, stat, mode, migrations);
 }
