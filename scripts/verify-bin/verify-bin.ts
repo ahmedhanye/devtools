@@ -30,8 +30,10 @@ export function parseVerifyBinArgs(argv: readonly string[]): VerifyBinOptions {
     if (arg === "--with-lighthouse") {
       flags.set("with-lighthouse", true);
     } else if (arg.startsWith("--") && arg.includes("=")) {
-      const [k, v] = arg.slice(2).split("=", 2);
-      if (k && v !== undefined) flags.set(k, v);
+      const eqIndex = arg.indexOf("=");
+      const k = arg.slice(2, eqIndex);
+      const v = arg.slice(eqIndex + 1);
+      if (k) flags.set(k, v);
     } else if (arg.startsWith("--") && argv[i + 1]) {
       flags.set(arg.slice(2), argv[++i] ?? "");
     }

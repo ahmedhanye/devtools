@@ -85,6 +85,18 @@ describe("verify-bin script (Unit)", () => {
       withLighthouse: false,
       chromePath: "/bin/chrome",
     });
+    expect(
+      parseVerifyBinArgs([
+        "--bin=/tmp/build=prod/devtools",
+        "--archive=/tmp/rel=v1/devtools-linux-x64.tar.gz",
+        "--chrome-path=/opt/chrome=canary/chrome",
+      ]),
+    ).toEqual({
+      binPath: "/tmp/build=prod/devtools",
+      archivePath: "/tmp/rel=v1/devtools-linux-x64.tar.gz",
+      withLighthouse: false,
+      chromePath: "/opt/chrome=canary/chrome",
+    });
   });
 
   it("throws actionable errors when binary or archive path does not exist", async () => {
