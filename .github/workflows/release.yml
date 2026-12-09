@@ -76,8 +76,14 @@ jobs:
       - name: Package versionless .tar.gz archive
         run: tar -czf "dist/${{ matrix.target.name }}.tar.gz" -C dist devtools
 
+      - name: Ensure Chromium available on Linux ARM64
+        if: matrix.target.name == 'devtools-linux-arm64'
+        run: |
+          dist/devtools browser install
+          echo "DEVTOOLS_BROWSERS_DIR=$HOME/.devtools/browsers" >> "$GITHUB_ENV"
+
       - name: Verify packaged archive outside repository
-        run: bun scripts/verify-bin/verify-bin.ts --archive "dist/${{ matrix.target.name }}.tar.gz"
+        run: bun scripts/verify-bin/verify-bin.ts --archive "dist/${{ matrix.target.name }}.tar.gz" --with-lighthouse
 
       - name: Upload archive artifact
         uses: actions/upload-artifact@v7.0.2
