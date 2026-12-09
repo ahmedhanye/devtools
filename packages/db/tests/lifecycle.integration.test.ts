@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -729,7 +730,9 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
   });
 
   it("canonicalizes existing symlinked database paths across inspection, daemon lookup, backups, and openDb", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-symlink-canon-"));
+    const tmpDir = realpathSync(
+      mkdtempSync(join(tmpdir(), "devtools-symlink-canon-")),
+    );
     try {
       const realDir = join(tmpDir, "real");
       const aliasDir = join(tmpDir, "alias");
