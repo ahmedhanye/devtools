@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -99,7 +100,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       expect(
         ListLighthouseRunsResponseSchema.parse(await runsRes.json()).total,
       ).toBe(0);
-      expect(existsSync(lazyDbPath)).toBe(true);
+      expect(existsSync(lazyDbPath)).toBe(false);
     } finally {
       if (activeDaemon) {
         await activeDaemon.stop();
@@ -109,7 +110,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     }
   });
 
-  test("keeps daemon healthy and reports API 500 when lazy database file is corrupt", async () => {
+  test("keeps daemon healthy and reports API 409 CONFLICT when lazy database file is corrupt", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-corrupt-"));
     const corruptDbPath = join(tmpDir, "corrupt.db");
     writeFileSync(corruptDbPath, "not-a-sqlite-database\n");
@@ -126,10 +127,10 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       expect(healthRes.status).toBe(200);
 
       const runsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
-      expect(runsRes.status).toBe(500);
+      expect(runsRes.status).toBe(409);
       expect(
         ApiErrorResponseSchema.parse(await runsRes.json()).error.code,
-      ).toBe("INTERNAL_ERROR");
+      ).toBe("CONFLICT");
     } finally {
       if (activeDaemon) {
         await activeDaemon.stop();
@@ -528,5 +529,52 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     }).toThrow(
       'Static assets directory not found at "/nonexistent/static/path". Run "bun run build" in @devtools/frontend to generate static assets, or pass --static-dir <path>.',
     );
+  });
+
+  test("sets immutable Cache-Control on /_next/static/* and no-cache on *.html", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-cache-"));
+    try {
+      mkdirSync(join(tmpDir, "_next", "static"), { recursive: true });
+      writeFileSync(join(tmpDir, "index.html"), "<html></html>");
+      writeFileSync(
+        join(tmpDir, "_next", "static", "chunk.js"),
+        "console.log(1)",
+      );
+
+      const htmlRes = await serveStaticAsset(tmpDir, "/");
+      expect(htmlRes.status).toBe(200);
+      expect(htmlRes.headers.get("cache-control")).toBe("no-cache");
+
+      const chunkRes = await serveStaticAsset(tmpDir, "/_next/static/chunk.js");
+      expect(chunkRes.status).toBe(200);
+      expect(chunkRes.headers.get("cache-control")).toBe(
+        "public, max-age=31536000, immutable",
+      );
+
+      writeFileSync(join(tmpDir, "robots.txt"), "User-agent: *\n");
+      const txtRes = await serveStaticAsset(tmpDir, "/robots.txt");
+      expect(txtRes.status).toBe(200);
+      expect(txtRes.headers.get("cache-control")).toBeNull();
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("stops bound HTTP server and runs teardown if daemon registration fails after binding", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-regfail-"));
+    try {
+      // Place a regular file at daemons/ so writeDaemonInfo throws EEXIST/ENOTDIR after bindManagedServer
+      writeFileSync(join(tmpDir, "daemons"), "not-a-directory");
+      expect(() =>
+        startDaemon({
+          port: 0,
+          host: "127.0.0.1",
+          env: { DEVTOOLS_DB_PATH: join(tmpDir, "devtools.db") },
+        }),
+      ).toThrow();
+    } finally {
+      await Bun.sleep(10);
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

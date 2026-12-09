@@ -1,3 +1,4 @@
+import type { OutputPort } from "@devtools/core/node";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Command } from "commander";
 import { createProgram } from "../src";
@@ -238,6 +239,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
   test("runBrowserInstallCommand executes installer and outputs success", async () => {
     const mockInstalledPath = "/mock/cache/dir/installed-browser";
     const logs: string[] = [];
+    const stderrProgress: string[] = [];
     const origLog = console.log;
     console.log = (...args: unknown[]) => logs.push(args.map(String).join(" "));
 
@@ -245,6 +247,8 @@ describe("CLI Browser Command Surface (Unit)", () => {
       await runBrowserInstallCommand(
         { path: "/mock/cache/dir" },
         {
+          isStderrTTY: false,
+          writeStderr: (chunk) => stderrProgress.push(chunk),
           installBrowser: async (opts) => {
             opts?.onProgress?.(0, 0);
             opts?.onProgress?.(50, 100);
@@ -261,6 +265,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
       expect(combinedLogs).toContain("Successfully installed");
       expect(combinedLogs).toContain("chrome-headless-shell@130.0.6723.69");
       expect(combinedLogs).toContain(mockInstalledPath);
+      expect(stderrProgress).toEqual([]);
     } finally {
       console.log = origLog;
     }
@@ -339,9 +344,12 @@ describe("CLI Browser Command Surface (Unit)", () => {
         isTTY: true,
         writeStderr: (chunk: string) => stderrChunks.push(chunk),
         installBrowser: async (opts) => {
+          opts?.onProgress?.(1, 100);
           opts?.onProgress?.(0, 100);
           opts?.onProgress?.(50, 100);
           opts?.onProgress?.(50, 100);
+          opts?.onProgress?.(10, -1);
+          opts?.onProgress?.(10, 0);
           opts?.onProgress?.(100, 100);
           return {
             executablePath: mockInstalledPath,
@@ -353,9 +361,12 @@ describe("CLI Browser Command Surface (Unit)", () => {
     );
 
     const joined = stderrChunks.join("");
+    expect(joined).toContain("Downloading chrome-headless-shell: 1%");
     expect(joined).toContain("Downloading chrome-headless-shell: 0%");
     expect(joined).toContain("Downloading chrome-headless-shell: 50%");
     expect(joined).toContain("Downloading chrome-headless-shell: 100%");
+    expect(joined).not.toContain("-1000%");
+    expect(joined).not.toContain("Infinity%");
     expect(joined).toContain("\n");
   });
 
@@ -627,35 +638,51 @@ describe("CLI Browser Command Surface (Unit)", () => {
     expect(installCalledWithOptions?.path).toBe("/custom/cache");
   });
 
-  test("registerBrowserCommands forwards AbortSignal and exit seams to status and install", async () => {
+  test("registerBrowserCommands forwards AbortSignal, env, output, and exit seams to status and install", async () => {
     const program = new Command();
     program.name("devtools");
     const controller = new AbortController();
+    const env = { NO_COLOR: "1" };
+    const output: OutputPort = { writeStdout: () => {}, writeStderr: () => {} };
     let statusSignal: AbortSignal | undefined;
     let installSignal: AbortSignal | undefined;
+    let statusEnv: Record<string, string | undefined> | undefined;
+    let installEnv: Record<string, string | undefined> | undefined;
+    let statusOutput: OutputPort | undefined;
+    let installOutput: OutputPort | undefined;
     let statusExit: ((code: number) => void) | undefined;
     let installExit: ((code: number) => void) | undefined;
     const exit = () => {};
 
     registerBrowserCommands(program, {
       signal: controller.signal,
+      env,
+      output,
       exit,
       runBrowserStatusCommand: async (opts, deps) => {
         statusSignal = opts?.signal;
+        statusEnv = opts?.env;
+        statusOutput = deps?.output;
         statusExit = deps?.exit;
       },
       runBrowserInstallCommand: async (opts, deps) => {
         installSignal = opts?.signal;
+        installEnv = opts?.env;
+        installOutput = deps?.output;
         installExit = deps?.exit;
       },
     });
 
     await program.parseAsync(["node", "devtools", "browser", "status"]);
     expect(statusSignal).toBe(controller.signal);
+    expect(statusEnv).toBe(env);
+    expect(statusOutput).toBe(output);
     expect(statusExit).toBe(exit);
 
     await program.parseAsync(["node", "devtools", "browser", "install"]);
     expect(installSignal).toBe(controller.signal);
+    expect(installEnv).toBe(env);
+    expect(installOutput).toBe(output);
     expect(installExit).toBe(exit);
   });
 

@@ -1,3 +1,4 @@
+import type { EnvMap } from "@devtools/core";
 import {
   attachHostSignals,
   createTeardown,
@@ -23,10 +24,11 @@ export async function runCli(
     signals?: SignalSourcePort;
     output?: OutputPort;
     exit?: ExitPort;
+    env?: EnvMap;
   },
 ): Promise<void> {
   const teardown = createTeardown();
-  const lazyStore = createLazyLighthouseStore();
+  const lazyStore = createLazyLighthouseStore(deps?.env);
   teardown.defer(() => lazyStore.closeStore());
 
   let resolveCommandSettled: (() => void) | undefined;
@@ -46,10 +48,12 @@ export async function runCli(
     const program = createProgram({
       openStore: lazyStore.openStore,
       closeStore: lazyStore.closeStore,
+      preflightDb: true,
       signal: teardown.signal,
       signals: deps?.signals,
       output: deps?.output,
       exit: deps?.exit,
+      env: deps?.env,
       onDaemonStarted: () => signalHandle.detach(),
     });
     if (deps?.output) {

@@ -11,8 +11,13 @@ import {
   formatRuntimeConfigError,
   parsePortFromEnv,
 } from "@devtools/core";
-import { createTeardown } from "@devtools/core/node";
-import type { DbSession } from "@devtools/db";
+import { createTeardown, isStandaloneRuntime } from "@devtools/core/node";
+import {
+  removeDaemonInfo,
+  resolveDaemonPidPath,
+  writeDaemonInfo,
+  type DbSession,
+} from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type { Server } from "bun";
 
@@ -80,9 +85,12 @@ export function resolveStaticDir(
 
   const cliRoot = resolve(import.meta.dir, "../..");
   const candidates = [
+    ...(isStandaloneRuntime()
+      ? [resolve(import.meta.dir, "out"), "/$bunfs/root/out"]
+      : []),
     resolve(cliRoot, "static"),
-    resolve(cliRoot, "../frontend/dist"),
-    resolve(cliRoot, "../../apps/frontend/dist"),
+    resolve(cliRoot, "../frontend/out"),
+    resolve(cliRoot, "../../apps/frontend/out"),
   ];
 
   for (const candidate of candidates) {
@@ -91,7 +99,7 @@ export function resolveStaticDir(
     }
   }
 
-  return resolve(cliRoot, "../frontend/dist");
+  return resolve(cliRoot, "../frontend/out");
 }
 
 type ConfigValidationError = Extract<
@@ -164,17 +172,36 @@ export function resolveDaemonConfig(options: StartDaemonOptions = {}): {
   };
 }
 
+function getStaticCacheControl(
+  filePath: string,
+  urlPath?: string,
+): string | undefined {
+  if (filePath.endsWith(".html")) {
+    return "no-cache";
+  }
+  if (urlPath?.startsWith("/_next/static/")) {
+    return "public, max-age=31536000, immutable";
+  }
+  return undefined;
+}
+
 /**
  * Attempts to serve a regular file from disk with its inferred MIME type.
  */
-function tryServeFile(filePath: string, status = 200): Response | null {
+function tryServeFile(
+  filePath: string,
+  status = 200,
+  urlPath?: string,
+): Response | null {
   try {
     if (existsSync(filePath) && statSync(filePath).isFile()) {
       const file = Bun.file(filePath);
+      const cacheControl = getStaticCacheControl(filePath, urlPath);
       return new Response(file, {
         status,
         headers: {
           "Content-Type": file.type || "application/octet-stream",
+          ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
         },
       });
     }
@@ -237,11 +264,11 @@ export async function serveStaticAsset(
     decodedPath,
     safePath,
   )) {
-    const res = tryServeFile(candidate);
+    const res = tryServeFile(candidate, 200, decodedPath);
     if (res) return res;
   }
 
-  const notFoundRes = tryServeFile(join(baseDir, "404.html"), 404);
+  const notFoundRes = tryServeFile(join(baseDir, "404.html"), 404, "/404.html");
   if (notFoundRes) return notFoundRes;
 
   return new Response("Not Found", {
@@ -269,6 +296,10 @@ export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
   }
 
   const teardown = createTeardown();
+  let daemonInfoPath: string | null = null;
+  // Register PID removal first so LIFO teardown deletes it last — after HTTP close and DB drain.
+  teardown.defer(() => removeDaemonInfo(daemonInfoPath));
+
   const routeSignal = options.signal
     ? AbortSignal.any([options.signal, teardown.signal])
     : teardown.signal;
@@ -296,6 +327,23 @@ export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
     teardown,
     fetch: handleRequest,
   });
+
+  try {
+    const pidDir = resolveDaemonPidPath({
+      dbPath: options.db?.path,
+      env: options.env,
+    });
+    daemonInfoPath = writeDaemonInfo(pidDir, {
+      pid: process.pid,
+      port: server.port ?? config.port,
+      hostname: server.hostname ?? config.host,
+      startedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    void server.stop(true);
+    void teardown.run(error).catch(() => {});
+    throw error;
+  }
 
   return {
     server,

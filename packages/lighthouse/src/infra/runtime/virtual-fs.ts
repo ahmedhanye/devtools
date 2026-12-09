@@ -2,6 +2,7 @@ import "./declarations.d.ts";
 import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import flowJs from "lighthouse/dist/report/flow.js" with { type: "text" };
+import lighthousePkg from "lighthouse/package.json" with { type: "json" };
 import standaloneJs from "lighthouse/dist/report/standalone.js" with { type: "text" };
 import flowReportTemplate from "lighthouse/flow-report/assets/standalone-flow-template.html" with { type: "text" };
 import flowStylesCss from "lighthouse/flow-report/assets/styles.css" with { type: "text" };
@@ -68,8 +69,8 @@ export const CANONICAL_LOCALES_FILES: readonly string[] = [
 ] as const;
 
 const LIGHTHOUSE_PKG_FALLBACK = JSON.stringify({
-  name: "lighthouse",
-  version: "13.5.0",
+  name: lighthousePkg.name,
+  version: lighthousePkg.version,
 });
 
 const VIRTUAL_DIRS: Record<string, string[]> = virtualDirsJson;

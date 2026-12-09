@@ -295,6 +295,8 @@ export function createAuditJobManagerWithPorts(
         };
       }
 
+      store.ensureReady();
+
       clearRetainedJob();
 
       const jobId = randomUUID();

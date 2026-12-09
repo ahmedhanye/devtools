@@ -7,6 +7,49 @@ import type { LighthouseStore } from "../src/application";
 import type { LighthouseProgressEvent } from "../src/contracts";
 import { createLighthouseStore } from "../src/wiring";
 
+const ATTEMPT_TIMEOUT_MS = 50_000;
+const MAX_ATTEMPTS = 2;
+
+async function runAuditWithTimeoutAndRetry(
+  store: LighthouseStore,
+  fixtureUrl: string,
+  progressEvents: LighthouseProgressEvent[],
+) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    progressEvents.length = 0;
+    try {
+      return await store.runAudit({
+        url: fixtureUrl,
+        formFactor: "desktop",
+        throttlingMethod: "simulate",
+        runs: 1,
+        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+        onProgress: (ev) => progressEvents.push(ev),
+      });
+    } catch (error) {
+      const lastEvent = progressEvents.at(-1);
+      const lastStage = lastEvent
+        ? `${lastEvent.stage}: ${lastEvent.message}`
+        : "none";
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === "TimeoutError" ||
+          error.name === "AbortError" ||
+          error.name === "AuditCancelledError");
+      if (!isTimeout || attempt === MAX_ATTEMPTS) {
+        if (isTimeout) {
+          throw new Error(
+            `Live Lighthouse E2E timed out after ${ATTEMPT_TIMEOUT_MS}ms on attempt ${attempt}/${MAX_ATTEMPTS} (last stage: ${lastStage})`,
+            { cause: error },
+          );
+        }
+        throw error;
+      }
+    }
+  }
+  throw new Error("Exhausted live Lighthouse E2E attempts");
+}
+
 describe("Live Lighthouse Headless Chrome Navigation (E2E)", () => {
   let tempArtifactsDir: string;
   let db: DbHandle;
@@ -45,13 +88,11 @@ describe("Live Lighthouse Headless Chrome Navigation (E2E)", () => {
       const fixtureUrl = `http://127.0.0.1:${server.port}/`;
       const progressEvents: LighthouseProgressEvent[] = [];
 
-      const result = await store.runAudit({
-        url: fixtureUrl,
-        formFactor: "desktop",
-        throttlingMethod: "simulate",
-        runs: 1,
-        onProgress: (ev) => progressEvents.push(ev),
-      });
+      const result = await runAuditWithTimeoutAndRetry(
+        store,
+        fixtureUrl,
+        progressEvents,
+      );
 
       const allRows = store.listRuns();
       expect(allRows).toHaveLength(1);

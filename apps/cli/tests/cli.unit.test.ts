@@ -663,12 +663,20 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     expect(fatalExitCodes).toEqual([1]);
   });
 
-  test("registerWebCommand dispatches parsed options to injected runWebCommand seam", async () => {
+  test("registerWebCommand dispatches parsed options and env seam to injected runWebCommand seam", async () => {
     const program = new Command();
+    const env = { PORT: "4123" };
     const calls: Array<
-      { port?: number; host?: string; staticDir?: string } | undefined
+      | {
+          port?: number;
+          host?: string;
+          staticDir?: string;
+          env?: Record<string, string | undefined>;
+        }
+      | undefined
     > = [];
     registerWebCommand(program, {
+      env,
       runWebCommand: async (opts) => {
         calls.push(opts);
         return undefined;
@@ -688,7 +696,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       { from: "user" },
     );
     expect(calls).toEqual([
-      { port: 4123, host: "127.0.0.1", staticDir: "/tmp/w" },
+      { port: 4123, host: "127.0.0.1", staticDir: "/tmp/w", env },
     ]);
   });
 
@@ -717,5 +725,21 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       exitSpy.mockRestore();
       await blocker.stop(true);
     }
+  });
+
+  test("createProgram forwards update errors to output.writeStderr and calls exit(1)", async () => {
+    const output = createBufferOutput();
+    const exitCodes: number[] = [];
+    const program = createProgram({
+      output,
+      exit: (code = 1) => {
+        exitCodes.push(code);
+      },
+      env: {},
+    });
+
+    await program.parseAsync(["update"], { from: "user" });
+    expect(exitCodes).toEqual([1]);
+    expect(output.stderr.join("\n")).toContain("standalone");
   });
 });

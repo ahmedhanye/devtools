@@ -266,6 +266,7 @@ export function registerWebCommand(
     exit?: (code: number) => void;
     onDaemonStarted?: () => void;
     signal?: AbortSignal;
+    env?: EnvMap;
   },
 ): Command {
   const doWeb = deps?.runWebCommand ?? runWebCommand;
@@ -299,6 +300,8 @@ export function registerWebCommand(
     .option("-H, --host <string>", "Host to bind (default: 127.0.0.1)")
     .option("-s, --static-dir <path>", "Static asset directory")
     .action(async (options: WebCommandOptions) => {
-      await (webDeps ? doWeb(options, webDeps) : doWeb(options));
+      const mergedOptions =
+        deps?.env && !options.env ? { ...options, env: deps.env } : options;
+      await (webDeps ? doWeb(mergedOptions, webDeps) : doWeb(mergedOptions));
     });
 }

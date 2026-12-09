@@ -183,6 +183,10 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
       }
 
       using upgraded = openDb({ path: upgradeDbPath });
+      expect(() =>
+        upgraded.read((db) => db.select().from(systemMetadata).all()),
+      ).toThrow("outdated");
+      upgraded.ensureReady();
       const legacyRow = upgraded.read((db) =>
         db
           .select()
@@ -301,14 +305,25 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
       }
 
       using foreignHandle = openDb({ path: foreignDbPath });
-      const foreignTables = foreignHandle.read((db) =>
-        db
-          .all<{ name: string }>(
-            sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC`,
+      expect(() =>
+        foreignHandle.read((db) =>
+          db.all<{ name: string }>(
+            sql`SELECT name FROM sqlite_master WHERE type = 'table'`,
+          ),
+        ),
+      ).toThrow(/unrelated tables/i);
+      const verifyForeign = new Database(foreignDbPath, { readonly: true });
+      try {
+        const foreignTables = verifyForeign
+          .query<{ name: string }, []>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC",
           )
-          .map((t) => t.name),
-      );
-      expect(foreignTables).toEqual(["unrelated_items"]);
+          .all()
+          .map((t) => t.name);
+        expect(foreignTables).toEqual(["unrelated_items"]);
+      } finally {
+        verifyForeign.close(true);
+      }
 
       // 4. Out-of-order branch merge migration (earlier `when` timestamp than already-applied migration)
       const outOfOrderDb = new Database(":memory:", { create: true });

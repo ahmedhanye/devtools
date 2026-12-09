@@ -150,6 +150,12 @@ describe("CLI Lighthouse Command Integration", () => {
     expect(capturedUrl).toBe("https://example.com/");
     expect(capturedOpts?.runs).toBe(3);
     expect(capturedOpts?.failUnder).toEqual(["perf:90", "lcp:2500"]);
+
+    await program.parseAsync(
+      ["lighthouse", "https://example.com/", "--runs", "1"],
+      { from: "user" },
+    );
+    expect(capturedOpts?.runs).toBe(1);
   });
 
   test("lighthouse rejects non-integer runs option via Commander parser", async () => {
@@ -327,12 +333,15 @@ describe("CLI Lighthouse Command Integration", () => {
     expect(capturedId).toBe("run-333");
   });
 
-  test("forwards composition-root openStore, closeStore, signal, and exit seams to lighthouse handlers", async () => {
+  test("forwards composition-root openStore, closeStore, signal, env, output, and exit seams to lighthouse handlers", async () => {
     const controller = new AbortController();
     const openStore = () => ({}) as never;
     const closeStore = () => {};
     const exit = () => {};
+    const env = { DEVTOOLS_DB_PATH: "/tmp/custom.db" };
+    const output = { writeStdout: () => {}, writeStderr: () => {} };
     const seenDeps: Array<Record<string, unknown> | undefined> = [];
+    const seenEnvs: Array<Record<string, string | undefined> | undefined> = [];
 
     const program = new Command();
     program.name("devtools");
@@ -340,17 +349,23 @@ describe("CLI Lighthouse Command Integration", () => {
       openStore,
       closeStore,
       signal: controller.signal,
+      env,
+      output,
       exit,
-      runAudit: async (_url, _opts, deps) => {
+      runAudit: async (_url, opts, deps) => {
+        seenEnvs.push(opts?.env);
         seenDeps.push(deps as Record<string, unknown>);
       },
-      runList: async (_opts, deps) => {
+      runList: async (opts, deps) => {
+        seenEnvs.push(opts?.env);
         seenDeps.push(deps as Record<string, unknown>);
       },
-      runDiff: async (_id1, _id2, _opts, deps) => {
+      runDiff: async (_id1, _id2, opts, deps) => {
+        seenEnvs.push(opts?.env);
         seenDeps.push(deps as Record<string, unknown>);
       },
-      runOpen: async (_id, _opts, deps) => {
+      runOpen: async (_id, opts, deps) => {
+        seenEnvs.push(opts?.env);
         seenDeps.push(deps as Record<string, unknown>);
       },
     });
@@ -365,9 +380,11 @@ describe("CLI Lighthouse Command Integration", () => {
     await program.parseAsync(["lighthouse", "open", "a"], { from: "user" });
 
     expect(seenDeps).toHaveLength(4);
+    expect(seenEnvs).toEqual([env, env, env, env]);
     for (const deps of seenDeps) {
       expect(deps?.openStore).toBe(openStore);
       expect(deps?.closeStore).toBe(closeStore);
+      expect(deps?.output).toBe(output);
       expect(deps?.signal).toBe(controller.signal);
       expect(deps?.exit).toBe(exit);
     }

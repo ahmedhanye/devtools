@@ -4,7 +4,6 @@ const isDev = process.env.NODE_ENV !== "production";
 
 const nextConfig: NextConfig = {
   output: "export",
-  distDir: "dist",
   pageExtensions: ["next.tsx", "next.ts"],
   ...(isDev
     ? {

@@ -1,4 +1,5 @@
 import type { EnvMap } from "@devtools/core";
+import type { OutputPort } from "@devtools/core/node";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { InvalidArgumentError, Option, type Command } from "commander";
 import type {
@@ -22,7 +23,9 @@ export interface LighthouseCommandHandlers {
   }) => Promise<LighthouseStore> | LighthouseStore;
   closeStore?: () => void;
   signal?: AbortSignal;
+  output?: OutputPort;
   exit?: (code: number) => void;
+  env?: EnvMap;
   runAudit?: (
     url: string,
     options?: LighthouseAuditCommandOptions,
@@ -48,11 +51,33 @@ export interface LighthouseCommandHandlers {
 function buildActionDeps(
   handlers: LighthouseCommandHandlers,
 ): LighthouseAuditCommandDeps | undefined {
-  const { openStore, closeStore, signal, exit } = handlers;
-  if (!openStore && !closeStore && !signal && !exit) {
+  const { openStore, closeStore, signal, output, exit } = handlers;
+  if (!openStore && !closeStore && !signal && !output && !exit) {
     return undefined;
   }
-  return { openStore, closeStore, signal, exit };
+  return { openStore, closeStore, signal, output, exit };
+}
+
+function mergeEnvOption<TOpts extends { env?: EnvMap }>(
+  options: TOpts,
+  env?: EnvMap,
+): TOpts {
+  return env && !options.env ? { ...options, env } : options;
+}
+
+function resolveSubcommandOptions<TOpts extends { env?: EnvMap }>(
+  options: TOpts,
+  cmd: Command,
+  env?: EnvMap,
+): TOpts {
+  return mergeEnvOption({ ...cmd.parent?.opts(), ...options }, env);
+}
+
+async function runWithOptionalDeps<TDeps>(
+  run: (deps?: TDeps) => Promise<void>,
+  deps: TDeps | undefined,
+): Promise<void> {
+  await (deps ? run(deps) : run());
 }
 
 function collectRules(val: string, memo: string[] = []): string[] {
@@ -135,9 +160,10 @@ export function registerLighthouseCommands(
         const runAudit =
           handlers.runAudit ??
           (await import("./audit")).runLighthouseAuditCommand;
-        await (sharedDeps
-          ? runAudit(url, options, sharedDeps)
-          : runAudit(url, options));
+        await runWithOptionalDeps(
+          (d) => runAudit(url, mergeEnvOption(options, handlers.env), d),
+          sharedDeps,
+        );
       },
     );
 
@@ -166,15 +192,12 @@ export function registerLighthouseCommands(
     )
     .option("--json", "Output audit records as JSON")
     .action(async (options: LighthouseListCommandOptions, cmd: Command) => {
-      const mergedOptions: LighthouseListCommandOptions = {
-        ...cmd.parent?.opts(),
-        ...options,
-      };
       const runList =
         handlers.runList ?? (await import("./list")).runLighthouseListCommand;
-      await (sharedDeps
-        ? runList(mergedOptions, sharedDeps)
-        : runList(mergedOptions));
+      await runWithOptionalDeps(
+        (d) => runList(resolveSubcommandOptions(options, cmd, handlers.env), d),
+        sharedDeps,
+      );
     });
 
   lighthouse
@@ -190,15 +213,18 @@ export function registerLighthouseCommands(
         options: LighthouseDiffCommandOptions,
         cmd: Command,
       ) => {
-        const mergedOptions: LighthouseDiffCommandOptions = {
-          ...cmd.parent?.opts(),
-          ...options,
-        };
         const runDiff =
           handlers.runDiff ?? (await import("./diff")).runLighthouseDiffCommand;
-        await (sharedDeps
-          ? runDiff(id1, id2, mergedOptions, sharedDeps)
-          : runDiff(id1, id2, mergedOptions));
+        await runWithOptionalDeps(
+          (d) =>
+            runDiff(
+              id1,
+              id2,
+              resolveSubcommandOptions(options, cmd, handlers.env),
+              d,
+            ),
+          sharedDeps,
+        );
       },
     );
 
@@ -213,15 +239,17 @@ export function registerLighthouseCommands(
         options: LighthouseOpenCommandOptions,
         cmd: Command,
       ) => {
-        const mergedOptions: LighthouseOpenCommandOptions = {
-          ...cmd.parent?.opts(),
-          ...options,
-        };
         const runOpen =
           handlers.runOpen ?? (await import("./open")).runLighthouseOpenCommand;
-        await (sharedDeps
-          ? runOpen(id, mergedOptions, sharedDeps)
-          : runOpen(id, mergedOptions));
+        await runWithOptionalDeps(
+          (d) =>
+            runOpen(
+              id,
+              resolveSubcommandOptions(options, cmd, handlers.env),
+              d,
+            ),
+          sharedDeps,
+        );
       },
     );
 

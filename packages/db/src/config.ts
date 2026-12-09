@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { EnvMap } from "@devtools/core";
@@ -23,6 +23,24 @@ export interface ResolveDatabasePathOptions {
   cwd?: () => string;
   /** Optional standalone binary runtime seam overriding `Bun.isStandaloneExecutable`. */
   isStandalone?: boolean;
+}
+
+/**
+ * Canonicalizes an existing filesystem path via `realpathSync`, returning the input
+ * unchanged for `":memory:"` or paths that cannot be resolved yet.
+ *
+ * @param targetPath - Candidate filesystem path or `":memory:"`.
+ * @returns Canonicalized target path when resolvable, otherwise `targetPath`.
+ */
+export function canonicalizeExistingPath(targetPath: string): string {
+  if (targetPath === ":memory:") {
+    return targetPath;
+  }
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return targetPath;
+  }
 }
 
 /**

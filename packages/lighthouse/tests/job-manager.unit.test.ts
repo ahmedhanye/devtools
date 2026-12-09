@@ -476,4 +476,32 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     expect(secondSettled).toBe(true);
     expect(manager.getActiveJob()).toBeNull();
   });
+
+  it("does not call store.ensureReady() when returning an already-active job", async () => {
+    const deferred = createDeferred();
+    let ensureReadyCalls = 0;
+    const baseStore = createLighthouseStore({ db, artifactsDir });
+    const spyStore: LighthouseStore = {
+      ...baseStore,
+      ensureReady() {
+        ensureReadyCalls += 1;
+        baseStore.ensureReady();
+      },
+    };
+    const manager = createAuditJobManager({
+      store: spyStore,
+      auditRunner: async () => deferred.promise,
+    });
+
+    const first = manager.startJob(DEFAULT_REQUEST);
+    expect(first.started).toBe(true);
+    expect(ensureReadyCalls).toBe(1);
+
+    const duplicate = manager.startJob(DEFAULT_REQUEST);
+    expect(duplicate.started).toBe(false);
+    expect(ensureReadyCalls).toBe(1);
+
+    deferred.resolve(makeBatchResult());
+    await manager.shutdown();
+  });
 });

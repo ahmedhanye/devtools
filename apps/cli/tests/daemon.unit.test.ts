@@ -111,6 +111,6 @@ describe("Daemon Configuration & Static Directory Resolution", () => {
     expect(defaultDir.length).toBeGreaterThan(0);
 
     const fallbackDir = resolveStaticDir(undefined, {}, () => false);
-    expect(fallbackDir.endsWith("frontend/dist")).toBe(true);
+    expect(fallbackDir.endsWith("frontend/out")).toBe(true);
   });
 });

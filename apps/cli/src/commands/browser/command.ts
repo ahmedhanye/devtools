@@ -4,6 +4,7 @@ import type {
   installBrowser as InstallBrowserFn,
 } from "@devtools/browser";
 import type { EnvMap } from "@devtools/core";
+import type { OutputPort } from "@devtools/core/node";
 import type { Command } from "commander";
 import { createStreamColors } from "../../shared/terminal";
 
@@ -16,6 +17,24 @@ function createExitHandler(
       return;
     }
     process.exit(code);
+  };
+}
+
+function createBrowserIoPorts(deps?: {
+  exit?: (code: number) => void;
+  output?: OutputPort;
+  writeStderr?: (chunk: string) => void;
+}) {
+  const output = deps?.output;
+  return {
+    exit: createExitHandler(deps?.exit),
+    log: output ? (msg: string) => output.writeStdout(msg) : console.log,
+    error: output ? (msg: string) => output.writeStderr(msg) : console.error,
+    writeStderr:
+      deps?.writeStderr ??
+      (output
+        ? (chunk: string) => output.writeStderr(chunk)
+        : (chunk: string) => process.stderr.write(chunk)),
   };
 }
 
@@ -58,13 +77,14 @@ export async function runBrowserStatusCommand(
   options: BrowserStatusOptions = {},
   deps?: {
     getBrowserStatus?: typeof GetBrowserStatusFn;
+    output?: OutputPort;
     exit?: (code: number) => void;
     isStderrTTY?: boolean;
     isStdoutTTY?: boolean;
     isTTY?: boolean;
   },
 ): Promise<void> {
-  const exit = createExitHandler(deps?.exit);
+  const { exit, log, error } = createBrowserIoPorts(deps);
 
   const doStatus =
     deps?.getBrowserStatus ??
@@ -83,7 +103,7 @@ export async function runBrowserStatusCommand(
   const { pcStderr, pcStdout } = createStreamColors(options.env, deps);
 
   if (options.json) {
-    console.log(JSON.stringify(status, null, 2));
+    log(JSON.stringify(status, null, 2));
     if (!status.found) {
       exit(1);
     }
@@ -91,12 +111,12 @@ export async function runBrowserStatusCommand(
   }
 
   if (status.found) {
-    console.log(pcStdout.green("Chromium-compatible browser found:"));
-    console.log(`  ${pcStdout.bold("Path:")}    ${status.path}`);
-    console.log(`  ${pcStdout.bold("Version:")} ${status.version}`);
-    console.log(`  ${pcStdout.bold("Source:")}  ${status.source}`);
+    log(pcStdout.green("Chromium-compatible browser found:"));
+    log(`  ${pcStdout.bold("Path:")}    ${status.path}`);
+    log(`  ${pcStdout.bold("Version:")} ${status.version}`);
+    log(`  ${pcStdout.bold("Source:")}  ${status.source}`);
   } else {
-    console.error(pcStderr.red(status.error));
+    error(pcStderr.red(status.error));
     exit(1);
   }
 }
@@ -132,6 +152,7 @@ export async function runBrowserInstallCommand(
   options: BrowserInstallOptions = {},
   deps?: {
     installBrowser?: typeof InstallBrowserFn;
+    output?: OutputPort;
     isTTY?: boolean;
     isStderrTTY?: boolean;
     isStdoutTTY?: boolean;
@@ -139,17 +160,15 @@ export async function runBrowserInstallCommand(
     exit?: (code: number) => void;
   },
 ): Promise<void> {
-  const exit = createExitHandler(deps?.exit);
+  const { exit, log, error, writeStderr } = createBrowserIoPorts(deps);
   const { pcStderr, pcStdout, isStderrTTY } = createStreamColors(
     options.env,
     deps,
   );
-  const writeStderr =
-    deps?.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
   const doInstall =
     deps?.installBrowser ?? (await import("@devtools/browser")).installBrowser;
 
-  console.error(
+  error(
     pcStderr.cyan(
       "Installing Chrome for Testing (chrome-headless-shell@stable)...",
     ),
@@ -167,7 +186,7 @@ export async function runBrowserInstallCommand(
       writeStderr("\n");
     }
 
-    console.log(
+    log(
       pcStdout.green(
         `Successfully installed ${installed.browser}@${installed.buildId} at:\n  ${installed.executablePath}`,
       ),
@@ -177,7 +196,7 @@ export async function runBrowserInstallCommand(
       writeStderr("\n");
     }
     const message = err instanceof Error ? err.message : String(err);
-    console.error(pcStderr.red(`Failed to install browser: ${message}`));
+    error(pcStderr.red(`Failed to install browser: ${message}`));
     if (!options.signal?.aborted) {
       exit(1);
     }
@@ -197,7 +216,9 @@ export function registerBrowserCommands(
     runBrowserStatusCommand?: typeof runBrowserStatusCommand;
     runBrowserInstallCommand?: typeof runBrowserInstallCommand;
     signal?: AbortSignal;
+    output?: OutputPort;
     exit?: (code: number) => void;
+    env?: EnvMap;
   },
 ): Command {
   const browser = program
@@ -208,17 +229,27 @@ export function registerBrowserCommands(
 
   const doStatus = deps?.runBrowserStatusCommand ?? runBrowserStatusCommand;
   const doInstall = deps?.runBrowserInstallCommand ?? runBrowserInstallCommand;
-  const hostDeps = deps?.exit ? { exit: deps.exit } : undefined;
-  const dispatchAction = async <TOpts extends { signal?: AbortSignal }>(
+  const hasHostDeps = Boolean(deps?.exit || deps?.output);
+  const hostDeps = hasHostDeps
+    ? {
+        ...(deps?.exit ? { exit: deps.exit } : {}),
+        ...(deps?.output ? { output: deps.output } : {}),
+      }
+    : undefined;
+  const dispatchAction = async <
+    TOpts extends { signal?: AbortSignal; env?: EnvMap },
+  >(
     options: TOpts,
     run: (
       opts: TOpts,
-      actionDeps?: { exit?: (code: number) => void },
+      actionDeps?: { exit?: (code: number) => void; output?: OutputPort },
     ) => Promise<void>,
   ) => {
-    const mergedOptions = deps?.signal
-      ? { ...options, signal: deps.signal }
-      : options;
+    const mergedOptions: TOpts = {
+      ...options,
+      ...(deps?.signal ? { signal: deps.signal } : {}),
+      ...(deps?.env && !options.env ? { env: deps.env } : {}),
+    };
     await (hostDeps ? run(mergedOptions, hostDeps) : run(mergedOptions));
   };
 
