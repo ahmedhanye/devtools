@@ -72,7 +72,7 @@ sequenceDiagram
 
 - **API routes (`/api/*`).** Handled in-process by `createApp()`, forwarding `{ server }` bindings for socket peer IP checks and SSE timeout disabling (`server.timeout(req, 0)`).
 - **Static assets (`/*`).** Resolved by `serveStaticAsset` from `--static-dir`, `DEVTOOLS_STATIC_DIR`, embedded `/$bunfs/root/out` (in standalone binaries), or local workspace `apps/frontend/out`; path traversal (`../`) returns `403 Forbidden`, `*.html` sets `Cache-Control: no-cache`, and `/_next/static/*` sets `Cache-Control: public, max-age=31536000, immutable`.
-- **Port binding & PID record.** Defaults to `4000` (or `PORT`); `--port 0` binds an ephemeral port (`daemon.port`) for concurrent tests. `startDaemon` records `~/.devtools/daemon.json` (cleaned up in LIFO teardown) so concurrent CLI upgrades refuse to migrate SQLite while `devtools web` is running.
+- **Port binding & PID record.** Defaults to `4000` (or `PORT`); `--port 0` binds an ephemeral port (`daemon.port`) for concurrent tests. `startDaemon` registers a per-instance `<pid>-<id>.json` record via `writeDaemonInfo` inside the `daemons/` directory beside the SQLite database (resolved by `resolveDaemonPidPath`, e.g. `~/.devtools/daemons/`, and cleaned up in LIFO teardown) so concurrent CLI upgrades refuse to migrate SQLite while `devtools web` is running.
 
 ### Scoped LIFO teardown
 

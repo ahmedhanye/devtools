@@ -33,6 +33,16 @@ curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
 
 Pass `--no-modify-path` (or `DEVTOOLS_NO_MODIFY_PATH=1`) to skip shell profile edits, or `--install-dir <dir>` / `--version <ver>` to customize the target directory or release version.
 
+If `~/.local/bin` was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
+
+```bash
+# Bash / Zsh
+export PATH="$HOME/.local/bin:$PATH"
+
+# Fish
+fish_add_path "$HOME/.local/bin"
+```
+
 Verify that `devtools` is available:
 
 ```bash
@@ -79,6 +89,21 @@ If you prefer to download and verify the binary manually:
 
   </Tab>
 </Tabs>
+
+If `~/.local/bin` is not already on your `PATH`, activate it in your current session and persist it in your shell profile, then verify:
+
+```bash
+# Activate in current session (Bash / Zsh)
+export PATH="$HOME/.local/bin:$PATH"
+
+# Persist for future sessions:
+# - Zsh:           echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+# - Bash (Linux):  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+# - Bash (macOS):  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bash_profile
+# - Fish:          fish_add_path "$HOME/.local/bin"
+
+devtools --version
+```
 
 ## Uninstalling
 

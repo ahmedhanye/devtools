@@ -40,6 +40,6 @@ You can also replace the binary manually by re-running the [Installation](/docs/
 
 Updating the `devtools` binary does **not** delete your local state under `~/.devtools/`:
 
-- **Local database** (`~/.devtools/devtools.db`) — Your saved run history remains intact and upgrades forward automatically on open, with pre-upgrade `VACUUM INTO` snapshots saved in `~/.devtools/backups/` (keeping the 5 most recent).
+- **Local database** (`~/.devtools/devtools.db`) — Your saved run history remains intact and upgrades forward automatically before a write-capable command runs, with pre-upgrade `VACUUM INTO` snapshots saved in `~/.devtools/backups/` (keeping the 5 most recent). After a schema-changing update, restart `devtools web` (or run an audit) to apply the backed-up upgrade before reading history with read-only commands such as `devtools lighthouse list`.
 - **Saved reports** (`~/.devtools/artifacts/`) — Saved JSON and HTML reports remain accessible via the CLI and Web Dashboard.
 - **Browser cache** (`~/.devtools/browsers/`) — Installed headless browser binaries are reused without re-downloading.

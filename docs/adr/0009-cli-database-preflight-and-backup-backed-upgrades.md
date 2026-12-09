@@ -6,7 +6,7 @@ updates: ADR-0006 (adds outer-layer preflight, backup-backed upgrades, and daemo
 
 # CLI database preflight and backup-backed upgrades
 
-DevTools enforces local SQLite compatibility through a two-layer contract: a side-effect-free `@devtools/db` inspector (`inspectDatabase()`) paired with declarative outer-layer CLI `preAction` policies (`none` | `read` | `read-write`), zero-file read-only paths, live Daemon PID guarding (`~/.devtools/daemon.json`), and automatic forward schema upgrades backed by hot `VACUUM INTO` snapshots in `~/.devtools/backups/`.
+DevTools enforces local SQLite compatibility through a two-layer contract: a side-effect-free `@devtools/db` inspector (`inspectDatabase()`) paired with declarative outer-layer CLI `preAction` policies (`none` | `read` | `read-write`), zero-file read-only paths, live Daemon PID guarding (`~/.devtools/daemons/<pid>-<id>.json`), and automatic forward schema upgrades backed by hot `VACUUM INTO` snapshots in `~/.devtools/backups/`.
 
 ## Considered options
 
@@ -16,6 +16,6 @@ DevTools enforces local SQLite compatibility through a two-layer contract: a sid
 
 ## Consequences
 
-- Commands declaring `none` (`--help`, `--version`, `browser *`, `update`) never import `@devtools/db` or touch `~/.devtools/devtools.db`.
+- Commands declaring `none` (`--help`, `--version`, `browser *`, `update`) skip database preflight and never touch `~/.devtools/devtools.db`. `--help`, `--version`, and `browser *` never import `@devtools/db`; `update` dynamically imports `@devtools/db` solely via its injected `checkLiveDaemon` callback to warn when a live Daemon is running.
 - Commands declaring `read` (`lighthouse list`, `lighthouse diff`, `lighthouse open`) and `GET /api/lighthouse/runs` treat missing or 0-byte databases as empty history without creating files on disk.
 - Commands declaring `read-write` (`lighthouse <url>`, `devtools web`) and `openPhysicalConnection()` refuse incompatible (`newer`, `foreign`, `diverged`, `corrupt`, `locked`, `unwritable`, `path_error`) databases with actionable typed errors, refuse migrations while a live `devtools web` PID is active, snapshot outdated databases into `~/.devtools/backups/` (retaining the last 5), and toggle `PRAGMA foreign_keys = OFF` outside `BEGIN IMMEDIATE` with `PRAGMA foreign_key_check` verification before `COMMIT`.

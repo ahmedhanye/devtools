@@ -28,7 +28,9 @@ By default, DevTools stores all persistent state inside `~/.devtools/`:
 <Files>
   <Folder name="~/.devtools" defaultOpen>
     <File name="devtools.db" />
-    <File name="daemon.json" />
+    <Folder name="daemons" defaultOpen>
+      <File name="<pid>-<id>.json" />
+    </Folder>
     <Folder name="backups" defaultOpen>
       <File name="devtools-pre-upgrade-..." />
     </Folder>
