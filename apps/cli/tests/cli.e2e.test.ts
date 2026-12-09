@@ -690,6 +690,15 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       },
     );
 
+    const targetServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () =>
+        new Response("<html><body>ok</body></html>", {
+          headers: { "content-type": "text/html" },
+        }),
+    });
+
     try {
       const port = await readDaemonPort(proc.stdout);
       const baseUrl = `http://127.0.0.1:${port}`;
@@ -704,7 +713,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       await fetch(`${baseUrl}/api/lighthouse/audits`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: "https://example.com" }),
+        body: JSON.stringify({ url: targetServer.url.href }),
       });
       expect(existsSync(expectedHomeDb)).toBe(true);
       expect(existsSync(join(outsideCwd, ".devtools", "devtools.db"))).toBe(
@@ -718,6 +727,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         proc.kill();
         await proc.exited;
       } finally {
+        await targetServer.stop(true);
         rmSync(tmpRoot, { recursive: true, force: true });
       }
     }
@@ -928,29 +938,52 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
     expect(versionErr).toBe("");
     expect(versionOut).toBe(APP_VERSION);
 
-    const updateProc = Bun.spawn(
-      ["bun", binPath, "update", "--check", "--json"],
-      {
-        env: createSanitizedEnv({ NO_COLOR: "1" }),
-        stdout: "pipe",
-        stderr: "pipe",
+    const releaseServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) => {
+        if (new URL(req.url).pathname.endsWith("/latest")) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `http://127.0.0.1/releases/tag/v${APP_VERSION}`,
+            },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
       },
-    );
-    const updateExit = await updateProc.exited;
-    const updateOut = (await new Response(updateProc.stdout).text()).trim();
-    const parsed = JSON.parse(updateOut) as {
-      status: string;
-      currentVersion: string;
-    };
-    expect(parsed.currentVersion).toBe(APP_VERSION);
-    expect(["update_available", "up_to_date", "blocked", "error"]).toContain(
-      parsed.status,
-    );
-    if (
-      parsed.status === "update_available" ||
-      parsed.status === "up_to_date"
-    ) {
-      expect(updateExit).toBe(0);
+    });
+
+    try {
+      const updateProc = Bun.spawn(
+        ["bun", binPath, "update", "--check", "--json"],
+        {
+          env: createSanitizedEnv({
+            NO_COLOR: "1",
+            DEVTOOLS_RELEASE_BASE_URL: releaseServer.url.href,
+          }),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const updateExit = await updateProc.exited;
+      const updateOut = (await new Response(updateProc.stdout).text()).trim();
+      const parsed = JSON.parse(updateOut) as {
+        status: string;
+        currentVersion: string;
+      };
+      expect(parsed.currentVersion).toBe(APP_VERSION);
+      expect(["update_available", "up_to_date", "blocked", "error"]).toContain(
+        parsed.status,
+      );
+      if (
+        parsed.status === "update_available" ||
+        parsed.status === "up_to_date"
+      ) {
+        expect(updateExit).toBe(0);
+      }
+    } finally {
+      await releaseServer.stop(true);
     }
 
     const badFlagProc = Bun.spawn(

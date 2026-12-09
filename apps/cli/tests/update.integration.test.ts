@@ -153,7 +153,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       expect(upToDateRes.status).toBe("up_to_date");
       expect(upToDateRes.updated).toBe(false);
     } finally {
-      void server.stop(true);
+      await server.stop(true);
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
@@ -221,7 +221,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       expect(exitCodes).toEqual([1]);
       expect(readFileSync(execPath, "utf8")).toBe("original-binary");
     } finally {
-      void server.stop(true);
+      await server.stop(true);
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
@@ -561,7 +561,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
           true,
         );
       } finally {
-        void humanServer.stop(true);
+        await humanServer.stop(true);
       }
 
       // 6. Edge errors: followed redirect URL, tar extraction failure, missing binary in tar, smoke exit 1, archive 404
@@ -730,10 +730,10 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
         );
         expect(enoentLockRes.status).toBe("error");
       } finally {
-        void edgeServer.stop(true);
+        await edgeServer.stop(true);
       }
     } finally {
-      void server.stop(true);
+      await server.stop(true);
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });

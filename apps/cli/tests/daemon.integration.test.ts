@@ -560,7 +560,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     }
   });
 
-  test("stops bound HTTP server and runs teardown if daemon registration fails after binding", () => {
+  test("stops bound HTTP server and runs teardown if daemon registration fails after binding", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-regfail-"));
     try {
       // Place a regular file at daemons/ so writeDaemonInfo throws EEXIST/ENOTDIR after bindManagedServer
@@ -573,6 +573,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
         }),
       ).toThrow();
     } finally {
+      await Bun.sleep(10);
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
