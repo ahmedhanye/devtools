@@ -458,6 +458,39 @@ describe("scripts/install/install.sh (Integration)", () => {
       );
       expect(await fishProc2.exited).toBe(0);
       expect(readFileSync(fishRcPath, "utf8")).toBe(fishRcFirst);
+
+      // 3. Fish shell with custom XDG_CONFIG_HOME
+      const customXdgConfig = join(tmpDir, "xdg-config");
+      const fishXdgProc = Bun.spawn(
+        [
+          "sh",
+          INSTALL_SH_PATH,
+          "--version",
+          "0.1.0",
+          "--install-dir",
+          specialInstallDir,
+        ],
+        {
+          env: {
+            HOME: homeDir,
+            SHELL: "/usr/bin/fish",
+            XDG_CONFIG_HOME: customXdgConfig,
+            PATH: "/usr/local/bin:/usr/bin:/bin",
+            DEVTOOLS_RELEASE_BASE_URL: `http://127.0.0.1:${server.port}/releases`,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(await fishXdgProc.exited).toBe(0);
+      const customFishRcPath = join(
+        customXdgConfig,
+        "fish/conf.d/devtools.fish",
+      );
+      expect(existsSync(customFishRcPath)).toBe(true);
+      expect(readFileSync(customFishRcPath, "utf8")).toContain(
+        `fish_add_path "${expectedFishEscaped}"`,
+      );
     } finally {
       void server.stop(true);
       rmSync(tmpDir, { recursive: true, force: true });

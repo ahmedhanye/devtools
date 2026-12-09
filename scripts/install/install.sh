@@ -219,7 +219,7 @@ configure_path() {
       fi
       ;;
     fish)
-      fish_conf_dir="${HOME}/.config/fish/conf.d"
+      fish_conf_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/fish/conf.d"
       mkdir -p "$fish_conf_dir"
       rc_file="${fish_conf_dir}/devtools.fish"
       escaped_dir="$(escape_fish_double_quoted "$target_dir")"
