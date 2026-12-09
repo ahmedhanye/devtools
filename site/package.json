@@ -7,7 +7,8 @@
     "*.css"
   ],
   "scripts": {
-    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --port 3001",
+    "sync:install": "cp ../scripts/install/install.sh public/install.sh",
+    "dev": "bun run sync:install && NEXT_TELEMETRY_DISABLED=1 next dev --port 3001",
     "generate": "fumadocs-mdx",
     "ensure-generated": "test -n \"${TURBO_HASH:-}\" && test -f .source/server.ts || bun run generate",
     "build": "CI=true NEXT_TELEMETRY_DISABLED=1 next build",

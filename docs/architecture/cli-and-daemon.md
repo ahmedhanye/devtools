@@ -8,7 +8,7 @@ Command routing, programmatic CLI seams, Daemon hosting, scoped LIFO teardown, a
 | :------------------------- | :----------------------------------------------------------------------------------------- | :--------------------------------- |
 | `apps/cli/bin/devtools.js` | 4-line executable shebang delegating to `executeCliMain(import.meta.main)`.                | `apps/cli/bin/devtools.js`         |
 | `apps/cli/src/app/`        | Commander tree, `createLazyLighthouseStore()` (`program.ts`), and host runner (`main.ts`). | `apps/cli/src/app/index.ts`        |
-| `apps/cli/src/commands/`   | DB-free vertical slices for `browser`, `lighthouse`, and `web`.                            | `apps/cli/src/commands/*/index.ts` |
+| `apps/cli/src/commands/`   | DB-free vertical slices for `browser`, `lighthouse`, `update`, and `web`.                  | `apps/cli/src/commands/*/index.ts` |
 | `apps/cli/src/daemon/`     | Loopback Daemon (`startDaemon`, static asset serving, API mounting).                       | `apps/cli/src/daemon/index.ts`     |
 | `apps/cli/src/shared/`     | `NO_COLOR`, `FORCE_COLOR`, TTY color guards (`colors.ts`), and embedded asset types.       | `apps/cli/src/shared/terminal/`    |
 | `apps/cli/src/index.ts`    | Public programmatic CLI seam (`createProgram`, `runCli`, `startDaemon`).                   | `apps/cli/src/index.ts`            |
@@ -17,16 +17,17 @@ Command routing, programmatic CLI seams, Daemon hosting, scoped LIFO teardown, a
 
 Commander registers metadata synchronously so `--help` completes without importing heavy packages. `createLazyLighthouseStore()` dynamically imports `@devtools/db` and `@devtools/lighthouse` only when a `lighthouse` subcommand runs, keeping `--help`, `--version`, and `browser` commands SQLite-free.
 
-| Command                                | Purpose                                                                                       |
-| :------------------------------------- | :-------------------------------------------------------------------------------------------- |
-| `devtools`                             | Root program providing `--help` (`-h`) and `--version` (`-V`).                                |
-| `devtools web`                         | Starts the local Daemon serving `/api/*` and static frontend assets on one loopback port.     |
-| `devtools browser status`              | Queries Chromium status across the Managed Browser Cache and system probes.                   |
-| `devtools browser install`             | Downloads and caches Chrome for Testing binaries with `AbortSignal` cancellation.             |
-| `devtools lighthouse [url]`            | Runs isolated Lighthouse Audit Runs with `--agent`, `--json`, and `--fail-under` budgets.     |
-| `devtools lighthouse list`             | Lists persisted Audit Runs from SQLite (validates options before opening the database).       |
-| `devtools lighthouse diff <id1> <id2>` | Computes score, Core Web Vitals, and Insight Audit deltas via `@devtools/lighthouse`.         |
-| `devtools lighthouse open [id]`        | Opens a persisted `report.html` Report Artifact (or prints its URI in headless environments). |
+| Command                                | Purpose                                                                                                  |
+| :------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `devtools`                             | Root program providing `--help` (`-h`) and `--version` (`-V`).                                           |
+| `devtools web`                         | Starts the local Daemon serving `/api/*` and static frontend assets on one loopback port.                |
+| `devtools browser status`              | Queries Chromium status across the Managed Browser Cache and system probes.                              |
+| `devtools browser install`             | Downloads and caches Chrome for Testing binaries with `AbortSignal` cancellation.                        |
+| `devtools lighthouse [url]`            | Runs isolated Lighthouse Audit Runs with `--agent`, `--json`, and `--fail-under` budgets.                |
+| `devtools lighthouse list`             | Lists persisted Audit Runs from SQLite (validates options before opening the database).                  |
+| `devtools lighthouse diff <id1> <id2>` | Computes score, Core Web Vitals, and Insight Audit deltas via `@devtools/lighthouse`.                    |
+| `devtools lighthouse open [id]`        | Opens a persisted `report.html` Report Artifact (or prints its URI in headless environments).            |
+| `devtools update`                      | Self-updates standalone binaries via `/releases/latest` + `SHA256SUMS.txt` with 4-tier ownership guards. |
 
 ## Programmatic CLI seams
 
@@ -70,8 +71,8 @@ sequenceDiagram
 ### Request multiplexing and port resolution
 
 - **API routes (`/api/*`).** Handled in-process by `createApp()`, forwarding `{ server }` bindings for socket peer IP checks and SSE timeout disabling (`server.timeout(req, 0)`).
-- **Static assets (`/*`).** Resolved by `serveStaticAsset` from `apps/frontend/dist` (or `--static-dir`); path traversal (`../`) returns `403 Forbidden`.
-- **Port binding.** Defaults to `4000` (or `PORT`); `--port 0` binds an ephemeral port (`daemon.port`) for concurrent tests.
+- **Static assets (`/*`).** Resolved by `serveStaticAsset` from `--static-dir`, `DEVTOOLS_STATIC_DIR`, embedded `/$bunfs/root/out` (in standalone binaries), or local workspace `apps/frontend/out`; path traversal (`../`) returns `403 Forbidden`, `*.html` sets `Cache-Control: no-cache`, and `/_next/static/*` sets `Cache-Control: public, max-age=31536000, immutable`.
+- **Port binding & PID record.** Defaults to `4000` (or `PORT`); `--port 0` binds an ephemeral port (`daemon.port`) for concurrent tests. `startDaemon` registers a per-instance `<pid>-<id>.json` record via `writeDaemonInfo` inside the `daemons/` directory beside the SQLite database (resolved by `resolveDaemonPidPath`, e.g. `~/.devtools/daemons/`, and cleaned up in LIFO teardown) so concurrent CLI upgrades refuse to migrate SQLite while `devtools web` is running.
 
 ### Scoped LIFO teardown
 
@@ -86,4 +87,4 @@ sequenceDiagram
 
 ## Standalone binary compilation
 
-Running `bun run build:bin` compiles `apps/cli/bin/devtools.js` with `bun build --compile --minify --bytecode` into `dist/devtools`, embedding the Bun runtime, bytecode, baseline SQL schema, and Lighthouse assets. Chromium is not bundled, so Lighthouse audits require Chromium from the Managed Browser Cache (`~/.devtools/browsers/`), system `PATH`, or `DEVTOOLS_CHROME_PATH`. For release targets and checksum manifests, see [Releases and distribution](../contributing/releases.md).
+Running `bun run build:bin` invokes [`scripts/build-bin/build-bin.ts`](../../scripts/build-bin/build-bin.ts) (`Bun.build()` with `minify`, `bytecode`, `esm`, disabled CWD autoloading, Lighthouse `BunPlugin` patches, and embedded `apps/frontend/out` assets) into `dist/devtools`. Chromium is not bundled, so Lighthouse audits require Chromium from the Managed Browser Cache (`~/.devtools/browsers/`), system `PATH`, or `DEVTOOLS_CHROME_PATH`. For release targets and checksum manifests, see [Releases and distribution](../contributing/releases.md).

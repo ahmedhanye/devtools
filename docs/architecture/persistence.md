@@ -4,13 +4,15 @@ Embedded SQLite foundation, `DbSession` vs. `DbHandle` ownership, automatic idle
 
 ## Module responsibilities
 
-| Path                          | Responsibility                                                                                                     | Entrypoint                          |
-| :---------------------------- | :----------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
-| `packages/db/drizzle/`        | Versioned Drizzle SQL migration files and `meta/_journal.json`.                                                    | Statically bundled by `migrator.ts` |
-| `packages/db/src/schema/`     | Drizzle tables (`system.ts` for `system_metadata`, `lighthouse.ts` for `lighthouse_runs`, `schema.ts` aggregator). | `packages/db/src/schema/schema.ts`  |
-| `packages/db/src/client.ts`   | Lazy `openDb` (`DbSession` / `DbHandle`), 30 s idle-close, `BEGIN IMMEDIATE`, savepoints.                          | `packages/db/src/index.ts`          |
-| `packages/db/src/config.ts`   | Multi-environment path resolution (`resolveDatabaseTargetPath`, `resolveDatabasePath`).                            | `packages/db/src/index.ts`          |
-| `packages/db/src/migrator.ts` | Bundled SHA-256 SQL lazy schema initialization (`initializeBaselineSchema`, `EMBEDDED_SQL_BY_TAG`).                | `packages/db/src/index.ts`          |
+| Path                            | Responsibility                                                                                                                               | Entrypoint                          |
+| :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
+| `packages/db/drizzle/`          | Versioned Drizzle SQL migration files and `meta/_journal.json`.                                                                              | Statically bundled by `migrator.ts` |
+| `packages/db/src/schema/`       | Drizzle tables (`system.ts` for `system_metadata`, `lighthouse.ts` for `lighthouse_runs`, `schema.ts` aggregator).                           | `packages/db/src/schema/schema.ts`  |
+| `packages/db/src/client.ts`     | Lazy `openDb` (`DbSession` / `DbHandle`), 30 s idle-close, `BEGIN IMMEDIATE`, savepoints.                                                    | `packages/db/src/index.ts`          |
+| `packages/db/src/config.ts`     | Multi-environment path resolution (`resolveDatabaseTargetPath`, `resolveDatabasePath`).                                                      | `packages/db/src/index.ts`          |
+| `packages/db/src/inspector.ts`  | Side-effect-free `inspectDatabase()` classification and `DatabaseAccessMode` preflight.                                                      | `packages/db/src/index.ts`          |
+| `packages/db/src/daemon-pid.ts` | Per-instance `daemons/<pid>-<id>.json` PID tracking and stale-PID cleanup (`resolveDaemonPidPath`, `writeDaemonInfo`, `readLiveDaemonInfo`). | `packages/db/src/index.ts`          |
+| `packages/db/src/migrator.ts`   | Bundled SHA-256 SQL lazy schema initialization, `VACUUM INTO` hot backups (last 5), and FK-safe upgrades.                                    | `packages/db/src/index.ts`          |
 
 ## Lazy handle ownership and idle-close lifecycle
 
@@ -31,7 +33,7 @@ flowchart TD
 - **Ownership split (`DbSession` vs. `DbHandle`).** `openDb()` returns an owner-only `DbHandle` (`close()`, `[Symbol.dispose]()`) for composition roots (`apps/cli`, `apps/api`). Feature packages such as `@devtools/lighthouse` accept only a borrowed `DbSession` (`path`, `ensureReady()`, `read()`, `write()`).
 - **Lazy open and 30 s idle-close.** File-backed handles defer opening SQLite until first access. After 30 seconds of inactivity (configured via `idleTimeoutMs` on `openDb` in `packages/db/src/client.ts`; disabled for `0` or `:memory:`), an `.unref()`'d timer sets `PRAGMA busy_timeout = 0` so `PRAGMA optimize` skips under external writers, then calls `sqlite.close(true)` to clean up `-wal`/`-shm` sidecars. Later calls before `handle.close()` reopen transparently.
 - **Statically bundled schema.** `packages/db/src/migrator.ts` statically imports `packages/db/drizzle/*.sql` (`with { type: "text" }`) and `drizzle/meta/_journal.json` (`with { type: "json" }`) so standalone binaries initialize and upgrade tables without external SQL files.
-- **Idempotent first-access init.** When `autoInit !== false`, first access checks `sqlite_master` and `__devtools_migrations` read-only. Empty databases apply all embedded migrations inside `BEGIN IMMEDIATE`, tracked databases apply missing SHA-256 hashes, up-to-date databases return immediately, and foreign databases without `__devtools_migrations` stay untouched.
+- **Idempotent first-access init & backup-backed upgrades.** `inspectDatabase()` classifies `missing`, `empty`, `current`, `outdated`, `newer`, `foreign`, `diverged`, `corrupt`, `path_error`, `locked`, and `unwritable` states without creating files. Read-only queries (`DbSession.read()`) treat `missing` or 0-byte `empty` databases as empty history with zero disk writes. Before applying forward migrations on an `outdated` database, `initializeBaselineSchema()` verifies no live `devtools web` PID is recorded in `daemons/<pid>-<id>.json`, snapshots the database via `VACUUM INTO` into `~/.devtools/backups/` (`0o600`, retaining the 5 most recent), toggles `PRAGMA foreign_keys = OFF` outside `BEGIN IMMEDIATE`, verifies `PRAGMA foreign_key_check` before commit, and restores `ON` in `finally`. Incompatible databases raise `DatabaseCompatibilityError`.
 
 ## SQLite concurrency pragmas (ADR 0001)
 

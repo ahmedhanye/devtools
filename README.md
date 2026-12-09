@@ -6,7 +6,7 @@ Developer tooling monorepo providing local workflows across CLI, Daemon, HTTP AP
 
 | Directory             | Package                | Responsibility                                                                                       |
 | :-------------------- | :--------------------- | :--------------------------------------------------------------------------------------------------- |
-| `apps/cli`            | `@devtools/cli`        | Command-line interface and local Daemon host (`devtools web`, `browser`, `lighthouse`).              |
+| `apps/cli`            | `@devtools/cli`        | Command-line interface and local Daemon host (`devtools web`, `browser`, `lighthouse`, `update`).    |
 | `apps/api`            | `@devtools/api`        | In-process Hono HTTP API mounted under `/api/*`.                                                     |
 | `apps/frontend`       | `@devtools/frontend`   | Next.js web dashboard built with Feature-Sliced Design v2.1 and exported as static assets.           |
 | `packages/core`       | `@devtools/core`       | Browser-safe domain schemas and error constants (`.`) plus Node/Bun host utilities (`./node`).       |

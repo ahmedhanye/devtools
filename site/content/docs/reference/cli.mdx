@@ -108,11 +108,17 @@ Opens the standalone HTML report for `[id]` (or the latest run when omitted) in 
 
 ## `devtools update`
 
-Check for a newer compatible release, verify checksums, and update the standalone binary in place.
+Check for a newer release, verify `SHA256SUMS.txt`, smoke-test the staged binary, and atomically replace standalone binaries.
 
 ```bash
-devtools update [--json]
+devtools update [--check] [--force] [--json]
 ```
+
+| Flag      | Default | Description                                                                         |
+| :-------- | :------ | :---------------------------------------------------------------------------------- |
+| `--check` | `false` | Check for updates without downloading or installing                                 |
+| `--force` | `false` | Force reinstall or override version-manager (`mise`/`asdf`/`rtx`/`aqua`) protection |
+| `--json`  | `false` | Emit machine-readable JSON output                                                   |
 
 ---
 

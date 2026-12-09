@@ -38,8 +38,6 @@
     "build": "turbo run build",
     "build:bin": "turbo run build:bin --filter=@devtools/cli",
     "smoke:bin": "turbo run smoke:bin --filter=@devtools/cli",
-    "build:smoke": "turbo run smoke:bin --filter=@devtools/cli",
-    "build:darwin-arm64": "bun build apps/cli/bin/devtools.js --compile --minify --bytecode --format=esm --target=bun-darwin-arm64 --outfile dist/devtools-darwin-arm64",
     "audit": "bun audit --audit-level=high",
     "pin:actions": "gh actions-lock",
     "lint:workflows": "./scripts/verify-workflows/verify-workflows.sh",

@@ -121,6 +121,7 @@
       "description": "Run tests for repository scripts",
       "inputs": [
         "scripts/**/*.ts",
+        "scripts/**/*.sh",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
@@ -138,6 +139,7 @@
       "description": "Run unit tests for repository scripts",
       "inputs": [
         "scripts/**/*.ts",
+        "scripts/**/*.sh",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
@@ -155,6 +157,7 @@
       "description": "Run repository script tests with LCOV coverage output",
       "inputs": [
         "scripts/**/*.ts",
+        "scripts/**/*.sh",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",

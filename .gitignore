@@ -13,6 +13,7 @@ out/
 storybook-static/
 .source/
 next-env.d.ts
+site/public/install.sh
 coverage/
 **/coverage/
 

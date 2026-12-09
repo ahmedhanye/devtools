@@ -11,7 +11,7 @@
     "devtools": "./bin/devtools.js"
   },
   "scripts": {
-    "build:bin": "bun build bin/devtools.js --compile --minify --bytecode --format=esm --outfile ../../dist/devtools",
+    "build:bin": "bun ../../scripts/build-bin/build-bin.ts --outfile dist/devtools",
     "smoke:bin": "../../dist/devtools --help && ../../dist/devtools --version",
     "test": "bun test --isolate --only-failures",
     "test:unit": "bun test --isolate tests/*.unit.test.ts",

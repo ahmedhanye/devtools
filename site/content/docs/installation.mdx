@@ -8,12 +8,12 @@ DevTools is distributed as a self-contained native binary for Linux and macOS. N
 
 ## Supported platforms
 
-| Platform          | Architecture            | Binary asset            |
-| :---------------- | :---------------------- | :---------------------- |
-| **macOS**         | Apple Silicon (`arm64`) | `devtools-darwin-arm64` |
-| **macOS**         | Intel (`x64`)           | `devtools-darwin-x64`   |
-| **Linux (glibc)** | `x64`                   | `devtools-linux-x64`    |
-| **Linux (glibc)** | `arm64`                 | `devtools-linux-arm64`  |
+| Platform          | Architecture            | Release archive                |
+| :---------------- | :---------------------- | :----------------------------- |
+| **macOS**         | Apple Silicon (`arm64`) | `devtools-darwin-arm64.tar.gz` |
+| **macOS**         | Intel (`x64`)           | `devtools-darwin-x64.tar.gz`   |
+| **Linux (glibc)** | `x64`                   | `devtools-linux-x64.tar.gz`    |
+| **Linux (glibc)** | `arm64`                 | `devtools-linux-arm64.tar.gz`  |
 
 <Callout type="info" title="Chromium requirement">
   The standalone binary does not bundle Chromium. For browser-powered tools such
@@ -25,10 +25,22 @@ DevTools is distributed as a self-contained native binary for Linux and macOS. N
 
 ## Quick install (recommended)
 
-Run the install script to detect your OS and architecture, verify checksums, and install `devtools` onto your `PATH`:
+Run the install script to detect your OS and architecture, verify SHA-256 checksums, install `devtools` into `~/.local/bin`, and configure your `PATH`:
 
 ```bash
 curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
+```
+
+Pass `--no-modify-path` (or `DEVTOOLS_NO_MODIFY_PATH=1`) to skip shell profile edits, or `--install-dir <dir>` / `--version <ver>` to customize the target directory or release version.
+
+If `~/.local/bin` was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
+
+```bash
+# Bash / Zsh
+export PATH="$HOME/.local/bin:$PATH"
+
+# Fish
+fish_add_path "$HOME/.local/bin"
 ```
 
 Verify that `devtools` is available:
@@ -44,35 +56,54 @@ If you prefer to download and verify the binary manually:
 <Tabs items={["macOS", "Linux"]}>
   <Tab value="macOS">
     ```bash
-    # Apple Silicon (arm64) — use devtools-darwin-x64 for Intel Macs
-    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/devtools-darwin-arm64
+    # Apple Silicon (arm64) — use devtools-darwin-x64.tar.gz for Intel Macs
+    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/devtools-darwin-arm64.tar.gz
     curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/SHA256SUMS.txt
 
     # Verify the checksum
     shasum -a 256 --check --ignore-missing SHA256SUMS.txt
 
-    # Make executable and move onto your PATH
-    chmod +x devtools-darwin-arm64
-    sudo mv devtools-darwin-arm64 /usr/local/bin/devtools
+    # Extract, make executable, and move onto your PATH
+    tar -xzf devtools-darwin-arm64.tar.gz
+    chmod +x devtools
+    # If downloaded via a web browser, clear the macOS quarantine attribute:
+    # xattr -d com.apple.quarantine ./devtools
+    mkdir -p ~/.local/bin && mv devtools ~/.local/bin/devtools
     ```
 
   </Tab>
   <Tab value="Linux">
     ```bash
-    # x64 — use devtools-linux-arm64 for ARM64 Linux
-    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/devtools-linux-x64
+    # x64 — use devtools-linux-arm64.tar.gz for ARM64 Linux
+    curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/devtools-linux-x64.tar.gz
     curl -fsSLO https://github.com/AhmedHanye/devtools/releases/latest/download/SHA256SUMS.txt
 
     # Verify the checksum
     sha256sum --check --ignore-missing SHA256SUMS.txt
 
-    # Make executable and move onto your PATH
-    chmod +x devtools-linux-x64
-    sudo mv devtools-linux-x64 /usr/local/bin/devtools
+    # Extract, make executable, and move onto your PATH
+    tar -xzf devtools-linux-x64.tar.gz
+    chmod +x devtools
+    mkdir -p ~/.local/bin && mv devtools ~/.local/bin/devtools
     ```
 
   </Tab>
 </Tabs>
+
+If `~/.local/bin` is not already on your `PATH`, activate it in your current session and persist it in your shell profile, then verify:
+
+```bash
+# Activate in current session (Bash / Zsh)
+export PATH="$HOME/.local/bin:$PATH"
+
+# Persist for future sessions:
+# - Zsh:           echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+# - Bash (Linux):  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+# - Bash (macOS):  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bash_profile
+# - Fish:          fish_add_path "$HOME/.local/bin"
+
+devtools --version
+```
 
 ## Uninstalling
 
