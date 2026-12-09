@@ -152,4 +152,39 @@ describe("verify-bin script (Unit)", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("times out and terminates child when web command stays silent without printing a port banner", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-verify-timeout-"));
+    try {
+      const binPath = join(tmpDir, "devtools");
+      writeFileSync(
+        binPath,
+        `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log("0.1.0");
+} else if (args[0] === "--help") {
+  console.log("devtools CLI");
+} else if (args[0] === "browser") {
+  console.log("{}");
+} else if (args[0] === "update") {
+  console.log(JSON.stringify({ status: "update_available" }));
+} else if (args[0] === "web") {
+  const timer = setInterval(() => {}, 1000);
+  process.on("SIGTERM", () => {
+    clearInterval(timer);
+    process.exit(0);
+  });
+}
+`,
+      );
+      chmodSync(binPath, 0o755);
+
+      await expect(
+        verifyStandaloneBinary({ binPath, webStartupTimeoutMs: 150 }),
+      ).rejects.toThrow("devtools web failed to bind port");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

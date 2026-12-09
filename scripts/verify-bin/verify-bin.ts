@@ -17,6 +17,7 @@ export interface VerifyBinOptions {
   readonly archivePath?: string;
   readonly withLighthouse?: boolean;
   readonly chromePath?: string;
+  readonly webStartupTimeoutMs?: number;
 }
 
 /**
@@ -77,6 +78,34 @@ async function runCmd(
     new Response(proc.stderr).text(),
   ]);
   return { exitCode, stdout, stderr };
+}
+
+async function readChunkWithTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  remainingMs: number,
+): Promise<{ value?: Uint8Array; done: boolean }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  try {
+    const result = await Promise.race([
+      reader.read(),
+      new Promise<{ value?: Uint8Array; done: boolean }>((resolveTimeout) => {
+        timer = setTimeout(
+          () => {
+            timedOut = true;
+            resolveTimeout({ done: true });
+          },
+          Math.max(0, remainingMs),
+        );
+      }),
+    ]);
+    if (timedOut) {
+      await reader.cancel();
+    }
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -211,11 +240,14 @@ export async function verifyStandaloneBinary(
       const reader = webProc.stdout.getReader();
       let buf = "";
       let port = "";
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + (options.webStartupTimeoutMs ?? 10_000);
       let streamDone = false;
       while (!port && !streamDone && Date.now() < deadline) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- Incremental stream read until port banner appears.
-        const { value, done } = await reader.read();
+        const { value, done } = await readChunkWithTimeout(
+          reader,
+          deadline - Date.now(),
+        );
         streamDone = done;
         buf += new TextDecoder().decode(value);
         port = buf.match(/http:\/\/127\.0\.0\.1:(\d+)/)?.[1] ?? "";
