@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -9,6 +11,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +21,7 @@ import {
   DatabaseCompatibilityError,
   inspectDatabase,
   isPidAlive,
+  listLiveDaemons,
   openDb,
   readLiveDaemonInfo,
   removeDaemonInfo,
@@ -25,10 +29,20 @@ import {
   systemMetadata,
   writeDaemonInfo,
 } from "../src";
+import { resolveBackupDir } from "../src/errors";
 import {
   initializeBaselineSchema,
   resolveEmbeddedMigrations,
 } from "../src/migrator";
+
+function deniesWriteAccess(targetPath: string): boolean {
+  try {
+    accessSync(targetPath, constants.W_OK);
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 describe("Database preflight inspection, backups, and daemon PID guard (packages/db)", () => {
   it("classifies missing, empty, current, outdated, newer, foreign, diverged, corrupt, path_error, locked, and unwritable states", () => {
@@ -63,14 +77,16 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         "current",
       );
 
-      // 4. Read-only (chmod 0444) passes read mode but fails read-write mode
+      // 4. Read-only (chmod 0444) passes read mode but fails read-write mode (when OS enforces mode bits)
       chmodSync(currentPath, 0o444);
       expect(inspectDatabase({ path: currentPath, mode: "read" }).status).toBe(
         "current",
       );
-      expect(
-        inspectDatabase({ path: currentPath, mode: "read-write" }).status,
-      ).toBe("unwritable");
+      if (deniesWriteAccess(currentPath)) {
+        expect(
+          inspectDatabase({ path: currentPath, mode: "read-write" }).status,
+        ).toBe("unwritable");
+      }
       chmodSync(currentPath, 0o644);
 
       // 5. Outdated (1 of 2 migrations)
@@ -198,9 +214,11 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       const roZeroPath = join(tmpDir, "ro-zero.db");
       writeFileSync(roZeroPath, "");
       chmodSync(roZeroPath, 0o444);
-      expect(
-        inspectDatabase({ path: roZeroPath, mode: "read-write" }).status,
-      ).toBe("unwritable");
+      if (deniesWriteAccess(roZeroPath)) {
+        expect(
+          inspectDatabase({ path: roZeroPath, mode: "read-write" }).status,
+        ).toBe("unwritable");
+      }
       chmodSync(roZeroPath, 0o644);
 
       // 13. Unwritable parent directory for missing DB in read-write mode
@@ -208,24 +226,55 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       mkdirSync(roDir);
       chmodSync(roDir, 0o555);
       try {
-        expect(
-          inspectDatabase({
-            path: join(roDir, "new.db"),
-            mode: "read-write",
-          }).status,
-        ).toBe("unwritable");
+        if (deniesWriteAccess(roDir)) {
+          expect(
+            inspectDatabase({
+              path: join(roDir, "new.db"),
+              mode: "read-write",
+            }).status,
+          ).toBe("unwritable");
+        }
       } finally {
         chmodSync(roDir, 0o755);
       }
 
-      // 14. Diverged out-of-order known migrations
-      const divergedOrderPath = join(tmpDir, "diverged-order.db");
-      const rawOrder = new Database(divergedOrderPath, { create: true });
-      initializeBaselineSchema(rawOrder, [twoMigrations[1]!]);
-      rawOrder.close(true);
+      // 14. Set-based known migration classification (subset -> outdated, reordered -> current, duplicate -> diverged)
+      const subsetOrderPath = join(tmpDir, "subset-order.db");
+      const rawSubset = new Database(subsetOrderPath, { create: true });
+      initializeBaselineSchema(rawSubset, [twoMigrations[1]!]);
+      rawSubset.close(true);
+      const subsetRes = inspectDatabase({
+        path: subsetOrderPath,
+        mode: "read",
+        migrations: twoMigrations,
+      });
+      expect(subsetRes.status).toBe("outdated");
+      expect(subsetRes.pendingCount).toBe(1);
+
+      const reorderedPath = join(tmpDir, "reordered.db");
+      const rawReordered = new Database(reorderedPath, { create: true });
+      initializeBaselineSchema(rawReordered, [twoMigrations[1]!]);
+      initializeBaselineSchema(rawReordered, [twoMigrations[0]!]);
+      rawReordered.close(true);
       expect(
         inspectDatabase({
-          path: divergedOrderPath,
+          path: reorderedPath,
+          mode: "read",
+          migrations: twoMigrations,
+        }).status,
+      ).toBe("current");
+
+      const dupPath = join(tmpDir, "duplicate-mig.db");
+      const rawDup = new Database(dupPath, { create: true });
+      initializeBaselineSchema(rawDup, [twoMigrations[0]!]);
+      rawDup.run(
+        'INSERT INTO "__devtools_migrations" (hash, created_at) VALUES (?, ?)',
+        [twoMigrations[0]!.hash, Date.now()],
+      );
+      rawDup.close(true);
+      expect(
+        inspectDatabase({
+          path: dupPath,
           mode: "read",
           migrations: twoMigrations,
         }).status,
@@ -258,12 +307,60 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       }
       chmodSync(walRoDir, 0o555);
       try {
-        expect(inspectDatabase({ path: walRoDb, mode: "read" }).status).toBe(
-          "unwritable",
-        );
+        if (deniesWriteAccess(walRoDir)) {
+          expect(inspectDatabase({ path: walRoDb, mode: "read" }).status).toBe(
+            "unwritable",
+          );
+        }
       } finally {
         chmodSync(walRoDir, 0o755);
       }
+
+      // 16b. Symlinked database file is accepted, while broken/dir symlinks are path_error
+      const validLink = join(tmpDir, "valid-link.db");
+      symlinkSync(currentPath, validLink);
+      expect(inspectDatabase({ path: validLink, mode: "read" }).status).toBe(
+        "current",
+      );
+
+      const dirLink = join(tmpDir, "dir-link");
+      symlinkSync(tmpDir, dirLink);
+      expect(inspectDatabase({ path: dirLink, mode: "read" }).status).toBe(
+        "path_error",
+      );
+
+      const brokenLink = join(tmpDir, "broken-link.db");
+      symlinkSync(join(tmpDir, "does-not-exist.db"), brokenLink);
+      expect(inspectDatabase({ path: brokenLink, mode: "read" }).status).toBe(
+        "path_error",
+      );
+
+      // 16b2. Directory with 0o000 causes EACCES on statSync -> unwritable
+      const noExecDir = join(tmpDir, "no-exec-dir");
+      mkdirSync(noExecDir);
+      writeFileSync(join(noExecDir, "hidden.db"), "");
+      chmodSync(noExecDir, 0o000);
+      try {
+        if (deniesWriteAccess(noExecDir)) {
+          expect(
+            inspectDatabase({
+              path: join(noExecDir, "hidden.db"),
+              mode: "read",
+            }).status,
+          ).toBe("unwritable");
+        }
+      } finally {
+        chmodSync(noExecDir, 0o755);
+      }
+
+      // 16c. Corrupt error remediation derives backup directory from dbPath
+      const corruptErr = new DatabaseCompatibilityError(
+        "corrupt",
+        currentPath,
+        "Database is corrupt.",
+      );
+      expect(corruptErr.remediation).toContain(resolveBackupDir(currentPath));
+      expect(corruptErr.remediation).not.toContain("~/.devtools/backups/");
 
       // 17. Mid-page corruption fails PRAGMA quick_check(1)
       const midCorruptPath = join(tmpDir, "mid-corrupt.db");
@@ -351,6 +448,46 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         emptyHandle.read((db) => db.select().from(systemMetadata).all()),
       ).toEqual([]);
       expect(statSync(emptyPath).size).toBe(0);
+
+      // autoInit: false skips ephemeral schema creation on missing/empty reads
+      using noInitHandle = openDb({
+        path: missingPath,
+        autoInit: false,
+        idleTimeoutMs: 0,
+      });
+      expect(() =>
+        noInitHandle.read((db) => db.select().from(systemMetadata).all()),
+      ).toThrow();
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("opens outdated databases read-only in read() without upgrading or creating backups", () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-outdated-ro-"));
+    try {
+      const dbPath = join(tmpDir, "outdated.db");
+      const raw = new Database(dbPath, { create: true });
+      const firstOnly = resolveEmbeddedMigrations(
+        [{ tag: "0000_init", when: 1000 }],
+        {
+          "0000_init": readFileSync(
+            join(import.meta.dir, "../drizzle/0000_init.sql"),
+            "utf8",
+          ),
+        },
+      );
+      initializeBaselineSchema(raw, firstOnly);
+      raw.close(true);
+
+      using handle = openDb({ path: dbPath, idleTimeoutMs: 0 });
+      expect(
+        handle.read((db) => db.select().from(systemMetadata).all()),
+      ).toEqual([]);
+      expect(inspectDatabase({ path: dbPath, mode: "read" }).status).toBe(
+        "outdated",
+      );
+      expect(existsSync(resolveBackupDir(dbPath))).toBe(false);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -378,14 +515,20 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       raw.run("PRAGMA journal_mode = WAL;");
       initializeBaselineSchema(raw, m1);
 
-      // Create 6 backups to verify retention keeps only 5
+      // Create 6 backups for devtools.db and 1 backup for other.db to verify per-DB retention
+      const otherDbPath = join(tmpDir, "other.db");
+      const otherBackup = createPreUpgradeBackup(raw, otherDbPath);
+      expect(existsSync(otherBackup)).toBe(true);
+
       for (let i = 0; i < 6; i++) {
         const b = createPreUpgradeBackup(raw, dbPath);
         expect(existsSync(b)).toBe(true);
         expect(statSync(b).mode & 0o777).toBe(0o600);
       }
       const backupDir = join(tmpDir, "backups");
-      expect(readdirSync(backupDir)).toHaveLength(5);
+      expect(statSync(backupDir).mode & 0o777).toBe(0o700);
+      expect(existsSync(otherBackup)).toBe(true);
+      expect(readdirSync(backupDir)).toHaveLength(6);
 
       // Now upgrade m1 -> m1And2 with automatic backup + foreign_keys toggle
       initializeBaselineSchema(raw, m1And2, { dbPath });
@@ -399,12 +542,12 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
     }
   });
 
-  it("tracks daemon.json PID lifecycle and blocks schema upgrades while a live daemon is running", async () => {
+  it("tracks per-instance daemon PID files in daemons/ and blocks schema upgrades while a peer daemon is running", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-pid-"));
     try {
       const dbPath = join(tmpDir, "devtools.db");
-      const pidPath = resolveDaemonPidPath({ dbPath });
-      expect(pidPath).toBe(join(tmpDir, "daemon.json"));
+      const pidDir = resolveDaemonPidPath({ dbPath });
+      expect(pidDir).toBe(join(tmpDir, "daemons"));
       expect(resolveDaemonPidPath({ dbPath: ":memory:" })).toBeNull();
 
       expect(isPidAlive(process.pid)).toBe(true);
@@ -425,13 +568,15 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         stderr: "ignore",
       });
       try {
-        writeDaemonInfo(pidPath, {
+        const peerFile = writeDaemonInfo(pidDir, {
           pid: peerDaemon.pid,
           port: 4000,
           hostname: "127.0.0.1",
           startedAt: new Date().toISOString(),
         });
-        expect(readLiveDaemonInfo(pidPath)?.pid).toBe(peerDaemon.pid);
+        expect(peerFile).not.toBeNull();
+        expect(readLiveDaemonInfo(pidDir)?.pid).toBe(peerDaemon.pid);
+        expect(listLiveDaemons(pidDir)).toHaveLength(1);
 
         // Seed an outdated DB and verify openDb refuses upgrade while another daemon is live
         const raw = new Database(dbPath, { create: true });
@@ -461,56 +606,87 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       } finally {
         peerDaemon.kill();
         await peerDaemon.exited;
-        removeDaemonInfo(pidPath, peerDaemon.pid);
+        removeDaemonInfo(pidDir, peerDaemon.pid);
       }
 
-      // Stale PID cleanup & invalid/other-owner edge cases
-      writeDaemonInfo(pidPath, {
+      // Per-instance isolation: removing one instance leaves sibling registrations intact
+      const selfFile1 = writeDaemonInfo(pidDir, {
         pid: process.pid,
-        port: 4000,
+        port: 4001,
+        hostname: "127.0.0.1",
+        startedAt: new Date().toISOString(),
+      });
+      const selfFile2 = writeDaemonInfo(pidDir, {
+        pid: process.pid,
+        port: 4002,
         hostname: "127.0.0.1",
         startedAt: new Date().toISOString(),
       });
       removeDaemonInfo(null);
-      writeDaemonInfo(null, {
-        pid: process.pid,
-        port: 4000,
-        hostname: "127.0.0.1",
-        startedAt: new Date().toISOString(),
-      });
-      removeDaemonInfo(pidPath, process.pid + 1);
-      expect(existsSync(pidPath!)).toBe(true);
-      removeDaemonInfo(pidPath, process.pid);
-      expect(existsSync(pidPath!)).toBe(false);
+      expect(
+        writeDaemonInfo(null, {
+          pid: process.pid,
+          port: 4000,
+          hostname: "127.0.0.1",
+          startedAt: new Date().toISOString(),
+        }),
+      ).toBeNull();
+      removeDaemonInfo(selfFile1, process.pid + 1);
+      expect(existsSync(selfFile1!)).toBe(true);
+      removeDaemonInfo(selfFile1, process.pid);
+      expect(existsSync(selfFile1!)).toBe(false);
+      expect(existsSync(selfFile2!)).toBe(true);
+      removeDaemonInfo(selfFile2, process.pid);
+      expect(existsSync(selfFile2!)).toBe(false);
 
-      writeFileSync(pidPath!, "not-json");
-      expect(readLiveDaemonInfo(pidPath)).toBeNull();
-      removeDaemonInfo(pidPath, process.pid);
-      expect(existsSync(pidPath!)).toBe(false);
+      // Corrupt and non-json entries are ignored on scan and cleaned on removeDaemonInfo
+      const badJson = join(pidDir!, "corrupt.json");
+      const scalarJson = join(pidDir!, "scalar.json");
+      const badPidJson = join(pidDir!, "bad-pid.json");
+      writeFileSync(badJson, "not-json");
+      writeFileSync(scalarJson, JSON.stringify("scalar"));
+      writeFileSync(badPidJson, JSON.stringify({ pid: -1 }));
+      writeFileSync(join(pidDir!, ".tmp-ignored"), "partial");
+      expect(readLiveDaemonInfo(pidDir)).toBeNull();
+      removeDaemonInfo(pidDir, process.pid);
+      expect(existsSync(badJson)).toBe(false);
+      expect(existsSync(scalarJson)).toBe(false);
+      expect(existsSync(badPidJson)).toBe(false);
 
-      writeFileSync(pidPath!, JSON.stringify({ pid: -1 }));
-      expect(readLiveDaemonInfo(pidPath)).toBeNull();
-      writeFileSync(pidPath!, JSON.stringify("scalar"));
-      expect(readLiveDaemonInfo(pidPath)).toBeNull();
-      rmSync(pidPath!, { force: true });
+      // writeDaemonInfo cleans up temp file and rethrows on write failure
+      chmodSync(pidDir!, 0o555);
+      try {
+        if (deniesWriteAccess(pidDir!)) {
+          expect(() =>
+            writeDaemonInfo(pidDir, {
+              pid: process.pid,
+              port: 4000,
+              hostname: "127.0.0.1",
+              startedAt: new Date().toISOString(),
+            }),
+          ).toThrow();
+        }
+      } finally {
+        chmodSync(pidDir!, 0o700);
+      }
 
-      writeDaemonInfo(pidPath, {
+      const deadFile = writeDaemonInfo(pidDir, {
         pid: 999_999_999,
         port: 4000,
         hostname: "127.0.0.1",
         startedAt: new Date().toISOString(),
       });
-      expect(readLiveDaemonInfo(pidPath, () => false)).toBeNull();
-      expect(existsSync(pidPath!)).toBe(false);
+      expect(readLiveDaemonInfo(pidDir, () => false)).toBeNull();
+      expect(existsSync(deadFile!)).toBe(false);
 
-      // Self-PID guard: a daemon.json owned by the current process must not block itself
-      writeDaemonInfo(pidPath, {
+      // Self-PID guard: a daemon registration owned by the current process must not block itself
+      writeDaemonInfo(pidDir, {
         pid: process.pid,
         port: 4000,
         hostname: "127.0.0.1",
         startedAt: new Date().toISOString(),
       });
-      expect(readLiveDaemonInfo(pidPath)?.pid).toBe(process.pid);
+      expect(readLiveDaemonInfo(pidDir)?.pid).toBe(process.pid);
 
       // Now openDb upgrades cleanly with automatic backup
       using upgraded = openDb({ path: dbPath, idleTimeoutMs: 0 });

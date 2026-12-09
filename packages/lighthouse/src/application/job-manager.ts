@@ -288,14 +288,14 @@ export function createAuditJobManagerWithPorts(
         throw new Error("AuditJobManager is shutting down");
       }
 
-      store.ensureReady();
-
       if (activeJob && activeJob.snapshot.status === "running") {
         return {
           started: false,
           activeJobId: activeJob.snapshot.id,
         };
       }
+
+      store.ensureReady();
 
       clearRetainedJob();
 

@@ -13,6 +13,7 @@ export {
 export { resolveDatabasePath, resolveDatabaseTargetPath } from "./config";
 export {
   isPidAlive,
+  listLiveDaemons,
   readLiveDaemonInfo,
   removeDaemonInfo,
   resolveDaemonPidPath,

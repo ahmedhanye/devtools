@@ -1,8 +1,9 @@
 import "./declarations.d.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import type { Database } from "bun:sqlite";
+import { resolveBackupDir } from "./errors";
 import migration0000 from "../drizzle/0000_init.sql" with { type: "text" };
 import migration0001 from "../drizzle/0001_brave_lilandra.sql" with { type: "text" };
 import journal from "../drizzle/meta/_journal.json" with { type: "json" };
@@ -74,9 +75,13 @@ export const EMBEDDED_MIGRATIONS: readonly EmbeddedMigration[] =
   resolveEmbeddedMigrations(journal.entries);
 
 const MAX_PRE_UPGRADE_BACKUPS = 5;
-const BACKUP_PREFIX = "devtools-pre-upgrade-";
 const BACKUP_SUFFIX = ".db";
 let backupSeq = 0;
+
+function formatBackupPrefix(dbPath: string): string {
+  const dbStem = basename(dbPath).replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `${dbStem}-pre-upgrade-`;
+}
 
 export function hasUserTables(sqlite: Database): boolean {
   const row = sqlite
@@ -125,13 +130,16 @@ function getPendingMigrations(
 }
 
 /**
- * Prunes older pre-upgrade database snapshots, keeping at most `keepCount` newest files.
+ * Prunes older pre-upgrade database snapshots for a specific source database filename,
+ * keeping at most `keepCount` newest files.
  */
-function prunePreUpgradeBackups(backupDir: string, keepCount: number): void {
+function prunePreUpgradeBackups(
+  backupDir: string,
+  prefix: string,
+  keepCount: number,
+): void {
   const entries = readdirSync(backupDir)
-    .filter(
-      (name) => name.startsWith(BACKUP_PREFIX) && name.endsWith(BACKUP_SUFFIX),
-    )
+    .filter((name) => name.startsWith(prefix) && name.endsWith(BACKUP_SUFFIX))
     .toSorted()
     .toReversed();
 
@@ -146,7 +154,8 @@ function prunePreUpgradeBackups(backupDir: string, keepCount: number): void {
 
 /**
  * Creates a hot atomic SQLite snapshot via `VACUUM INTO` before applying forward migrations,
- * enforces `0o600` permissions, and retains the 5 most recent snapshots.
+ * enforces `0o700` on `backups/` and `0o600` on the snapshot, and retains the 5 most recent
+ * snapshots per source database filename.
  *
  * @param sqlite - Open `bun:sqlite` connection.
  * @param dbPath - Target filesystem database path.
@@ -156,17 +165,19 @@ export function createPreUpgradeBackup(
   sqlite: Database,
   dbPath: string,
 ): string {
-  const backupDir = join(dirname(dbPath), "backups");
-  mkdirSync(backupDir, { recursive: true });
+  const backupDir = resolveBackupDir(dbPath);
+  mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  chmodSync(backupDir, 0o700);
+  const prefix = formatBackupPrefix(dbPath);
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupPath = join(
     backupDir,
-    `${BACKUP_PREFIX}${timestamp}-${process.pid}-${String(++backupSeq).padStart(4, "0")}${BACKUP_SUFFIX}`,
+    `${prefix}${timestamp}-${process.pid}-${String(++backupSeq).padStart(4, "0")}${BACKUP_SUFFIX}`,
   );
   const escaped = backupPath.replace(/'/g, "''");
   sqlite.run(`VACUUM INTO '${escaped}';`);
   chmodSync(backupPath, 0o600);
-  prunePreUpgradeBackups(backupDir, MAX_PRE_UPGRADE_BACKUPS);
+  prunePreUpgradeBackups(backupDir, prefix, MAX_PRE_UPGRADE_BACKUPS);
   return backupPath;
 }
 

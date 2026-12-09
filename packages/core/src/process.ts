@@ -21,6 +21,6 @@ export function isPidAlive(
       typeof err === "object" && err !== null && "code" in err
         ? String(err.code)
         : "";
-    return code === "EPERM";
+    return code !== "ESRCH";
   }
 }

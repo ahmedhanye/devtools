@@ -32,9 +32,9 @@ describe("isPidAlive (Unit)", () => {
     ).toBe(false);
     expect(
       isPidAlive(1234, () => {
-        // oxlint-disable-next-line typescript/only-throw-error
+        // oxlint-disable-next-line typescript/only-throw-error -- testing non-Error thrown value handling
         throw "non-object";
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

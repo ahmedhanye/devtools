@@ -3,6 +3,7 @@ import {
   constants,
   existsSync,
   lstatSync,
+  statSync,
   type Stats,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -175,14 +176,24 @@ function classifyAppliedHashes(
 
   const embeddedHashes = migrations.map((m) => m.hash);
   const embeddedSet = new Set(embeddedHashes);
-  const unknownHashes = appliedHashes.filter((h) => !embeddedSet.has(h));
+  const appliedSet = new Set(appliedHashes);
 
-  if (unknownHashes.length > 0) {
-    // If all known embedded migrations are present in order before unknown ones, treat as newer.
-    const prefixMatches = embeddedHashes.every(
-      (hash, idx) => appliedHashes[idx] === hash,
-    );
-    if (prefixMatches) {
+  if (appliedSet.size !== appliedHashes.length) {
+    return {
+      status: "diverged",
+      path,
+      pendingCount: 0,
+      appliedCount: appliedHashes.length,
+      writable,
+      message: `Database "${path}" contains duplicate migration hashes.`,
+    };
+  }
+
+  const allKnownPresent = embeddedHashes.every((hash) => appliedSet.has(hash));
+  const hasUnknownHashes = appliedHashes.some((hash) => !embeddedSet.has(hash));
+
+  if (hasUnknownHashes) {
+    if (allKnownPresent) {
       return {
         status: "newer",
         path,
@@ -202,10 +213,7 @@ function classifyAppliedHashes(
     };
   }
 
-  if (
-    appliedHashes.length === migrations.length &&
-    appliedHashes.every((hash, idx) => hash === embeddedHashes[idx])
-  ) {
+  if (allKnownPresent) {
     return {
       status: "current",
       path,
@@ -215,26 +223,12 @@ function classifyAppliedHashes(
     };
   }
 
-  if (
-    appliedHashes.length < migrations.length &&
-    appliedHashes.every((hash, idx) => hash === embeddedHashes[idx])
-  ) {
-    return {
-      status: "outdated",
-      path,
-      pendingCount: migrations.length - appliedHashes.length,
-      appliedCount: appliedHashes.length,
-      writable,
-    };
-  }
-
   return {
-    status: "diverged",
+    status: "outdated",
     path,
-    pendingCount: 0,
+    pendingCount: embeddedHashes.length - appliedSet.size,
     appliedCount: appliedHashes.length,
     writable,
-    message: `Database "${path}" has an out-of-order or incomplete migration history.`,
   };
 }
 
@@ -394,8 +388,21 @@ export function assertInspectionCompatible(
   }
 }
 
+function isBrokenSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Inspects a SQLite database path without creating files, mutating schemas, or acquiring write locks.
+ * Inspects a SQLite database path without creating new database files (for missing or empty paths)
+ * or mutating database contents.
+ *
+ * @remarks
+ * Opening an existing non-empty SQLite file with `{ readonly: true }` may still cause SQLite to
+ * materialize `-wal`/`-shm` sidecar files in writable directories when inspecting WAL-mode databases.
  *
  * @param options - Target path, access mode (`"read"` | `"read-write"`), and optional migrations list.
  * @returns Classified {@link DatabaseInspectionResult}.
@@ -417,20 +424,40 @@ export function inspectDatabase(
 
   let stat: Stats;
   try {
-    stat = lstatSync(path);
+    stat = statSync(path);
   } catch (err) {
     const code = getErrorCode(err);
-    if (code === "ENOTDIR") {
+    if (code === "ENOENT") {
+      if (isBrokenSymlink(path)) {
+        return {
+          status: "path_error",
+          path,
+          pendingCount: 0,
+          appliedCount: 0,
+          writable: false,
+          message: `Database path "${path}" is a broken symbolic link.`,
+        };
+      }
+      return inspectMissingPath(path, mode, migrations);
+    }
+    if (code === "EACCES" || code === "EPERM") {
       return {
-        status: "path_error",
+        status: "unwritable",
         path,
         pendingCount: 0,
         appliedCount: 0,
         writable: false,
-        message: `Database path "${path}" has a non-directory parent component.`,
+        message: `Database path "${path}" is not accessible (${code}).`,
       };
     }
-    return inspectMissingPath(path, mode, migrations);
+    return {
+      status: "path_error",
+      path,
+      pendingCount: 0,
+      appliedCount: 0,
+      writable: false,
+      message: `Database path "${path}" cannot be accessed (${code || "stat error"}).`,
+    };
   }
 
   return inspectExistingFile(path, stat, mode, migrations);

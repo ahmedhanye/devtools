@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import type { EnvMap } from "@devtools/core";
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { ensureParentDirectory, resolveDatabaseTargetPath } from "./config";
-import { readLiveDaemonInfo, resolveDaemonPidPath } from "./daemon-pid";
+import { listLiveDaemons, resolveDaemonPidPath } from "./daemon-pid";
 import { DatabaseCompatibilityError } from "./errors";
 import { assertInspectionCompatible, inspectDatabase } from "./inspector";
 import { initializeBaselineSchema } from "./migrator";
@@ -95,11 +95,48 @@ function assertCompatibleForWrite(targetPath: string): void {
   );
 }
 
-function readEmptyInMemory<T>(fn: (db: DevtoolsDb) => T): T {
+function readWithReadOnlyConnection<T>(
+  targetPath: string,
+  busyTimeoutMs: number,
+  fn: (db: DevtoolsDb) => T,
+): T {
+  const roSqlite = new Database(targetPath, { readonly: true });
+  try {
+    roSqlite.run(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
+    return fn(drizzle(roSqlite, { schema }));
+  } finally {
+    roSqlite.close(true);
+  }
+}
+
+function readDisconnected<T>(
+  targetPath: string,
+  autoInit: boolean,
+  busyTimeoutMs: number,
+  fn: (db: DevtoolsDb) => T,
+  fallback: () => T,
+): T {
+  const inspection = inspectDatabase({ path: targetPath, mode: "read" });
+  if (inspection.status === "missing" || inspection.status === "empty") {
+    return readEmptyInMemory(fn, autoInit);
+  }
+  assertInspectionCompatible(inspection);
+  if (
+    inspection.status === "outdated" ||
+    (inspection.status === "current" && !inspection.writable)
+  ) {
+    return readWithReadOnlyConnection(targetPath, busyTimeoutMs, fn);
+  }
+  return fallback();
+}
+
+function readEmptyInMemory<T>(fn: (db: DevtoolsDb) => T, autoInit: boolean): T {
   const ephemeral = new Database(":memory:");
   try {
     ephemeral.run("PRAGMA foreign_keys = ON;");
-    initializeBaselineSchema(ephemeral);
+    if (autoInit) {
+      initializeBaselineSchema(ephemeral);
+    }
     return fn(drizzle(ephemeral, { schema }));
   } finally {
     ephemeral.close(true);
@@ -127,12 +164,14 @@ function openPhysicalConnection(
           ? undefined
           : () => {
               const pidPath = resolveDaemonPidPath({ dbPath: targetPath });
-              const live = readLiveDaemonInfo(pidPath);
-              if (live && live.pid !== process.pid) {
+              const peer = listLiveDaemons(pidPath).find(
+                (daemon) => daemon.pid !== process.pid,
+              );
+              if (peer) {
                 throw new DatabaseCompatibilityError(
                   "daemon_active",
                   targetPath,
-                  `Cannot upgrade database while devtools web (PID ${live.pid}) is running.`,
+                  `Cannot upgrade database while devtools web (PID ${peer.pid}) is running.`,
                 );
               }
             },
@@ -257,28 +296,24 @@ export function openDb(options: OpenDbOptions = {}): DbHandle {
       if (handleClosed) {
         throw new Error("Database handle is closed");
       }
+      const runConnected = (): T => {
+        const active = ensureConnection();
+        try {
+          return fn(active.activeTx ?? active.db);
+        } finally {
+          scheduleIdleTimer();
+        }
+      };
       if (conn === null && !isMemory) {
-        const inspection = inspectDatabase({ path: targetPath, mode: "read" });
-        if (inspection.status === "missing" || inspection.status === "empty") {
-          return readEmptyInMemory(fn);
-        }
-        assertInspectionCompatible(inspection);
-        if (inspection.status === "current" && !inspection.writable) {
-          const roSqlite = new Database(targetPath, { readonly: true });
-          try {
-            roSqlite.run(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
-            return fn(drizzle(roSqlite, { schema }));
-          } finally {
-            roSqlite.close(true);
-          }
-        }
+        return readDisconnected(
+          targetPath,
+          autoInit,
+          busyTimeoutMs,
+          fn,
+          runConnected,
+        );
       }
-      const active = ensureConnection();
-      try {
-        return fn(active.activeTx ?? active.db);
-      } finally {
-        scheduleIdleTimer();
-      }
+      return runConnected();
     },
     write<T>(fn: (tx: DevtoolsDb) => T): T {
       const active = ensureConnection();

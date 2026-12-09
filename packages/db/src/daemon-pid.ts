@@ -1,8 +1,12 @@
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -53,10 +57,10 @@ function parseDaemonPidRecord(raw: unknown): DaemonPidRecord | null {
 }
 
 /**
- * Options for resolving the `daemon.json` PID file path.
+ * Options for resolving the `daemons/` registration directory path.
  */
 export interface ResolveDaemonPidPathOptions {
-  /** Explicit database path used to derive sibling `daemon.json`. */
+  /** Explicit database path used to derive sibling `daemons/`. */
   dbPath?: string;
   /** Isolated environment map overriding `process.env`. */
   env?: EnvMap;
@@ -67,10 +71,10 @@ export interface ResolveDaemonPidPathOptions {
 }
 
 /**
- * Resolves the `daemon.json` path adjacent to the target SQLite database, or `null` for `:memory:`.
+ * Resolves the `daemons/` registration directory adjacent to the target SQLite database, or `null` for `:memory:`.
  *
  * @param options - Optional database path and environment seams.
- * @returns Absolute path to `daemon.json`, or `null` when running in-memory.
+ * @returns Absolute path to `daemons/`, or `null` when running in-memory.
  */
 export function resolveDaemonPidPath(
   options: ResolveDaemonPidPathOptions = {},
@@ -85,79 +89,129 @@ export function resolveDaemonPidPath(
   if (targetDbPath === ":memory:") {
     return null;
   }
-  return join(dirname(targetDbPath), "daemon.json");
+  return join(dirname(targetDbPath), "daemons");
+}
+
+function readDaemonRecordFile(filePath: string): DaemonPidRecord | null {
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+    return parseDaemonPidRecord(raw);
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Reads and validates the active Daemon PID record, cleaning up stale records if the PID is dead.
+ * Lists all active Daemon PID records in `daemonsDir`, cleaning up only dead entries.
  *
- * @param pidFilePath - Path to `daemon.json` (or `null` for `:memory:`).
+ * @param daemonsDir - Path to `daemons/` (or `null` for `:memory:`).
  * @param checkAlive - Optional liveness probe seam for testing.
- * @returns Active {@link DaemonPidRecord}, or `null` when absent, invalid, or stale.
+ * @returns Active {@link DaemonPidRecord} list.
  */
-export function readLiveDaemonInfo(
-  pidFilePath: string | null,
+export function listLiveDaemons(
+  daemonsDir: string | null,
   checkAlive: (pid: number) => boolean = isPidAlive,
-): DaemonPidRecord | null {
-  if (!pidFilePath || !existsSync(pidFilePath)) {
-    return null;
+): DaemonPidRecord[] {
+  if (!daemonsDir || !existsSync(daemonsDir)) {
+    return [];
   }
-  try {
-    const raw = JSON.parse(readFileSync(pidFilePath, "utf8")) as unknown;
-    const parsed = parseDaemonPidRecord(raw);
+  const live: DaemonPidRecord[] = [];
+  for (const entry of readdirSync(daemonsDir)) {
+    if (!entry.endsWith(".json")) {
+      continue;
+    }
+    const entryPath = join(daemonsDir, entry);
+    const parsed = readDaemonRecordFile(entryPath);
     if (!parsed) {
-      return null;
+      continue;
     }
     if (!checkAlive(parsed.pid)) {
-      rmSync(pidFilePath, { force: true });
-      return null;
+      rmSync(entryPath, { force: true });
+      continue;
     }
-    return parsed;
-  } catch {
-    return null;
+    live.push(parsed);
   }
+  return live;
 }
 
 /**
- * Writes the current Daemon PID record atomically to `daemon.json`.
+ * Reads and validates an active Daemon PID record, cleaning up stale records if their PID is dead.
  *
- * @param pidFilePath - Target `daemon.json` path (no-op when `null`).
+ * @param daemonsDir - Path to `daemons/` (or `null` for `:memory:`).
+ * @param checkAlive - Optional liveness probe seam for testing.
+ * @returns First active {@link DaemonPidRecord}, or `null` when none are running.
+ */
+export function readLiveDaemonInfo(
+  daemonsDir: string | null,
+  checkAlive: (pid: number) => boolean = isPidAlive,
+): DaemonPidRecord | null {
+  return listLiveDaemons(daemonsDir, checkAlive)[0] ?? null;
+}
+
+/**
+ * Writes the current Daemon PID record atomically (`tmp` + `renameSync`) into `daemons/`.
+ *
+ * @param daemonsDir - Target `daemons/` directory path (no-op when `null`).
  * @param record - Daemon PID metadata to persist.
+ * @returns Path to the created instance registration file, or `null` when `daemonsDir` is `null`.
  */
 export function writeDaemonInfo(
-  pidFilePath: string | null,
+  daemonsDir: string | null,
   record: DaemonPidRecord,
-): void {
-  if (!pidFilePath) {
-    return;
+): string | null {
+  if (!daemonsDir) {
+    return null;
   }
-  mkdirSync(dirname(pidFilePath), { recursive: true });
-  writeFileSync(pidFilePath, `${JSON.stringify(record, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
+  mkdirSync(daemonsDir, { recursive: true, mode: 0o700 });
+  const id = randomUUID().slice(0, 8);
+  const tmpPath = join(daemonsDir, `.tmp-${record.pid}-${id}`);
+  const instancePath = join(daemonsDir, `${record.pid}-${id}.json`);
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(record, null, 2)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    renameSync(tmpPath, instancePath);
+    return instancePath;
+  } catch (error) {
+    rmSync(tmpPath, { force: true });
+    throw error;
+  }
+}
+
+function removeIfOwnedOrCorrupt(filePath: string, ownerPid: number): void {
+  const parsed = readDaemonRecordFile(filePath);
+  if (!parsed || parsed.pid === ownerPid) {
+    rmSync(filePath, { force: true });
+  }
 }
 
 /**
- * Removes `daemon.json` on Daemon teardown if it belongs to `ownerPid` (defaults to `process.pid`).
+ * Removes a Daemon registration file (or matching entries in `daemons/`) on teardown
+ * if owned by `ownerPid` (defaults to `process.pid`).
  *
- * @param pidFilePath - Target `daemon.json` path (no-op when `null`).
- * @param ownerPid - Expected PID owner to avoid deleting a newer Daemon's record.
+ * @param targetPath - Instance file path or `daemons/` directory path (no-op when `null`).
+ * @param ownerPid - Expected PID owner to avoid deleting another Daemon's record.
  */
 export function removeDaemonInfo(
-  pidFilePath: string | null,
+  targetPath: string | null,
   ownerPid: number = process.pid,
 ): void {
-  if (!pidFilePath || !existsSync(pidFilePath)) {
+  if (!targetPath || !existsSync(targetPath)) {
     return;
   }
   try {
-    const raw = JSON.parse(readFileSync(pidFilePath, "utf8")) as unknown;
-    const parsed = parseDaemonPidRecord(raw);
-    if (!parsed || parsed.pid === ownerPid) {
-      rmSync(pidFilePath, { force: true });
+    const stats = statSync(targetPath);
+    if (stats.isDirectory()) {
+      for (const entry of readdirSync(targetPath)) {
+        if (entry.endsWith(".json")) {
+          removeIfOwnedOrCorrupt(join(targetPath, entry), ownerPid);
+        }
+      }
+      return;
     }
+    removeIfOwnedOrCorrupt(targetPath, ownerPid);
   } catch {
-    rmSync(pidFilePath, { force: true });
+    // File or directory disappeared concurrently during teardown.
   }
 }
