@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "bun:test";
 import {
@@ -6,7 +7,6 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -258,32 +258,38 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     expect(blockedRes.status).toBe("blocked");
     expect(exits).toEqual([1]);
 
-    // 2. Lockfile conflict (active PID)
+    // 2. OS-backed exclusive lock contention
     const lockPath = join(installDir, ".devtools-update.lock");
-    writeFileSync(lockPath, `${process.pid}\n`);
-    const lockedRes = await runUpdateCommand(
-      {},
-      {
-        ownership: { isStandalone: true, execPath },
-        currentVersion: "0.1.0",
-        platform: "linux",
-        arch: "x64",
-        fetch: async () =>
-          new Response(null, {
-            status: 302,
-            headers: {
-              Location:
-                "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
-            },
-          }),
-        log: (m) => logs.push(m),
-        error: (m) => errs.push(m),
-        exit: (c) => exits.push(c),
-      },
-    );
-    expect(lockedRes.status).toBe("error");
-    expect(lockedRes.message).toContain("already in progress");
-    rmSync(lockPath, { force: true });
+    const activeLock = new Database(lockPath, { create: true });
+    activeLock.run("PRAGMA busy_timeout = 0;");
+    activeLock.run("PRAGMA locking_mode = EXCLUSIVE;");
+    activeLock.run("BEGIN EXCLUSIVE;");
+    try {
+      const lockedRes = await runUpdateCommand(
+        {},
+        {
+          ownership: { isStandalone: true, execPath },
+          currentVersion: "0.1.0",
+          platform: "linux",
+          arch: "x64",
+          fetch: async () =>
+            new Response(null, {
+              status: 302,
+              headers: {
+                Location:
+                  "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+              },
+            }),
+          log: (m) => logs.push(m),
+          error: (m) => errs.push(m),
+          exit: (c) => exits.push(c),
+        },
+      );
+      expect(lockedRes.status).toBe("error");
+      expect(lockedRes.message).toContain("already in progress");
+    } finally {
+      activeLock.close(true);
+    }
 
     // 3. Smoke test mismatch + AbortSignal cancellation
     let latestTag: string | null = "v0.2.0";
@@ -330,24 +336,6 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       );
       expect(mismatchRes.status).toBe("error");
       expect(mismatchRes.message).toContain("reported version");
-
-      // Broken symlink at lockPath exercises EEXIST + statSync ENOENT guard in removeStaleLockIfUnchanged
-      symlinkSync(join(installDir, "missing-target"), lockPath);
-      const brokenLockRes = await runUpdateCommand(
-        {},
-        {
-          ownership: { isStandalone: true, execPath },
-          currentVersion: "0.1.0",
-          platform: "linux",
-          arch: "x64",
-          releaseBaseUrl: `http://127.0.0.1:${server.port}/releases`,
-          log: (m) => logs.push(m),
-          error: (m) => errs.push(m),
-          exit: (c) => exits.push(c),
-        },
-      );
-      expect(brokenLockRes.status).toBe("error");
-      rmSync(lockPath, { force: true });
 
       const abortLogs: string[] = [];
       const abortErrs: string[] = [];
@@ -516,33 +504,62 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
         );
         expect(humanRes.status).toBe("updated");
         expect(errs.some((e) => e.includes("Warning:"))).toBe(true);
-        // 5b. Stale lockfile recovery (dead PID and invalid PID content) with no daemon running
-        for (const staleContent of ["999999\n", "not-a-pid\n"]) {
-          writeFileSync(lockPath, staleContent);
-          const recoveredLogs: string[] = [];
-          const recoveredErrs: string[] = [];
-          const recoveredRes = await runUpdateCommand(
-            {},
-            {
-              ownership: { isStandalone: true, execPath },
-              currentVersion: "0.1.0",
-              platform: "linux",
-              arch: "x64",
-              releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
-              checkLiveDaemon: () => false,
-              log: (m) => recoveredLogs.push(m),
-              error: (m) => recoveredErrs.push(m),
-              exit: (c) => exits.push(c),
+        // 5b. Leftover lockfile from previously exited process does not block update, and cancellation during smokeTest aborts before swap
+        const priorLock = new Database(lockPath, { create: true });
+        priorLock.run("PRAGMA locking_mode = EXCLUSIVE;");
+        priorLock.run("BEGIN EXCLUSIVE;");
+        priorLock.close(true);
+
+        const smokeAbortController = new AbortController();
+        const smokeAbortExits: number[] = [];
+        writeFileSync(execPath, "pre-smoke-abort-binary");
+        const smokeAbortRes = await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            signal: smokeAbortController.signal,
+            releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
+            smokeTest: async () => {
+              smokeAbortController.abort();
+              return "0.2.0";
             },
-          );
-          expect(recoveredRes.status).toBe("updated");
-          expect(recoveredRes.daemonRunning).toBe(false);
-          expect(recoveredRes.warnings).toEqual([]);
-          expect(recoveredErrs).toEqual([]);
-          expect(
-            recoveredLogs.some((m) => m.includes("Updated devtools")),
-          ).toBe(true);
-        }
+            checkLiveDaemon: () => false,
+            log: () => {},
+            error: () => {},
+            exit: (c) => smokeAbortExits.push(c),
+          },
+        );
+        expect(smokeAbortRes.status).toBe("error");
+        expect(smokeAbortRes.message).toBe("Update cancelled.");
+        expect(smokeAbortExits).toEqual([130]);
+        expect(readFileSync(execPath, "utf8")).toBe("pre-smoke-abort-binary");
+
+        const recoveredLogs: string[] = [];
+        const recoveredErrs: string[] = [];
+        const recoveredRes = await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
+            checkLiveDaemon: () => false,
+            log: (m) => recoveredLogs.push(m),
+            error: (m) => recoveredErrs.push(m),
+            exit: (c) => exits.push(c),
+          },
+        );
+        expect(recoveredRes.status).toBe("updated");
+        expect(recoveredRes.daemonRunning).toBe(false);
+        expect(recoveredRes.warnings).toEqual([]);
+        expect(recoveredErrs).toEqual([]);
+        expect(recoveredLogs.some((m) => m.includes("Updated devtools"))).toBe(
+          true,
+        );
       } finally {
         void humanServer.stop(true);
       }
@@ -658,6 +675,31 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
         );
         expect(urlFallbackRes.status).toBe("update_available");
         expect(urlFallbackRes.targetVersion).toBe("0.8.0");
+
+        // Non-contention lockfile error (non-SQLite garbage at lockPath throws inside lock setup)
+        writeFileSync(lockPath, "not-a-sqlite-file");
+        const corruptLockRes = await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            fetch: async () =>
+              new Response(null, {
+                status: 302,
+                headers: {
+                  Location:
+                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+                },
+              }),
+            log: () => {},
+            error: () => {},
+            exit: () => {},
+          },
+        );
+        expect(corruptLockRes.status).toBe("error");
+        rmSync(lockPath, { force: true });
 
         // Non-EEXIST lockfile error (nonexistent parent directory)
         const enoentLockRes = await runUpdateCommand(

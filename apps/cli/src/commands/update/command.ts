@@ -1,19 +1,16 @@
-import { createHash, randomUUID } from "node:crypto";
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
-  linkSync,
   mkdirSync,
-  readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   APP_VERSION,
-  isPidAlive,
   UpdateCommandResultSchema,
   type EnvMap,
   type UpdateCommandResult,
@@ -153,71 +150,51 @@ async function extractTarGzBinary(
   return candidate;
 }
 
-function publishUpdateLock(lockPath: string): void {
-  const tmpLock = `${lockPath}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
-  writeFileSync(tmpLock, `${process.pid}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  try {
-    linkSync(tmpLock, lockPath);
-  } finally {
-    rmSync(tmpLock, { force: true });
-  }
-}
-
-function removeStaleLockIfUnchanged(lockPath: string): void {
-  let beforeIno: number;
-  let beforeDev: number;
-  let existingPid: number;
-  try {
-    const before = statSync(lockPath);
-    beforeIno = before.ino;
-    beforeDev = before.dev;
-    existingPid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
-  } catch {
-    return;
-  }
-  if (isPidAlive(existingPid)) {
-    throw new Error(
-      `Another devtools update is already in progress (lockfile: ${lockPath}).`,
-    );
-  }
-  try {
-    const after = statSync(lockPath);
-    if (after.ino === beforeIno && after.dev === beforeDev) {
-      rmSync(lockPath, { force: true });
-    }
-  } catch {
-    // Lock already disappeared concurrently.
-  }
+function isLockContentionError(err: unknown): boolean {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String(err.code)
+      : "";
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    code === "SQLITE_BUSY" ||
+    code === "SQLITE_LOCKED" ||
+    /database is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(msg)
+  );
 }
 
 function acquireUpdateLock(lockPath: string): () => void {
+  const db = new Database(lockPath, { create: true });
   try {
-    publishUpdateLock(lockPath);
+    db.run("PRAGMA busy_timeout = 0;");
+    db.run("PRAGMA locking_mode = EXCLUSIVE;");
+    db.run("BEGIN EXCLUSIVE;");
   } catch (err) {
-    const code =
-      typeof err === "object" && err !== null && "code" in err
-        ? String(err.code)
-        : "";
-    if (code !== "EEXIST") {
-      throw err;
+    db.close(true);
+    if (isLockContentionError(err)) {
+      const msg = `Another devtools update is already in progress (lockfile: ${lockPath}).`;
+      throw new Error(msg, { cause: err });
     }
-    removeStaleLockIfUnchanged(lockPath);
-    publishUpdateLock(lockPath);
+    throw err;
   }
 
+  let released = false;
   return () => {
+    if (released) return;
+    released = true;
     try {
-      const ownerPid = readFileSync(lockPath, "utf8").trim();
-      if (ownerPid === String(process.pid)) {
-        rmSync(lockPath, { force: true });
-      }
+      db.run("ROLLBACK;");
     } catch {
-      // Lock already removed or unreadable.
+      // Lock transaction may already be inactive.
     }
+    db.close(true);
   };
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw Object.assign(new Error("Update cancelled."), { name: "AbortError" });
+  }
 }
 
 function emitResult(
@@ -289,10 +266,12 @@ async function downloadAndSwapBinary(params: {
       );
     }
 
+    throwIfAborted(params.signal);
     writeFileSync(archivePath, archiveBytes);
     const stagedBin = await extractTarGzBinary(archivePath, stageDir);
     chmodSync(stagedBin, 0o755);
 
+    throwIfAborted(params.signal);
     const smokeVersion = await params.smokeTest(stagedBin);
     if (smokeVersion !== params.targetVersion) {
       throw new Error(
@@ -300,6 +279,7 @@ async function downloadAndSwapBinary(params: {
       );
     }
 
+    throwIfAborted(params.signal);
     renameSync(stagedBin, params.resolvedExecPath);
   } finally {
     rmSync(archivePath, { force: true });
