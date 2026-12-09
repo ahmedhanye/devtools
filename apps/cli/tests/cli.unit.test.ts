@@ -726,4 +726,20 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       await blocker.stop(true);
     }
   });
+
+  test("createProgram forwards update errors to output.writeStderr and calls exit(1)", async () => {
+    const output = createBufferOutput();
+    const exitCodes: number[] = [];
+    const program = createProgram({
+      output,
+      exit: (code = 1) => {
+        exitCodes.push(code);
+      },
+      env: {},
+    });
+
+    await program.parseAsync(["update"], { from: "user" });
+    expect(exitCodes).toEqual([1]);
+    expect(output.stderr.join("\n")).toContain("standalone");
+  });
 });

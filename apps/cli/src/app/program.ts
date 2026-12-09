@@ -35,6 +35,11 @@ export interface CreateProgramDeps {
   onDaemonStarted?: () => void;
   /** Optional environment map seam forwarded to database preflight checks and subcommands. */
   env?: EnvMap;
+  /**
+   * Whether to run the `preAction` database preflight check.
+   * Defaults to `true` when using the default store and `false` when a custom `openStore` is injected.
+   */
+  preflightDb?: boolean;
 }
 
 /**
@@ -207,6 +212,38 @@ function registerSubcommands(program: Command, deps?: CreateProgramDeps): void {
   });
 }
 
+function reportPreflightError(err: unknown, deps?: CreateProgramDeps): never {
+  const message = err instanceof Error ? err.message : String(err);
+  const pc = getColors({ env: deps?.env });
+  if (deps?.output) {
+    deps.output.writeStderr(pc.red(message));
+  } else {
+    console.error(pc.red(message));
+  }
+  const exit = deps?.exit ?? ((code: number) => process.exit(code));
+  exit(1);
+  throw new CommanderError(1, "DATABASE_PREFLIGHT_FAILED", message);
+}
+
+async function handlePreActionPreflight(
+  actionCommand: Command,
+  deps?: CreateProgramDeps,
+): Promise<void> {
+  const shouldPreflight = deps?.preflightDb ?? deps?.openStore === undefined;
+  if (!shouldPreflight) {
+    return;
+  }
+  const mode = resolveCommandDbAccessMode(actionCommand);
+  if (mode === "none") {
+    return;
+  }
+  try {
+    await runDatabasePreflight(mode, deps);
+  } catch (err) {
+    reportPreflightError(err, deps);
+  }
+}
+
 /**
  * Constructs the root Commander CLI program with `web`, `browser`, `lighthouse`, and `update` command hierarchies.
  *
@@ -222,26 +259,9 @@ export function createProgram(deps?: CreateProgramDeps): Command {
     .version(APP_VERSION)
     .enablePositionalOptions();
 
-  program.hook("preAction", async (_thisCommand, actionCommand) => {
-    const mode = resolveCommandDbAccessMode(actionCommand);
-    if (mode === "none") {
-      return;
-    }
-    try {
-      await runDatabasePreflight(mode, deps);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const pc = getColors({ env: deps?.env });
-      if (deps?.output) {
-        deps.output.writeStderr(pc.red(message));
-      } else {
-        console.error(pc.red(message));
-      }
-      const exit = deps?.exit ?? ((code: number) => process.exit(code));
-      exit(1);
-      throw new CommanderError(1, "DATABASE_PREFLIGHT_FAILED", message);
-    }
-  });
+  program.hook("preAction", (_thisCommand, actionCommand) =>
+    handlePreActionPreflight(actionCommand, deps),
+  );
 
   registerSubcommands(program, deps);
 

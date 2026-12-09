@@ -48,6 +48,7 @@ export async function runCli(
     const program = createProgram({
       openStore: lazyStore.openStore,
       closeStore: lazyStore.closeStore,
+      preflightDb: true,
       signal: teardown.signal,
       signals: deps?.signals,
       output: deps?.output,

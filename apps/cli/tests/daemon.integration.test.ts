@@ -559,4 +559,21 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("stops bound HTTP server and runs teardown if daemon registration fails after binding", () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-regfail-"));
+    try {
+      // Place a regular file at daemons/ so writeDaemonInfo throws EEXIST/ENOTDIR after bindManagedServer
+      writeFileSync(join(tmpDir, "daemons"), "not-a-directory");
+      expect(() =>
+        startDaemon({
+          port: 0,
+          host: "127.0.0.1",
+          env: { DEVTOOLS_DB_PATH: join(tmpDir, "devtools.db") },
+        }),
+      ).toThrow();
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

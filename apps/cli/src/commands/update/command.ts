@@ -1,13 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
-  closeSync,
   existsSync,
+  linkSync,
   mkdirSync,
-  openSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -84,12 +84,20 @@ function extractTagFromUrl(rawUrl: string | null): string | null {
   return match?.[1] ?? null;
 }
 
+function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") {
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
+
 async function resolveLatestReleaseTag(
   releaseBaseUrl: string,
   fetchFn: NonNullable<UpdateCommandDeps["fetch"]>,
   signal?: AbortSignal,
 ): Promise<string> {
-  const latestUrl = `${releaseBaseUrl.replace(/\/+$/, "")}/latest`;
+  const latestUrl = `${stripTrailingSlashes(releaseBaseUrl)}/latest`;
   const res = await fetchFn(latestUrl, { redirect: "manual", signal });
   const tag =
     extractTagFromUrl(res.headers.get("location")) ??
@@ -145,46 +153,70 @@ async function extractTarGzBinary(
   return candidate;
 }
 
-function acquireUpdateLock(lockPath: string): () => void {
-  const tryOpen = (): number => {
-    const fd = openSync(lockPath, "wx", 0o600);
-    writeFileSync(fd, `${process.pid}\n`, "utf8");
-    return fd;
-  };
-
-  let fd: number;
+function publishUpdateLock(lockPath: string): void {
+  const tmpLock = `${lockPath}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  writeFileSync(tmpLock, `${process.pid}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
   try {
-    fd = tryOpen();
+    linkSync(tmpLock, lockPath);
+  } finally {
+    rmSync(tmpLock, { force: true });
+  }
+}
+
+function removeStaleLockIfUnchanged(lockPath: string): void {
+  let beforeIno: number;
+  let beforeDev: number;
+  let existingPid: number;
+  try {
+    const before = statSync(lockPath);
+    beforeIno = before.ino;
+    beforeDev = before.dev;
+    existingPid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
+  } catch {
+    return;
+  }
+  if (isPidAlive(existingPid)) {
+    throw new Error(
+      `Another devtools update is already in progress (lockfile: ${lockPath}).`,
+    );
+  }
+  try {
+    const after = statSync(lockPath);
+    if (after.ino === beforeIno && after.dev === beforeDev) {
+      rmSync(lockPath, { force: true });
+    }
+  } catch {
+    // Lock already disappeared concurrently.
+  }
+}
+
+function acquireUpdateLock(lockPath: string): () => void {
+  try {
+    publishUpdateLock(lockPath);
   } catch (err) {
     const code =
       typeof err === "object" && err !== null && "code" in err
         ? String(err.code)
         : "";
-    if (code === "EEXIST") {
-      const existingPid = Number.parseInt(
-        readFileSync(lockPath, "utf8").trim(),
-        10,
-      );
-      if (isPidAlive(existingPid)) {
-        throw new Error(
-          `Another devtools update is already in progress (lockfile: ${lockPath}).`,
-          { cause: err },
-        );
-      }
-      rmSync(lockPath, { force: true });
-      fd = tryOpen();
-    } else {
+    if (code !== "EEXIST") {
       throw err;
     }
+    removeStaleLockIfUnchanged(lockPath);
+    publishUpdateLock(lockPath);
   }
 
   return () => {
     try {
-      closeSync(fd);
+      const ownerPid = readFileSync(lockPath, "utf8").trim();
+      if (ownerPid === String(process.pid)) {
+        rmSync(lockPath, { force: true });
+      }
     } catch {
-      // Ignore already-closed fd.
+      // Lock already removed or unreadable.
     }
-    rmSync(lockPath, { force: true });
   };
 }
 
@@ -225,13 +257,6 @@ async function downloadAndSwapBinary(params: {
   const releaseLock = acquireUpdateLock(lockPath);
   const archivePath = join(execDir, `.devtools-download-${process.pid}.tar.gz`);
   const stageDir = join(execDir, `.devtools-stage-${process.pid}`);
-
-  const cleanupTemp = () => {
-    rmSync(archivePath, { force: true });
-    rmSync(stageDir, { recursive: true, force: true });
-    releaseLock();
-  };
-  params.signal?.addEventListener("abort", cleanupTemp, { once: true });
 
   try {
     const sumsUrl = `${params.releaseBaseUrl}/download/${params.targetTag}/SHA256SUMS.txt`;
@@ -277,8 +302,9 @@ async function downloadAndSwapBinary(params: {
 
     renameSync(stagedBin, params.resolvedExecPath);
   } finally {
-    params.signal?.removeEventListener("abort", cleanupTemp);
-    cleanupTemp();
+    rmSync(archivePath, { force: true });
+    rmSync(stageDir, { recursive: true, force: true });
+    releaseLock();
   }
 }
 
@@ -396,7 +422,7 @@ function resolveReleaseBaseUrl(
     deps?.releaseBaseUrl ??
     env.DEVTOOLS_RELEASE_BASE_URL ??
     DEFAULT_RELEASE_BASE_URL;
-  return raw.replace(/\/+$/, "");
+  return stripTrailingSlashes(raw);
 }
 
 function resolveIoPorts(env: EnvMap, deps?: UpdateCommandDeps) {

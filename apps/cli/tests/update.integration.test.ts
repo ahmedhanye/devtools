@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -321,7 +322,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
           currentVersion: "0.1.0",
           platform: "linux",
           arch: "x64",
-          releaseBaseUrl: `http://127.0.0.1:${server.port}/releases`,
+          releaseBaseUrl: `http://127.0.0.1:${server.port}/releases///`,
           log: (m) => logs.push(m),
           error: (m) => errs.push(m),
           exit: (c) => exits.push(c),
@@ -329,6 +330,24 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       );
       expect(mismatchRes.status).toBe("error");
       expect(mismatchRes.message).toContain("reported version");
+
+      // Broken symlink at lockPath exercises EEXIST + statSync ENOENT guard in removeStaleLockIfUnchanged
+      symlinkSync(join(installDir, "missing-target"), lockPath);
+      const brokenLockRes = await runUpdateCommand(
+        {},
+        {
+          ownership: { isStandalone: true, execPath },
+          currentVersion: "0.1.0",
+          platform: "linux",
+          arch: "x64",
+          releaseBaseUrl: `http://127.0.0.1:${server.port}/releases`,
+          log: (m) => logs.push(m),
+          error: (m) => errs.push(m),
+          exit: (c) => exits.push(c),
+        },
+      );
+      expect(brokenLockRes.status).toBe("error");
+      rmSync(lockPath, { force: true });
 
       const abortLogs: string[] = [];
       const abortErrs: string[] = [];

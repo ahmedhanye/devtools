@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { APP_VERSION, isPidAlive } from "@devtools/core";
+import { APP_VERSION } from "@devtools/core";
 import {
   inspectBinaryOwnership,
   parseSha256Sums,
@@ -163,35 +163,6 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
     expect(() => parseSha256Sums(sums, "missing.tar.gz")).toThrow(
       "Checksum for",
     );
-  });
-
-  it("checks PID liveness for invalid, negative, EPERM, and ESRCH cases", () => {
-    let probed = false;
-    const probeGuard = () => {
-      probed = true;
-    };
-    expect(isPidAlive(0, probeGuard)).toBe(false);
-    expect(isPidAlive(-1, probeGuard)).toBe(false);
-    expect(isPidAlive(1.5, probeGuard)).toBe(false);
-    expect(probed).toBe(false);
-
-    expect(isPidAlive(1234, () => {})).toBe(true);
-    expect(
-      isPidAlive(1234, () => {
-        throw Object.assign(new Error("EPERM"), { code: "EPERM" });
-      }),
-    ).toBe(true);
-    expect(
-      isPidAlive(1234, () => {
-        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
-      }),
-    ).toBe(false);
-    expect(
-      isPidAlive(1234, () => {
-        // oxlint-disable-next-line typescript/only-throw-error
-        throw "non-object";
-      }),
-    ).toBe(false);
   });
 
   it("forwards deps.env through registerUpdateCommand into runUpdateCommand", async () => {

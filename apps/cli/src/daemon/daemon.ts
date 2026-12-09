@@ -296,6 +296,10 @@ export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
   }
 
   const teardown = createTeardown();
+  let daemonInfoPath: string | null = null;
+  // Register PID removal first so LIFO teardown deletes it last — after HTTP close and DB drain.
+  teardown.defer(() => removeDaemonInfo(daemonInfoPath));
+
   const routeSignal = options.signal
     ? AbortSignal.any([options.signal, teardown.signal])
     : teardown.signal;
@@ -324,17 +328,22 @@ export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
     fetch: handleRequest,
   });
 
-  const pidFilePath = resolveDaemonPidPath({
-    dbPath: options.db?.path,
-    env: options.env,
-  });
-  writeDaemonInfo(pidFilePath, {
-    pid: process.pid,
-    port: server.port ?? config.port,
-    hostname: server.hostname ?? config.host,
-    startedAt: new Date().toISOString(),
-  });
-  teardown.defer(() => removeDaemonInfo(pidFilePath));
+  try {
+    const pidDir = resolveDaemonPidPath({
+      dbPath: options.db?.path,
+      env: options.env,
+    });
+    daemonInfoPath = writeDaemonInfo(pidDir, {
+      pid: process.pid,
+      port: server.port ?? config.port,
+      hostname: server.hostname ?? config.host,
+      startedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    void server.stop(true);
+    void teardown.run(error).catch(() => {});
+    throw error;
+  }
 
   return {
     server,

@@ -257,6 +257,37 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
         fallbackProgram.parseAsync(["node", "devtools", "web"]),
       ).rejects.toThrow();
       expect(fallbackExits).toEqual([1]);
+
+      // Custom openStore skips ambient preflight unless preflightDb: true is set
+      const customExits: number[] = [];
+      const customOut: string[] = [];
+      const mockStore = {
+        dbPath: ":memory:",
+        ensureReady: () => {},
+        listRuns: () => ({ runs: [] }),
+        getRunDetail: () => null,
+        saveRun: () => {},
+        deleteRun: () => false,
+        resolveArtifactsDir: () => tmpDir,
+      };
+      const customProgram = createProgram({
+        openStore: () => mockStore as never,
+        env: { DEVTOOLS_DB_PATH: corruptPath },
+        output: {
+          writeStdout: (msg) => customOut.push(msg),
+          writeStderr: () => {},
+        },
+        exit: (c = 1) => customExits.push(c),
+      });
+      await customProgram.parseAsync([
+        "node",
+        "devtools",
+        "lighthouse",
+        "list",
+        "--json",
+      ]);
+      expect(customExits).toEqual([]);
+      expect(JSON.parse(customOut[0]!).runs).toEqual([]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

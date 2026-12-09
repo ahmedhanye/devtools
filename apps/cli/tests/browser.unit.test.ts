@@ -239,6 +239,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
   test("runBrowserInstallCommand executes installer and outputs success", async () => {
     const mockInstalledPath = "/mock/cache/dir/installed-browser";
     const logs: string[] = [];
+    const stderrProgress: string[] = [];
     const origLog = console.log;
     console.log = (...args: unknown[]) => logs.push(args.map(String).join(" "));
 
@@ -246,6 +247,8 @@ describe("CLI Browser Command Surface (Unit)", () => {
       await runBrowserInstallCommand(
         { path: "/mock/cache/dir" },
         {
+          isStderrTTY: false,
+          writeStderr: (chunk) => stderrProgress.push(chunk),
           installBrowser: async (opts) => {
             opts?.onProgress?.(0, 0);
             opts?.onProgress?.(50, 100);
@@ -262,6 +265,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
       expect(combinedLogs).toContain("Successfully installed");
       expect(combinedLogs).toContain("chrome-headless-shell@130.0.6723.69");
       expect(combinedLogs).toContain(mockInstalledPath);
+      expect(stderrProgress).toEqual([]);
     } finally {
       console.log = origLog;
     }
