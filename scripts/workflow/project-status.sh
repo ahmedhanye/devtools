@@ -31,8 +31,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 PROJECT_NUMBER=8
-PROJECT_OWNER="AhmedHanye"
-ISSUE_BASE_URL="https://github.com/AhmedHanye/devtools/issues"
+PROJECT_OWNER="ahmedhanye"
 PROJECT_ID="PVT_kwHOBtOqTs4BlBUk"
 FIELD_ID="PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4"
 
@@ -66,12 +65,33 @@ update_item() {
     return 0
   fi
 
+  local issue_url
+  issue_url="$(gh issue view "$target_num" --json url --jq '.url // empty')"
+  if [[ -z "$issue_url" ]]; then
+    printf 'failed to resolve canonical URL for #%s\n' "$target_num" >&2
+    exit 1
+  fi
+
   local item_id
   item_id="$(gh project item-add "$PROJECT_NUMBER" --owner "$PROJECT_OWNER" \
-    --url "${ISSUE_BASE_URL}/${target_num}" --format json --jq '.id // empty')"
+    --url "$issue_url" --format json --jq '.id // empty')"
   if [[ -z "$item_id" ]]; then
-    item_id="$(gh project item-list "$PROJECT_NUMBER" --owner "$PROJECT_OWNER" --limit 100 \
-      --format json --jq ".items[] | select(.content.number == ${target_num}) | .id" | head -n 1)"
+    # shellcheck disable=SC2016
+    item_id="$(gh api graphql \
+      -f url="$issue_url" \
+      -f query='query($url: URI!) {
+        resource(url: $url) {
+          ... on Issue {
+            projectItems(first: 20) {
+              nodes {
+                id
+                project { number }
+              }
+            }
+          }
+        }
+      }' \
+      --jq "([(.data.resource.projectItems.nodes // [])[] | select(.project.number == ${PROJECT_NUMBER}) | .id][0]) // empty")"
   fi
   if [[ -z "$item_id" ]]; then
     printf 'failed to resolve Project #%s item ID for #%s\n' "$PROJECT_NUMBER" "$target_num" >&2
@@ -90,7 +110,7 @@ if [[ "$with_parent" -eq 1 ]]; then
     printf '[dry-run] Would also check parent Spec of #%s and set to "%s" if present\n' "$issue" "$status"
   else
     parent_err="$(mktemp)"
-    if parent_resp="$(gh api "repos/AhmedHanye/devtools/issues/${issue}/parent" 2>"$parent_err")"; then
+    if parent_resp="$(gh api "repos/{owner}/{repo}/issues/${issue}/parent" 2>"$parent_err")"; then
       rm -f "$parent_err"
       parent_num="$(jq -r '.number // empty' <<<"$parent_resp")"
       if [[ -n "$parent_num" ]]; then
