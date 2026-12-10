@@ -128,6 +128,7 @@
         "packages/db/drizzle/**",
         "*.md",
         "docs/**",
+        "site/content/docs/**",
         ".agents/**",
         "bunfig.toml",
         "bun.lock"
@@ -146,6 +147,7 @@
         "packages/db/drizzle/**",
         "*.md",
         "docs/**",
+        "site/content/docs/**",
         ".agents/**",
         "bunfig.toml",
         "bun.lock"
@@ -164,6 +166,7 @@
         "packages/db/drizzle/**",
         "*.md",
         "docs/**",
+        "site/content/docs/**",
         ".agents/**",
         "bunfig.toml",
         "bun.lock"
@@ -267,7 +270,7 @@
       "outputs": []
     },
     "//#lint:docs": {
-      "description": "Verify Engineering Docs and .agents/ governance rules",
+      "description": "Verify Engineering Docs, Product Docs, and .agents/ governance rules",
       "cache": false,
       "outputLogs": "errors-only",
       "outputs": []

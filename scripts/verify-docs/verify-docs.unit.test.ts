@@ -7,15 +7,21 @@ import {
   checkCodeFences,
   checkMachinePaths,
   checkMarkdownLinks,
+  checkOrphanEngineeringDocs,
+  checkProductDocLinks,
   checkSkillPortability,
   checkSkillRepoPathLeakage,
   checkUnslop,
   discoverDocsFiles,
+  extractHeadingSlugs,
   loadVendorSkillNames,
   parseFrontmatter,
   runDocsCli,
+  slugifyHeading,
   toRepoRelative,
   validateDocFile,
+  validateProductDocFile,
+  validateProductDocsMetaFile,
   validateRuleFile,
   validateSkillFile,
   verifyDocs,
@@ -125,6 +131,58 @@ describe("verify-docs", () => {
           "README.md",
         )[0]?.rule,
       ).toBe("markdown/broken-link");
+    });
+
+    it("extracts heading slugs and validates same-file and cross-file #heading anchors", () => {
+      expect(slugifyHeading("Custom Title [#my-custom-id]")).toBe(
+        "my-custom-id",
+      );
+      expect(
+        slugifyHeading("Use `fallow:check` with **Bold** & <span>Tag</span>"),
+      ).toBe("use-fallowcheck-with-bold--tag");
+
+      const slugs = extractHeadingSlugs(
+        [
+          "---",
+          "# frontmatter comment",
+          "title: Demo",
+          "---",
+          "# Overview",
+          "## Overview",
+          "### Overview",
+          "## ???",
+          "```bash",
+          "# Ignored fenced heading",
+          "```",
+        ].join("\n"),
+      );
+      expect([...slugs]).toEqual(["overview", "overview-1", "overview-2"]);
+
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-anchors-"));
+      try {
+        writeFileSync(
+          join(tempDir, "target.md"),
+          "# Target Heading\n\n## Second Section\n",
+        );
+        writeFileSync(join(tempDir, "data.json"), "{}\n");
+        const source = [
+          "# Local Intro",
+          "",
+          "See [self](#local-intro) and [range](target.md#L1-L2).",
+          "See [wrapped\n  link](target.md#target-heading) and [second](target.md#second-section).",
+          "See [json](data.json#ignored) and [missing self](#nope).",
+          "See [missing target](target.md#missing%20heading) and [bad encode](target.md#%ZZ).",
+        ].join("\n");
+
+        const findings = checkMarkdownLinks(source, "source.md", tempDir);
+        expect(findings.map((f) => f.rule)).toEqual([
+          "markdown/broken-anchor",
+          "markdown/broken-anchor",
+          "markdown/broken-anchor",
+        ]);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     });
 
     it("flags em dashes and en dashes while passing spaced hyphens", () => {
@@ -290,10 +348,204 @@ describe("verify-docs", () => {
       const files = discoverDocsFiles();
       expect(files.some((f) => f === "README.md")).toBe(true);
       expect(files.some((f) => f === ".agents/AGENTS.md")).toBe(true);
+      expect(files.some((f) => f === "site/content/docs/meta.json")).toBe(true);
+      expect(files.some((f) => f === "site/content/docs/index.mdx")).toBe(true);
 
       const result = verifyDocs();
       expect(result.scannedCount).toBeGreaterThan(0);
       expect(result.findings).toHaveLength(0);
+    });
+
+    it("detects orphan Engineering Docs on full scan while skipping partial scans", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-orphan-"));
+      try {
+        mkdirSync(join(tempDir, "docs", "sub"), { recursive: true });
+        writeFileSync(
+          join(tempDir, "README.md"),
+          [
+            "# Root",
+            "",
+            "[External](https://example.com) [Anchor](#root) [Guide](docs/guide.md) [Asset](docs/img.png)",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(tempDir, "docs", "guide.md"),
+          "# Guide\n\n[Child](sub/child.md)\n",
+        );
+        writeFileSync(join(tempDir, "docs", "sub", "child.md"), "# Child\n");
+        writeFileSync(join(tempDir, "docs", "img.png"), "png\n");
+        writeFileSync(join(tempDir, "docs", "orphan.md"), "# Orphan\n");
+
+        const full = verifyDocs(undefined, tempDir);
+        expect(full.findings.map((f) => `${f.file}:${f.rule}`)).toEqual([
+          "docs/orphan.md:docs/orphan-document",
+        ]);
+
+        const partial = verifyDocs(["README.md"], tempDir);
+        expect(partial.findings).toHaveLength(0);
+
+        const directOrphans = checkOrphanEngineeringDocs(
+          ["README.md", "docs/guide.md", "docs/orphan.md", "missing.md"],
+          tempDir,
+        );
+        expect(directOrphans.map((f) => f.file)).toEqual(["docs/orphan.md"]);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it("validates Product Docs .mdx pages and meta.json manifests", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-product-"));
+      try {
+        mkdirSync(join(tempDir, "site", "content", "docs", "features", "sub"), {
+          recursive: true,
+        });
+        writeFileSync(
+          join(tempDir, "site", "content", "docs", "index.mdx"),
+          [
+            "---",
+            "title: Home",
+            "---",
+            "",
+            "# Welcome",
+            "",
+            "Em dashes — are allowed in Product Docs.",
+            '<Card title="Quick" href="/docs/features/sub" />',
+            "[Self](#welcome) [Root](/docs) [Sub\n  Page](/docs/features/sub#sub-heading)",
+            "[Asset](./asset.txt#x)",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(tempDir, "site", "content", "docs", "asset.txt"),
+          "asset",
+        );
+        writeFileSync(
+          join(
+            tempDir,
+            "site",
+            "content",
+            "docs",
+            "features",
+            "sub",
+            "index.mdx",
+          ),
+          "# Sub Heading\n",
+        );
+        writeFileSync(
+          join(
+            tempDir,
+            "site",
+            "content",
+            "docs",
+            "features",
+            "sub",
+            "detail.mdx",
+          ),
+          "# Detail\n",
+        );
+        writeFileSync(
+          join(tempDir, "site", "content", "docs", "meta.json"),
+          JSON.stringify({
+            pages: [
+              "---Start---",
+              "...",
+              "!hidden",
+              "[GitHub](https://github.com)",
+              "index",
+              "features/sub",
+            ],
+          }),
+        );
+        writeFileSync(
+          join(
+            tempDir,
+            "site",
+            "content",
+            "docs",
+            "features",
+            "sub",
+            "meta.json",
+          ),
+          JSON.stringify({ pages: ["detail"] }),
+        );
+
+        const clean = verifyDocs(
+          [
+            "site/content/docs/index.mdx",
+            "site/content/docs/meta.json",
+            "site/content/docs/features/sub/meta.json",
+          ],
+          tempDir,
+        );
+        expect(clean.findings).toHaveLength(0);
+
+        const brokenMdx = validateProductDocFile(
+          "site/content/docs/broken.mdx",
+          [
+            "# Broken",
+            "",
+            "[Missing](/docs/does-not-exist)",
+            '<Card href="/docs/missing-card" />',
+            "[Bad Anchor](#missing-anchor)",
+            "Path /home/agent/secret.txt",
+            "```ts",
+          ].join("\n"),
+          tempDir,
+        );
+        expect(brokenMdx.map((f) => f.rule)).toEqual([
+          "code-fence/unclosed",
+          "path-portability/no-absolute-machine-path",
+          "product-docs/broken-link",
+          "markdown/broken-anchor",
+          "product-docs/broken-link",
+        ]);
+
+        expect(
+          checkProductDocLinks(
+            "[External](https://example.com)",
+            "site/content/docs/index.mdx",
+            tempDir,
+          ),
+        ).toHaveLength(0);
+
+        expect(
+          validateProductDocsMetaFile(
+            "site/content/docs/meta.json",
+            "{bad-json",
+            tempDir,
+          )[0]?.rule,
+        ).toBe("product-docs/invalid-meta-json");
+
+        expect(
+          validateProductDocsMetaFile(
+            "site/content/docs/meta.json",
+            JSON.stringify({ pages: [123] }),
+            tempDir,
+          )[0]?.rule,
+        ).toBe("product-docs/invalid-meta-json");
+
+        const metaIssues = validateProductDocsMetaFile(
+          "site/content/docs/meta.json",
+          JSON.stringify({ pages: ["missing-page"] }),
+          tempDir,
+        );
+        expect(metaIssues.map((f) => f.rule)).toEqual([
+          "product-docs/meta-missing-target",
+          "product-docs/meta-unlisted-page",
+          "product-docs/meta-unlisted-page",
+        ]);
+
+        const emptyMetaIssues = validateProductDocsMetaFile(
+          "site/content/docs/features/sub/meta.json",
+          "{}",
+          tempDir,
+        );
+        expect(emptyMetaIssues.map((f) => f.rule)).toEqual([
+          "product-docs/meta-unlisted-page",
+        ]);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     });
 
     it("validates explicit targets, Engineering Docs, and CLI exit codes", () => {
