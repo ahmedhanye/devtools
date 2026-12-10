@@ -1,86 +1,49 @@
-# Internal testing playbook (Gray-box + White-box)
+# Internal testing playbook
 
-Follow [the shared protocol](subagent-protocol.md) and these steps to create `<out_dir>/internal-testing.md`.
+Run a read-only internal review using the coordinator's inline handoff and write `<out_dir>/internal-testing.md` without editing tracked repository files.
 
-**Internal inspection boundary.** Audit module seams, public interfaces, wire/persistence/security contracts, blast-radius dependencies, missing failure-mode guards, internal branches, test-code quality, comment/docblock hygiene, plan-first mutation testing, Engineering Docs, and factual Product Docs alignment against live code. Leave strict outside-in user journeys and Product Docs usability to Black-box.
+**Internal inspection boundary.** Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, and project manifests, following relevant linked guides before acting. Halt if a required root doc is missing. Audit integration seams and contracts, blast-radius dependencies, failure modes, internal branches, test and comment quality, mutation gaps, Engineering Docs, and factual Product Docs accuracy against live code. Leave outside-in user journeys and Product Docs usability to Black-box.
 
-## Execution modes
+## Workflow
 
-Check the assigned mode in `<out_dir>/context.md`:
+### 1. Discover blast radius
 
-- **Fast static mode** (Engineering Docs-only, Product Docs-only, or CI/config-only diffs): skip unit/integration suites, coverage, and mutation runs. Run Steps 1, 2 (static checks only), 3 (blast-radius, config/workflow, failure-mode, and documentation audits as applicable), and 5.
-- **Full mode** (runtime code or test diffs): run all steps below, including suites, coverage, probes, and plan-first mutation testing.
+Inspect untouched dependent files whenever the change touches build configs, scripts, CLI, API, UI, CI workflows, or docs:
 
-## Internal workflow
-
-### 1. Self-directed blast-radius discovery (mandatory on non-trivial diffs)
-
-Because `<out_dir>/context.md` is diff-scoped, proactively inspect untouched dependent files whenever the diff touches build configs, scripts, CLI, API, UI, workflows, or docs:
-
-- **Build and task-cache configs:** Check task runner `inputs`, `outputs`, cache invalidation globs, dependency graph nodes, and compiler `include`/`exclude` rules when files are added, moved, or consumed across packages.
-- **CI workflows and trigger filters:** Check untouched `paths-filter` or `paths` trigger blocks in modified or sibling workflows, cross-step environment-variable handoffs (such as `HOME`, `PATH`, or temp directories passed between setup and verification steps), and sibling workflow parity (such as release vs. release-verify vs. regression).
-- **Referencing documentation:** Check untouched Engineering Docs and Product Docs that mention modified CLI commands, flags, environment variables, HTTP routes, file paths, or public APIs.
+- **Build and task-cache configs.** Check task inputs, outputs, cache globs, workspace dependency edges, and compiler include or exclude rules when files are added, moved, or shared across packages.
+- **CI workflows and filters.** Check untouched path filters, cross-step environment handoffs, and parity across sibling workflows.
+- **Referencing docs.** Check untouched Engineering Docs and Product Docs that reference modified commands, flags, environment variables, routes, paths, or public APIs.
 
 ### 2. Run owned checks
 
-- **Fast static mode:** Discover and run relevant static validators from project manifests (docs linter, workflow/shell linter, format/lint/typecheck when config changed).
-- **Full mode:** Execute assigned typecheck, lint, architecture/boundary checks, unit and integration suites, migration checks, coverage, diff-coverage, code-health checks (complexity, dead code, duplication), and static security scans. Honor test exemptions in `TESTING.md`, `REVIEW.md`, and coverage configuration before flagging missing tests.
+Run only checks owned by Internal that apply to the in-scope files. Keep diagnostic analyzers whose non-zero exit codes signal findings separated from required test or diff checks. When a shared runner fails due to an unprovisioned external binary or another lens's suite, record the blocker without installing global tools or mutating user caches.
 
-### 3. Audit seams, failure modes, branches, test quality, and docs
+Discover and run relevant static validators from project manifests for docs, CI, or config changes. When runtime code or tests are in scope, also run assigned typecheck, lint, boundary, unit, integration, migration, coverage, diff-coverage, code-health, and static security checks. Honor test exemptions in `TESTING.md`, `REVIEW.md`, and coverage config before flagging missing tests.
 
-Audit in-scope code, tests, configs, workflows, and docs across these dimensions:
+### 3. Audit seams, failure modes, tests, and docs
 
-- **Module seams, contracts, and integration fidelity:**
-  - Identify public entrypoints, injectable configuration or adapter seams, in-process collaborators, local-substitutable adapters, and external third-party boundaries.
-  - Confirm producers and consumers agree on validation schemas, transport methods, headers, media types, route or message formats, error envelopes, and exported signatures.
-  - Verify adapter, worker, and store errors wrap into typed domain errors preserving root causes while stripping credentials, tokens, and secrets from logs and responses.
-  - Confirm integration tests exercise real in-memory databases, in-process dispatchers, or ephemeral loopback servers rather than mocking owned internal modules when injectable seams exist, and verify that external fakes/stubs match real producer shapes, status codes, and thrown error types.
-  - Probe uncovered wire and state edges in Full mode using raw sockets or non-normalizing clients (for spoofed `Host` or `Origin` headers, malformed percent-encoding, raw path traversal, protocol/method/header contracts, sequential singleton reconfiguration, and mid-flight transaction rollbacks).
-- **Adversarial missing-failure-mode audit (gaps coverage and mutation cannot detect):**
-  - _Concurrency, locking, and teardown:_ Atomicity, lockfile races, TOCTOU windows, stale PID/lock recovery (`EEXIST` plus process liveness), self-PID guards, partial-failure resource cleanup, LIFO teardown ordering, and missing read/network/subprocess timeouts.
-  - _Shell, OS, CLI, and filesystem portability:_ `set -u` unset variables (such as `$SHELL`), RC file quoting/escaping, relative paths, symlinks, macOS vs. Linux utility differences, root `chmod`, `stdout`/`stderr`/TTY separation, null-delimited git parsing (`-z`), API pagination, and `=` inside flag values.
-  - _Frontend/UI state and accessibility:_ Effect cleanup, stale closures, cache invalidation, URL/storage sync, focus traps, keyboard navigation, scroll bounds, and modified-click (`Ctrl`/`Meta`) preservation.
-  - _Database and persistence edge semantics:_ Readonly outdated databases, `autoInit: false`, `EACCES` vs. `ENOENT`, WAL sidecars, per-database backup isolation, and transaction rollback atomicity.
-  - _Security sinks beyond linters:_ Polynomial/ReDoS regexes, permission-before-write windows, markup sanitization, path confinement, and fail-closed error handling.
-- **Branch, invariant, test-code, and comment quality:**
-  - Check conditional branches, ternaries, switch arms, short-circuit expressions (`&&`, `||`, `??`), loop counts (`0`, `1`, `N`), and error cleanup blocks.
-  - Check injected configuration, time, filesystem, and environment seams per `CODING_STANDARDS.md` and `TESTING.md`, and confirm tests avoid mutating global runtime state across cases.
-  - Check whether pure parsers, normalizers, sorters, and calculators verify round-trip invertibility, idempotence, and metamorphic invariants.
-  - Audit unit, E2E, and UI story test files against `TESTING.md` and its linked testing guides (tautological assertions, implementation-coupled mocks, brittle selectors, weak coverage padding, boundary/negative-path blindness, and unverified snapshots).
-  - Triage complexity and duplication findings while filtering idiomatic boilerplate permitted by `REVIEW.md`.
-  - Audit inline comments, docblocks, and suppressions against [the comments skill](../../comments/SKILL.md). Report clear bad-comment patterns as `Standards violation`, and treat stale or contradicting comments, excuse comments, unexplained warnings, and Decision Record comments as signals to inspect for defects or untested invariants.
-- **Documentation audit (when Engineering Docs or Product Docs are in scope):**
-  - _Engineering Docs:_ Verify claims against live source and configs, single source of truth, canonical `GLOSSARY.md` terms, link and `#heading` anchor validity, zero orphan guides, and human-first prose.
-  - _Product Docs:_ Cross-check every documented CLI command, flag, default, environment variable, config key, storage path, and output format against live code, and verify navigation manifests and internal links/anchors.
+- **Seams and contracts.** Verify producer and consumer agreement on schemas, transport methods, headers, media types, routes, error envelopes, and exported signatures. Confirm adapter and store errors wrap into typed domain errors without leaking secrets. Check that integration tests use real local substitutes instead of mocking owned internal modules, and that external fakes match real producer shapes and errors. When runtime code is in scope, run isolated probes in OS temp directories with ephemeral loopback ports and full child-process teardown for uncovered wire and state edges such as malformed requests, path traversal, spoofed headers, and mid-flight rollbacks.
+- **Missing failure-mode guards.** Audit gaps that coverage and mutation testing miss: concurrency, locking, and teardown cleanup; shell, OS, CLI, and filesystem portability; UI state, cleanup, and accessibility; database and persistence edge cases; and security sinks beyond linters.
+- **Branches, invariants, tests, and comments.** Check conditional branches, loop boundaries, error paths, injected runtime seams, and algebraic invariants on pure transforms. Audit unit, E2E, and UI test files against `TESTING.md` for brittle selectors, tautological assertions, implementation-coupled mocks, and boundary blindness. Triage complexity and duplication while respecting idiomatic patterns allowed by `REVIEW.md`. Audit comments, docblocks, and suppressions against [the comments skill](../../comments/SKILL.md), treating stale or excuse comments as defect signals.
+- **Documentation accuracy.** When Engineering Docs are in scope, verify claims against live code and configs, single source of truth, `GLOSSARY.md` terms, link and heading anchors, and orphan guides. When Product Docs are in scope, verify documented commands, flags, defaults, environment variables, config keys, paths, outputs, navigation, and internal links against live code.
 
-### 4. Run plan-first scoped mutation testing (Full mode only)
+### 4. Run plan-first mutation testing
 
-Detect any mutation testing runner installed in the repository (such as `fallow mutation`, consulting [the fallow skill](../../fallow/SKILL.md) when present, or a configured runner like Stryker or `cargo-mutants`). Never perform manual mental mutation tracing. If no mutation runner is configured, record `Skipped (no mutation tool configured)` in the scorecard and proceed to Step 5.
+Run this step only when runtime code or tests are in scope. Detect any configured mutation runner, consulting [the fallow skill](../../fallow/SKILL.md) when Fallow is installed. Never trace mutations mentally. If no mutation runner is configured, record `Skipped (no mutation tool configured)` in the scorecard and proceed to Step 5.
 
-When a mutation runner is installed:
+Run a zero-execution plan first to inspect scope and test mapping. When a non-exempt production file maps only to slow subprocess E2E suites or has no fast unit or integration coverage, skip running mutations on it and record a `Test gap` under `Proven issues`. Run bounded mutations on unit-covered and integration-covered files, then triage surviving or uncovered mutants as `Test gap`, `Dead code`, `Production defect`, or `Equivalent mutant`, recording non-equivalent gaps under `Proven issues`.
 
-1. **Run the zero-execution mutation plan first (`--plan`):**
+### 5. Write report and return path
 
-   ```bash
-   # Diff or working-tree review
-   bunx fallow mutation --plan --base <base-ref> --allow-dirty --format json --quiet
-   # Directory or full-repository review
-   bunx fallow mutation --plan <target-paths> --allow-dirty --format json --quiet
-   ```
+Verify observations against specs, docs, ADRs, and targeted `git log` history to rule out false positives. Classify each into **Proven issues** (confirmed defects, failing checks, broken contracts, surviving non-equivalent mutants, factual doc or config contradictions, blast-radius omissions, missing failure-mode guards, or standards violations backed by reproduction, code evidence, or tool output; categories: `Defect`, `Contract/Seam`, `Security`, `Test gap`, `Docs/Config`, `Standards`) or **Worth a second look** (subjective design, readability, or style doubts that pass checks; skip minor nitpicks).
 
-2. **Enforce CLI guardrails:** Invoke via the discovered package runner (such as `bunx`), put `env VAR=val` after `timeout <dur>`, never combine explicit `<paths>` with `--base`, never pass `--mutants-per-line 0` (minimum `1`), and never pass `--output-file` outside the repository, active worktree, or OS temporary directory.
-3. **Check test-mapping feasibility before executing:** If the plan shows a non-exempt production file maps exclusively to slow subprocess E2E suites (or would time out because no fast unit or integration tests cover it), do not run a doomed timed-out mutation pass on it. Record a `Missing unit or integration test` gap under `Proven issues` so fast seam-level tests are added.
-4. **Run bounded per-group mutation with typechecking on unit/integration-covered files:**
+Write `<out_dir>/internal-testing.md` cleanly without raw terminal dumps using these sections in order, omitting empty optional sections:
 
-   ```bash
-   timeout 90s bunx fallow mutation <file-group> --typecheck --allow-dirty --time-budget 60s --mutants-per-line 2 --format json --quiet
-   bunx fallow mutation tasks --format json --quiet
-   ```
+- **Header.** `# Internal QA Report`, `Verdict` (`Pass`, `Pass with notes`, or `Action required`), and a one-sentence `Scope`.
+- **`## At a glance`.** Table with `Check`, `Outcome`, and `Notes`, recording executed commands, exit codes, pass/fail counts, coverage totals, and mutation counts.
+- **`## What was reviewed`.** Bullets of modules, seams, configs, or docs audited, with at most one compact Mermaid diagram (`flowchart TD`, `sequenceDiagram`, or `stateDiagram-v2`, at most 8 nodes) only when it clarifies a non-trivial architecture or data flow.
+- **`## Proven issues` (optional).** Numbered items with `Category`, `Where` (`file:line` or symbol), `What happened` (including mutant IDs, reproduction inputs, and evidence), and `Fix`.
+- **`## Worth a second look` (optional).** Numbered items with `Where`, `What it does`, `Why it feels off`, and `What to check`.
+- **`## Human checks needed` (optional).** Prerequisites, copy-pasteable steps with expected outcomes, and any external blockers.
 
-5. **Triage open mutants:** Classify each `survived` or `no_coverage` mutant as `Test gap`, `Dead code`, `Production defect`, or `Equivalent mutant`, and record non-equivalent gaps as `Surviving mutant` under `Proven issues`.
-
-### 5. Classify hints and write report
-
-Promote concrete blast-radius omissions, missing failure-mode guards, and factual doc or config contradictions to `Proven issues`. Reserve `Worth a second look` strictly for subjective design, readability, or style doubts that pass checks.
-
-Write `<out_dir>/internal-testing.md` per [the shared protocol](subagent-protocol.md) using these `Proven issues` categories: `Contract mismatch`, `Seam violation`, `Mock fidelity defect`, `Persistence hazard`, `Architecture violation`, `Security vulnerability`, `Missing failure-mode guard`, `Build or CI plumbing defect`, `Doc factual mismatch`, `Surviving mutant`, `Uncovered branch`, `Missing unit or integration test`, `Test anti-pattern`, `Complexity or duplication smell`, `Standards violation`. Return the full technical handoff (commands, exit codes, coverage totals, mutant IDs, and exact file:line citations) to the coordinator.
+Return only the written report path to the coordinator with no additional message content.
