@@ -25,13 +25,15 @@ git config rerere.autoupdate true
 
 Keep the primary clone (main checkout) on `main`, and work on tickets inside linked worktrees placed at `~/worktrees/<repo_name>/<branch_name>` where the folder name matches the linked ticket branch name. Do not check out ticket branches inside the main checkout itself; Git also refuses to check out the same branch in two worktrees at once.
 
-Create and initialize a ticket worktree (fast-forwards `main`, creates or reuses the linked branch without checking it out in the main clone, adds the worktree, and runs `bun install`) using [`ticket-worktree.sh`](../../scripts/workflow/ticket-worktree.sh):
+Run [`ticket-start.ts`](../../scripts/workflow/ticket-start.ts) via `bun run ticket:start` from a clean primary clone on `main` to validate the issue, fast-forward `main`, assign `@me`, create or reuse the linked branch, add or reuse the worktree, install dependencies, and move the ticket (plus any parent Spec) to `In Progress` on Project `#8`:
 
-```bash
-./scripts/workflow/ticket-worktree.sh <ticket_number> [--dry-run]
-```
+| Command                                            | Behavior                                                                                                                 |
+| :------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `bun run ticket:start <issue-number-or-url>`       | Accepts `183`, `#183`, or a repository issue URL, creates or reuses the worktree, runs `bun install`, and updates board. |
+| `bun run ticket:start <issue-or-url> --dry-run`    | Runs preflight checks and prints the planned Git, worktree, and Project `#8` actions without modifying anything.         |
+| `bun run ticket:start <issue-or-url> --no-project` | Skips the Project `#8` status update after preparing the branch and worktree.                                            |
 
-Always ensure `bun install` runs inside the new worktree before editing or committing so `node_modules` and `lefthook` hooks are active (re-running `ticket-worktree.sh` automatically runs `bun install` if `node_modules` is missing). If a linked ticket branch is later split into stacked pull request layers, stay in the ticket's worktree folder and check out stack layers there.
+Always ensure `bun install` runs inside the new worktree before editing or committing so `node_modules` and `lefthook` hooks are active (re-running `bun run ticket:start` reuses an existing worktree and runs `bun install` if `node_modules` is missing). If a linked ticket branch is later split into stacked pull request layers, stay in the ticket's worktree folder and check out stack layers there.
 
 ## Auditing and cleaning up stale branches and worktrees
 

@@ -1,5 +1,10 @@
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
+import {
+  createBaseWorkflowRuntime,
+  runWorkflowCli,
+  runWorkflowCliMain,
+} from "./workflow-runtime";
 
 export interface BranchCleanupCliOptions {
   yes: boolean;
@@ -1196,31 +1201,26 @@ export async function runBranchCleanup(
   argv: readonly string[],
   runtime: BranchCleanupRuntime,
 ): Promise<number> {
-  let options: BranchCleanupCliOptions;
-  try {
-    options = parseBranchCleanupArgs(argv);
-  } catch (error) {
-    runtime.writeStderr(error instanceof Error ? error.message : String(error));
-    return 2;
-  }
-
-  if (options.help) {
-    runtime.writeStdout(formatUsage());
-    return 0;
-  }
-
-  const snapshot = await collectAuditSnapshot(
-    { noFetch: options.noFetch },
+  return runWorkflowCli(
+    argv,
     runtime,
-  );
-  const plan = classifyCleanupPlan(snapshot);
-  const color = runtime.isStdoutTty && !runtime.env.NO_COLOR;
-  runtime.writeStdout(
-    formatCleanupSummary(plan, { color, homeDir: runtime.homeDir }),
-  );
-  runtime.writeStdout("");
+    parseBranchCleanupArgs,
+    formatUsage,
+    async (options) => {
+      const snapshot = await collectAuditSnapshot(
+        { noFetch: options.noFetch },
+        runtime,
+      );
+      const plan = classifyCleanupPlan(snapshot);
+      const color = runtime.isStdoutTty && !runtime.env.NO_COLOR;
+      runtime.writeStdout(
+        formatCleanupSummary(plan, { color, homeDir: runtime.homeDir }),
+      );
+      runtime.writeStdout("");
 
-  return executeCleanupPlan(plan, options, snapshot.nameWithOwner, runtime);
+      return executeCleanupPlan(plan, options, snapshot.nameWithOwner, runtime);
+    },
+  );
 }
 
 /**
@@ -1253,32 +1253,11 @@ export async function readConfirmPrompt(
  */
 export function createDefaultRuntime(): BranchCleanupRuntime {
   return {
-    exec: async (cmd, args, opts) => {
-      const proc = Bun.spawn([cmd, ...args], {
-        cwd: opts?.cwd,
-        env: {
-          ...process.env,
-          GH_PAGER: "cat",
-          PAGER: "cat",
-          ...opts?.env,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { exitCode, stdout, stderr };
-    },
-    writeStdout: (msg) => process.stdout.write(`${msg}\n`),
-    writeStderr: (msg) => process.stderr.write(`${msg}\n`),
+    ...createBaseWorkflowRuntime(),
     promptConfirm: (question) => readConfirmPrompt(question),
     isStdoutTty: process.stdout.isTTY,
     isStdinTty: process.stdin.isTTY,
     env: process.env,
-    homeDir: process.env.HOME ?? "",
   };
 }
 
@@ -1295,10 +1274,7 @@ export async function runBranchCleanupMain(
   argv: readonly string[] = process.argv.slice(2),
   runtime: BranchCleanupRuntime = createDefaultRuntime(),
 ): Promise<number | undefined> {
-  if (!isMain) return undefined;
-  const code = await runBranchCleanup(argv, runtime);
-  process.exitCode = code;
-  return code;
+  return runWorkflowCliMain(isMain, runBranchCleanup, () => runtime, argv);
 }
 
 void runBranchCleanupMain(import.meta.main);
