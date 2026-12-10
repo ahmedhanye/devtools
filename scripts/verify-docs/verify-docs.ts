@@ -7,7 +7,8 @@ import { YAML } from "bun";
  * Documentation & Agent Governance Validator
  *
  * Enforces formatting, link integrity, portability, and boundary rules across:
- * - Root `*.md` and `docs/**\/*.md` (Engineering Docs): code fences, machine paths, relative links, unslop, no `.scratch/` or agent-harness leakage.
+ * - Root `*.md` and `docs/**\/*.md` (Engineering Docs): code fences, machine paths, relative links and `#heading` anchors, orphan detection, unslop, no `.scratch/` or agent-harness leakage.
+ * - `site/content/docs/**\/*.mdx` and `meta.json` (Product Docs): code fences, machine paths, internal `/docs/...` and relative links, `#heading` anchors, and `meta.json` completeness.
  * - `.agents/rules/*.md`: frontmatter trigger globs, descriptions, and local Markdown checks.
  * - `.agents/skills/<name>/SKILL.md` and skill references: frontmatter, directory name match, portability, and `skills-lock.json` vendor exemptions.
  * - `.agents/AGENTS.md`: local Markdown checks.
@@ -31,16 +32,16 @@ export interface ParsedFrontmatterError {
 
 const MACHINE_PATH_REGEX =
   /(?:file:\/\/\/(?!path\/to\/)[a-zA-Z0-9_\-./]+|(?<=^|[\s"'`([<{])(?:\/home\/|\/Users\/)[a-zA-Z0-9_\-./]+)/g;
-const MARKDOWN_LINK_REGEX = /\[([^\]]*)\]\(([^)]+)\)/g;
+const MULTILINE_MARKDOWN_LINK_REGEX =
+  /\[[^\]\n]*(?:\n[^\]\n]*)?\]\(([^)\n]+)\)/g;
+const JSX_DOCS_HREF_REGEX = /\bhref=["'](\/docs[^"']*)["']/g;
 
-const SKIPPED_LINK_PREFIXES = [
+const EXTERNAL_OR_PLACEHOLDER_PREFIXES = [
   "http://",
   "https://",
   "mailto:",
   "file://",
-  "#",
   "data:",
-  "/docs/",
   "/path/to/",
   "path/to/",
 ] as const;
@@ -237,88 +238,272 @@ export function checkMachinePaths(
   });
 }
 
-function shouldSkipLinkTarget(rawTarget: string): boolean {
+function shouldSkipExternalOrPlaceholder(rawTarget: string): boolean {
   if (rawTarget === "url" || rawTarget === "path") return true;
-  return SKIPPED_LINK_PREFIXES.some((prefix) => rawTarget.startsWith(prefix));
-}
-
-function isInlineCodeWrapped(line: string, match: RegExpExecArray): boolean {
-  const matchIndex = match.index ?? 0;
-  const beforeChar = matchIndex > 0 ? line[matchIndex - 1] : "";
-  const afterChar = line[matchIndex + match[0].length] ?? "";
-  return beforeChar === "`" && afterChar === "`";
-}
-
-function extractLocalLinkTarget(
-  line: string,
-  match: RegExpExecArray,
-): { rawTarget: string; cleanTarget: string } | null {
-  if (isInlineCodeWrapped(line, match)) return null;
-  const rawTarget = match[2]
-    ?.trim()
-    .split(/\s+["']/)[0]
-    ?.trim();
-  if (!rawTarget || shouldSkipLinkTarget(rawTarget)) return null;
-  const cleanTarget = rawTarget.split("#")[0]?.split("?")[0];
-  return cleanTarget ? { rawTarget, cleanTarget } : null;
-}
-
-function checkLineMarkdownLinks(
-  line: string,
-  lineNumber: number,
-  filePath: string,
-  fileDir: string,
-  repoRoot: string,
-): Finding[] {
-  if (line.includes("for example,") || line.includes("For example,")) {
-    return [];
-  }
-
-  const findings: Finding[] = [];
-  for (const match of line.matchAll(MARKDOWN_LINK_REGEX)) {
-    const extracted = extractLocalLinkTarget(line, match);
-    if (!extracted) continue;
-
-    const resolvedPath = extracted.cleanTarget.startsWith("/")
-      ? join(repoRoot, extracted.cleanTarget)
-      : resolve(fileDir, extracted.cleanTarget);
-
-    if (!existsSync(resolvedPath)) {
-      findings.push({
-        file: filePath,
-        line: lineNumber,
-        rule: "markdown/broken-link",
-        message: `Relative markdown link "${extracted.rawTarget}" points to non-existent path "${toRepoRelative(resolvedPath, repoRoot)}"`,
-        severity: "error",
-      });
-    }
-  }
-  return findings;
+  return EXTERNAL_OR_PLACEHOLDER_PREFIXES.some((prefix) =>
+    rawTarget.startsWith(prefix),
+  );
 }
 
 /**
- * Validates that local relative Markdown links point to existing files on disk.
+ * Converts a Markdown/MDX heading into a GitHub/Fumadocs-compatible anchor slug.
+ *
+ * @param rawHeading - Raw ATX heading text without leading `#` markers.
+ * @returns Lowercase heading slug (or explicit `[#custom-id]` when present).
+ */
+export function slugifyHeading(rawHeading: string): string {
+  const customMatch = rawHeading.match(/\s*\[#([^\]]+)\]\s*$/);
+  if (customMatch?.[1]) {
+    return customMatch[1].trim().toLowerCase();
+  }
+
+  return rawHeading
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\*\*|__|~~|\*/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/ /g, "-");
+}
+
+/**
+ * Extracts all heading anchor slugs from a Markdown/MDX document, ignoring frontmatter and fenced code blocks.
+ *
+ * @param content - Raw Markdown or MDX file content.
+ * @returns Set of unique heading slugs (including `-1`, `-2` suffixes for duplicates).
+ */
+export function extractHeadingSlugs(content: string): Set<string> {
+  const fm = parseFrontmatter(content);
+  const slugs = new Set<string>();
+  const counts = new Map<string, number>();
+
+  forEachNonFencedLine(fm.body, (line) => {
+    const match = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
+    if (!match?.[1]) return;
+
+    const base = slugifyHeading(match[1]);
+    if (!base) return;
+
+    const count = counts.get(base) ?? 0;
+    slugs.add(count === 0 ? base : `${base}-${count}`);
+    counts.set(base, count + 1);
+  });
+
+  return slugs;
+}
+
+function stripFencedCodeLines(content: string): string {
+  const lines = content.split("\n");
+  const masked = Array.from<string>({ length: lines.length }).fill("");
+  forEachNonFencedLine(content, (line, lineNumber) => {
+    masked[lineNumber - 1] = line;
+  });
+  return masked.join("\n");
+}
+
+function isExampleOrCodeWrapped(
+  maskedContent: string,
+  match: RegExpExecArray,
+): boolean {
+  const idx = match.index;
+  const before = idx > 0 ? maskedContent[idx - 1] : "";
+  const after = maskedContent[idx + match[0].length] ?? "";
+  if (before === "`" && after === "`") return true;
+
+  const lineStart = maskedContent.lastIndexOf("\n", idx) + 1;
+  const lineEndIdx = maskedContent.indexOf("\n", idx + match[0].length);
+  const snippet = maskedContent.slice(
+    lineStart,
+    lineEndIdx === -1 ? maskedContent.length : lineEndIdx,
+  );
+  return /[Ff]or example,/.test(snippet);
+}
+
+function forEachNonFencedMarkdownLink(
+  content: string,
+  visitor: (link: { rawTarget: string; lineNumber: number }) => void,
+): void {
+  const maskedContent = stripFencedCodeLines(content);
+  for (const match of maskedContent.matchAll(MULTILINE_MARKDOWN_LINK_REGEX)) {
+    if (isExampleOrCodeWrapped(maskedContent, match)) continue;
+    const rawTarget = match[1]
+      ?.trim()
+      .split(/\s+["']/)[0]
+      ?.trim();
+    if (!rawTarget) continue;
+
+    let lineNumber = 1;
+    for (let i = 0; i < match.index; i++) {
+      if (maskedContent[i] === "\n") lineNumber++;
+    }
+    visitor({ rawTarget, lineNumber });
+  }
+}
+
+function isLineRangeAnchor(fragment: string): boolean {
+  return /^L\d+(?:-L?\d+)?$/.test(fragment);
+}
+
+function decodeAnchor(fragment: string): string {
+  try {
+    return decodeURIComponent(fragment).toLowerCase();
+  } catch {
+    return fragment.toLowerCase();
+  }
+}
+
+function getFileHeadingSlugs(
+  absPath: string,
+  slugCache: Map<string, Set<string>>,
+): Set<string> {
+  const cached = slugCache.get(absPath);
+  if (cached) return cached;
+  const slugs = extractHeadingSlugs(readFileSync(absPath, "utf8"));
+  slugCache.set(absPath, slugs);
+  return slugs;
+}
+
+function validateAnchorAgainstFile(
+  absPath: string,
+  fragment: string,
+  rawTarget: string,
+  filePath: string,
+  lineNumber: number,
+  slugCache: Map<string, Set<string>>,
+): Finding | null {
+  if (!fragment || isLineRangeAnchor(fragment)) return null;
+  const decoded = decodeAnchor(fragment);
+  const slugs = getFileHeadingSlugs(absPath, slugCache);
+  if (slugs.has(decoded)) return null;
+
+  return {
+    file: filePath,
+    line: lineNumber,
+    rule: "markdown/broken-anchor",
+    message: `Markdown link "${rawTarget}" references missing heading anchor "#${fragment}"`,
+    severity: "error",
+  };
+}
+
+type LinkTargetContext = {
+  absSource: string;
+  fileDir: string;
+  slugCache: Map<string, Set<string>>;
+};
+
+function scanMarkdownTargets(
+  content: string,
+  filePath: string,
+  repoRoot: string,
+  onTarget: (
+    rawTarget: string,
+    lineNumber: number,
+    ctx: LinkTargetContext,
+  ) => Finding | null,
+): Finding[] {
+  const findings: Finding[] = [];
+  const absSource = resolve(repoRoot, filePath);
+  const ctx: LinkTargetContext = {
+    absSource,
+    fileDir: dirname(absSource),
+    slugCache: new Map<string, Set<string>>([
+      [absSource, extractHeadingSlugs(content)],
+    ]),
+  };
+
+  forEachNonFencedMarkdownLink(content, ({ rawTarget, lineNumber }) => {
+    const finding = onTarget(rawTarget, lineNumber, ctx);
+    if (finding) findings.push(finding);
+  });
+
+  return findings;
+}
+
+function validateStandardMarkdownTarget(
+  rawTarget: string,
+  filePath: string,
+  lineNumber: number,
+  repoRoot: string,
+  ctx: LinkTargetContext,
+): Finding | null {
+  if (
+    shouldSkipExternalOrPlaceholder(rawTarget) ||
+    rawTarget.startsWith("/docs/")
+  ) {
+    return null;
+  }
+
+  if (rawTarget.startsWith("#")) {
+    return validateAnchorAgainstFile(
+      ctx.absSource,
+      rawTarget.slice(1),
+      rawTarget,
+      filePath,
+      lineNumber,
+      ctx.slugCache,
+    );
+  }
+
+  const [pathPart = "", fragment = ""] = rawTarget.split("#");
+  const cleanTarget = pathPart.split("?")[0] ?? "";
+  if (!cleanTarget) return null;
+
+  const resolvedPath = cleanTarget.startsWith("/")
+    ? join(repoRoot, cleanTarget)
+    : resolve(ctx.fileDir, cleanTarget);
+
+  if (!existsSync(resolvedPath)) {
+    return {
+      file: filePath,
+      line: lineNumber,
+      rule: "markdown/broken-link",
+      message: `Relative markdown link "${rawTarget}" points to non-existent path "${toRepoRelative(resolvedPath, repoRoot)}"`,
+      severity: "error",
+    };
+  }
+
+  if (resolvedPath.endsWith(".md") || resolvedPath.endsWith(".mdx")) {
+    return validateAnchorAgainstFile(
+      resolvedPath,
+      fragment,
+      rawTarget,
+      filePath,
+      lineNumber,
+      ctx.slugCache,
+    );
+  }
+
+  return null;
+}
+
+/**
+ * Validates that local relative Markdown links and `#heading` anchors resolve to existing files and headings.
  *
  * @param content - Markdown body content to scan.
  * @param filePath - Repository-relative path of the Markdown file being checked.
  * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
- * @returns Array of broken-link findings.
+ * @returns Array of broken-link and broken-anchor findings.
  */
 export function checkMarkdownLinks(
   content: string,
   filePath: string,
   repoRoot: string = process.cwd(),
 ): Finding[] {
-  const findings: Finding[] = [];
-  const fileDir = dirname(resolve(repoRoot, filePath));
-
-  forEachNonFencedLine(content, (line, lineNumber) => {
-    findings.push(
-      ...checkLineMarkdownLinks(line, lineNumber, filePath, fileDir, repoRoot),
-    );
-  });
-
-  return findings;
+  return scanMarkdownTargets(
+    content,
+    filePath,
+    repoRoot,
+    (rawTarget, lineNumber, ctx) =>
+      validateStandardMarkdownTarget(
+        rawTarget,
+        filePath,
+        lineNumber,
+        repoRoot,
+        ctx,
+      ),
+  );
 }
 
 /**
@@ -753,22 +938,379 @@ export function loadVendorSkillNames(
   }
 }
 
+function resolveProductDocsRoute(
+  routePath: string,
+  repoRoot: string,
+): string | null {
+  const docsRoot = join(repoRoot, "site/content/docs");
+  const subPath = routePath.replace(/^\/docs\/?/, "").replace(/\/$/, "");
+  const candidates = subPath
+    ? [join(docsRoot, `${subPath}.mdx`), join(docsRoot, subPath, "index.mdx")]
+    : [join(docsRoot, "index.mdx")];
+
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
+function validateProductTarget(
+  rawTarget: string,
+  filePath: string,
+  lineNumber: number,
+  fileDir: string,
+  absSource: string,
+  repoRoot: string,
+  slugCache: Map<string, Set<string>>,
+): Finding | null {
+  if (shouldSkipExternalOrPlaceholder(rawTarget)) return null;
+
+  if (rawTarget.startsWith("#")) {
+    return validateAnchorAgainstFile(
+      absSource,
+      rawTarget.slice(1),
+      rawTarget,
+      filePath,
+      lineNumber,
+      slugCache,
+    );
+  }
+
+  const [pathPart = "", fragment = ""] = rawTarget.split("#");
+  const cleanTarget = pathPart.split("?")[0] ?? "";
+  if (!cleanTarget) return null;
+
+  const resolvedPath =
+    cleanTarget === "/docs" || cleanTarget.startsWith("/docs/")
+      ? resolveProductDocsRoute(cleanTarget, repoRoot)
+      : (() => {
+          const localPath = cleanTarget.startsWith("/")
+            ? join(repoRoot, cleanTarget)
+            : resolve(fileDir, cleanTarget);
+          return existsSync(localPath) ? localPath : null;
+        })();
+
+  if (!resolvedPath) {
+    return {
+      file: filePath,
+      line: lineNumber,
+      rule: "product-docs/broken-link",
+      message: `Product Docs link "${rawTarget}" does not resolve to an existing page or file.`,
+      severity: "error",
+    };
+  }
+
+  return resolvedPath.endsWith(".mdx") || resolvedPath.endsWith(".md")
+    ? validateAnchorAgainstFile(
+        resolvedPath,
+        fragment,
+        rawTarget,
+        filePath,
+        lineNumber,
+        slugCache,
+      )
+    : null;
+}
+
 /**
- * Recursively collects all `.md` files under `dir` as repository-relative paths.
+ * Validates internal `/docs/...` links, relative links, and `#heading` anchors inside a Product Docs `.mdx` page.
+ *
+ * @param content - Raw MDX file content.
+ * @param filePath - Repository-relative path to the `.mdx` file.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of broken-link and broken-anchor findings.
+ */
+export function checkProductDocLinks(
+  content: string,
+  filePath: string,
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  let sharedCtx: LinkTargetContext | null = null;
+  const findings = scanMarkdownTargets(
+    content,
+    filePath,
+    repoRoot,
+    (rawTarget, lineNumber, ctx) => {
+      sharedCtx = ctx;
+      return validateProductTarget(
+        rawTarget,
+        filePath,
+        lineNumber,
+        ctx.fileDir,
+        ctx.absSource,
+        repoRoot,
+        ctx.slugCache,
+      );
+    },
+  );
+
+  const absSource = resolve(repoRoot, filePath);
+  const ctx: LinkTargetContext = sharedCtx ?? {
+    absSource,
+    fileDir: dirname(absSource),
+    slugCache: new Map<string, Set<string>>([
+      [absSource, extractHeadingSlugs(content)],
+    ]),
+  };
+
+  forEachNonFencedLine(content, (line, lineNumber) => {
+    for (const match of line.matchAll(JSX_DOCS_HREF_REGEX)) {
+      const href = match[1];
+      if (!href) continue;
+      const err = validateProductTarget(
+        href,
+        filePath,
+        lineNumber,
+        ctx.fileDir,
+        ctx.absSource,
+        repoRoot,
+        ctx.slugCache,
+      );
+      if (err) findings.push(err);
+    }
+  });
+
+  return findings;
+}
+
+/**
+ * Validates a Product Docs `.mdx` file (balanced code fences, machine paths, and internal/anchor links).
+ *
+ * @param filePath - Repository-relative path to the `.mdx` file.
+ * @param content - Raw MDX file content.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of structural Product Docs findings.
+ */
+export function validateProductDocFile(
+  filePath: string,
+  content: string,
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  return [
+    ...checkCodeFences(content, filePath),
+    ...checkMachinePaths(content, filePath),
+    ...checkProductDocLinks(content, filePath, repoRoot),
+  ];
+}
+
+function isMetaSpecialEntry(entry: string): boolean {
+  return (
+    entry === "..." ||
+    /^---.*---$/.test(entry) ||
+    entry.startsWith("!") ||
+    entry.startsWith("[") ||
+    entry.startsWith("http://") ||
+    entry.startsWith("https://")
+  );
+}
+
+function collectMetaExpectedEntries(
+  dir: string,
+  prefix: string,
+  skipRootIndex: boolean,
+): string[] {
+  const expected: string[] = [];
+  const entries = readdirSync(dir, { withFileTypes: true }).toSorted((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+
+  for (const entry of entries) {
+    const relKey = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (existsSync(join(fullPath, "meta.json"))) {
+        expected.push(relKey);
+      } else {
+        expected.push(
+          ...collectMetaExpectedEntries(fullPath, relKey, skipRootIndex),
+        );
+      }
+    } else if (entry.name.endsWith(".mdx")) {
+      const pageKey = relKey.slice(0, -4);
+      if (!(skipRootIndex && pageKey === "index")) {
+        expected.push(pageKey);
+      }
+    }
+  }
+
+  return expected;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === "string")
+  );
+}
+
+/**
+ * Validates a Product Docs `meta.json` navigation manifest for JSON syntax, target existence, and page completeness.
+ *
+ * @param filePath - Repository-relative path to `meta.json`.
+ * @param content - Raw JSON file content.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of `meta.json` validation findings.
+ */
+export function validateProductDocsMetaFile(
+  filePath: string,
+  content: string,
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return [
+      {
+        file: filePath,
+        line: 1,
+        rule: "product-docs/invalid-meta-json",
+        message: "Invalid JSON syntax in Product Docs meta.json.",
+        severity: "error",
+      },
+    ];
+  }
+
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    ("pages" in parsed &&
+      parsed.pages !== undefined &&
+      !isStringArray(parsed.pages))
+  ) {
+    return [
+      {
+        file: filePath,
+        line: 1,
+        rule: "product-docs/invalid-meta-json",
+        message:
+          "Product Docs meta.json must be a JSON object with an optional string[] 'pages' field.",
+        severity: "error",
+      },
+    ];
+  }
+
+  const pages =
+    "pages" in parsed && isStringArray(parsed.pages) ? parsed.pages : [];
+  const metaDir = dirname(resolve(repoRoot, filePath));
+  const findings: Finding[] = [];
+  const listed = new Set<string>();
+
+  for (const entry of pages) {
+    if (isMetaSpecialEntry(entry)) continue;
+    listed.add(entry);
+    const exists =
+      existsSync(join(metaDir, `${entry}.mdx`)) ||
+      existsSync(join(metaDir, entry, "index.mdx")) ||
+      existsSync(join(metaDir, entry, "meta.json"));
+    if (!exists) {
+      findings.push({
+        file: filePath,
+        rule: "product-docs/meta-missing-target",
+        message: `Navigation entry "${entry}" does not match any .mdx page or folder under "${toRepoRelative(metaDir, repoRoot)}".`,
+        severity: "error",
+      });
+    }
+  }
+
+  const expected = collectMetaExpectedEntries(
+    metaDir,
+    "",
+    filePath !== "site/content/docs/meta.json",
+  );
+  for (const pageKey of expected) {
+    if (!listed.has(pageKey)) {
+      findings.push({
+        file: filePath,
+        rule: "product-docs/meta-unlisted-page",
+        message: `Product Docs page or folder "${pageKey}" is missing from meta.json 'pages'.`,
+        severity: "error",
+      });
+    }
+  }
+
+  return findings;
+}
+
+/**
+ * Flags Engineering Docs under `docs/**\/*.md` that are not reachable from any root `*.md` hub or parent guide.
+ *
+ * @param files - Repository-relative file paths discovered in the repository.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of orphan-document findings.
+ */
+export function checkOrphanEngineeringDocs(
+  files: string[],
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  const docsFiles = files.filter(
+    (file) => file.startsWith("docs/") && file.endsWith(".md"),
+  );
+  const docsSet = new Set(docsFiles);
+  const visited = new Set<string>();
+  const queue = files.filter(
+    (file) => !file.includes("/") && file.endsWith(".md"),
+  );
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+    const absCurrent = resolve(repoRoot, current);
+    if (!existsSync(absCurrent)) continue;
+
+    const sourceDir = dirname(absCurrent);
+    const content = readFileSync(absCurrent, "utf8");
+    forEachNonFencedMarkdownLink(content, ({ rawTarget }) => {
+      if (
+        shouldSkipExternalOrPlaceholder(rawTarget) ||
+        rawTarget.startsWith("#") ||
+        rawTarget.startsWith("/docs/")
+      ) {
+        return;
+      }
+      const clean = rawTarget.split("#")[0]?.split("?")[0] ?? "";
+      if (!clean.endsWith(".md")) return;
+
+      const targetAbs = clean.startsWith("/")
+        ? join(repoRoot, clean)
+        : resolve(sourceDir, clean);
+      const targetRel = toRepoRelative(targetAbs, repoRoot);
+      if (docsSet.has(targetRel) && !visited.has(targetRel)) {
+        visited.add(targetRel);
+        queue.push(targetRel);
+      }
+    });
+  }
+
+  return docsFiles
+    .filter((file) => !visited.has(file))
+    .map((file) => ({
+      file,
+      rule: "docs/orphan-document",
+      message:
+        "Engineering Doc is not linked from any root *.md hub or parent guide.",
+      severity: "error" as const,
+    }));
+}
+
+/**
+ * Recursively collects all files matching `suffixes` under `dir` as repository-relative paths.
  *
  * @param dir - Absolute directory path to walk.
  * @param repoRoot - Repository root directory.
- * @returns Array of repository-relative `.md` paths.
+ * @param suffixes - Allowed filename suffixes (defaults to `[".md"]`).
+ * @returns Array of repository-relative file paths.
  */
-export function walkMarkdownFiles(dir: string, repoRoot: string): string[] {
+export function walkMarkdownFiles(
+  dir: string,
+  repoRoot: string,
+  suffixes: readonly string[] = [".md"],
+): string[] {
   const discovered: string[] = [];
   if (!existsSync(dir)) return discovered;
 
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
-      discovered.push(...walkMarkdownFiles(fullPath, repoRoot));
-    } else if (entry.name.endsWith(".md")) {
+      discovered.push(...walkMarkdownFiles(fullPath, repoRoot, suffixes));
+    } else if (suffixes.some((suffix) => entry.name.endsWith(suffix))) {
       discovered.push(toRepoRelative(fullPath, repoRoot));
     }
   }
@@ -777,10 +1319,10 @@ export function walkMarkdownFiles(dir: string, repoRoot: string): string[] {
 }
 
 /**
- * Discovers all Engineering Docs (`*.md`, `docs/**\/*.md`) and `.agents/**\/*.md` files.
+ * Discovers all Engineering Docs (`*.md`, `docs/**\/*.md`), Product Docs (`site/content/docs/**`), and `.agents/**\/*.md` files.
  *
  * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
- * @returns Sorted array of repository-relative Markdown paths.
+ * @returns Sorted array of repository-relative documentation and governance paths.
  */
 export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
   const rootFiles = readdirSync(repoRoot, { withFileTypes: true })
@@ -791,10 +1333,22 @@ export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
     ...rootFiles,
     ...walkMarkdownFiles(join(repoRoot, "docs"), repoRoot),
     ...walkMarkdownFiles(join(repoRoot, ".agents"), repoRoot),
+    ...walkMarkdownFiles(join(repoRoot, "site/content/docs"), repoRoot, [
+      ".mdx",
+      "meta.json",
+    ]),
   ].toSorted();
 }
 
 function isSupportedDocOrAgentPath(rel: string): boolean {
+  if (
+    rel.startsWith("site/content/docs/") &&
+    (rel.endsWith(".mdx") ||
+      rel === "site/content/docs/meta.json" ||
+      rel.endsWith("/meta.json"))
+  ) {
+    return true;
+  }
   if (!rel.endsWith(".md")) return false;
   if (!rel.includes("/") || rel.startsWith("docs/")) return true;
   return (
@@ -810,6 +1364,11 @@ function validateSingleFile(
   vendorSkills: Set<string>,
   repoRoot: string,
 ): Finding[] {
+  if (relFile.startsWith("site/content/docs/")) {
+    return relFile.endsWith(".mdx")
+      ? validateProductDocFile(relFile, content, repoRoot)
+      : validateProductDocsMetaFile(relFile, content, repoRoot);
+  }
   if (relFile.startsWith(".agents/rules/")) {
     return validateRuleFile(relFile, content, repoRoot);
   }
@@ -830,7 +1389,7 @@ function validateSingleFile(
 }
 
 /**
- * Runs unified validation across Engineering Docs (`*.md`, `docs/**`) and `.agents/` files.
+ * Runs unified validation across Engineering Docs (`*.md`, `docs/**`), Product Docs (`site/content/docs/**`), and `.agents/` files.
  *
  * @param targetFiles - Optional explicit list of file paths to validate.
  * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
@@ -841,12 +1400,12 @@ export function verifyDocs(
   repoRoot: string = process.cwd(),
 ): { findings: Finding[]; scannedCount: number } {
   const vendorSkills = loadVendorSkillNames(repoRoot);
-  const filesToScan =
-    targetFiles && targetFiles.length > 0
-      ? targetFiles
-          .map((file) => toRepoRelative(file, repoRoot))
-          .filter(isSupportedDocOrAgentPath)
-      : discoverDocsFiles(repoRoot);
+  const isFullScan = !targetFiles || targetFiles.length === 0;
+  const filesToScan = isFullScan
+    ? discoverDocsFiles(repoRoot)
+    : targetFiles
+        .map((file) => toRepoRelative(file, repoRoot))
+        .filter(isSupportedDocOrAgentPath);
 
   const findings: Finding[] = [];
   let scannedCount = 0;
@@ -860,6 +1419,10 @@ export function verifyDocs(
     findings.push(
       ...validateSingleFile(relFile, content, vendorSkills, repoRoot),
     );
+  }
+
+  if (isFullScan) {
+    findings.push(...checkOrphanEngineeringDocs(filesToScan, repoRoot));
   }
 
   return { findings, scannedCount };

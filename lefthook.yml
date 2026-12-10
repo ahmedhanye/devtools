@@ -22,7 +22,7 @@ pre-commit:
           - name: staged-secrets
             run: bun scripts/verify-staged-secrets/verify-staged-secrets.ts {staged_files}
           - name: lint-docs
-            glob: "{*.md,docs/**/*.md,.agents/**/*.md}"
+            glob: "{*.md,docs/**/*.md,.agents/**/*.md,site/content/docs/**}"
             run: bun run lint:docs {staged_files}
           - name: verify-db-migrations
             glob: "packages/db/{src/schema/**,drizzle/**,drizzle.config.ts,src/migrator.ts}"
