@@ -22,13 +22,6 @@
       "computedHash": "1e0cac31c1e579545f055b6585ada1a3d75ee5ed91052addc6e9a49ec63d674b",
       "commit": "5e95aaebb84541742686e56352b7569acf4306f1"
     },
-    "grill-with-docs": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/grill-with-docs/SKILL.md",
-      "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
-      "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa"
-    },
     "react-doctor": {
       "source": "millionco/react-doctor",
       "sourceType": "github",

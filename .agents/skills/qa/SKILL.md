@@ -5,13 +5,20 @@ description: Run a black-box, gray-box, and white-box quality assurance review. 
 
 Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, and `ARCHITECTURE.md` as required by each selected box.
 
-Run a quality assurance review across black-box, gray-box, and white-box domains while keeping tracked repository files untouched. Default to all three boxes, or run only the requested subset when the user asks for specific boxes.
+Run a quality assurance review across black-box, gray-box, and white-box domains while keeping tracked repository files untouched. Select boxes automatically from the in-scope changes by default, or run the exact set requested when the user asks for all boxes or specific boxes.
 
 ## Coordinator workflow
 
 ### 1. Resolve scope, boxes, and context
 
-Determine which boxes to run (all three by default, or only the requested subset) and identify the review scope and exact in-scope files or entrypoints using read-only, non-interactive commands (diff against a base ref, working tree edits, target directory, or full repository, including existing tracked files on a clean checkout).
+Identify the review scope and exact in-scope files or entrypoints using read-only, non-interactive commands (diff against a base ref, working tree edits, target directory, or full repository, including existing tracked files on a clean checkout).
+
+Select boxes automatically from the in-scope files unless the user explicitly requested all boxes or specific boxes:
+
+- **Skip QA:** When the scope contains only non-runtime files (documentation, agent instructions, formatting, pure renames, or trivial chores with no runtime behavior changes), skip QA, state the skip reason in chat, and stop.
+- **Black-box:** Select when user-facing CLI commands or flags, UI views or routes, external HTTP contracts, or packaged binary behavior are in scope.
+- **Gray-box:** Select when module seams, public package APIs, transport routes, persistence or migrations, security guards, or integration tests are in scope.
+- **White-box:** Select when non-exempt production logic, branching, parsers, algorithms, or unit, E2E, or UI story test files are in scope.
 
 Choose one output directory such as `.scratch/qa/<timestamp>-<slug>/` using UTC `YYYY-MM-DDTHH-MM-SSZ` and a kebab-case slug, or an isolated OS temporary directory when `.scratch/` is not used.
 

@@ -1,14 +1,29 @@
 ---
 name: implement
-description: Implement requirements using TDD, verification, documentation updates, and a visual changes summary.
+description: Implement requirements in worker subagents with grilling escalations, smart QA, and a plain-language GFM summary.
 disable-model-invocation: true
 ---
 
-Read `CODING_STANDARDS.md`, `TESTING.md`, `ARCHITECTURE.md`, and `REVIEW.md` before acting.
+Act as a thin coordinator in the main conversation. Delegate coding, TDD, verification, and documentation updates to worker subagents while leaving `references/worker.md`, `tdd`, and implementation source files unread in coordinator context. Pass specs, ticket references, grilling summaries, prior handoffs, and skill paths by reference. Fall back to inline execution of the worker playbook only when the active agent platform does not support subagents.
 
-## Workflow
+## Coordinator workflow
 
-1. **Resolve requirements.** Read the target requirements from the prompt, spec, ticket, handoff, or other source. If the user passes a ticket reference, fetch it from the issue tracker and state its title before editing. Ask only when requirements or public boundaries are genuinely ambiguous.
-2. **Build and verify the change.** Read [`tdd`](../tdd/SKILL.md) before writing production code whenever testable behavior exists, and follow [`comments`](../comments/SKILL.md) when writing or editing comments and docblocks. When requirements, grilling decisions, or a handoff already settle the public interfaces and seams, proceed directly into red then green slices without pausing to re-confirm seams, and note any unconfirmed judgment-call seams for the closing report. Run targeted tests during edits, confirm new assertions fail when the guarded behavior breaks, and run canonical verification following `REVIEW.md` after edits finish.
-3. **Update documentation.** Inspect the verified diff for changes to public behavior, interfaces, commands, configuration, architecture, or workflows. Skip documentation edits when the requirements explicitly defer docs, such as to a later stacked pull request. Otherwise, when any document needs changes, read [`writing-docs`](../writing-docs/SKILL.md) and update every affected document.
-4. **Summarize changes.** Follow [`changes-summary`](../changes-summary/SKILL.md).
+1. **Dispatch the implementation worker.** Launch one worker subagent following [`references/worker.md`](references/worker.md), passing the user request and any spec, ticket, or prior grilling summary paths by reference. Wait for the worker to return its exit status and handoff path, then read the handoff file.
+2. **Handle worker escalations until completion.**
+   - On `blocked-decision`, run [`grill-with-docs`](../grill-with-docs/SKILL.md) with the user using the verified facts and options from the handoff. Never ask ad-hoc inline chat questions, and never include single-option requirements mandated by repository rules. Wait until the user confirms the grilling summary, then resume implementation. Continue the paused worker subagent when the active platform supports resuming it and the direction remains compatible. Dispatch a fresh worker with the confirmed grilling summary path and prior handoff path when resuming is unsupported or the decision caused a major pivot. Repeat until the worker exits with `completed`.
+   - On `blocked-dead-end`, halt and report the exact blocker and handoff path in chat without fabricating grilling options.
+3. **Run smart diff-scoped QA.** Unless the user explicitly asked to skip QA, run [`qa`](../qa/SKILL.md) in diff-scoped mode across the changed files, passing through any explicit box override from the user prompt. Let `qa` select the matching boxes or report that QA was skipped.
+4. **Resolve proven QA issues.** When QA reports `Proven issues`, handle them before writing the summary:
+   - If any proven issue has multiple viable fixes or architectural trade-offs, run `grill-with-docs` with the user and wait for grilling summary confirmation before fixing.
+   - Dispatch one fresh worker subagent following the worker playbook to fix all unambiguous proven issues and any settled trade-off fixes, passing the QA report paths, prior handoff, and confirmed decisions by reference, through full verification and documentation updates. Stop after the fix worker exits `completed` without re-running QA automatically. If the fix worker returns `blocked-decision` or `blocked-dead-end`, handle it with step 2.
+5. **Write the implement summary.** Using the worker handoffs, any confirmed grilling summaries, and any QA reports, write one plain-language GitHub Flavored Markdown (GFM) summary as a session artifact following the format below. Then post a brief chat recap with the headline outcome, any urgent attention items, and links to the summary artifact, QA reports, and worker handoffs.
+
+## Implement summary format
+
+Write for quick human scanning focused on end results, without code walkthroughs or file lists. Omit any optional section that has zero items.
+
+- **End result.** Two to three plain sentences explaining what works now from a user or workflow viewpoint. Include one compact Mermaid diagram (`flowchart TD`, `flowchart LR`, or `sequenceDiagram`, at most 8 nodes) only when multiple areas or flows interact.
+- **At a glance.** One compact GFM table with rows for `Verification`, `Documentation`, `QA`, and `QA fixes` showing plain status and concise counts or skip reasons.
+- **Decisions settled (optional).** Concise plain-language bullets of any mid-run grilling decisions with links to their grilling summary artifacts.
+- **Needs your attention (optional).** One GFM alert callout (`> [!IMPORTANT]` or `> [!WARNING]`) grouping any copy-pasteable manual checks, QA `Worth a second look` hints, and non-blocking out-of-scope discoveries from worker handoffs.
+- **Deep-dive links.** Clickable links to all written QA reports and worker handoff files for optional inspection.
