@@ -37,7 +37,7 @@ Because issues and pull requests share one number space on GitHub, and `gh 2.46.
 
 ## Branching, updates, and closing
 
-1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-worktree.sh`](../../scripts/workflow/ticket-worktree.sh) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
+1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-start.ts`](../../scripts/workflow/ticket-start.ts) (`bun run ticket:start <issue-number-or-url>`) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
 2. **Keep requirements stable.** Post technical discoveries, blocker updates, and scope decisions as issue comments rather than rewriting ticket requirements. When criteria pass, toggle `- [ ]` to `- [x]` via `gh issue edit <number> --body "$UPDATED_BODY"`.
 3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description so merging closes the ticket automatically. Leave any parent Spec open until all child tickets finish.
 
@@ -49,4 +49,4 @@ Project `#8` (`DevTools`) tracks `Todo`, `In Progress`, `In Review`, and `Done` 
 ./scripts/workflow/project-status.sh <number> "<Todo|In Progress|In Review|Done>" [--with-parent] [--dry-run]
 ```
 
-The script checks `gh auth status` for `project` scope first (skipping cleanly with a notice when absent) and leaves `stderr` visible on API errors. When starting a child ticket, pass `--with-parent` to move both the ticket and any parent Spec to `In Progress`.
+The script checks `gh auth status` for `project` scope first (skipping cleanly with a notice when absent) and leaves `stderr` visible on API errors. `bun run ticket:start` runs this automatically for `In Progress` with `--with-parent` unless `--no-project` is passed; run `project-status.sh` directly for later transitions such as `In Review` or `Done`.
