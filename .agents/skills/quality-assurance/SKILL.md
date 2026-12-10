@@ -1,5 +1,5 @@
 ---
-name: qa
+name: quality-assurance
 description: Run a black-box and internal (gray + white) quality assurance review. Use when verifying runtime code, tests, CI or build configs, Engineering Docs, or Product Docs, auditing test quality, or running a QA workflow.
 ---
 
