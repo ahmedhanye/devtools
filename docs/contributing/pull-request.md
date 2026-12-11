@@ -1,6 +1,19 @@
 # Pull requests
 
-Rules for triaging, titling, describing, opening, stacking, and merging pull requests. Use single pull requests when a changeset fits under **5,000 LOC** and **80 files** within one vertical slice; use stacked pull requests when it exceeds those limits or spans multiple architectural tiers. For replying to review threads, see [Pull request comments](pr-comments.md).
+Rules for choosing pull request strategy, validating titles and descriptions, running pre-PR verification, and managing single, independent, or stacked pull requests. For replying to review threads, see [Pull request comments](pr-comments.md).
+
+## Three-tier pull request strategy
+
+Default to one single pull request targeting `main`. Split work only when changes are genuinely independent or when a dependent stack is strictly necessary:
+
+| Strategy                            | When to use                                                                                                                                       | Hard requirements                                                                                                                                                                                                                                                       | Tooling                                         |
+| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------- |
+| **Single pull request (default)**   | Any cohesive, single-scope feature, fix, or refactor regardless of line count                                                                     | Fits one Conventional Commit type and scope; passes full verification                                                                                                                                                                                                   | `bun run pr create --mode single`               |
+| **Independent pull requests**       | A branch mixes unrelated scopes or Release Please categories (for example, runtime `feat` or `fix` mixed with unrelated `docs`, `ci`, or `chore`) | Zero code dependency between groups; zero temporary edits needed to separate                                                                                                                                                                                            | Separate branches targeting `main`              |
+| **Dependent stacked pull requests** | Rare multi-tier changes where Layer 2 cannot compile or pass tests without Layer 1                                                                | All four hold: (1) strict compile or test dependency, (2) combining breaches a real boundary (large structural refactor vs. risky behavior, or platform file limits), (3) every layer passes full verification with zero temporary edits, and (4) at most 2 to 3 layers | `gh stack` and `bun run pr create --mode stack` |
+
+> [!IMPORTANT]
+> Never stack unrelated changes into a `gh stack` chain. Independent changes with zero code dependency belong in separate pull requests targeting `main` so they never block or cascade-rebase each other, and stacked layers must never rely on temporary intermediate edits that a higher layer restores.
 
 ## Shared pull request rules
 
@@ -8,13 +21,30 @@ Rules for triaging, titling, describing, opening, stacking, and merging pull req
 2. **Assign and label.** Assign `@me` and attach matching `area:*` and `type:*` labels (`CODEOWNERS` requests maintainer review automatically).
 3. **Follow the PR template.** Match [`.github/PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md) and [Description visuals and evidence](#description-visuals-and-evidence). Cite repository-relative paths only.
 4. **Conventional Commit PR titles.** Squash merging commits only the PR title with an empty body on `main`, so [`.github/workflows/pr-title.yml`](../../.github/workflows/pr-title.yml) enforces syntax, allowed types, clean scope syntax, no `#123` references, and length (**65 characters or fewer**; **64** at PR `#1000+`). Follow [Commits](commits.md) for canonical scopes, release-triggering types, and breaking changes (`!:`).
-5. **Sync issue checklists and project status.** Before opening a PR, toggle completed `- [ ]` checkboxes on the linked issue via `gh issue edit` and move the item to `In Review` via [`project-status.sh`](../../scripts/workflow/project-status.sh) per [Issue tracking](issues.md#project-board-status-lifecycle).
+5. **Sync issue checklists and project status.** Toggle completed `- [ ]` checkboxes on the linked issue, keep a compact `## Pull Requests` list on the issue when multiple PRs address one ticket, and move the item to `In Review` via [`project-status.sh`](../../scripts/workflow/project-status.sh) per [Issue tracking](issues.md#project-board-status-lifecycle).
+
+> [!NOTE]
+> Two hard platform ceilings apply regardless of line count: CodeRabbit skips automated review above **100 selected files** (after [`.coderabbit.yaml`](../../.coderabbit.yaml) `path_filters`), and the GitHub UI truncates diffs above **300 files** or **20,000 lines**. Because [`release-please-config.json`](../../release-please-config.json) `exclude-paths` applies per squash commit, mixing `docs` or `scripts` with runtime code under `feat:` or `fix:` leaks non-runtime changes into releases and triggers `.coderabbit.yaml` `pre_merge_checks.title` errors.
+
+### Pull request workflow CLI
+
+Use [`pull-request.ts`](../../scripts/workflow/pull-request.ts) via `bun run pr` to run the end-to-end PR pipeline (1. validate title, release safety, and platform limits, 2. run unconditional `bun run verify`, `bun run lint:workflows`, and `bun run audit`, and 3. push, open PRs, and sync issues/projects), patch existing PRs, or check stack readiness:
+
+| Command                                                                                                                      | Behavior                                                                                                                                                                                                                                                   |
+| :--------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run pr create --mode single --title <t> --body-file <f> --labels <csv> [--issue <n>] [--check-items <csv>] [--dry-run]` | Validates title, release safety, clean tree, and CodeRabbit/GitHub limits; runs `bun run verify`, `bun run lint:workflows`, and `bun run audit`; pushes, opens the PR, toggles issue checkboxes, and updates Project `#8` (`--dry-run` stops after Step 1) |
+| `bun run pr create --mode stack --layer "<branch>\|<title>\|<body-file>\|<labels>" ... [--issue <n>] [--dry-run]`            | Validates all layers and runs unconditional verification, then runs `gh stack init`, `gh stack submit --auto`, patches each draft PR, opens the stack, syncs upstream tracking refs, and updates the tracking issue                                        |
+| `bun run pr update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]`                 | Validates `--title` locally and patches an existing PR title, body, labels, or assignee via GitHub REST                                                                                                                                                    |
+| `bun run pr stack-ready [<pr-or-stack>]`                                                                                     | Verifies approvals, unresolved threads, check runs, and stack-number collisions before `gh stack merge`                                                                                                                                                    |
+
+> [!TIP]
+> Pass `--dry-run` to `bun run pr create` to validate the title, release safety, and CodeRabbit/GitHub file-count warnings in milliseconds before running full verification and opening the pull request.
 
 ### GitHub CLI (`gh 2.46.0`) workarounds
 
 - **Read or list PRs:** Pass explicit `--json` fields (`gh pr view <number> --json number,title,body,labels,comments`) because bare `gh pr view` and `gh pr edit` fail on deprecated `projectCards` GraphQL queries.
 - **File-filtered diff:** `gh pr diff <number>` takes no path arguments; fetch the PR base and head (`git fetch origin <base> <head>`) and run `git diff origin/<base>...origin/<head> -- <path>`.
-- **Checks and metadata:** `gh pr checks <number>` exits `8` while pending (`--json` is unsupported). Use [`pr-meta.sh`](../../scripts/workflow/pr-meta.sh) (`patch`) to update titles, bodies, labels, or assignees via REST.
+- **Checks and metadata:** `gh pr checks <number>` exits `8` while pending (`--json` is unsupported). Use `bun run pr update` to patch titles, bodies, labels, or assignees via REST.
 
 ## Description visuals and evidence
 
@@ -62,11 +92,10 @@ Automate all deterministic checks; reserve a sensory verification section at the
 
 ## Single pull requests
 
-Write the PR description matching [`.github/PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md) to a file, push the branch, and pass `--title` and `--body-file` (avoid `--fill`):
+Write the PR description matching [`.github/PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md) to a file and create the PR in one command (validates title, runs `bun run verify`, `bun run lint:workflows`, and `bun run audit`, then pushes and opens):
 
 ```bash
-git push -u origin "$(git branch --show-current)"
-gh pr create --assignee "@me" --label "<area-label>" --label "<type-label>" --title "<pr-title>" --body-file <pr_body_file>
+bun run pr create --mode single --title "<pr-title>" --body-file <pr_body_file> --labels "<area-label>,<type-label>" --issue <issue_number>
 ```
 
 Once `CODEOWNERS` approves, reviewers resolve all threads, and all required checks pass, squash merge with an empty body (`--body "Release-As: 1.0.0"` is the sole exception per [Releases](releases.md#how-milestones-pair-with-release-please)):
@@ -82,14 +111,7 @@ When merging from a linked worktree, omit `--delete-branch`, switch to the prima
 
 ## Stacked pull requests
 
-Decompose multi-layer changesets into an ordered chain (`main <- layer-1 <- ... <- layer-N`) using `gh-stack` (`v0.3.0+`; install with `gh extension install github/gh-stack`):
-
-1. **Layer 1 (foundation, tooling, or schemas):** Core types, database schemas, scripts, or CI configs.
-2. **Layer 2 (shared packages):** Domain logic, shared libraries, and runtime seams.
-3. **Layer 3 (backend applications):** API routes, CLI commands, or Daemon endpoints.
-4. **Layer 4 (frontend or documentation):** Web UI components, Portable Stories, or cross-cutting Engineering Docs (`docs/**`, root `*.md`, `.agents/**`).
-
-Use a distinct branch prefix per [Branches](branches.md#creating-and-naming-branches) to prevent Git ref collisions.
+Use `gh-stack` (`v0.3.0+`; install with `gh extension install github/gh-stack`) only for the rare 2 to 3 layer dependent stacks that satisfy [Three-tier pull request strategy](#three-tier-pull-request-strategy). Use a distinct branch prefix per [Branches](branches.md#creating-and-naming-branches) to prevent Git ref collisions.
 
 ### Non-interactive `gh-stack` commands
 
@@ -110,44 +132,41 @@ Key `gh-stack` exit codes: `0` (success or non-interactive `Sync aborted`), `2` 
 
 ### Creating, verifying, and submitting a stack
 
-1. **Populate layers.** Build forward (`gh stack init <b1>` then `gh stack add <b2>`) or adopt pre-split branches bottom-to-top (`gh stack init --base main <b1> <b2> ...`). Never open a late layer standalone with `gh pr create`.
-2. **Verify each layer.** Set `BASE_REF="<parent-layer-branch>"` (`origin/main` once lower layers merge) per [`REVIEW.md`](../../REVIEW.md). Confirm `git diff <original-branch>..<top-layer>` is empty and re-verify upper layers when lower branches change.
-3. **Submit drafts, patch metadata, then open.** Because `gh stack submit --auto` copies the PR template verbatim and lacks labels/assignees, run `pr-meta.sh patch` for **each** draft PR layer before opening the stack:
-   ```bash
-   gh stack submit --auto
-   ./scripts/workflow/pr-meta.sh patch <pr_number> --title "<title>" --body-file <body_file> --labels "<area-label>,<type-label>" --assign-self
-   gh stack submit --auto --open
-   ```
-   Pass `--no-atomic` or `GH_STACK_NO_ATOMIC=1` if multi-branch push hits ref-update limits.
+1. **Build forward.** Start Layer 1 from `main`, verify with `BASE_REF=origin/main bun run verify && bun run lint:workflows && bun run audit`, then create Layer 2 on top (`gh stack add <b2>`) and verify with `BASE_REF=<b1> bun run verify && bun run lint:workflows && bun run audit`.
+2. **Submit drafts, patch metadata, open, and sync tracking refs.** Run `bun run pr create --mode stack` with `--layer` specs (pass `--no-atomic` if multi-branch push hits ref-update limits). The CLI submits drafts via `gh stack submit --auto`, patches each PR title, body, labels, and `@me` assignee, opens the stack, runs `git fetch origin` plus `git branch --set-upstream-to=origin/<branch> <branch>`, and updates the tracking issue and Project `#8`.
+
+> [!WARNING]
+> Submitting or pushing multiple stacked PRs at once fires concurrent review events under one author identity, which frequently exhausts CodeRabbit's hourly OSS review limit on upper layers. Keep stacks to 2 to 3 layers only when strictly required.
 
 ### Updating, rebasing, and syncing
 
 When modifying a lower layer:
 
-1. Switch via `gh stack checkout <branch>`, commit fixes, and verify.
-2. Cascade-rebase upper branches (`gh stack rebase --upstack --no-trunk`; resolve conflicts with `git add` + `gh stack rebase --continue`).
-3. Fetch and push (`git fetch origin && gh stack push`), then reply to comments per [Pull request comments](pr-comments.md). Multi-branch pushes trigger two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run and completes the second.
+1. Check `git diff <layer>..<upper-layer>` for overlapping files before editing shared files in a lower layer.
+2. Switch via `gh stack checkout <branch>`, commit fixes, and verify with `BASE_REF=<parent-branch> bun run verify && bun run lint:workflows && bun run audit`.
+3. Cascade-rebase upper branches (`gh stack rebase --upstack --no-trunk`; resolve conflicts with `git add` + `gh stack rebase --continue`).
+4. Fetch and push (`git fetch origin && gh stack push`), then reply to comments per [Pull request comments](pr-comments.md). Multi-branch pushes trigger two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run and completes the second.
 
-After lower layers squash-merge, run `gh stack sync --prune` to advance `main`, rebase remaining layers, and prune merged branches:
+After lower layers squash-merge, run `gh stack sync --prune` to advance `main`, rebase remaining layers, and prune merged branches. Always confirm `git branch --show-current` after `gh stack sync --prune` before making further edits:
 
-| Symptom                                                  | Cause                                                    | Recovery                                                                                                                                              |
-| :------------------------------------------------------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Sync aborted` with exit `0`                             | Local and remote stacks diverged non-interactively       | Compare `gh stack view --json` with remote PRs and reset via `unstack` + `checkout` or `init`.                                                        |
-| `sync` exits `3` and restores branches                   | Rebase conflict during automatic `sync`                  | Run `gh stack rebase` to resolve conflicts step by step, then `git fetch origin && gh stack push`.                                                    |
-| Base changed warning on `sync` or `rebase`               | GitHub retargeted PR base after unmerged branch deletion | Pass `--accept-base-change` if dropping old base commits is intended.                                                                                 |
-| `current branch "..." is not part of a stack` (`exit 2`) | Local tracking missing or stale across merges            | Run `gh stack unstack --local && gh stack checkout <pr_number>` when the remote stack is truth.                                                       |
-| Unstacked PR created via `gh pr create`                  | Branch was pushed outside `gh stack submit`              | Run `gh stack link <stack-number> <pr_number>`.                                                                                                       |
-| Local branches differ from remote stack                  | Rebuilt stack locally or split layers after creation     | Run `gh stack unstack && gh stack init --base main <b1> <b2> ... && gh stack submit --auto`.                                                          |
-| Lower PR merged but next PR targets old branch           | Remote base did not retarget `main` cleanly              | Run `gh stack unstack`, `gh api --method PATCH repos/{owner}/{repo}/pulls/<pr> -f base=main`, `gh stack sync --prune`, then `gh stack submit --auto`. |
+| Symptom                                                  | Cause                                                      | Recovery                                                                                                                                              |
+| :------------------------------------------------------- | :--------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Sync aborted` with exit `0`                             | Local and remote stacks diverged non-interactively         | Compare `gh stack view --json` with remote PRs and reset via `unstack` + `checkout` or `init`.                                                        |
+| `sync` exits `3` and restores branches                   | Rebase conflict during automatic `sync`                    | Run `gh stack rebase` to resolve conflicts step by step, then `git fetch origin && gh stack push`.                                                    |
+| Base changed warning on `sync` or `rebase`               | GitHub retargeted PR base after unmerged branch deletion   | Pass `--accept-base-change` if dropping old base commits is intended.                                                                                 |
+| `current branch "..." is not part of a stack` (`exit 2`) | Local tracking missing or stale across worktrees or merges | Run `gh stack unstack --local && gh stack checkout <pr_number>` when the remote stack is truth.                                                       |
+| Append a new layer to an existing stack                  | Branch was pushed outside `gh stack submit`                | Run `gh stack link <stack-number> <branch-or-pr>` to append without dropping existing PRs.                                                            |
+| Local branches differ from remote stack                  | Rebuilt stack locally or split layers after creation       | Run `gh stack unstack && gh stack init --base main <b1> <b2> ... && gh stack submit --auto`.                                                          |
+| Lower PR merged but next PR targets old branch           | Remote base did not retarget `main` cleanly                | Run `gh stack unstack`, `gh api --method PATCH repos/{owner}/{repo}/pulls/<pr> -f base=main`, `gh stack sync --prune`, then `gh stack submit --auto`. |
 
 ### Merging and cleanup
 
 Confirm every layer up to the target has `CODEOWNERS` approval, all review threads resolved, and all required checks passing before merging. Because a bare number matches a **stack number** before a **PR number**, verify the target stack with `gh stack view --json` and use the stack number (or omit the number when checked out on the target stack) before passing `--yes`:
 
 ```bash
-./scripts/workflow/pr-meta.sh stack-ready [<pr-number>]
+bun run pr stack-ready [<pr-number>]
 gh stack view --json
 gh stack merge [<stack-number> | <pr-number>] --yes --squash
 ```
 
-Afterward, run `git checkout main && git pull && gh stack sync --prune` (or `git fetch origin && gh stack sync --prune` inside a linked worktree) and audit stale branches/worktrees per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).
+Afterward, run `git checkout main && git pull && gh stack sync --prune` (or `git fetch origin && gh stack sync --prune` inside a linked worktree) and audit stale branches and worktrees per [Branches](branches.md#auditing-and-cleaning-up-stale-branches-and-worktrees).
