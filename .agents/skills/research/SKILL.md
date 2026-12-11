@@ -1,28 +1,31 @@
 ---
 name: research
-description: Research external libraries, APIs, specifications, and technical trade-offs against live primary sources in a background subagent. Use when verifying documentation, comparing tools, or investigating breaking changes and advisories.
+description: Gather neutral sourced facts from external primary sources and the codebase in a single background subagent. Use when researching packages, docs, APIs, known issues, or codebase facts.
 ---
 
 # Research
 
-Investigate technical questions against live primary sources, gather relevant codebase context, and write a sourced report.
+Gather neutral, sourced information from external primary sources and the codebase in one fresh subagent and write it to `.scratch/research/<topic>.md`.
 
 ## Execution
 
-1. **Dispatch immediately.** Frame the scoped research questions, pass `.agents/skills/research/SKILL.md` and the target `.scratch/research/<topic>.md` path in the brief, and dispatch a write-capable background subagent with a fresh context window as your first action before running main-session searches. Execute inline only when already inside a subagent or when delegation is unavailable.
-2. **Yield while delegated.** End your turn immediately with zero further tool calls until the subagent finishes.
+1. **Dispatch one subagent immediately.** Frame the scoped topic, pass `.agents/skills/research/SKILL.md` and the target `.scratch/research/<topic>.md` path in the brief, and dispatch a single write-capable background subagent with a fresh context window before running any main-session searches. Keep the coordinator free of research calls. Execute inline only when already inside a subagent or when delegation is unavailable.
+2. **Yield while delegated.** End the turn immediately with zero further tool calls until the subagent finishes.
+3. **Stay non-mutating.** Inside the subagent, never modify tracked repository files or run mutating git, package-install, or remote write commands. Write only to `.scratch/research/<topic>.md`.
+4. **Stay strictly neutral.** Report verified facts, sources, and objective trade-offs only. Never diagnose root causes, pick a winner, or recommend a solution.
 
 ## Method
 
-Use all methods below that are useful for the question and available to you:
-
-- **External docs, releases, and advisories.** Run live web and documentation searches for upstream docs, changelogs, release notes, migration guides, and specs for the target version. Do not substitute training memory or local `--help` output for upstream release notes.
-- **APIs, rules, and CLI behavior.** Inspect upstream source or type definitions and run targeted verification commands (such as `--rules` or minimal checks) when verifying exact flags, rule names, or edge cases.
-- **Tool or architecture comparisons.** Compare primary benchmarks, maintainer trade-off notes, release cadence, and security advisories across candidates.
-- **Codebase context.** When the question involves this repository, search across relevant symbols, callers, configuration files, tests, and declared versions. Read referenced config or source sections in full before citing line numbers or settings, and ignore earlier `.scratch/research/` notes unless asked to update them.
-- **Counter-evidence.** Trace secondary claims from blogs or forums back to the primary source, and search explicitly for deprecations, breaking changes, and caveats.
+1. **Form discovery questions first.** Before searching, break the topic into concrete questions covering everything useful for the caller, including:
+   - Whether an established package, library, or tool solves the need instead of custom code.
+   - Real-world problems, caveats, deprecations, breaking changes, and open or closed upstream GitHub issues.
+   - Primary documentation, specifications, release notes, and practical usage tips for the target version.
+   - Relevant codebase facts (symbols, callers, configs, declared versions, and tests) when the topic touches the active repository.
+   - Counter-evidence that traces secondary blog or forum claims back to primary sources.
+2. **Gather from live primary sources.** Use all available read-only search and inspection tools, including web search, upstream documentation, source code, type definitions, and read-only CLI inspection commands (such as `--help` or `--rules`). Read referenced repository files in full before citing settings or line numbers, and ignore earlier `.scratch/research/` files unless asked to update them.
 
 ## Output
 
-- **Report.** Write complete sourced findings (summary, sourced URLs and file refs, trade-offs, and unverified gaps) directly to `.scratch/research/<topic>.md`.
-- **Chat response.** Output only a brief direct answer, key caveats, and a link to the report in chat; keep full breakdowns inside `.scratch/research/<topic>.md`.
+- **Report.** Write complete sourced findings to `.scratch/research/<topic>.md`, organized by discovery question with direct primary URLs, repository file references, objective trade-offs, and unverified gaps.
+- **Subagent return.** Return only the `.scratch/research/<topic>.md` file path to the coordinator, with no inline summary.
+- **Direct user invocation.** When the user invokes `/research` directly in chat, reply with only a clickable link to the `.scratch/research/<topic>.md` file without reading the report into the main conversation.

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Investigate"
+  short_description: "Diagnose root causes and verify claims with evidence"
