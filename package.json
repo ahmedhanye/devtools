@@ -16,6 +16,7 @@
   "scripts": {
     "prepare": "lefthook install",
     "branches:clean": "bun scripts/workflow/branch-cleanup.ts",
+    "pr": "bun scripts/workflow/pull-request.ts",
     "ticket:start": "bun scripts/workflow/ticket-start.ts",
     "dev": "turbo run dev --filter=@devtools/frontend --ui=tui",
     "dev:web": "turbo run dev --filter=@devtools/frontend --ui=tui",

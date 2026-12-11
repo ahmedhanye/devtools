@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { extractGithubNwo, parseWorktreePorcelain } from "./branch-cleanup";
 import {
   createBaseWorkflowRuntime,
+  execOrThrow,
   runWorkflowCli,
   runWorkflowCliMain,
   type WorkflowCommandResult,
@@ -97,22 +98,6 @@ function parseIssueView(raw: string): IssueView {
     url: parsed.url,
     labels,
   };
-}
-
-async function execOrThrow(
-  runtime: TicketStartRuntime,
-  command: string,
-  args: readonly string[],
-  label: string,
-  options?: { cwd?: string },
-): Promise<string> {
-  const res = await runtime.exec(command, args, options);
-  if (res.exitCode !== 0) {
-    throw new Error(
-      `${label} failed: ${res.stderr.trim() || res.stdout.trim()}`,
-    );
-  }
-  return res.stdout;
 }
 
 async function verifyPrimaryClone(

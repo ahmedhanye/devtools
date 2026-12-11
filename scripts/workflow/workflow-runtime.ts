@@ -103,3 +103,29 @@ export async function runWorkflowCliMain<TRuntime>(
   process.exitCode = code;
   return code;
 }
+
+/**
+ * Executes a subprocess via {@link WorkflowIoRuntime.exec} and throws on non-zero exit.
+ *
+ * @param runtime - Workflow IO runtime.
+ * @param command - Executable name.
+ * @param args - Argument list.
+ * @param label - Human-readable action label for error context.
+ * @param options - Optional working directory or environment overrides.
+ * @returns Captured stdout.
+ */
+export async function execOrThrow(
+  runtime: Pick<WorkflowIoRuntime, "exec">,
+  command: string,
+  args: readonly string[],
+  label: string,
+  options?: { cwd?: string; env?: Record<string, string | undefined> },
+): Promise<string> {
+  const res = await runtime.exec(command, args, options);
+  if (res.exitCode !== 0) {
+    throw new Error(
+      `${label} failed: ${res.stderr.trim() || res.stdout.trim()}`,
+    );
+  }
+  return res.stdout;
+}
