@@ -47,7 +47,7 @@ Do not add `Completion criterion:` lines to skills. State real stop conditions, 
 
 ## Pruning
 
-- **Size target.** Target 30 to 80 lines for focused skills, treating 500 lines as a hard ceiling for complex multi-step workflows. Cut any sentence that does not change agent behavior.
+- **Size target.** Keep root `AGENTS.md` under 150 lines, or 30 to 50 lines for small repositories. Target 30 to 80 lines for focused skills, with 500 lines as a hard ceiling for complex multi-step workflows. Apply the deletion test to every line and delete any line whose removal would not cause a mistake.
 - **Single-concern scope.** Restrict each skill or rule to its own domain. Never include git, pull request, ticketing, or unrelated workflow instructions inside a domain skill.
 - **Single source of truth.** State each rule once at the boundary where it applies. Reference any skill, rule, or document at most once per file without repeating the link across sections or copying its rules into the body. Use relative sibling links (`../<skill>/SKILL.md`) for cross-skill references and never hardcode `.agents/skills/` in link display text.
 - **No environment caching.** Project manifests, task scripts, directory layouts, config files, and CLI `--help` output are live sources of truth. Document only unwritten conventions, architectural trade-offs, and non-obvious constraints that the agent cannot inspect directly.
@@ -58,9 +58,7 @@ Do not add `Completion criterion:` lines to skills. State real stop conditions, 
 
 ## Vendor skills
 
-- **Check `skills-lock.json` first.** Treat every skill listed in `skills-lock.json` as an upstream vendor dependency.
-- **Confirm and warn before editing.** Never modify, rename, or delete a vendor skill until the user confirms. Warn the user beforehand that editing the skill removes its entry from `skills-lock.json`, ending lockfile tracking and placing the skill under repository governance rules.
-- **Detach on confirmation.** Delete the skill's entry from `skills-lock.json` before saving changes to its files.
+- Never modify, rename, or delete a skill listed in `skills-lock.json` until the user asks or confirms detaching it by removing its entry from `skills-lock.json` first.
 
 ## Repository-agnostic skills
 
