@@ -734,7 +734,7 @@ function printFindingsAndExit(
     "\nTo resolve:\n" +
       "1. Remove real credentials immediately and rotate compromised keys.\n" +
       "2. For synthetic unit test fixtures or mock keys, append `// trufflehog:ignore`\n" +
-      "   in `//`-comment files or `# trufflehog:ignore` in `#`-comment files per .agents/AGENTS.md.\n",
+      "   in `//`-comment files or `# trufflehog:ignore` in `#`-comment files per AGENTS.md.\n",
   );
   return exitFn(1);
 }

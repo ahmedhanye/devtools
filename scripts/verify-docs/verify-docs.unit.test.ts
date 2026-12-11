@@ -347,7 +347,7 @@ describe("verify-docs", () => {
     it("discovers and passes clean full repository scan", () => {
       const files = discoverDocsFiles();
       expect(files.some((f) => f === "README.md")).toBe(true);
-      expect(files.some((f) => f === ".agents/AGENTS.md")).toBe(true);
+      expect(files.some((f) => f === "AGENTS.md")).toBe(true);
       expect(files.some((f) => f === "site/content/docs/meta.json")).toBe(true);
       expect(files.some((f) => f === "site/content/docs/index.mdx")).toBe(true);
 
@@ -554,18 +554,18 @@ describe("verify-docs", () => {
         mkdirSync(join(tempDir, "docs"), { recursive: true });
         mkdirSync(join(tempDir, ".agents", "rules"), { recursive: true });
         writeFileSync(join(tempDir, "README.md"), "# Clean\n");
-        writeFileSync(join(tempDir, ".agents", "AGENTS.md"), "# Clean\n");
+        writeFileSync(join(tempDir, "AGENTS.md"), "# Clean\n");
         writeFileSync(join(tempDir, "docs", "bad.md"), "Bad — dash.\n");
         writeFileSync(
           join(tempDir, ".agents", "rules", "bad.md"),
           "# Missing frontmatter\n",
         );
 
-        expect(runDocsCli(["README.md", ".agents/AGENTS.md"], tempDir)).toBe(0);
+        expect(runDocsCli(["README.md", "AGENTS.md"], tempDir)).toBe(0);
         expect(runDocsCli([], tempDir)).toBe(1);
 
         const scoped = verifyDocs(
-          ["README.md", "missing.md", "scripts/ignored.ts"],
+          ["README.md", "missing.md", "scripts/ignored.ts", "other/ignored.md"],
           tempDir,
         );
         expect(scoped.scannedCount).toBe(1);
