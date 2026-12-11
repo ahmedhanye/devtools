@@ -1,0 +1,5 @@
+interface:
+  display_name: "Product Engineer"
+  short_description: "Advise on product plans, backlogs, specs, and tickets"
+policy:
+  allow_implicit_invocation: false
