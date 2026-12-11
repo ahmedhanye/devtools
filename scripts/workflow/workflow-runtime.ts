@@ -16,6 +16,73 @@ export interface WorkflowIoRuntime {
 }
 
 /**
+ * Narrows an unknown value to a plain key-value record.
+ *
+ * @param value - Unknown value to check.
+ * @returns True when `value` is a non-null, non-array object.
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parses newline-delimited JSON pages (e.g. `gh api --paginate`) into records.
+ *
+ * @param rawOut - Raw paginated stdout.
+ * @returns Parsed JSON page objects.
+ */
+function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
+  const pages: Record<string, unknown>[] = [];
+  for (const line of rawOut.trim().split("\n")) {
+    if (!line.trim()) continue;
+    const page: unknown = JSON.parse(line);
+    if (isRecord(page)) pages.push(page);
+  }
+  return pages;
+}
+
+/**
+ * Counts unresolved review threads from paginated GraphQL output.
+ *
+ * @param rawOut - Raw `gh api graphql --paginate` stdout.
+ * @returns Number of unresolved review threads.
+ */
+export function countUnresolvedThreads(rawOut: string): number {
+  let unresolved = 0;
+  for (const page of parseJsonlPages(rawOut)) {
+    const data = page.data;
+    if (!isRecord(data)) continue;
+    const repo = data.repository;
+    if (!isRecord(repo) || !isRecord(repo.pullRequest)) continue;
+    const threads = repo.pullRequest.reviewThreads;
+    if (!isRecord(threads) || !Array.isArray(threads.nodes)) continue;
+    for (const node of threads.nodes) {
+      if (isRecord(node) && node.isResolved === false) unresolved++;
+    }
+  }
+  return unresolved;
+}
+
+/**
+ * Extracts raw check-run objects from paginated `check-runs` API output.
+ *
+ * @param rawOut - Raw `gh api --paginate` stdout for commit check-runs.
+ * @returns Array of check-run record objects.
+ */
+export function parseCheckRunRecords(
+  rawOut: string,
+): Record<string, unknown>[] {
+  const records: Record<string, unknown>[] = [];
+  for (const page of parseJsonlPages(rawOut)) {
+    if (!Array.isArray(page.check_runs)) continue;
+    for (const run of page.check_runs) {
+      if (isRecord(run)) records.push(run);
+    }
+  }
+  return records;
+}
+
+/**
  * Builds the default Bun subprocess and stdout/stderr IO runtime for workflow CLIs.
  *
  * @param env - Optional environment map override for testing.
