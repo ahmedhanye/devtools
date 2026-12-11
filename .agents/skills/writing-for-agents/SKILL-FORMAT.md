@@ -1,22 +1,28 @@
 # Skill format
 
-Skill-specific rules for [`writing-for-agents`](SKILL.md), covering `SKILL.md` frontmatter, invocation modes, skill splitting, and bundled scripts.
+Skill-specific rules for [`writing-for-agents`](SKILL.md), covering `SKILL.md` frontmatter, invocation modes, optional `agents/openai.yaml`, skill splitting, and bundled scripts.
 
 ## Frontmatter requirements
 
 Every `.agents/skills/<name>/SKILL.md` must start with a YAML frontmatter block delimited by `---`.
 
 - **`name`.** Required string that must match the `<name>` directory name for all repository and custom skills.
-- **`description`.** Required string of at least 10 characters. Keep model-invoked descriptions within roughly 60 to 100 tokens using the `<What it does>. Use when <distinct trigger branches>.` pattern. Quote any description that contains a colon so YAML parsing succeeds.
-- **`disable-model-invocation`.** Optional boolean that controls whether the agent loads the description into context.
+- **`description`.** Required string; the Agent Skills spec allows 1 to 1,024 characters, and this repository's lint rule requires at least 10 characters. Follow the context-pointer rules in [`SKILL.md`](SKILL.md) for model-invoked descriptions, and quote any description that contains a colon so YAML parsing succeeds.
+- **`disable-model-invocation`.** Optional boolean that hides the skill's trigger description from model context in supporting platforms.
+- **`argument-hint`.** Optional string displaying expected parameter placeholders in `/` command autocomplete menus, such as `"[issue-number]"`.
+- **Optional spec fields.** `license`, `compatibility`, `metadata`, and `allowed-tools` are supported by the Agent Skills specification when needed.
 
 ## Invocation modes
 
 Choose between model invocation and user invocation based on who triggers the skill.
 
-- **Model-invoked skills.** Omit `disable-model-invocation`. Both the agent and the user can invoke the skill, and other skills can reference it. Because the `description` loads into context automatically on every turn, write it using the context pointer rules in `SKILL.md` and never add duplicate pointers to the skill inside `.agents/AGENTS.md` or optional scoped rules. A model-invoked reference skill can also hold shared rules that multiple skills consult.
-- **User-invoked skills.** Set `disable-model-invocation: true`. Only the user typing `/<name>` can invoke the skill, spending zero context tokens per turn. Write a concise one-sentence `description` for the human without `Use when...` trigger branches.
-- **Shared reference for user-invoked skills.** Two user-invoked skills cannot invoke each other automatically by name; link directly to the sibling `SKILL.md` path when already inside a user-invoked flow, or place shared reference in a standalone Markdown file or a model-invoked skill that both skills link to.
+- **Model-invoked skills.** Omit `disable-model-invocation`. Both the agent and the user can invoke the skill, and other skills can reference it. Write `description` using the context-pointer rules in [`SKILL.md`](SKILL.md). A model-invoked skill can also hold shared rules that multiple skills consult.
+- **User-invoked skills.** Set `disable-model-invocation: true`. Only the user typing `/<name>` can invoke the skill, avoiding model auto-selection in supporting platforms. Write a concise one-sentence `description` for the human without `Use when...` trigger branches.
+- **Shared reference.** Two user-invoked skills cannot invoke each other automatically by name. Either model-invoked or user-invoked skills may link directly to a sibling `SKILL.md` file when referencing its rules directly, or place shared rules in a standalone Markdown file or a model-invoked skill that both skills link to.
+
+## Optional `agents/openai.yaml`
+
+OpenAI Codex supports an optional `agents/openai.yaml` manifest alongside `SKILL.md` for `interface` UI metadata such as `display_name` and `short_description`, and `policy.allow_implicit_invocation: false` as Codex's equivalent of `disable-model-invocation: true`. Other platforms ignore `agents/openai.yaml`.
 
 ## Splitting by invocation and router skills
 
