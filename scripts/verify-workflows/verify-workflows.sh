@@ -29,7 +29,11 @@ zizmor_args=(--offline .)
 [[ "${1:-}" == "--online" ]] && zizmor_args=(.)
 zizmor "${zizmor_args[@]}" || status=1
 
-mapfile -t scripts < <(git ls-files -co --exclude-standard ':(glob)**/*.sh')
+mapfile -t raw_scripts < <(git ls-files -co --exclude-standard ':(glob)**/*.sh')
+scripts=()
+for script in "${raw_scripts[@]}"; do
+  [[ -f "$script" ]] && scripts+=("$script")
+done
 if [[ ${#scripts[@]} -gt 0 ]]; then
   echo "== shellcheck"
   shellcheck "${scripts[@]}" || status=1
