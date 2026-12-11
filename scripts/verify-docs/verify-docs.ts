@@ -11,7 +11,7 @@ import { YAML } from "bun";
  * - `site/content/docs/**\/*.mdx` and `meta.json` (Product Docs): code fences, machine paths, internal `/docs/...` and relative links, `#heading` anchors, and `meta.json` completeness.
  * - `.agents/rules/*.md`: frontmatter trigger globs, descriptions, and local Markdown checks.
  * - `.agents/skills/<name>/SKILL.md` and skill references: frontmatter, directory name match, portability, and `skills-lock.json` vendor exemptions.
- * - `.agents/AGENTS.md`: local Markdown checks.
+ * - `AGENTS.md`: local Markdown checks.
  */
 
 export interface Finding {
@@ -1351,11 +1351,7 @@ function isSupportedDocOrAgentPath(rel: string): boolean {
   }
   if (!rel.endsWith(".md")) return false;
   if (!rel.includes("/") || rel.startsWith("docs/")) return true;
-  return (
-    rel.startsWith(".agents/rules/") ||
-    rel.startsWith(".agents/skills/") ||
-    rel === ".agents/AGENTS.md"
-  );
+  return rel.startsWith(".agents/rules/") || rel.startsWith(".agents/skills/");
 }
 
 function validateSingleFile(
@@ -1382,7 +1378,7 @@ function validateSingleFile(
       repoRoot,
     });
   }
-  if (relFile === ".agents/AGENTS.md") {
+  if (relFile === "AGENTS.md") {
     return runLocalMarkdownChecks(content, content, relFile, repoRoot);
   }
   return validateDocFile(relFile, content, repoRoot);
