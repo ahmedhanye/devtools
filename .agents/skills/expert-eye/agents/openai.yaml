@@ -1,0 +1,3 @@
+interface:
+  display_name: "Expert Eye"
+  short_description: "Synthesize senior-engineer advice from research and investigations"
