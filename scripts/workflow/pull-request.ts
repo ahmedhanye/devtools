@@ -8,9 +8,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { YAML } from "bun";
+import { runPrWait } from "./pr-wait";
 import {
+  countUnresolvedThreads,
   createBaseWorkflowRuntime,
   execOrThrow,
+  isRecord,
+  parseCheckRunRecords,
   runWorkflowCli,
   runWorkflowCliMain,
   type WorkflowCommandResult,
@@ -27,6 +31,8 @@ export interface PullRequestRuntime extends WorkflowIoRuntime {
     content: string,
     fn: (filePath: string) => Promise<T>,
   ) => Promise<T>;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface StackLayerSpec {
@@ -63,7 +69,17 @@ export type PullRequestCliOptions =
       assignSelf: boolean;
       dryRun: boolean;
     }
-  | { command: "stack-ready"; help: false; target?: number };
+  | { command: "stack-ready"; help: false; target?: number }
+  | {
+      command: "wait";
+      help: false;
+      prNumber?: number;
+      timeoutSec: number;
+      intervalSec: number;
+      settleSec: number;
+      greptileGraceSec: number;
+      json: boolean;
+    };
 
 export interface TitleValidationResult {
   valid: boolean;
@@ -176,6 +192,8 @@ export function createDefaultRuntime(
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    now: () => Date.now(),
+    sleep: (ms) => Bun.sleep(ms),
   };
 }
 
@@ -194,6 +212,7 @@ export function formatUsage(): string {
     "         [--no-project] [--no-atomic] [--dry-run]",
     "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]",
     "  stack-ready [pr-or-stack]",
+    "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--greptile-grace <sec>] [--json]",
     "",
     "Flags:",
     "  -h, --help   Show this help message",
@@ -229,6 +248,15 @@ function parseLayerSpec(raw: string): StackLayerSpec {
 function parsePositiveInt(raw: string, label: string): number {
   if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
     throw new Error(`Invalid ${label}: "${raw}". Expected a positive integer.`);
+  }
+  return Number(raw);
+}
+
+function parseNonNegativeInt(raw: string, label: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(
+      `Invalid ${label}: "${raw}". Expected a non-negative integer.`,
+    );
   }
   return Number(raw);
 }
@@ -400,6 +428,57 @@ function parseUpdateArgs(args: readonly string[]): PullRequestCliOptions {
   };
 }
 
+function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
+  let prNumber: number | undefined;
+  let flagStart = 0;
+  const first = args[0];
+  if (first !== undefined && !first.startsWith("-")) {
+    prNumber = parsePositiveInt(first, "PR number");
+    flagStart = 1;
+  }
+
+  let timeoutSec = 1200;
+  let intervalSec = 60;
+  let settleSec = 45;
+  let greptileGraceSec = 420;
+  let json = false;
+
+  parseFlags(
+    args.slice(flagStart),
+    {
+      "--timeout": (v) => {
+        timeoutSec = parsePositiveInt(v, "--timeout");
+      },
+      "--interval": (v) => {
+        intervalSec = parsePositiveInt(v, "--interval");
+      },
+      "--settle": (v) => {
+        settleSec = parseNonNegativeInt(v, "--settle");
+      },
+      "--greptile-grace": (v) => {
+        greptileGraceSec = parseNonNegativeInt(v, "--greptile-grace");
+      },
+    },
+    {
+      "--json": () => {
+        json = true;
+      },
+    },
+    "wait",
+  );
+
+  return {
+    command: "wait",
+    help: false,
+    prNumber,
+    timeoutSec,
+    intervalSec,
+    settleSec,
+    greptileGraceSec,
+    json,
+  };
+}
+
 /**
  * Parses `bun run pr` CLI arguments.
  *
@@ -430,6 +509,7 @@ export function parsePullRequestArgs(
         : undefined;
     return { command: "stack-ready", help: false, target };
   }
+  if (subcommand === "wait") return parseWaitArgs(rest);
 
   throw new Error(
     `Unknown subcommand "${subcommand}". Run with --help for usage.`,
@@ -555,10 +635,6 @@ export function parseNumstat(stdout: string): DiffFileStat[] {
         deletions: Number.isFinite(del) ? del : 0,
       };
     });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -1181,37 +1257,11 @@ async function runCreate(
   return 0;
 }
 
-function countUnresolvedThreads(rawOut: string): number {
-  let unresolved = 0;
-  for (const line of rawOut.trim().split("\n")) {
-    if (!line.trim()) continue;
-    const page: unknown = JSON.parse(line);
-    if (!isRecord(page) || !isRecord(page.data)) continue;
-    const repo = page.data.repository;
-    if (!isRecord(repo) || !isRecord(repo.pullRequest)) continue;
-    const threads = repo.pullRequest.reviewThreads;
-    if (!isRecord(threads) || !Array.isArray(threads.nodes)) continue;
-    for (const node of threads.nodes) {
-      if (isRecord(node) && node.isResolved === false) unresolved++;
-    }
-  }
-  return unresolved;
-}
-
 function summarizeCheckRuns(rawOut: string): string {
-  const runs: Array<{ status?: string; conclusion?: string | null }> = [];
-  for (const line of rawOut.trim().split("\n")) {
-    if (!line.trim()) continue;
-    const page: unknown = JSON.parse(line);
-    if (!isRecord(page) || !Array.isArray(page.check_runs)) continue;
-    for (const run of page.check_runs) {
-      if (!isRecord(run)) continue;
-      runs.push({
-        status: typeof run.status === "string" ? run.status : undefined,
-        conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
-      });
-    }
-  }
+  const runs = parseCheckRunRecords(rawOut).map((run) => ({
+    status: typeof run.status === "string" ? run.status : undefined,
+    conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+  }));
   if (runs.length === 0) return "none";
   const pending = runs.filter((r) => r.status !== "completed").length;
   const failed = runs.filter(
@@ -1408,6 +1458,9 @@ export async function runPullRequestCli(
         if (options.command === "update") {
           await patchPullRequestMetadata(runtime, options);
           return 0;
+        }
+        if (options.command === "wait") {
+          return await runPrWait(runtime, options);
         }
         return options.command === "stack-ready"
           ? await runStackReady(runtime, options.target)

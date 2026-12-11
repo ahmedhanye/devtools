@@ -73,6 +73,7 @@ describe("parsePullRequestArgs & formatUsage", () => {
     expect(await runPullRequestCli([], runtime)).toBe(0);
     expect(stdout[0]).toContain("Usage: bun run pr <subcommand>");
     expect(formatUsage()).toContain("stack-ready");
+    expect(formatUsage()).toContain("wait");
   });
 
   test("parses create, update, and stack-ready options", () => {
@@ -127,6 +128,42 @@ describe("parsePullRequestArgs & formatUsage", () => {
       help: false,
       target: 181,
     });
+
+    expect(parsePullRequestArgs(["wait"])).toEqual({
+      command: "wait",
+      help: false,
+      prNumber: undefined,
+      timeoutSec: 1200,
+      intervalSec: 60,
+      settleSec: 45,
+      greptileGraceSec: 420,
+      json: false,
+    });
+
+    expect(
+      parsePullRequestArgs([
+        "wait",
+        "183",
+        "--timeout",
+        "900",
+        "--interval",
+        "30",
+        "--settle",
+        "0",
+        "--greptile-grace",
+        "0",
+        "--json",
+      ]),
+    ).toEqual({
+      command: "wait",
+      help: false,
+      prNumber: 183,
+      timeoutSec: 900,
+      intervalSec: 30,
+      settleSec: 0,
+      greptileGraceSec: 0,
+      json: true,
+    });
   });
 
   test("rejects invalid arguments cleanly with exit 2", async () => {
@@ -147,6 +184,8 @@ describe("parsePullRequestArgs & formatUsage", () => {
       ]),
     ).toThrow();
     expect(() => parsePullRequestArgs(["update", "185"])).toThrow();
+    expect(() => parsePullRequestArgs(["wait", "--timeout", "0"])).toThrow();
+    expect(() => parsePullRequestArgs(["wait", "--settle", "abc"])).toThrow();
     expect(() => parsePullRequestArgs(["preflight"])).toThrow(
       /Unknown subcommand/,
     );
@@ -1012,6 +1051,72 @@ describe("runPullRequestCli subcommands", () => {
       },
     });
     expect(await runPullRequestCli(["stack-ready"], notReady.runtime)).toBe(1);
+
+    const waitMock = createFakeRuntime({
+      execHandler: (_cmd, args) => {
+        if (args[0] === "pr" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              number: 183,
+              headRefOid: "aaaa1111bbbb2222",
+              createdAt: "2020-01-01T00:00:00Z",
+              commits: [{ committedDate: "2020-01-01T00:00:00Z" }],
+              comments: [
+                {
+                  author: { login: "greptile-apps" },
+                  body: "OK",
+                  createdAt: "2020-01-01T00:05:00Z",
+                },
+              ],
+              reviews: [],
+            }),
+            stderr: "",
+          };
+        }
+        if (args.some((a) => a.includes("check-runs"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              check_runs: [
+                {
+                  id: 1,
+                  name: "Lint",
+                  app: { slug: "github-actions" },
+                  status: "completed",
+                  conclusion: "success",
+                },
+              ],
+            }),
+            stderr: "",
+          };
+        }
+        if (args.some((a) => a.includes("/status"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ statuses: [] }),
+            stderr: "",
+          };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            data: {
+              repository: { pullRequest: { reviewThreads: { nodes: [] } } },
+            },
+          }),
+          stderr: "",
+        };
+      },
+    });
+    waitMock.runtime.now = () => Date.parse("2020-01-02T00:00:00Z");
+    waitMock.runtime.sleep = async () => {};
+    expect(
+      await runPullRequestCli(
+        ["wait", "183", "--settle", "0", "--json"],
+        waitMock.runtime,
+      ),
+    ).toBe(0);
   });
 
   test("createDefaultRuntime executes commands and file helpers in temp dir", async () => {
