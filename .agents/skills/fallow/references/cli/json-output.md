@@ -5,8 +5,8 @@
 ```json
 {
   "kind": "dead-code",
-  "schema_version": 7,
-  "version": "3.49.0",
+  "schema_version": 13,
+  "version": "3.57.0",
   "elapsed_ms": 45,
   "total_issues": 12,
   "entry_points": {
@@ -142,6 +142,8 @@ Each CRAP finding also carries a `coverage_source` discriminator: `"istanbul"` (
 
 When CRAP-only with cyclomatic count within `health.crapRefactorBand` of `maxCyclomatic` AND cognitive at or above `maxCognitive / 2`, a secondary `refactor-function` is appended. The default band is `5`; set it to `0` to only add the secondary refactor after cyclomatic reaches `maxCyclomatic`. The cognitive floor suppresses false positives on flat type-tag dispatchers and JSX render maps (high CC, near-zero cog). A single finding can carry multiple action types: e.g. a finding that exceeds both cyclomatic and CRAP at `coverage_tier=partial` gets `increase-coverage` AND `refactor-function`. Treat the first non-`suppress-line` action as primary.
 
+The `refactor-function` text of a function asks for a function that is easier to read, not for a lower score. Add or confirm tests that pin the current behavior first. Do not extract a helper only to pass the threshold: a helper with one call site that takes many locals of the caller, or that writes to the state of the caller, is worse than the original. When a part is complex because the problem is complex, leave that part. The note of `add-tests` names `fallow health --coverage-gaps` and `fallow mutation` as the commands that find the gaps. The note of `increase-coverage` on a function names `fallow mutation` only, because tests already reach the function.
+
 The `suppress-line` action is auto-omitted when `--baseline`/`--save-baseline` is set, OR when `health.suggestInlineSuppression: false` in config. The report root carries an `actions_meta: { suppression_hints_omitted: true, reason: "baseline-active" | "config-disabled" }` breadcrumb in that case.
 
 ### `baseline_deltas` Object
@@ -165,8 +167,8 @@ When `--baseline` is used in combined output, the JSON includes a `baseline_delt
 ```json
 {
   "kind": "dupes",
-  "schema_version": 7,
-  "version": "3.49.0",
+  "schema_version": 10,
+  "version": "3.57.0",
   "elapsed_ms": 82,
   "total_clones": 15,
   "total_lines_duplicated": 230,
@@ -183,12 +185,17 @@ When `--baseline` is used in combined output, the JSON includes a `baseline_delt
     }
   ],
   "mirrored_directories": [
-    { "dir_a": "src/components", "dir_b": "src/legacy/components", "shared_clones": 4 }
+    {
+      "dir_a": "src/components/",
+      "dir_b": "src/legacy/components/",
+      "shared_files": ["Button.tsx", "Card.tsx", "Modal.tsx"],
+      "total_lines": 412
+    }
   ]
 }
 ```
 
-The `mirrored_directories` array identifies directory pairs that share many clone groups, suggesting structural duplication (e.g., a copy-pasted module that was never cleaned up).
+The `mirrored_directories` array lists directory pairs whose same-named files are mostly copies: at least 3 files with the same name in both directories, where duplicated code covers at least 80% of the code lines of each file. `shared_files` names these files, and `total_lines` gives their duplicated lines. A pair often marks a vendored copy, a build output or an old version next to the new one. Run `fallow explain mirrored-directory` for the full check.
 
 ## `fix` output (dry-run)
 
@@ -209,12 +216,12 @@ When running `fallow` with no subcommand (all analyses), the JSON output combine
 ```json
 {
   "kind": "combined",
-  "schema_version": 7,
-  "version": "3.49.0",
+  "schema_version": 16,
+  "version": "3.57.0",
   "elapsed_ms": 159,
   "check": {
-    "schema_version": 7,
-    "version": "3.49.0",
+    "schema_version": 13,
+    "version": "3.57.0",
     "elapsed_ms": 45,
     "total_issues": 12,
     "unused_files": [],
@@ -236,18 +243,22 @@ When running `fallow` with no subcommand (all analyses), the JSON output combine
     "stale_suppressions": []
   },
   "dupes": {
+    "schema_version": 10,
     "total_clones": 15,
     "total_lines_duplicated": 230,
     "duplication_percentage": 4.2,
     "clone_groups": []
   },
   "health": {
+    "schema_version": 14,
     "summary": {},
     "findings": [],
     "vital_signs": {}
   }
 }
 ```
+
+Each section (`check`, `dupes`, `health`) carries the `schema_version` of its standalone envelope. The root `schema_version` changes only when a root field changes.
 
 Use `--only` or `--skip` to control which analyses are included in the combined output. The `architecture` value selects the import cycles, boundary violations and policy violations of the dead-code analysis: `--only architecture` reports only them, and `--skip architecture` removes them. Human output shows them in an "Architecture" category after the other dead-code categories, with and without `--quiet`, and also with `--group-by` and `--summary`. Use `--coverage` and `--coverage-root` to feed Istanbul coverage data to the embedded health analysis for exact CRAP scoring.
 
