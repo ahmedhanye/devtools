@@ -9,7 +9,7 @@ Gather neutral, sourced information from external primary sources and the codeba
 
 ## Execution
 
-1. **Dispatch one subagent immediately.** Frame the scoped topic, pass `.agents/skills/research/SKILL.md` and the target `.scratch/research/<topic>.md` path in the brief, and dispatch a single write-capable background subagent with a fresh context window before running any main-session searches. Use a write-capable subagent rather than a read-only research subagent so it can write the report file. Keep the coordinator free of research calls. Execute inline only when already inside a subagent or when delegation is unavailable.
+1. **Dispatch one subagent immediately.** Frame the scoped topic, pass `.agents/skills/research/SKILL.md` and the target `.scratch/research/<topic>.md` path in the brief, and dispatch a single write-capable background subagent following [agent-notes](../agent-notes/SKILL.md) before running any main-session searches. Keep the coordinator free of research calls. Execute inline only when already inside a subagent or when delegation is unavailable.
 2. **Yield while delegated.** End the turn immediately with zero further tool calls until the subagent finishes.
 3. **Stay non-mutating.** Inside the subagent, never modify tracked repository files or run mutating git, package-install, or remote write commands. Write only to `.scratch/research/<topic>.md`.
 4. **Stay strictly neutral.** Report verified facts, sources, and objective trade-offs only. Never diagnose root causes, pick a winner, or recommend a solution.
@@ -26,6 +26,6 @@ Gather neutral, sourced information from external primary sources and the codeba
 
 ## Output
 
-- **Report.** Write complete sourced findings to `.scratch/research/<topic>.md`, organized by discovery question with direct primary URLs, repository file references, objective trade-offs, and unverified gaps.
-- **Subagent return.** Return only the `.scratch/research/<topic>.md` file path to the coordinator, with no inline summary.
-- **Direct user invocation.** When the user invokes `/research` directly in chat, reply with only a clickable link to the `.scratch/research/<topic>.md` file without reading the report into the main conversation.
+- **Report.** Write complete sourced findings to `.scratch/research/<topic>.md` per `agent-notes`, organized by discovery question with direct primary URLs, repository file references, objective trade-offs, and unverified gaps.
+- **Subagent return.** Return only the `.scratch/research/<topic>.md` path per `agent-notes`.
+- **Direct user invocation.** When the user invokes `/research` directly in chat, reply with only a clickable link to `.scratch/research/<topic>.md` without reading the report into the main conversation.

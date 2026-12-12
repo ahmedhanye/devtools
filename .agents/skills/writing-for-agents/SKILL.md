@@ -37,7 +37,7 @@ A **context pointer** is an always-loaded line that names an out-of-context file
 
 ## Steps and sequence splitting
 
-Do not add `Completion criterion:` lines to skills. State real stop conditions, such as an exit-`0` CLI gate, a user approval pause, or a read-only boundary, inline in the step sentence when needed. If visible follow-up steps still pull attention forward, split the sequence across a subagent or handoff boundary so later steps stay out of context until the current step finishes.
+Do not add `Completion criterion:` lines to skills. State real stop conditions, such as an exit-`0` CLI gate, a user approval pause, or a read-only boundary, inline in the step sentence when needed. If visible follow-up steps still pull attention forward, split the sequence across a subagent or handoff boundary so later steps stay out of context until the current step finishes. Skills that write `.scratch/` files or dispatch file-writing subagents link [agent-notes](../agent-notes/SKILL.md) instead of restating write-capable dispatch, compact formatting, or path-only return rules.
 
 ## Leading words, positive framing, and structural encoding
 
@@ -49,7 +49,7 @@ Do not add `Completion criterion:` lines to skills. State real stop conditions, 
 
 - **Size target.** Keep root `AGENTS.md` under 150 lines, or 30 to 50 lines for small repositories. Target 30 to 80 lines for focused skills, with 500 lines as a hard ceiling for complex multi-step workflows. Apply the deletion test to every line and delete any line whose removal would not cause a mistake.
 - **Single-concern scope.** Restrict each skill or rule to its own domain. Never include git, pull request, ticketing, or unrelated workflow instructions inside a domain skill.
-- **Single source of truth.** State each rule once at the boundary where it applies. Reference any skill, rule, or document at most once per file without repeating the link across sections or copying its rules into the body. Use relative sibling links (`../<skill>/SKILL.md`) for cross-skill references and never hardcode `.agents/skills/` in link display text.
+- **Single source of truth.** State each rule once at the boundary where it applies. Reference any skill, rule, or document at most once per file without repeating the link across sections or copying its rules into the body. Use relative sibling links (`../<skill>/SKILL.md`) for cross-skill references and never hardcode `.agents/skills/` in link display text. Skills that write human-facing session artifacts link [human-report](../human-report/SKILL.md) and state only their canonical filename and unique sections instead of repeating GFM, Mermaid, or chat-recap rules.
 - **No environment caching.** Project manifests, task scripts, directory layouts, config files, and CLI `--help` output are live sources of truth. Document only unwritten conventions, architectural trade-offs, and non-obvious constraints that the agent cannot inspect directly.
 - **File pointers over code copies.** Point to canonical docs, skill-relative files, or `.agents/` paths instead of pasting codebase snippets into instructions where they go stale.
 - **No-op and stale line removal.** Delete instructions that the model already obeys by default or that reference obsolete files and workflows.

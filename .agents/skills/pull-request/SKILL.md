@@ -17,10 +17,10 @@ In parallel with reading the guides, inspect working tree status, commits and di
 ## 2. Route by mode and pause for confirmation
 
 - **Fast-path update (open pull request exists).** Skip creation planning, preview the proposed title, description, label, or metadata changes concisely in chat, wait for confirmation, apply the update via repository tooling, and stop.
-- **New pull request plan (no open pull request).** Choose the single matching strategy per repository policy (single PR by default, independent PRs targeting the default branch for unrelated zero-dependency scopes, or a short dependent stack only when all repository stacking criteria hold). Write a single scannable PR plan session artifact without switching branches or running heavy verification yet:
+- **New pull request plan (no open pull request).** Choose the single matching strategy per repository policy (single PR by default, independent PRs targeting the default branch for unrelated zero-dependency scopes, or a short dependent stack only when all repository stacking criteria hold). Write `pull_request_<slug>.md` following [human-report](../human-report/SKILL.md) without switching branches or running heavy verification yet:
   - **Executive summary:** Chosen strategy and rationale, any non-blocking platform-limit or scope warnings, planned tracking-issue updates, and one validated overview table (`base`, `head`, validated title with character count, labels, assignee, issue link).
   - **Draft descriptions:** One clearly separated section per planned pull request showing the exact final body matching `.github/PULL_REQUEST_TEMPLATE.md` and repository visual rules.
-  - Share only a concise summary table and a link to the PR plan artifact in chat, then pause for explicit confirmation before running heavy verification or creating pull requests.
+  - Deliver the chat link per `human-report`, then pause for explicit confirmation before running heavy verification or creating pull requests.
 
 ## 3. Verify, execute, and stop
 

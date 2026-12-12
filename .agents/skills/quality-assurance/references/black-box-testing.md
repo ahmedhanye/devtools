@@ -28,13 +28,13 @@ Run delta-only exploratory probes in isolated OS temp directories with ephemeral
 
 Classify each observation into **Proven issues** (confirmed external failures, spec mismatches, missing E2E or UI coverage, raw or misleading error outputs, or Product Docs usability gaps backed by reproduction or command output; categories: `Defect`, `UX/Docs gap`, `Missing coverage`) or **Worth a second look** (subjective UX, layout, or wording doubts that pass functional expectations; skip minor nitpicks).
 
-Write `<out_dir>/black-box-testing.md` cleanly without raw terminal dumps using these sections in order, omitting empty optional sections:
+Write `<out_dir>/black-box-testing.md` following [agent-notes](../../agent-notes/SKILL.md) without raw terminal dumps using these sections in order, omitting empty optional sections:
 
 - **Header.** `# Black-box QA Report`, `Verdict` (`Pass`, `Pass with notes`, or `Action required`), and a one-sentence `Scope`.
 - **`## At a glance`.** Table with `Check`, `Outcome`, and `Notes`, recording executed commands, exit codes, and pass/fail counts.
-- **`## What was reviewed`.** Bullets of user-facing flows or docs audited, with at most one compact Mermaid diagram (`flowchart TD`, `sequenceDiagram`, or `stateDiagram-v2`, at most 8 nodes) only when it clarifies a non-trivial user flow.
+- **`## What was reviewed`.** Bullets of user-facing flows or docs audited.
 - **`## Proven issues` (optional).** Numbered items with `Category`, `Where` (public entrypoint, command, route, or doc page), `What happened` (including reproduction inputs and probe evidence), and `Fix`.
 - **`## Worth a second look` (optional).** Numbered items with `Where`, `What it does`, `Why it feels off`, and `What to check`.
 - **`## Human checks needed` (optional).** Prerequisites, copy-pasteable steps with expected outcomes, and any environment blockers.
 
-Return only the written report path to the coordinator with no additional message content.
+Return only the written report path per `agent-notes`.

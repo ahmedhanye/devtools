@@ -21,7 +21,7 @@ Select lenses independently from the in-scope files unless the user requested sp
 
 If neither condition matches, such as agent instructions, pure formatting, pure renames, or trivial chores, skip QA, state the reason in chat, and stop.
 
-Create one output directory at `.scratch/qa/<timestamp>-<slug>/` using UTC `YYYY-MM-DDTHH-MM-SSZ` and a kebab-case slug.
+Create one output directory at `.scratch/qa/<timestamp>-<slug>/` following [agent-notes](../agent-notes/SKILL.md) using a kebab-case slug.
 
 ### 2. Dispatch selected subagents
 
@@ -32,7 +32,7 @@ Assign non-overlapping commands so shared artifact-mutating steps such as covera
 | **Black-box** | [references/black-box-testing.md](references/black-box-testing.md) | Plain-language user-facing scope, public entrypoints, acceptance criteria, and assigned E2E, UI, or binary commands, excluding internal paths and ADRs; writes `<out_dir>/black-box-testing.md` |
 | **Internal**  | [references/internal-testing.md](references/internal-testing.md)   | Scope mode, base ref or target paths, exact in-scope file list, issue or PR context, and assigned check commands; writes `<out_dir>/internal-testing.md`                                        |
 
-Launch each selected subagent with its playbook, inline handoff, and target report path `<out_dir>/<lens>-testing.md`. Each subagent writes all findings and evidence to its report file and returns only the report path. Wait for all selected subagents to finish and confirm every expected report file exists.
+Launch each selected subagent (write-capable per `agent-notes`) with its playbook, inline handoff, and target report path `<out_dir>/<lens>-testing.md`. Wait for all selected subagents to return their paths and confirm every expected report file exists.
 
 ### 3. Synthesize and report in chat
 

@@ -37,13 +37,13 @@ Run a zero-execution plan first to inspect scope and test mapping. When a non-ex
 
 Verify observations against specs, docs, ADRs, and targeted `git log` history to rule out false positives. Classify each into **Proven issues** (confirmed defects, failing checks, broken contracts, surviving non-equivalent mutants, factual doc or config contradictions, blast-radius omissions, missing failure-mode guards, or standards violations backed by reproduction, code evidence, or tool output; categories: `Defect`, `Contract/Seam`, `Security`, `Test gap`, `Docs/Config`, `Standards`) or **Worth a second look** (subjective design, readability, or style doubts that pass checks; skip minor nitpicks).
 
-Write `<out_dir>/internal-testing.md` cleanly without raw terminal dumps using these sections in order, omitting empty optional sections:
+Write `<out_dir>/internal-testing.md` following [agent-notes](../../agent-notes/SKILL.md) without raw terminal dumps using these sections in order, omitting empty optional sections:
 
 - **Header.** `# Internal QA Report`, `Verdict` (`Pass`, `Pass with notes`, or `Action required`), and a one-sentence `Scope`.
 - **`## At a glance`.** Table with `Check`, `Outcome`, and `Notes`, recording executed commands, exit codes, pass/fail counts, coverage totals, and mutation counts.
-- **`## What was reviewed`.** Bullets of modules, seams, configs, or docs audited, with at most one compact Mermaid diagram (`flowchart TD`, `sequenceDiagram`, or `stateDiagram-v2`, at most 8 nodes) only when it clarifies a non-trivial architecture or data flow.
+- **`## What was reviewed`.** Bullets of modules, seams, configs, or docs audited.
 - **`## Proven issues` (optional).** Numbered items with `Category`, `Where` (`file:line` or symbol), `What happened` (including mutant IDs, reproduction inputs, and evidence), and `Fix`.
 - **`## Worth a second look` (optional).** Numbered items with `Where`, `What it does`, `Why it feels off`, and `What to check`.
 - **`## Human checks needed` (optional).** Prerequisites, copy-pasteable steps with expected outcomes, and any external blockers.
 
-Return only the written report path to the coordinator with no additional message content.
+Return only the written report path per `agent-notes`.
