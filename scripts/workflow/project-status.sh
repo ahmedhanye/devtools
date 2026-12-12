@@ -36,16 +36,17 @@ PROJECT_ID="PVT_kwHOBtOqTs4BlBUk"
 FIELD_ID="PVTSSF_lAHOBtOqTs4BlBUkzhjvvg4"
 
 case "$status" in
-  "Todo") option_id="2ed95dcd" ;;
-  "In Progress") option_id="47fc9ee4" ;;
-  "In Review") option_id="27903ead" ;;
-  "Done") option_id="98236657" ;;
+  "Todo") option_id="2ed95dcd"; native_status="Todo" ;;
+  "In Progress") option_id="47fc9ee4"; native_status="In progress" ;;
+  "In Review") option_id="27903ead"; native_status="In review" ;;
+  "Done") option_id="98236657"; native_status="Done" ;;
   *)
     printf 'invalid status: %s (expected Todo, In Progress, In Review, or Done)\n' "$status" >&2
     exit 2
     ;;
 esac
 
+has_project_scope=1
 if [[ "$dry_run" -eq 0 ]]; then
   if ! auth_out="$(gh auth status 2>&1)"; then
     printf '%s\n' "$auth_out" >&2
@@ -53,23 +54,78 @@ if [[ "$dry_run" -eq 0 ]]; then
   fi
   if ! grep -qE "Token scopes:.*\bproject\b" <<<"$auth_out"; then
     printf "Skipping Project #%s update: active gh token lacks 'project' scope.\n" "$PROJECT_NUMBER"
-    exit 0
+    has_project_scope=0
   fi
 fi
 
 update_item() {
   local target_num="$1"
   if [[ "$dry_run" -eq 1 ]]; then
+    if [[ "$status" == "Done" ]]; then
+      printf '[dry-run] Would set native status of #%s to "%s" only if already closed\n' \
+        "$target_num" "$native_status"
+    else
+      printf '[dry-run] Would set native status of #%s to "%s"\n' \
+        "$target_num" "$native_status"
+    fi
     printf '[dry-run] Would set #%s to "%s" on Project #%s (%s)\n' \
       "$target_num" "$status" "$PROJECT_NUMBER" "$option_id"
     return 0
   fi
 
-  local issue_url
-  issue_url="$(gh issue view "$target_num" --json url --jq '.url // empty')"
-  if [[ -z "$issue_url" ]]; then
-    printf 'failed to resolve canonical URL for #%s\n' "$target_num" >&2
+  local issue_json issue_id issue_state issue_url
+  issue_json="$(gh issue view "$target_num" --json id,state,url)"
+  issue_id="$(jq -r '.id // empty' <<<"$issue_json")"
+  issue_state="$(jq -r '.state // empty' <<<"$issue_json")"
+  issue_url="$(jq -r '.url // empty' <<<"$issue_json")"
+  if [[ -z "$issue_url" || -z "$issue_id" ]]; then
+    printf 'failed to resolve canonical URL and ID for #%s\n' "$target_num" >&2
     exit 1
+  fi
+
+  if [[ "$status" == "Done" && "$issue_state" != "CLOSED" ]]; then
+    printf 'Skipping native issue status "%s" for open #%s (close via PR merge or gh issue close)\n' \
+      "$native_status" "$target_num"
+  else
+    local statuses_json native_status_id
+    # shellcheck disable=SC2016
+    statuses_json="$(gh api graphql \
+      -f url="$issue_url" \
+      -f query='query($url: URI!) {
+        resource(url: $url) {
+          ... on Issue {
+            repository {
+              planningStatuses(first: 20) {
+                nodes { id name }
+              }
+            }
+          }
+        }
+      }')"
+    native_status_id="$(jq -r --arg target "$native_status" '
+      (.data.resource.repository.planningStatuses.nodes // [])[]
+      | select((.name | ascii_downcase) == ($target | ascii_downcase))
+      | .id
+    ' <<<"$statuses_json" | head -n 1)"
+    if [[ -z "$native_status_id" ]]; then
+      printf 'Skipping native issue status for #%s: status "%s" not found on repository\n' \
+        "$target_num" "$native_status"
+    else
+      # shellcheck disable=SC2016
+      gh api graphql \
+        -f issueId="$issue_id" \
+        -f statusId="$native_status_id" \
+        -f query='mutation($issueId: ID!, $statusId: ID!) {
+          setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) {
+            issue { status { name } }
+          }
+        }' >/dev/null
+      printf 'Updated #%s native status -> %s\n' "$target_num" "$native_status"
+    fi
+  fi
+
+  if [[ "$has_project_scope" -eq 0 ]]; then
+    return 0
   fi
 
   local item_id

@@ -43,10 +43,10 @@ Because issues and pull requests share one number space on GitHub, and `gh 2.46.
 
 ## Project board status lifecycle
 
-Project `#8` (`DevTools`) tracks `Todo`, `In Progress`, `In Review`, and `Done` via [`project-status.sh`](../../scripts/workflow/project-status.sh):
+[`project-status.sh`](../../scripts/workflow/project-status.sh) updates **both** GitHub's native issue status (`Todo`, `In progress`, `In review`, and `Done` when already closed) and Project `#8` (`DevTools`) `Status` (`Todo`, `In Progress`, `In Review`, and `Done`):
 
 ```bash
 ./scripts/workflow/project-status.sh <number> "<Todo|In Progress|In Review|Done>" [--with-parent] [--dry-run]
 ```
 
-The script checks `gh auth status` for `project` scope first (skipping cleanly with a notice when absent) and leaves `stderr` visible on API errors. `bun run ticket:start` runs this automatically for `In Progress` with `--with-parent` unless `--no-project` is passed; run `project-status.sh` directly for later transitions such as `In Review` or `Done`.
+The script checks `gh auth status` for `project` scope first (skipping only the Project `#8` update with a notice when absent while still updating native issue status), skips setting native `Done` on open issues so `Closes #<number>` on PR merge controls closing, and leaves `stderr` visible on API errors. `bun run ticket:start` runs this automatically for `In Progress` with `--with-parent` unless `--no-project` is passed, and `bun run pr` runs it for `In Review`; run `project-status.sh` directly for other transitions such as `Done`.
