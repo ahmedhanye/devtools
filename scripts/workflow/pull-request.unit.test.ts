@@ -74,6 +74,11 @@ describe("parsePullRequestArgs & formatUsage", () => {
     expect(stdout[0]).toContain("Usage: bun run pr <subcommand>");
     expect(formatUsage()).toContain("stack-ready");
     expect(formatUsage()).toContain("wait");
+    expect(formatUsage()).toContain("0");
+    expect(formatUsage()).toContain("1");
+    expect(formatUsage()).toContain("3");
+    expect(formatUsage()).toContain("45s");
+    expect(formatUsage()).toContain("30s");
   });
 
   test("parses create, update, and stack-ready options", () => {
@@ -136,7 +141,6 @@ describe("parsePullRequestArgs & formatUsage", () => {
       timeoutSec: 1200,
       intervalSec: 60,
       settleSec: 45,
-      greptileGraceSec: 420,
       json: false,
     });
 
@@ -150,8 +154,6 @@ describe("parsePullRequestArgs & formatUsage", () => {
         "30",
         "--settle",
         "0",
-        "--greptile-grace",
-        "0",
         "--json",
       ]),
     ).toEqual({
@@ -161,9 +163,11 @@ describe("parsePullRequestArgs & formatUsage", () => {
       timeoutSec: 900,
       intervalSec: 30,
       settleSec: 0,
-      greptileGraceSec: 0,
       json: true,
     });
+    expect(() =>
+      parsePullRequestArgs(["wait", "--greptile-grace", "0"]),
+    ).toThrow(/Unknown wait option/);
   });
 
   test("rejects invalid arguments cleanly with exit 2", async () => {
@@ -185,6 +189,15 @@ describe("parsePullRequestArgs & formatUsage", () => {
     ).toThrow();
     expect(() => parsePullRequestArgs(["update", "185"])).toThrow();
     expect(() => parsePullRequestArgs(["wait", "--timeout", "0"])).toThrow();
+    expect(() => parsePullRequestArgs(["wait", "--timeout", "-1"])).toThrow(
+      /Invalid --timeout/,
+    );
+    expect(() => parsePullRequestArgs(["wait", "--interval", "-1"])).toThrow(
+      /Invalid --interval/,
+    );
+    expect(() => parsePullRequestArgs(["wait", "--settle", "-1"])).toThrow(
+      /Invalid --settle/,
+    );
     expect(() => parsePullRequestArgs(["wait", "--settle", "abc"])).toThrow();
     expect(() => parsePullRequestArgs(["preflight"])).toThrow(
       /Unknown subcommand/,
@@ -439,7 +452,11 @@ describe("runPullRequestCli subcommands", () => {
       calls
         .filter((c) => c.cmd === "bun")
         .map((c) => `${c.cmd} ${c.args.join(" ")}`),
-    ).toEqual(["bun run verify", "bun run lint:workflows", "bun run audit"]);
+    ).toEqual([
+      "bun run verify:check",
+      "bun run lint:workflows",
+      "bun run audit",
+    ]);
     expect(calls.find((c) => c.cmd === "bun")?.env?.BASE_REF).toBe(
       "origin/release",
     );
@@ -587,6 +604,99 @@ describe("runPullRequestCli subcommands", () => {
       ),
     ).toBe(true);
     expect(stdout.some((l) => l.includes("Opened stack PR #190"))).toBe(true);
+  });
+
+  test("create stack mode validates each layer title against its own changed files", async () => {
+    const { runtime, calls, stderr } = createFakeRuntime({
+      files: {
+        "b1.md": "Layer 1",
+        "b2.md": "Layer 2",
+      },
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "diff" && args[1] === "--numstat") {
+          const range = args[2] ?? "";
+          if (range === "origin/main...183-stack/01-cli") {
+            return {
+              exitCode: 0,
+              stdout: "10\t0\tpackages/core/src/index.ts\n",
+              stderr: "",
+            };
+          }
+          if (range === "183-stack/01-cli...183-stack/02-docs") {
+            return {
+              exitCode: 0,
+              stdout: "5\t0\tdocs/contributing/pull-request.md\n",
+              stderr: "",
+            };
+          }
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    const code = await runPullRequestCli(
+      [
+        "create",
+        "--mode",
+        "stack",
+        "--layer",
+        "183-stack/01-cli|feat(core): add api|b1.md|area:core",
+        "--layer",
+        "183-stack/02-docs|feat(docs): add guide|b2.md|area:docs",
+        "--dry-run",
+      ],
+      runtime,
+    );
+    expect(code).toBe(1);
+    expect(stderr[0]).toContain('Layer "183-stack/02-docs" invalid title');
+    expect(stderr[0]).toContain("Release-triggering type");
+    expect(calls.some((c) => c.cmd === "bun")).toBe(false);
+  });
+
+  test("create stack mode fails fast when git diff --numstat fails for a layer", async () => {
+    const { runtime, calls, stderr } = createFakeRuntime({
+      files: {
+        "b1.md": "Layer 1",
+        "b2.md": "Layer 2",
+      },
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "diff" && args[1] === "--numstat") {
+          const range = args[2] ?? "";
+          if (range === "183-stack/01-cli...183-stack/02-missing") {
+            return {
+              exitCode: 128,
+              stdout: "",
+              stderr: "fatal: ambiguous argument",
+            };
+          }
+          return {
+            exitCode: 0,
+            stdout: "10\t0\tpackages/core/src/index.ts\n",
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    const code = await runPullRequestCli(
+      [
+        "create",
+        "--mode",
+        "stack",
+        "--layer",
+        "183-stack/01-cli|feat(core): add api|b1.md|area:core",
+        "--layer",
+        "183-stack/02-missing|feat(docs): bad ref|b2.md|area:docs",
+        "--dry-run",
+      ],
+      runtime,
+    );
+    expect(code).toBe(1);
+    expect(stderr[0]).toContain("183-stack/01-cli");
+    expect(stderr[0]).toContain("183-stack/02-missing");
+    expect(stderr[0]).toContain("fatal: ambiguous argument");
+    expect(calls.some((c) => c.cmd === "bun")).toBe(false);
   });
 
   test("update patches PR metadata and supports --dry-run", async () => {
@@ -920,7 +1030,7 @@ describe("runPullRequestCli subcommands", () => {
     const stackVerifyFail = createFakeRuntime({
       files: { "1.md": "1", "2.md": "2" },
       execHandler: (cmd, args) =>
-        cmd === "bun" && args[1] === "verify"
+        cmd === "bun" && args[1] === "verify:check"
           ? { exitCode: 1, stdout: "", stderr: "verify failed" }
           : { exitCode: 0, stdout: "", stderr: "" },
     });

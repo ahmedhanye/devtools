@@ -42,6 +42,35 @@ function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
 }
 
 /**
+ * Extracts PR author login and review thread nodes from paginated GraphQL output.
+ *
+ * @param rawOut - Raw `gh api graphql --paginate` stdout.
+ * @returns Parsed review thread pages with normalized lowercase PR author login.
+ */
+export function parseReviewThreadPages(
+  rawOut: string,
+): Array<{ prAuthor: string; nodes: Record<string, unknown>[] }> {
+  const result: Array<{ prAuthor: string; nodes: Record<string, unknown>[] }> =
+    [];
+  for (const page of parseJsonlPages(rawOut)) {
+    const data = page.data;
+    if (!isRecord(data)) continue;
+    const repo = data.repository;
+    if (!isRecord(repo) || !isRecord(repo.pullRequest)) continue;
+    const pr = repo.pullRequest;
+    const prAuthor =
+      isRecord(pr.author) && typeof pr.author.login === "string"
+        ? pr.author.login.toLowerCase()
+        : "";
+    const threads = pr.reviewThreads;
+    if (!isRecord(threads) || !Array.isArray(threads.nodes)) continue;
+    const nodes = threads.nodes.filter(isRecord);
+    result.push({ prAuthor, nodes });
+  }
+  return result;
+}
+
+/**
  * Counts unresolved review threads from paginated GraphQL output.
  *
  * @param rawOut - Raw `gh api graphql --paginate` stdout.
@@ -49,15 +78,9 @@ function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
  */
 export function countUnresolvedThreads(rawOut: string): number {
   let unresolved = 0;
-  for (const page of parseJsonlPages(rawOut)) {
-    const data = page.data;
-    if (!isRecord(data)) continue;
-    const repo = data.repository;
-    if (!isRecord(repo) || !isRecord(repo.pullRequest)) continue;
-    const threads = repo.pullRequest.reviewThreads;
-    if (!isRecord(threads) || !Array.isArray(threads.nodes)) continue;
-    for (const node of threads.nodes) {
-      if (isRecord(node) && node.isResolved === false) unresolved++;
+  for (const page of parseReviewThreadPages(rawOut)) {
+    for (const node of page.nodes) {
+      if (node.isResolved === false) unresolved++;
     }
   }
   return unresolved;

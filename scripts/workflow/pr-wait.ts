@@ -1,8 +1,8 @@
 import {
-  countUnresolvedThreads,
   execOrThrow,
   isRecord,
   parseCheckRunRecords,
+  parseReviewThreadPages,
   type WorkflowIoRuntime,
 } from "./workflow-runtime";
 
@@ -16,21 +16,17 @@ export type PrWaitOptions = {
   timeoutSec: number;
   intervalSec: number;
   settleSec: number;
-  greptileGraceSec: number;
   json: boolean;
 };
 
 export type CheckRunEntry = {
   id: number;
   name: string;
-  appSlug: string;
   status: string;
   conclusion: string | null;
   startedAt: string;
   completedAt: string;
   htmlUrl: string;
-  outputTitle: string;
-  outputSummary: string;
 };
 
 export type CommitStatusEntry = {
@@ -42,10 +38,12 @@ export type CommitStatusEntry = {
 export type PrMetadataSnapshot = {
   number: number;
   headRefOid: string;
-  createdAt: string;
-  latestCommitAt?: string;
-  comments: Array<{ author: string; text: string; timestamp: string }>;
-  reviews: Array<{ author: string; text: string; timestamp: string }>;
+};
+
+export type ReviewThreadCounts = {
+  unresolvedThreads: number;
+  needsReplyThreads: number;
+  awaitingReviewerThreads: number;
 };
 
 export type WaitEvaluation = {
@@ -57,20 +55,14 @@ export type WaitEvaluation = {
   passedCount: number;
   skippedCount: number;
   totalCheckCount: number;
-  reviewerWarning?: {
-    reviewer: string;
-    kind: "rate-limited" | "paused";
-    detail: string;
-  };
 };
 
-export type PrWaitReport = {
+export type PrWaitReport = ReviewThreadCounts & {
   prNumber: number;
   headRefOid: string;
-  status: "green" | "failed" | "reviewer-skipped" | "timed-out";
+  status: "green" | "failed" | "timed-out";
   exitCode: number;
   elapsedSec: number;
-  unresolvedThreads: number;
   totalChecks: number;
   passedChecks: number;
   skippedChecks: number;
@@ -78,19 +70,13 @@ export type PrWaitReport = {
   pendingReasons: string[];
   failedChecks: Array<{ name: string; conclusion: string; url: string }>;
   failedStatuses: Array<{ context: string; state: string; url: string }>;
-  reviewerWarning?: {
-    reviewer: string;
-    kind: "rate-limited" | "paused";
-    detail: string;
-  };
 };
 
-const PR_VIEW_FIELDS = "number,headRefOid,createdAt,comments,reviews";
-const PR_VIEW_INIT_FIELDS =
-  "number,headRefOid,createdAt,commits,comments,reviews";
+const PR_VIEW_FIELDS = "number,headRefOid";
+const POST_CHECK_WAIT_MS = 30_000;
 
 const REVIEW_THREADS_QUERY =
-  "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }";
+  "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { author { login } reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved comments(last: 1) { nodes { author { login } } } } } } } }";
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -106,24 +92,6 @@ function parseTimestampMs(raw: string): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-function parseActorEvents(
-  rawList: unknown,
-  textField: "body" | "state",
-  timeField: "createdAt" | "submittedAt",
-): Array<{ author: string; text: string; timestamp: string }> {
-  if (!Array.isArray(rawList)) return [];
-  const events: Array<{ author: string; text: string; timestamp: string }> = [];
-  for (const item of rawList) {
-    if (!isRecord(item)) continue;
-    events.push({
-      author: isRecord(item.author) ? asString(item.author.login) : "",
-      text: asString(item[textField]),
-      timestamp: asString(item[timeField]),
-    });
-  }
-  return events;
-}
-
 /**
  * Parses paginated GitHub check-runs JSONL output into normalized entries.
  *
@@ -131,21 +99,15 @@ function parseActorEvents(
  * @returns Parsed check-run entries.
  */
 export function parseCheckRuns(rawOut: string): CheckRunEntry[] {
-  return parseCheckRunRecords(rawOut).map((run) => {
-    const output = isRecord(run.output) ? run.output : undefined;
-    return {
-      id: asNumber(run.id),
-      name: asString(run.name),
-      appSlug: isRecord(run.app) ? asString(run.app.slug) : "",
-      status: asString(run.status),
-      conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
-      startedAt: asString(run.started_at),
-      completedAt: asString(run.completed_at),
-      htmlUrl: asString(run.html_url),
-      outputTitle: output ? asString(output.title) : "",
-      outputSummary: output ? asString(output.summary) : "",
-    };
-  });
+  return parseCheckRunRecords(rawOut).map((run) => ({
+    id: asNumber(run.id),
+    name: asString(run.name),
+    status: asString(run.status),
+    conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+    startedAt: asString(run.started_at),
+    completedAt: asString(run.completed_at),
+    htmlUrl: asString(run.html_url),
+  }));
 }
 
 function isNewerCheckRun(
@@ -232,106 +194,59 @@ export function parsePrMetadata(rawOut: string): PrMetadataSnapshot {
     throw new Error("Invalid PR metadata response from gh pr view.");
   }
 
-  let latestCommitAt: string | undefined;
-  if (Array.isArray(parsed.commits) && parsed.commits.length > 0) {
-    const last = parsed.commits[parsed.commits.length - 1];
-    if (isRecord(last)) {
-      latestCommitAt =
-        asString(last.committedDate) ||
-        asString(last.authoredDate) ||
-        undefined;
+  return {
+    number: asNumber(parsed.number),
+    headRefOid: asString(parsed.headRefOid),
+  };
+}
+
+/**
+ * Counts open review threads classified by whether the PR author commented last.
+ *
+ * @param rawOut - Raw paginated GraphQL stdout containing `pullRequest.author` and `reviewThreads`.
+ * @returns Total unresolved count plus `needs-reply` and `awaiting-reviewer` counts.
+ */
+export function classifyReviewThreads(rawOut: string): ReviewThreadCounts {
+  let needsReplyThreads = 0;
+  let awaitingReviewerThreads = 0;
+
+  for (const page of parseReviewThreadPages(rawOut)) {
+    for (const node of page.nodes) {
+      if (node.isResolved !== false) continue;
+      const commentNodes =
+        isRecord(node.comments) && Array.isArray(node.comments.nodes)
+          ? node.comments.nodes
+          : [];
+      const lastComment = commentNodes[commentNodes.length - 1];
+      const lastAuthor =
+        isRecord(lastComment) && isRecord(lastComment.author)
+          ? asString(lastComment.author.login).toLowerCase()
+          : "";
+
+      if (page.prAuthor && lastAuthor === page.prAuthor) {
+        awaitingReviewerThreads++;
+      } else {
+        needsReplyThreads++;
+      }
     }
   }
 
   return {
-    number: asNumber(parsed.number),
-    headRefOid: asString(parsed.headRefOid),
-    createdAt: asString(parsed.createdAt),
-    latestCommitAt,
-    comments: parseActorEvents(parsed.comments, "body", "createdAt"),
-    reviews: parseActorEvents(parsed.reviews, "state", "submittedAt"),
+    unresolvedThreads: needsReplyThreads + awaitingReviewerThreads,
+    needsReplyThreads,
+    awaitingReviewerThreads,
   };
 }
 
-function isCodeRabbitRun(run: CheckRunEntry): boolean {
-  return (
-    run.appSlug === "coderabbitai" || run.name.toLowerCase() === "coderabbit"
-  );
-}
-
-function detectCodeRabbitWarning(
-  run: CheckRunEntry,
-): WaitEvaluation["reviewerWarning"] {
-  const combined = `${run.outputTitle}\n${run.outputSummary}`.toLowerCase();
-  if (combined.includes("rate limited")) {
-    return {
-      reviewer: "CodeRabbit",
-      kind: "rate-limited",
-      detail: run.outputTitle || "Review rate limited",
-    };
-  }
-  if (combined.includes("review paused")) {
-    return {
-      reviewer: "CodeRabbit",
-      kind: "paused",
-      detail: run.outputTitle || "Review paused",
-    };
-  }
-  return undefined;
-}
-
-function isCodeRabbitCommentInProgress(
-  metadata: PrMetadataSnapshot,
-  codeRabbitRuns: readonly CheckRunEntry[],
-): boolean {
-  const crComments = metadata.comments.filter(
-    (c) => c.author.toLowerCase() === "coderabbitai",
-  );
-  const latestComment = crComments[crComments.length - 1];
-  if (!latestComment) return false;
-
-  const bodyLower = latestComment.text.toLowerCase();
-  if (
-    !bodyLower.includes("currently processing new changes") &&
-    !bodyLower.includes("review in progress")
-  ) {
-    return false;
-  }
-
-  const commentMs = parseTimestampMs(latestComment.timestamp) ?? 0;
-  const latestCrRunMs = codeRabbitRuns.reduce((max, run) => {
-    const completedMs = parseTimestampMs(run.completedAt) ?? 0;
-    return run.status === "completed" && completedMs > max ? completedMs : max;
-  }, 0);
-  const latestCrReviewMs = metadata.reviews
-    .filter((r) => r.author.toLowerCase() === "coderabbitai")
-    .reduce((max, r) => {
-      const submittedMs = parseTimestampMs(r.timestamp) ?? 0;
-      return submittedMs > max ? submittedMs : max;
-    }, 0);
-
-  return commentMs >= latestCrRunMs && commentMs >= latestCrReviewMs;
-}
-
-function hasGreptileActivity(metadata: PrMetadataSnapshot): boolean {
-  return (
-    metadata.comments.some((c) => c.author.toLowerCase() === "greptile-apps") ||
-    metadata.reviews.some((r) => r.author.toLowerCase() === "greptile-apps")
-  );
-}
-
 /**
- * Evaluates check runs, commit statuses, and AI reviewer signals for one poll.
+ * Evaluates triggered check runs and commit statuses for one poll.
  *
- * @param input - Current poll snapshot and timing parameters.
- * @returns Structured evaluation indicating whether checks or reviewers are still running.
+ * @param input - Current poll check runs and commit statuses.
+ * @returns Structured evaluation indicating whether checks are still running.
  */
 export function evaluateWaitState(input: {
-  metadata: PrMetadataSnapshot;
   checkRuns: readonly CheckRunEntry[];
   commitStatuses: readonly CommitStatusEntry[];
-  nowMs: number;
-  greptileGraceSec: number;
 }): WaitEvaluation {
   const deduped = deduplicateCheckRuns(input.checkRuns);
   const pendingChecks: string[] = [];
@@ -340,16 +255,11 @@ export function evaluateWaitState(input: {
   const failedStatuses: WaitEvaluation["failedStatuses"] = [];
   let passedCount = 0;
   let skippedCount = 0;
-  let reviewerWarning: WaitEvaluation["reviewerWarning"];
 
   for (const run of deduped) {
     if (run.status !== "completed") {
       pendingChecks.push(run.name);
       continue;
-    }
-
-    if (isCodeRabbitRun(run)) {
-      reviewerWarning = detectCodeRabbitWarning(run) ?? reviewerWarning;
     }
 
     if (run.conclusion === "success") {
@@ -383,27 +293,6 @@ export function evaluateWaitState(input: {
     );
   }
 
-  if (
-    isCodeRabbitCommentInProgress(
-      input.metadata,
-      deduped.filter(isCodeRabbitRun),
-    )
-  ) {
-    pendingReasons.push(
-      "CodeRabbit walkthrough comment indicates review in progress",
-    );
-  }
-
-  if (input.greptileGraceSec > 0 && !hasGreptileActivity(input.metadata)) {
-    const createdMs = parseTimestampMs(input.metadata.createdAt);
-    if (
-      createdMs !== undefined &&
-      input.nowMs - createdMs < input.greptileGraceSec * 1000
-    ) {
-      pendingReasons.push("Waiting for Greptile initial review grace window");
-    }
-  }
-
   return {
     stillRunning: pendingReasons.length > 0,
     pendingReasons,
@@ -413,7 +302,6 @@ export function evaluateWaitState(input: {
     passedCount,
     skippedCount,
     totalCheckCount: deduped.length,
-    reviewerWarning,
   };
 }
 
@@ -464,11 +352,11 @@ function buildFinalReport(input: {
   prNumber: number;
   headRefOid: string;
   elapsedSec: number;
-  unresolvedThreads: number;
+  threadCounts: ReviewThreadCounts;
   evaluation: WaitEvaluation;
   timedOut: boolean;
 }): PrWaitReport {
-  const { evaluation, timedOut } = input;
+  const { evaluation, timedOut, threadCounts } = input;
   const hasFailures =
     evaluation.failedChecks.length > 0 || evaluation.failedStatuses.length > 0;
 
@@ -480,9 +368,6 @@ function buildFinalReport(input: {
   } else if (hasFailures) {
     status = "failed";
     exitCode = 1;
-  } else if (evaluation.reviewerWarning) {
-    status = "reviewer-skipped";
-    exitCode = 2;
   } else {
     status = "green";
     exitCode = 0;
@@ -494,7 +379,9 @@ function buildFinalReport(input: {
     status,
     exitCode,
     elapsedSec: input.elapsedSec,
-    unresolvedThreads: input.unresolvedThreads,
+    unresolvedThreads: threadCounts.unresolvedThreads,
+    needsReplyThreads: threadCounts.needsReplyThreads,
+    awaitingReviewerThreads: threadCounts.awaitingReviewerThreads,
     totalChecks: evaluation.totalCheckCount,
     passedChecks: evaluation.passedCount,
     skippedChecks: evaluation.skippedCount,
@@ -502,7 +389,6 @@ function buildFinalReport(input: {
     pendingReasons: evaluation.pendingReasons,
     failedChecks: evaluation.failedChecks,
     failedStatuses: evaluation.failedStatuses,
-    reviewerWarning: evaluation.reviewerWarning,
   };
 }
 
@@ -510,7 +396,7 @@ function formatHumanReport(report: PrWaitReport): string {
   const lines = [
     `PR #${report.prNumber} (${report.headRefOid.slice(0, 7)}) wait result: ${report.status} (exit ${report.exitCode}, ${report.elapsedSec}s)`,
     `Checks: ${report.passedChecks} passed, ${report.failedChecks.length + report.failedStatuses.length} failed, ${report.skippedChecks} skipped/neutral, ${report.pendingChecks.length} pending (total ${report.totalChecks})`,
-    `Unresolved review threads: ${report.unresolvedThreads}`,
+    `Unresolved review threads: ${report.unresolvedThreads} (${report.needsReplyThreads} needs-reply, ${report.awaitingReviewerThreads} awaiting-reviewer)`,
   ];
   if (report.failedChecks.length > 0) {
     lines.push("Failed checks:");
@@ -528,11 +414,6 @@ function formatHumanReport(report: PrWaitReport): string {
       );
     }
   }
-  if (report.reviewerWarning) {
-    lines.push(
-      `Reviewer warning: ${report.reviewerWarning.reviewer} (${report.reviewerWarning.kind}) - ${report.reviewerWarning.detail}`,
-    );
-  }
   if (report.pendingReasons.length > 0) {
     lines.push("Still pending:");
     for (const reason of report.pendingReasons) {
@@ -543,11 +424,12 @@ function formatHumanReport(report: PrWaitReport): string {
 }
 
 /**
- * Waits for all CI check runs, commit statuses, and AI reviewers on a PR to settle.
+ * Waits for triggered CI check runs and commit statuses on a PR to settle,
+ * followed by a 30-second confirmation poll before reporting final status and thread counts.
  *
  * @param runtime - Pull-request CLI runtime.
  * @param options - Wait command options.
- * @returns Exit code (`0` green, `1` failed, `2` reviewer-skipped, `3` timed-out).
+ * @returns Exit code (`0` green, `1` failed, `3` timed-out).
  */
 export async function runPrWait(
   runtime: PrWaitRuntime,
@@ -560,32 +442,16 @@ export async function runPrWait(
   const startMs = now();
   const deadlineMs = startMs + options.timeoutSec * 1000;
 
-  const initialRaw = await execOrThrow(
-    runtime,
-    "gh",
-    ["pr", "view", String(prNumber), "--json", PR_VIEW_INIT_FIELDS],
-    `Inspect PR #${prNumber}`,
-  );
-  const initialMeta = parsePrMetadata(initialRaw);
-
-  if (options.settleSec > 0) {
-    const commitMs = initialMeta.latestCommitAt
-      ? parseTimestampMs(initialMeta.latestCommitAt)
-      : undefined;
-    const settleMs = options.settleSec * 1000;
-    const remainingSettle =
-      commitMs !== undefined
-        ? Math.max(0, settleMs - Math.max(0, now() - commitMs))
-        : settleMs;
-    if (remainingSettle > 0 && now() < deadlineMs) {
-      await sleep(Math.min(remainingSettle, deadlineMs - now()));
-    }
+  if (options.settleSec > 0 && now() < deadlineMs) {
+    await sleep(Math.min(options.settleSec * 1000, deadlineMs - now()));
   }
 
-  let lastHeadSha = initialMeta.headRefOid;
+  let lastHeadSha: string | undefined;
   let stablePolls = 0;
+  let finalReport: PrWaitReport | undefined;
 
-  const pollStep = async (): Promise<number> => {
+  while (!finalReport) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
     const metaRaw = await execOrThrow(
       runtime,
       "gh",
@@ -593,11 +459,12 @@ export async function runPrWait(
       `Inspect PR #${prNumber}`,
     );
     const metadata = parsePrMetadata(metaRaw);
-    if (metadata.headRefOid !== lastHeadSha) {
-      lastHeadSha = metadata.headRefOid;
+    if (lastHeadSha !== undefined && metadata.headRefOid !== lastHeadSha) {
       stablePolls = 0;
     }
+    lastHeadSha = metadata.headRefOid;
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
     const [checksRaw, statusRaw, threadsRaw] = await Promise.all([
       execOrThrow(
         runtime,
@@ -636,29 +503,23 @@ export async function runPrWait(
     ]);
 
     const evaluation = evaluateWaitState({
-      metadata,
       checkRuns: parseCheckRuns(checksRaw),
       commitStatuses: parseCommitStatuses(statusRaw),
-      nowMs: now(),
-      greptileGraceSec: options.greptileGraceSec,
     });
-    const unresolvedThreads = countUnresolvedThreads(threadsRaw);
+    const threadCounts = classifyReviewThreads(threadsRaw);
 
     if (!evaluation.stillRunning) {
       stablePolls++;
       if (stablePolls >= 2) {
-        const report = buildFinalReport({
+        finalReport = buildFinalReport({
           prNumber,
           headRefOid: metadata.headRefOid,
           elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
-          unresolvedThreads,
+          threadCounts,
           evaluation,
           timedOut: false,
         });
-        runtime.writeStdout(
-          options.json ? JSON.stringify(report) : formatHumanReport(report),
-        );
-        return report.exitCode;
+        break;
       }
     } else {
       stablePolls = 0;
@@ -666,23 +527,25 @@ export async function runPrWait(
 
     const remainingMs = deadlineMs - now();
     if (remainingMs <= 0) {
-      const report = buildFinalReport({
+      finalReport = buildFinalReport({
         prNumber,
         headRefOid: metadata.headRefOid,
         elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
-        unresolvedThreads,
+        threadCounts,
         evaluation,
         timedOut: true,
       });
-      runtime.writeStdout(
-        options.json ? JSON.stringify(report) : formatHumanReport(report),
-      );
-      return report.exitCode;
+      break;
     }
 
-    await sleep(Math.min(options.intervalSec * 1000, remainingMs));
-    return pollStep();
-  };
+    const waitMs =
+      stablePolls === 1 ? POST_CHECK_WAIT_MS : options.intervalSec * 1000;
+    // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
+    await sleep(Math.min(waitMs, remainingMs));
+  }
 
-  return pollStep();
+  runtime.writeStdout(
+    options.json ? JSON.stringify(finalReport) : formatHumanReport(finalReport),
+  );
+  return finalReport.exitCode;
 }

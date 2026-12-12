@@ -78,7 +78,6 @@ export type PullRequestCliOptions =
       timeoutSec: number;
       intervalSec: number;
       settleSec: number;
-      greptileGraceSec: number;
       json: boolean;
     };
 
@@ -190,7 +189,8 @@ export function formatUsage(): string {
     "         [--no-project] [--no-atomic] [--dry-run]",
     "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]",
     "  stack-ready [pr-or-stack]",
-    "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--greptile-grace <sec>] [--json]",
+    "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--json]",
+    "       Exits 0 (green), 1 (failed), or 3 (timed out); default settle 45s with a 30s post-check wait.",
     "",
     "Flags:",
     "  -h, --help   Show this help message",
@@ -250,7 +250,7 @@ function parseFlags(
     const valueHandler = valueFlags[arg];
     if (valueHandler) {
       const val = args[i + 1];
-      if (val === undefined || val.startsWith("-")) {
+      if (val === undefined || (val.startsWith("-") && !/^-\d+$/.test(val))) {
         throw new Error(`Missing value for ${arg}.`);
       }
       valueHandler(val);
@@ -418,7 +418,6 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
   let timeoutSec = 1200;
   let intervalSec = 60;
   let settleSec = 45;
-  let greptileGraceSec = 420;
   let json = false;
 
   parseFlags(
@@ -432,9 +431,6 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
       },
       "--settle": (v) => {
         settleSec = parseNonNegativeInt(v, "--settle");
-      },
-      "--greptile-grace": (v) => {
-        greptileGraceSec = parseNonNegativeInt(v, "--greptile-grace");
       },
     },
     {
@@ -452,7 +448,6 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
     timeoutSec,
     intervalSec,
     settleSec,
-    greptileGraceSec,
     json,
   };
 }
@@ -818,7 +813,11 @@ async function runVerify(
   return runVerifyStep(
     runtime,
     [
-      { label: "bun run verify", cmd: "bun", args: ["run", "verify"] },
+      {
+        label: "bun run verify:check",
+        cmd: "bun",
+        args: ["run", "verify:check"],
+      },
       {
         label: "bun run lint:workflows",
         cmd: "bun",
@@ -1083,19 +1082,36 @@ async function runCreate(
       `WARNING: Stack has ${options.layers.length} layers; keep dependent stacks to 2-3 layers max.`,
     );
   }
-  for (const layer of options.layers) {
-    const check = validatePrTitle(layer.title);
-    if (!check.valid) {
-      throw new Error(
-        `Layer "${layer.branch}" invalid title: ${check.errors.join(" ")}`,
-      );
-    }
-    if (!runtime.fileExists(layer.bodyFile)) {
-      throw new Error(
-        `Unreadable body file for ${layer.branch}: ${layer.bodyFile}`,
-      );
-    }
-  }
+  await Promise.all(
+    options.layers.map(async (layer, i) => {
+      const prevLayer = i > 0 ? options.layers[i - 1] : undefined;
+      const layerBaseRef = prevLayer ? prevLayer.branch : baseRef;
+      const diffRes = await runtime.exec("git", [
+        "diff",
+        "--numstat",
+        `${layerBaseRef}...${layer.branch}`,
+      ]);
+      if (diffRes.exitCode !== 0) {
+        throw new Error(
+          `Failed to diff ${layerBaseRef}...${layer.branch}: ${diffRes.stderr.trim() || `exit ${diffRes.exitCode}`}`,
+        );
+      }
+      const layerChangedPaths = parseNumstat(diffRes.stdout).map((s) => s.path);
+      const check = validatePrTitle(layer.title, {
+        changedPaths: layerChangedPaths,
+      });
+      if (!check.valid) {
+        throw new Error(
+          `Layer "${layer.branch}" invalid title: ${check.errors.join(" ")}`,
+        );
+      }
+      if (!runtime.fileExists(layer.bodyFile)) {
+        throw new Error(
+          `Unreadable body file for ${layer.branch}: ${layer.bodyFile}`,
+        );
+      }
+    }),
+  );
 
   runtime.writeStdout(
     `Diff: ${preflight.totalFiles} files, ${preflight.totalLines} lines (${preflight.codeRabbitSelectedFiles} CodeRabbit-selected)`,
