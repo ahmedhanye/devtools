@@ -43,13 +43,12 @@ Route each verified, unresolved finding to the lowest-cost fix in this order:
 4. **Repair context pointers.** Fix dead links and add concise navigation pointers at root entry docs instead of duplicating policy text.
 5. **Update canonical docs.** Fix stale commands once at their canonical doc.
 
-Keep personal-only habit feedback inside the private coaching section of `report.md`. Escalate a human habit to a repository fix proposal only when it exposes a shared workflow problem, such as a confusing skill trigger or unclear command entry point.
+Surface personal-only habit feedback concisely in a short human-facing callout in the `/retro` chat reply rather than inside `report.md`. Escalate a human habit to a repository fix proposal only when it exposes a shared workflow problem, such as a confusing skill trigger or unclear command entry point.
 
 ## Report layout (`.scratch/retro/<run-id>/report.md`)
 
-Write `report.md` with these sections:
+Write `report.md` as agent-facing notes with these sections:
 
 1. **Token and friction dashboard.** Corpus totals from `summary.md` (matched root threads, rolled-up subagents, fresh input vs. cache-read tokens, cache-hit percentage, top wasted reads, plan-bounce counts).
 2. **Verified findings by dimension.** Unresolved findings across dimensions 1 through 4, each citing `conv_id`, `L<line>`, verified repository file or command, and routed fix target.
-3. **Human habit coaching (private).** Candid observations from dimension 5 with concrete prompting or context-hygiene habits to adjust.
-4. **Traceability.** Compact list of inspected session IDs and `L<line>` pointers.
+3. **Traceability.** Compact list of inspected session IDs and `L<line>` pointers.

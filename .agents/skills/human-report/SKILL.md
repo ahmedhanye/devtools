@@ -1,0 +1,36 @@
+---
+name: human-report
+description: Format human-facing Markdown session artifacts for fast scanning, visual clarity, and concise chat delivery.
+disable-model-invocation: true
+---
+
+# Human report
+
+Format any Markdown artifact written for a human reader so it is fast to scan, clear, and free of noise. Apply [unslop](../unslop/SKILL.md) to all prose.
+
+## Storage and naming
+
+- Write to the platform's native session artifact directory using `<skill>_<slug>.md` (or `<topic>.md` when invoked directly).
+- Keep repository files and `.scratch/` working notes out of the artifact body except as links.
+
+## Structure and scannability
+
+- **Lead with the verdict.** Open with the headline verdict, answer, or decision gate in 2 to 3 plain sentences.
+- **Keep only useful sections.** Include only sections that add new value and omit empty optional sections.
+- **Keep lines short.** Split dense paragraphs and bullets instead of writing walls of text over 400 characters. State each piece of metadata once rather than repeating it across headers, tables, and prose.
+
+## Visuals and GFM
+
+- **Tables.** Use compact GFM tables for comparisons, statuses, and inventories.
+- **Alerts.** Use GFM alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`) sparingly for real warnings or decision callouts, never nested or stacked consecutively.
+- **Diagrams.** Include at most one compact Mermaid diagram (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`) only when visual flow beats prose. Cap it at 8 nodes with short quoted 2 to 5 word plain labels. Keep CLI flags, file paths, code symbols, HTML tags, and multi-sentence notes out of diagram nodes, and never fall back to ASCII boxes.
+
+## Raw detail and noise boundary
+
+- Keep raw code dumps, full diffs, terminal traces, JSON payloads, and long file lists out of main prose.
+- Write concepts in plain English free of backtick soup, naming paths or symbols inline only when the reader must act on them.
+- Put optional proof or key clickable file links inside at most one collapsed `<details>` block at the end, and link `.scratch/` files when deep evidence already exists there.
+
+## Chat delivery
+
+After writing the artifact, post only a clickable link and 1 to 2 plain sentences stating the headline verdict or next action. Never restate tables, bullets, questions, or options from the artifact in chat.

@@ -22,6 +22,5 @@ Filter candidates with the **deletion test** from `codebase-design`. Discard tri
 
 ## Report additions
 
-- Include a **Big picture** Mermaid `flowchart LR` map, a candidate table (`#`, `Candidate`, `Strength`, `Dependency`, `Area`), and a Mermaid `flowchart LR` (with `Before` and `After` subgraphs) or `sequenceDiagram` per candidate. Never fall back to ASCII boxes or text-only candidates.
-- Keep diagram node labels plain and short (2 to 4 glossary words, quoted when containing special characters, with no code symbols or HTML tags).
+- Include a **Big picture** Mermaid `flowchart LR` map, a candidate table (`#`, `Candidate`, `Strength`, `Dependency`, `Area`), and a Mermaid `flowchart LR` (with `Before` and `After` subgraphs) or `sequenceDiagram` per candidate using plain 2 to 4 glossary word labels.
 - Describe each candidate's **Problem** and **Deepening direction** in plain glossary terms without symbol soup, omit premature code signatures, list concrete wins, and place file paths only on the `Files` line at the bottom of each candidate.

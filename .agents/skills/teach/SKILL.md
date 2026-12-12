@@ -86,7 +86,7 @@ Include two or three drill questions per lesson, match option lengths across cho
 
 ### 4. Deliver in chat
 
-Keep full lesson prose inside the lesson file and present links directly in plain text rather than callout blocks. Include:
+Keep chat delivery concise per [human-report](../human-report/SKILL.md), with links in plain text rather than callout blocks. Include:
 
 1. Clickable Markdown link using the exact `file://` URI printed by `track.ts validate`.
 2. Core concept and takeaway in two or three sentences.

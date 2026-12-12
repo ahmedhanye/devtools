@@ -29,6 +29,13 @@ OpenAI Codex supports an optional `agents/openai.yaml` manifest alongside `SKILL
 - **Split by invocation.** Extract a separate model-invoked skill only when a distinct trigger phrase in user prompts or another skill needs to load that material independently. Every new model-invoked skill adds permanent context load through its `description`.
 - **Router skills.** When many user-invoked skills accumulate, create one user-invoked router skill that lists the related skills and when to run each so the human only remembers one entry point.
 
+## Artifact and subagent contracts
+
+Link the shared output contracts instead of repeating formatting or return rules inside individual skills:
+
+- **Human-facing session artifacts.** Link [human-report](../human-report/SKILL.md) and specify only the canonical `<skill>_<slug>.md` filename plus sections unique to the skill.
+- **Agent-facing `.scratch/` files and subagent returns.** Link [agent-notes](../agent-notes/SKILL.md) and specify only the `.scratch/<skill>/...` target path plus any unique required fields. Document explicit exceptions only for subagents that return inline digests without writing a file.
+
 ## Bundled scripts in `scripts/`
 
 Place deterministic validation, lookup, or transformation logic in `.agents/skills/<name>/scripts/` so the agent executes the script via CLI without loading implementation code into the context window.

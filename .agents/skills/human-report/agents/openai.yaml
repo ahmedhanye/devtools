@@ -1,0 +1,5 @@
+interface:
+  display_name: "Human Report"
+  short_description: "Format human-facing Markdown session artifacts for fast scanning"
+policy:
+  allow_implicit_invocation: false

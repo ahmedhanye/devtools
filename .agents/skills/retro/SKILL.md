@@ -45,4 +45,4 @@ Verify every candidate against current repository truth and drop anything alread
 
 ### 4. Write report and start grilling
 
-Write the verified token dashboard, unresolved findings across dimensions 1 through 4, new skill candidates, and private human-habit coaching to `.scratch/retro/<run-id>/report.md`. Immediately start [the grilling skill](../grilling/SKILL.md) with Round 1 covering all verified actionable repository fixes, keeping personal-only habit coaching in the report. Share a brief summary in chat linking both `report.md` and Grilling Round 1.
+Write the verified token dashboard, unresolved findings across dimensions 1 through 4, new skill candidates, and traceability to `.scratch/retro/<run-id>/report.md` following [agent-notes](../agent-notes/SKILL.md). Immediately start [the grilling skill](../grilling/SKILL.md) with Round 1 covering all verified actionable repository fixes. Share a brief summary in chat linking both `report.md` and Grilling Round 1, and include private human-habit coaching (dimension 5) as a short human-facing callout in that chat reply rather than inside `report.md`.

@@ -17,11 +17,9 @@ Drive a task from implementation through commits, pull request creation, and PR 
 3. **Commit changes.** When uncommitted changes exist, run [`commit`](../commit/SKILL.md).
 4. **Open or update pull requests.** Run [`pull-request`](../pull-request/SKILL.md) while keeping its confirmation pause before creating or updating pull requests. Skip this step when resuming on an already-open pull request with no new commits and no metadata changes. When an already-open pull request has unpushed local commits after a fast-path update or resume, push them via [`push`](../push/SKILL.md) before entering the PR loop.
 5. **Run the PR loop.** Run [`pr-loop`](../pr-loop/SKILL.md) across the resulting single pull request or dependent stack. When pull request creation split unrelated changes into multiple independent pull requests, run the PR loop sequentially across every created pull request. Record final CI status, unresolved threads, dismissed bot false positives, notable reviewer feedback, and any cycle-limit blockers.
-6. **Write the pre-merge report and stop.** Once pull requests exist, write one executive pre-merge report as a Markdown session artifact following the format below, even when the PR loop stopped before green. Post a brief chat recap with readiness status, urgent blockers or manual checks, and a clickable link to the report artifact. Never merge pull requests automatically.
+6. **Write the pre-merge report and stop.** Once pull requests exist, write `guided_ship_<slug>.md` following [human-report](../human-report/SKILL.md) with the sections below, even when the PR loop stopped before green. Deliver the chat link and readiness status per `human-report`. Never merge pull requests automatically.
 
 ## Pre-merge report format
-
-Write for quick human scanning before merge without code walkthroughs or file lists. Omit any optional section that has zero items.
 
 - **Readiness status.** Open with a clear ready-to-merge line when all checks pass and zero unaddressed threads remain, or a `> [!WARNING]` "Not ready to merge" callout listing every remaining failure, open thread, and blocker when the PR loop stopped early.
 - **Outcome.** Two to three plain sentences describing what changed and what works now from a user or workflow viewpoint.

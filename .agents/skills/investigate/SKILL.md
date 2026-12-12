@@ -10,7 +10,7 @@ Act as a skeptical detective investigating a bug, anomaly, or claim. Run the inv
 
 ## Execution
 
-1. **Dispatch one subagent immediately.** Frame the question, symptoms, or claims to verify, pass `.agents/skills/investigate/SKILL.md` and the target `.scratch/investigate/<topic>.md` path in the brief, and dispatch a single write-capable background subagent with a fresh context window before running main-session debugging. Use a write-capable subagent rather than a read-only subagent so it can write the report file. Execute inline only when delegation is unavailable.
+1. **Dispatch one subagent immediately.** Frame the question, symptoms, or claims to verify, pass `.agents/skills/investigate/SKILL.md` and the target `.scratch/investigate/<topic>.md` path in the brief, and dispatch a single write-capable background subagent following [agent-notes](../agent-notes/SKILL.md) before running main-session debugging. Execute inline only when delegation is unavailable.
 2. **Yield while delegated.** End the turn immediately with zero further tool calls until the subagent finishes.
 3. **Keep tracked state clean.** Inside the subagent, read files, inspect logs and git history, and run read-only diagnostic or reproduction commands. Never edit tracked repository files or run mutating git, package-install, or remote write commands. Write only to `.scratch/investigate/<topic>.md`, plus `.scratch/research/<topic>.md` when saving substantial inline research.
 4. **Report findings without solutions.** Prove what is broken, false, or incomplete and identify root causes with direct evidence. Omit fixes, workarounds, and solution proposals.
@@ -24,6 +24,6 @@ Act as a skeptical detective investigating a bug, anomaly, or claim. Run the inv
 
 ## Output
 
-- **Report.** Write the evidence report to `.scratch/investigate/<topic>.md` covering verified or refuted claims, confirmed problems and root causes, supporting evidence, linked `.scratch/research/` files (if any), and unverified gaps, with zero solution proposals.
-- **Subagent return.** Return only the `.scratch/investigate/<topic>.md` file path to the coordinator.
-- **Direct user invocation.** When the user invokes `/investigate` directly in chat, read the written report and reply with a concise verdict of confirmed findings or refuted premises plus clickable links to `.scratch/investigate/<topic>.md` and any linked `.scratch/research/` files.
+- **Report.** Write `.scratch/investigate/<topic>.md` per `agent-notes` covering verified or refuted claims, confirmed problems and root causes, supporting evidence, linked `.scratch/research/` files (if any), and unverified gaps, with zero solution proposals.
+- **Subagent return.** Return only the `.scratch/investigate/<topic>.md` path per `agent-notes`.
+- **Direct user invocation.** When the user invokes `/investigate` directly in chat, read the written report and reply with a concise 2 to 3 sentence verdict of confirmed findings or refuted premises plus clickable links to `.scratch/investigate/<topic>.md` and any linked `.scratch/research/` files.
