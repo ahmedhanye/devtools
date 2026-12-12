@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { YAML } from "bun";
 import { runPrWait } from "./pr-wait";
+import { validatePrTitleHeader } from "./pr-title-validator.mjs";
 import {
   countUnresolvedThreads,
   createBaseWorkflowRuntime,
@@ -94,24 +95,7 @@ export interface DiffFileStat {
   deletions: number;
 }
 
-const ALLOWED_TYPES = new Set([
-  "feat",
-  "fix",
-  "perf",
-  "revert",
-  "docs",
-  "style",
-  "refactor",
-  "test",
-  "build",
-  "ci",
-  "chore",
-]);
-
 const RELEASE_TYPES = new Set(["feat", "fix", "perf", "revert"]);
-const CLEAN_SCOPE_REGEX = /^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/;
-const ISSUE_REF_REGEX = /(?:^|\s|\()#\d+\b/;
-const UPPER_START_REGEX = /^[\p{Lu}\p{Lt}]/u;
 
 const NON_RUNTIME_PREFIXES = [
   ".agents/",
@@ -134,12 +118,6 @@ const NON_RUNTIME_EXACT = new Set([
   "bun.lock",
   "bunfig.toml",
 ]);
-
-const SCOPE_ALIASES: Record<string, string> = {
-  ui: "frontend",
-  web: "frontend",
-  lh: "lighthouse",
-};
 
 const CODERABBIT_BUILTIN_EXCLUDES = [
   "*.lock",
@@ -532,85 +510,41 @@ export function areAllPathsNonRuntime(paths: readonly string[]): boolean {
 }
 
 /**
- * Validates a PR title against `.github/workflows/pr-title.yml` and `.coderabbit.yaml` rules.
+ * Validates a PR title against the shared validator (`scripts/workflow/pr-title-validator.mjs`) and release-safety rules.
  *
  * @param rawTitle - Candidate PR title.
- * @param options - Optional PR number and changed paths for release-safety checks.
+ * @param options - Optional PR number, author login, and changed paths for release-safety checks.
  * @returns Validation result with errors.
  */
 export function validatePrTitle(
   rawTitle: string,
-  options?: { prNumber?: number; changedPaths?: readonly string[] },
+  options?: {
+    prNumber?: number;
+    author?: string;
+    changedPaths?: readonly string[];
+  },
 ): TitleValidationResult {
-  const title = rawTitle.trim();
-  const maxLength = (options?.prNumber ?? 0) >= 1000 ? 64 : 65;
-  const errors: string[] = [];
-
-  const match = /^([a-zA-Z]+)(?:\(([^)]*)\))?(!)?: (.*)$/.exec(title);
-  if (!match) {
-    errors.push(
-      `PR title "${title}" must follow Conventional Commits ("<type>[optional scope][!]: <subject>").`,
-    );
-    return { valid: false, length: title.length, maxLength, errors };
-  }
-
-  const [, type = "", scope, , subject = ""] = match;
-  if (type !== type.toLowerCase() || !ALLOWED_TYPES.has(type)) {
-    errors.push(
-      `PR title type "${type}" must be lowercase and one of: ${[...ALLOWED_TYPES].join(", ")}.`,
-    );
-  }
-
-  if (scope !== undefined) {
-    if (!scope) {
-      errors.push('PR title scope "()" must not be empty.');
-    } else if (scope.toLowerCase() === "repo") {
-      errors.push(
-        'Do not use "(repo)" as a scope. Omit the scope for root or cross-cutting changes.',
-      );
-    } else if (!CLEAN_SCOPE_REGEX.test(scope)) {
-      errors.push(
-        `Scope "${scope}" must be lowercase letters, numbers, hyphens, or a single "area/subarea" slash.`,
-      );
-    } else if (SCOPE_ALIASES[scope]) {
-      errors.push(
-        `Scope "${scope}" is a non-canonical alias; use "${SCOPE_ALIASES[scope]}" instead.`,
-      );
-    }
-  }
-
-  if (subject.endsWith(".") && !subject.endsWith("...")) {
-    errors.push("PR title subject must not end with a period.");
-  }
-  if (UPPER_START_REGEX.test(subject)) {
-    errors.push("PR title subject must not start with an uppercase letter.");
-  }
-  if (ISSUE_REF_REGEX.test(subject)) {
-    errors.push(
-      'PR title subject must not contain an issue reference ("#123").',
-    );
-  }
-
-  if (title.length > maxLength) {
-    errors.push(
-      `PR title is ${title.length} characters (max ${maxLength} so squash commit fits 72 chars).`,
-    );
-  }
+  const header = validatePrTitleHeader(rawTitle, {
+    prNumber: options?.prNumber,
+    author: options?.author,
+  });
+  const errors = [...header.errors];
 
   if (
+    header.type &&
     options?.changedPaths &&
-    RELEASE_TYPES.has(type) &&
+    RELEASE_TYPES.has(header.type) &&
     areAllPathsNonRuntime(options.changedPaths)
   ) {
     errors.push(
-      `Release-triggering type "${type}" cannot be used when all changed files are non-runtime (docs, site, .agents, scripts, .github).`,
+      `Release-triggering type "${header.type}" cannot be used when all changed files are non-runtime (docs, site, .agents, scripts, .github).`,
     );
   }
 
   return {
     valid: errors.length === 0,
-    length: title.length,
-    maxLength,
+    length: header.length,
+    maxLength: header.maxLength,
     errors,
   };
 }

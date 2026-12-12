@@ -220,11 +220,10 @@ describe("validatePrTitle & release safety", () => {
     expect(validatePrTitle(title65, { prNumber: 1000 }).valid).toBe(false);
   });
 
-  test("rejects bad types, (repo), aliases, uppercase, period, #123, and non-runtime feat", () => {
+  test("rejects bad types, slash sub-scopes, leading whitespace, uppercase, period, #123, and non-runtime feat", () => {
     expect(validatePrTitle("bad(cli): nope").valid).toBe(false);
-    expect(validatePrTitle("chore(repo): nope").valid).toBe(false);
-    expect(validatePrTitle("feat(ui): nope").errors[0]).toContain("frontend");
-    expect(validatePrTitle("fix(lh): nope").errors[0]).toContain("lighthouse");
+    expect(validatePrTitle("chore(cli/audit): nope").valid).toBe(false);
+    expect(validatePrTitle("chore:  double space").valid).toBe(false);
     expect(validatePrTitle("chore: Capitalized").valid).toBe(false);
     expect(validatePrTitle("chore: ends with period.").valid).toBe(false);
     expect(validatePrTitle("chore: refs #183").valid).toBe(false);

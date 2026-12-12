@@ -1,5 +1,5 @@
-// Keep header rules in sync with .github/workflows/pr-title.yml
-const CLEAN_SCOPE_PATTERN = /^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/;
+// Keep header rules in sync with scripts/workflow/pr-title-validator.mjs
+const CLEAN_SCOPE_PATTERN = /^[a-z0-9-]+$/;
 
 export default {
   extends: ["@commitlint/config-conventional"],
@@ -15,22 +15,13 @@ export default {
             'Commit subject contains an issue reference ("#123"). Track issues in pull request descriptions instead of commit subjects.',
           ];
         },
-        "no-repo-scope": (parsed) => {
-          const { scope } = parsed;
-          if (!scope) return [true];
-          const isRepo = scope.toLowerCase() === "repo";
-          return [
-            !isRepo,
-            'Do not use "(repo)" as a scope. Omit the scope for root or cross-cutting changes (for example, "chore: ..." or "docs: ...").',
-          ];
-        },
         "clean-scope-syntax": (parsed) => {
           const { scope } = parsed;
           if (!scope) return [true];
           const isClean = CLEAN_SCOPE_PATTERN.test(scope);
           return [
             isClean,
-            `Scope "${scope}" must be lowercase letters, numbers, hyphens, or a single "area/subarea" slash (no spaces or comma-separated scopes).`,
+            `Scope "${scope}" must be flat lowercase letters, numbers, or hyphens (no slashes, spaces, or comma-separated scopes).`,
           ];
         },
       },
@@ -38,7 +29,6 @@ export default {
   ],
   rules: {
     "no-issue-refs-in-subject": [2, "always"],
-    "no-repo-scope": [2, "always"],
     "clean-scope-syntax": [2, "always"],
     "header-max-length": [2, "always", 72],
     "type-enum": [

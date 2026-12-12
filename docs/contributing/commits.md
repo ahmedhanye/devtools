@@ -34,20 +34,20 @@ Commit messages and pull request titles follow the Conventional Commits specific
 
 ### Canonical scopes and release safety
 
-Scopes are **optional** and appear as bold prefixes (`**cli:**`) in the Release Please changelog. Both local `commitlint` and CI enforce clean scope syntax (lowercase letters, numbers, hyphens, or a single `area/subarea` slash; no spaces, commas, or `(repo)`) rather than a closed hardcoded allowlist:
+Scopes are **optional** and appear as bold prefixes (`**cli:**`) in the Release Please changelog. Both local `commitlint` and CI enforce flat lowercase kebab-case scope syntax (`^[a-z0-9-]+$`; no slashes, spaces, or commas) rather than a closed hardcoded allowlist:
 
-- **Default to workspace names.** Use canonical workspace names so changelogs stay uniform: `api`, `cli`, `frontend`, `browser`, `core`, `db`, `lighthouse`, `site`, `deps`, `scripts`, `agents`. Avoid synonyms such as `ui` or `web` (use `frontend`) or `lh` (use `lighthouse`).
-- **Allow clearer domain or sub-scopes when helpful.** Use a concise subsystem or slash sub-scope (for example, `cli/audit` or `lighthouse/runner`) when it makes a changelog entry clearer to users.
-- **Omit scope for cross-cutting or root work.** Leave the scope empty (`feat: ...`, `refactor: ...`, `chore: ...`, `docs: ...`, `ci: ...`) when a change spans multiple equal areas or root files. Never use `(repo)` or comma-separated scopes (`api,cli`).
+- **Default to workspace names.** Use canonical workspace names as a convention so changelogs stay uniform: `api`, `cli`, `frontend`, `browser`, `core`, `db`, `lighthouse`, `site`, `deps`, `scripts`, `agents`. Avoid synonyms such as `ui` or `web` (use `frontend`) or `lh` (use `lighthouse`).
+- **Keep scopes flat.** Use a single lowercase kebab-case word or hyphenated name (for example, `cli` or `lighthouse`). Do not use slash sub-scopes.
+- **Omit scope for cross-cutting or root work.** Leave the scope empty (`feat: ...`, `refactor: ...`, `chore: ...`, `docs: ...`, `ci: ...`) when a change spans multiple equal areas or root files. Avoid comma-separated scopes (`api,cli`).
 
 > [!WARNING]
 > **Release safety (`exclude-paths`).** Release Please skips a commit only when _every_ modified file falls under excluded paths (`.agents`, `.github`, `docs`, `scripts`, `site`). Never use release-triggering types (`feat`, `fix`, `perf`, `revert`) for non-runtime areas, especially when a PR also touches `package.json` or `bun.lock`, or it will trigger an accidental CLI release. Reserve `fix(deps)` strictly for security dependency patches.
 
 ### Clean commit subjects
 
-- **Header length.** Keep local commit headers at **72 characters or fewer** and PR titles at **65 characters or fewer** (**64** at PR `#1000+`) so GitHub's ` (#NNN)` suffix stays within 72 characters on `main`.
+- **Header length.** Keep local commit headers at **72 characters or fewer** and PR titles short enough that GitHub's ` (#NNN)` suffix stays within 72 characters on `main` (`72 - (" (#NNN)").length`: **65** through PR `#999`, **64** at PR `#1000` to `#9999`, **63** at PR `#10000 to #99999`). Pull requests authored by `dependabot[bot]` are exempt from the max-length cap only; Conventional Commit format, allowed types, flat scope syntax, and subject rules still apply.
 - **Imperative mood, no trailing period, no `#123`.** Write commands to the codebase (for example, `add`, `fix`, `remove`) and track issues in PR descriptions (`Closes #123`) rather than commit subjects.
-- **Breaking changes.** Mark breaking runtime changes with `!:` in the header (for example, `feat(cli)!: remove legacy --output flag`) so Release Please triggers a major bump even with empty squash commit bodies.
+- **Breaking changes.** Mark breaking runtime changes with `!:` directly in the commit header or PR title (for example, `feat(cli)!: remove legacy --output flag`), not only in PR description footers, because squash merging commits with an empty body and Release Please only reads the title.
 
 Examples: `feat(cli): add lighthouse audit command`, `fix(frontend): resolve layout shift on mobile viewports`, `refactor(lighthouse): extract hexagonal runner ports`, `docs: update contributing and release guides`, `ci: validate pull request titles deterministically`.
 
