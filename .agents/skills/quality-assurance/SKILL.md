@@ -25,7 +25,7 @@ Create one output directory at `.scratch/qa/<timestamp>-<slug>/` following [agen
 
 ### 2. Dispatch selected subagents
 
-Assign non-overlapping commands so shared artifact-mutating steps such as coverage or binary builds have one owner. Pass all scope inputs inline in each subagent's launch prompt without writing context files on disk:
+Assign non-overlapping read-only commands so shared artifact-mutating steps such as coverage or binary builds have one owner. Always assign read-only verification (never auto-formatting or file-mutating commands). When both lenses run, **Internal** owns the read-only verification suite exclusively and **Black-box** runs isolated behavioral probes without rebuilding shared outputs. Pass all scope inputs inline in each subagent's launch prompt without writing context files on disk:
 
 | Lens          | Playbook                                                           | Inline handoff and report path                                                                                                                                                                  |
 | :------------ | :----------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -25,10 +25,10 @@ Evaluate each open thread along with follow-up replies and commits pushed since 
 
 ## Actions
 
-Use [`pr-comments.sh`](../../scripts/workflow/pr-comments.sh) to inspect open review threads and post reply-only responses (refuses to reply while the local PR branch tip differs from the PR's remote head unless `--allow-unpushed` is passed):
+Use [`pr-comments.sh`](../../scripts/workflow/pr-comments.sh) to inspect open review threads and post reply-only responses (refuses to reply while the local PR branch tip differs from the PR's remote head unless `--allow-unpushed` is passed). `list` paginates all inline comments inside every open thread (general PR issue comments stay excluded by default), classifies each thread as `needs-reply` (someone other than the PR author commented last) or `awaiting-reviewer` (the PR author commented last), and appends `[outdated]` to outdated open threads so you verify the fix and reply citing the pushed commit SHA:
 
 ```bash
-# 1. Fetch unresolved inline threads (with numeric databaseId) and review summaries
+# 1. Fetch paginated unresolved inline threads (classified, with numeric databaseId) and review summaries
 ./scripts/workflow/pr-comments.sh list [<pr_number>]
 
 # 2. Reply using the comment's numeric databaseId (leaves thread open)
