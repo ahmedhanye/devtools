@@ -209,6 +209,7 @@
     "**/.next/**",
     "**/.source/**",
     "**/.turbo/**",
-    "**/coverage/**"
+    "**/coverage/**",
+    ".claude/skills/**"
   ]
 }
