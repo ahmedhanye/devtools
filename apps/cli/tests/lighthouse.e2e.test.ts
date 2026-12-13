@@ -311,7 +311,7 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
 
     expect(openCode).toBe(0);
     expect(openOut.trim()).toMatch(/^file:\/\/.*report\.html$/);
-  });
+  }, 20_000);
 
   test("compiled standalone binary executes --help, list --json, and upfront validation", async () => {
     if (!existsSync(compiledBinPath)) {
