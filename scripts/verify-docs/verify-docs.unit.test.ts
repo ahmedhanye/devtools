@@ -140,6 +140,11 @@ describe("verify-docs", () => {
       expect(
         slugifyHeading("Use `fallow:check` with **Bold** & <span>Tag</span>"),
       ).toBe("use-fallowcheck-with-bold--tag");
+      expect(slugifyHeading("<scr<script>ipt>")).toBe("");
+      expect(slugifyHeading("<<script>script>")).toBe("");
+      expect(slugifyHeading("Title <scr<script>ipt> End")).toBe("title--end");
+      expect(slugifyHeading("a <script b")).toBe("a");
+      expect(slugifyHeading("a > b")).toBe("a--b");
 
       const slugs = extractHeadingSlugs(
         [

@@ -245,6 +245,23 @@ function shouldSkipExternalOrPlaceholder(rawTarget: string): boolean {
   );
 }
 
+function stripHtmlTags(input: string): string {
+  let result = "";
+  let depth = 0;
+
+  for (const char of input) {
+    if (char === "<") {
+      depth += 1;
+    } else if (char === ">") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0) {
+      result += char;
+    }
+  }
+
+  return result;
+}
+
 /**
  * Converts a Markdown/MDX heading into a GitHub/Fumadocs-compatible anchor slug.
  *
@@ -257,10 +274,9 @@ export function slugifyHeading(rawHeading: string): string {
     return customMatch[1].trim().toLowerCase();
   }
 
-  return rawHeading
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/`/g, "")
-    .replace(/<[^>]+>/g, "")
+  return stripHtmlTags(
+    rawHeading.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, ""),
+  )
     .replace(/\*\*|__|~~|\*/g, "")
     .trim()
     .toLowerCase()
