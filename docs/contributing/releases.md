@@ -15,9 +15,11 @@ flowchart LR
 
 Configured in [`release-please-config.json`](../../release-please-config.json):
 
-- `fix:`, `perf:`, `revert:` trigger a patch bump (`v0.0.X`); `feat:` triggers a minor bump (`v0.X.0`); `!:` triggers a major bump (`vX.0.0`). When no prior release exists, Release Please uses `initial-version` from [`release-please-config.json`](../../release-please-config.json) instead of applying a breaking-change major bump.
+- `fix:`, `perf:`, `revert:` trigger a patch bump (`v0.0.X`); `feat:` triggers a minor bump (`v0.X.0`); `!:` triggers a minor bump while `< 1.0.0` (via `"bump-minor-pre-major": true`) and a major bump (`vX.0.0`) from `1.0.0` onward. When no prior release exists, Release Please uses `initial-version` from [`release-please-config.json`](../../release-please-config.json) instead of applying a breaking-change bump.
 - All other Conventional Commit types (`chore:`, `ci:`, `docs:`, `style:`, `refactor:`, `test:`, `build:`) are hidden from the changelog unless paired with `!:`.
-- Commits touching only `exclude-paths` (`.agents`, `.github`, `docs`, `scripts`, `site`) are ignored by Release Please. See [Commits](commits.md#commit-types) for the full type and release-safety rules.
+- Starting with `0.1.1+` (keeping existing `main` history and the inaugural `0.1.0` release entries intact), reserve `feat:` and `fix:` strictly for user-facing runtime changes rather than internal scaffolding. See [Commits](commits.md#commit-types) for the full type and release-safety rules.
+- Generated `CHANGELOG.md` and GitHub Release bodies use the default Release Please parser with plain section headings (`Features`, `Bug Fixes`, `Performance`, `Reverts`), no inline `(@author)` handles, and changelog-only GitHub Release bodies (no appended install footer or highlights boilerplate).
+- Commits touching only `exclude-paths` (`.agents`, `.github`, `docs`, `scripts`, `site`) are ignored by Release Please. `CHANGELOG.md` is listed in [`.oxfmtrc.json`](../../.oxfmtrc.json) `ignorePatterns` and excluded from `lint:docs` ([`scripts/verify-docs/verify-docs.ts`](../../scripts/verify-docs/verify-docs.ts)) so Release Please PRs pass `oxfmt --check .` and documentation verification.
 
 ## Release pull request workflow
 
@@ -74,5 +76,5 @@ Release Please does not read GitHub Milestones; it computes SemVer bumps from me
 | **Release Please**   | Backward-looking packaging | Merged `feat:` and `fix:` commits on `main` | Given what landed on `main`, what is the next SemVer tag and changelog? |
 
 1. **Patch releases (`vX.Y.Z+1`) from `main`.** A `fix:` commit creates a patch Release PR only before the first `feat:` for the next minor merges to `main`.
-2. **Pre-1.0 breaking changes (`feat!:`).** Without `bump-minor-pre-major` enabled in [`release-please-config.json`](../../release-please-config.json), a breaking-change commit during `0.x` jumps the open Release PR to `1.0.0`.
+2. **Pre-1.0 breaking changes (`feat!:`).** With `"bump-minor-pre-major": true` enabled in [`release-please-config.json`](../../release-please-config.json), a breaking-change commit during `0.x` bumps minor rather than jumping the open Release PR to `1.0.0`.
 3. **Manual version overrides.** Graduating to `v1.0.0` without a breaking change is the one exception to the empty squash-body rule in [Single pull requests](pull-request.md#single-pull-requests): squash-merge a PR that touches at least one non-excluded path with `--body "Release-As: 1.0.0"`.

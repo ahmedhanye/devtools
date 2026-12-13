@@ -15,19 +15,19 @@ Commit messages and pull request titles follow the Conventional Commits specific
 
 ### Commit types
 
-| Type       | Triggers release | Use for                                                                                            |
-| :--------- | :--------------- | :------------------------------------------------------------------------------------------------- |
-| `feat`     | Minor (`0.X.0`)  | New end-user runtime capability (include matching tests).                                          |
-| `fix`      | Patch (`0.0.X`)  | Runtime bug fix or security dependency patch (`fix(deps)`) (include matching tests).               |
-| `perf`     | Patch (`0.0.X`)  | Runtime performance improvement (include matching tests).                                          |
-| `revert`   | Patch (`0.0.X`)  | Reverts a previous runtime commit.                                                                 |
-| `ci`       | No               | GitHub Actions workflows, composite actions, Dependabot, and `.coderabbit.yaml` (preferred).       |
-| `chore`    | No               | Maintenance, routine dependency bumps (`chore(deps)`), internal scripts, or root config updates.   |
-| `docs`     | No               | Repository documentation, ADRs, glossaries, documentation site content, and `.agents/` guidelines. |
-| `style`    | No               | Formatting or cosmetic edits with zero logic impact.                                               |
-| `refactor` | No               | Internal restructuring that neither fixes a bug nor adds a feature (include updated tests).        |
-| `test`     | No               | Standalone test additions, missing coverage, flaky-test fixes, or test helper refactors.           |
-| `build`    | No               | Build system, compiler, or bundling configuration changes.                                         |
+| Type       | Triggers release | Use for                                                                                              |
+| :--------- | :--------------- | :--------------------------------------------------------------------------------------------------- |
+| `feat`     | Minor (`0.X.0`)  | New **user-facing runtime** capability (include matching tests). Not for internal scaffolding.       |
+| `fix`      | Patch (`0.0.X`)  | **User-facing runtime** bug fix or security dependency patch (`fix(deps)`) (include matching tests). |
+| `perf`     | Patch (`0.0.X`)  | Runtime performance improvement (include matching tests).                                            |
+| `revert`   | Patch (`0.0.X`)  | Reverts a previous runtime commit.                                                                   |
+| `ci`       | No               | GitHub Actions workflows, composite actions, Dependabot, and `.coderabbit.yaml` (preferred).         |
+| `chore`    | No               | Maintenance, routine dependency bumps (`chore(deps)`), internal scripts, or root config updates.     |
+| `docs`     | No               | Repository documentation, ADRs, glossaries, documentation site content, and `.agents/` guidelines.   |
+| `style`    | No               | Formatting or cosmetic edits with zero logic impact.                                                 |
+| `refactor` | No               | Internal restructuring that neither fixes a bug nor adds a feature (include updated tests).          |
+| `test`     | No               | Standalone test additions, missing coverage, flaky-test fixes, or test helper refactors.             |
+| `build`    | No               | Build system, compiler, or bundling configuration changes.                                           |
 
 > [!TIP]
 > Prefer `ci: <description>` over `chore(ci): <description>` for CI, workflow, and reviewer configuration updates.
@@ -41,13 +41,13 @@ Scopes are **optional** and appear as bold prefixes (`**cli:**`) in the Release 
 - **Omit scope for cross-cutting or root work.** Leave the scope empty (`feat: ...`, `refactor: ...`, `chore: ...`, `docs: ...`, `ci: ...`) when a change spans multiple equal areas or root files. Avoid comma-separated scopes (`api,cli`).
 
 > [!WARNING]
-> **Release safety (`exclude-paths`).** Release Please skips a commit only when _every_ modified file falls under excluded paths (`.agents`, `.github`, `docs`, `scripts`, `site`). Never use release-triggering types (`feat`, `fix`, `perf`, `revert`) for non-runtime areas, especially when a PR also touches `package.json` or `bun.lock`, or it will trigger an accidental CLI release. Reserve `fix(deps)` strictly for security dependency patches.
+> **Release safety (`exclude-paths`).** Release Please skips a commit only when _every_ modified file falls under excluded paths (`.agents`, `.github`, `docs`, `scripts`, `site`). Starting with `0.1.1+` (leaving existing `main` history and the inaugural `0.1.0` release intact), reserve `feat:` and `fix:` (as well as `perf:` and `revert:`) strictly for **user-facing runtime changes**, never internal scaffolding, build/tooling setup, or non-runtime areas, especially when a PR also touches `package.json` or `bun.lock`, or it will pollute the changelog and trigger an accidental CLI release. Use `chore:`, `build:`, `ci:`, `refactor:`, `test:`, `docs:`, or `style:` for internal work, and reserve `fix(deps)` strictly for security dependency patches.
 
 ### Clean commit subjects
 
 - **Header length.** Keep local commit headers at **72 characters or fewer** and PR titles short enough that GitHub's ` (#NNN)` suffix stays within 72 characters on `main` (`72 - (" (#NNN)").length`: **65** through PR `#999`, **64** at PR `#1000` to `#9999`, **63** at PR `#10000 to #99999`). Pull requests authored by `dependabot[bot]` are exempt from the max-length cap only; Conventional Commit format, allowed types, flat scope syntax, and subject rules still apply.
 - **Imperative mood, no trailing period, no `#123`.** Write commands to the codebase (for example, `add`, `fix`, `remove`) and track issues in PR descriptions (`Closes #123`) rather than commit subjects.
-- **Breaking changes.** Mark breaking runtime changes with `!:` directly in the commit header or PR title (for example, `feat(cli)!: remove legacy --output flag`), not only in PR description footers, because squash merging commits with an empty body and Release Please only reads the title.
+- **Breaking changes.** Mark breaking runtime changes with `!:` directly in the commit header or PR title (for example, `feat(cli)!: remove legacy --output flag`), not only in PR description footers, because squash merging commits with an empty body and Release Please only reads the title. While the package is pre-`1.0`, `"bump-minor-pre-major": true` in [`release-please-config.json`](../../release-please-config.json) maps breaking changes to a minor bump instead of `1.0.0`.
 
 Examples: `feat(cli): add lighthouse audit command`, `fix(frontend): resolve layout shift on mobile viewports`, `refactor(lighthouse): extract hexagonal runner ports`, `docs: update contributing and release guides`, `ci: validate pull request titles deterministically`.
 

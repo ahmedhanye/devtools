@@ -19,6 +19,7 @@
     ".next",
     ".turbo",
     "node_modules",
+    "CHANGELOG.md",
     "bun.lock",
     "skills-lock.json",
     ".agents/skills/codebase-design",
