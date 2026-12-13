@@ -27,6 +27,17 @@ gh pr list --head $(git branch --show-current) --json number,title,state,url
 
 If no pull request exists yet, open one following [Pull requests](pull-request.md).
 
+## Waiting for checks
+
+Use `bun run pr wait` to wait on triggered CI check runs and commit statuses for the active or specified PR:
+
+```bash
+bun run pr wait [<pr-number>] [--timeout <sec>] [--interval <sec>] [--settle <sec>]
+```
+
+- **Adaptive polling defaults:** Waits `10s` before the first poll (`--settle`), polls every `15s` (`--interval`), and runs a `10s` confirmation poll only when all checks pass. When checks finish with failures, it exits immediately without the confirmation sleep.
+- **Compact plain-text output:** Prints exit status (`0` green, `1` failed, `3` timed out), review decision, merge state, mergeability, check counts, failed check output titles/summaries and top annotations (fetched only on failure), thread counts, and full details (`dbId`, location, `[outdated]`, author, body) for `needs-reply` threads. `awaiting-reviewer` threads are reported as counts only. Skip `pr-comments.sh list` unless you need `awaiting-reviewer` thread bodies or top-level review summaries.
+
 ## Post-push review comment replies
 
 When the branch has an open pull request and pushed commits address review comments, reply to each addressed comment right after pushing (never before pushing) using `./scripts/workflow/pr-comments.sh reply` per [Pull request comments](pr-comments.md).

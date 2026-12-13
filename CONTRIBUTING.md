@@ -36,7 +36,7 @@ Follow [Review and verification guide](REVIEW.md) before opening a pull request.
 | [Issue tracking and management](docs/contributing/issues.md)            | Creating Specs or Tickets, claiming work, linking sub-issues, or updating project board statuses.                      |
 | [Branches](docs/contributing/branches.md)                               | Configuring local Git defaults, naming branches, managing Git worktrees, and cleaning up stale branches and worktrees. |
 | [Commits](docs/contributing/commits.md)                                 | Choosing commit types and scopes, formatting headers or bodies, or splitting logical changes.                          |
-| [Pull requests](docs/contributing/pull-request.md)                      | Opening, updating, stacking, or merging single and stacked pull requests.                                              |
+| [Pull requests](docs/contributing/pull-request.md)                      | Creating, editing, stacking, or merging single and stacked pull requests.                                              |
 | [Pull request comments](docs/contributing/pr-comments.md)               | Inspecting, classifying, and replying to unresolved pull request review threads.                                       |
-| [Pushing changes and review synchronization](docs/contributing/push.md) | Running pre-push gates, pushing branches or stacks, inspecting active PRs, and replying to reviews.                    |
+| [Pushing changes and review synchronization](docs/contributing/push.md) | Pushing branches or stacks, inspecting active PRs, waiting for checks, and post-push replies.                          |
 | [Releases and distribution](docs/contributing/releases.md)              | Managing milestones, release cadence, Release Please triggers, version bumps, and binary artifacts.                    |
