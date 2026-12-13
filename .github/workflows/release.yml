@@ -140,3 +140,17 @@ jobs:
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
         run: |
           gh release edit "$TAG_NAME" --draft=false
+
+  deploy-pages:
+    name: Deploy Product Docs to GitHub Pages
+    needs:
+      - release-please
+      - publish-release-assets
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read # Required to checkout release tag
+      pages: write # Required to deploy GitHub Pages
+      id-token: write # Required for GitHub Pages OIDC deployment verification
+    uses: ./.github/workflows/deploy-pages.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
