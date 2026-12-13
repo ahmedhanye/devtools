@@ -35,13 +35,13 @@ curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
 
 Pass `--no-modify-path` (or `DEVTOOLS_NO_MODIFY_PATH=1`) to skip shell profile edits, or `--install-dir <dir>` / `--version <ver>` to customize the target directory or release version. You can also set `DEVTOOLS_INSTALL_DIR`, `DEVTOOLS_VERSION`, or `DEVTOOLS_RELEASE_BASE_URL` (documented in [Configuration & Storage](/docs/reference/configuration#environment-variables)).
 
-If `~/.local/bin` was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
+If your selected install directory (`~/.local/bin` by default, or the directory set via `DEVTOOLS_INSTALL_DIR` / `--install-dir`) was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
 
 ```bash
-# Bash / Zsh
-export PATH="$HOME/.local/bin:$PATH"
+# Bash / Zsh (replace ~/.local/bin if you set DEVTOOLS_INSTALL_DIR)
+export PATH="${DEVTOOLS_INSTALL_DIR:-$HOME/.local/bin}:$PATH"
 
-# Fish
+# Fish (replace ~/.local/bin if you set DEVTOOLS_INSTALL_DIR)
 fish_add_path "$HOME/.local/bin"
 ```
 
