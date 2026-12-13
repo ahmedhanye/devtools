@@ -92,7 +92,7 @@ export function resolveStaticTarget(
   ) {
     return null;
   }
-  if (!safePath) {
+  if (candidate === resolvedRoot) {
     const indexPath = path.join(resolvedRoot, "index.html");
     return existsSync(indexPath) ? indexPath : null;
   }
@@ -186,16 +186,27 @@ function checkHtmlLinks(
   for (const file of htmlFiles) {
     const html = readFileSync(file, "utf8");
     const relativeFile = path.relative(outDir, file);
+    const pageDir = path.posix.dirname(relativeFile.split(path.sep).join("/"));
     for (const match of html.matchAll(ATTR_PATTERN)) {
       const rawUrl = match[1];
       if (!rawUrl || isIgnoredUrl(rawUrl)) {
         continue;
       }
       const cleanUrl = stripQueryAndHash(rawUrl);
-      if (!cleanUrl || !cleanUrl.startsWith("/")) {
+      if (!cleanUrl) {
         continue;
       }
       checkedLinks += 1;
+
+      if (!cleanUrl.startsWith("/")) {
+        const relativeTarget = path.posix.normalize(
+          pageDir === "." ? cleanUrl : path.posix.join(pageDir, cleanUrl),
+        );
+        if (!resolveTargetExists(outDir, relativeTarget)) {
+          errors.push(`${relativeFile}: broken relative link '${rawUrl}'`);
+        }
+        continue;
+      }
 
       if (normalizedBasePath) {
         if (

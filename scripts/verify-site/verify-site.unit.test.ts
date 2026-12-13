@@ -44,13 +44,14 @@ function seedValidExport(
   );
   writeFileSync(
     path.join(outDir, "index.html"),
-    '<html><body><a href="/devtools/docs/">Docs</a><script src="/devtools/_next/static/app.js"></script><a href="https://example.com">Ext</a><a href="#top">Top</a><a href="relative.html">Rel</a></body></html>',
+    '<html><body><a href="/devtools/docs/">Docs</a><script src="/devtools/_next/static/app.js"></script><a href="https://example.com">Ext</a><a href="#top">Top</a><a href="?tab=overview">Query</a><a href="relative.html">Rel</a></body></html>',
   );
   writeFileSync(
     path.join(outDir, "docs", "index.html"),
     '<html><body><a href="/devtools/">Home</a><a href="/devtools/docs">Docs Root</a><a href="/devtools/standalone">Fallback</a></body></html>',
   );
   writeFileSync(path.join(outDir, "standalone.html"), "<html></html>");
+  writeFileSync(path.join(outDir, "relative.html"), "<html></html>");
   writeFileSync(path.join(outDir, "404.html"), "<html>404</html>");
   return installerSourcePath;
 }
@@ -77,8 +78,8 @@ describe("verifySiteExport", () => {
 
     expect(result.ok).toBe(true);
     expect(result.errors).toEqual([]);
-    expect(result.checkedHtmlFiles).toBe(4);
-    expect(result.checkedLinks).toBe(5);
+    expect(result.checkedHtmlFiles).toBe(5);
+    expect(result.checkedLinks).toBe(6);
   });
 
   it("reports missing export directory", () => {
@@ -165,6 +166,27 @@ describe("verifySiteExport", () => {
     ).toBe(true);
   });
 
+  it("validates relative links against the page directory and rejects broken or escaping targets", () => {
+    const outDir = makeTempDir();
+    const installerSourcePath = seedValidExport(outDir);
+    writeFileSync(
+      path.join(outDir, "index.html"),
+      '<a href="./missing/">Missing</a><a href="../nope.html">Escape</a><a href="relative.html">Ok</a>',
+    );
+    writeFileSync(
+      path.join(outDir, "docs", "index.html"),
+      '<a href="../standalone.html">Parent</a><a href="./missing-doc/">MissingDoc</a>',
+    );
+
+    const result = verifySiteExport({ outDir, installerSourcePath });
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual([
+      "docs/index.html: broken relative link './missing-doc/'",
+      "index.html: broken relative link './missing/'",
+      "index.html: broken relative link '../nope.html'",
+    ]);
+  });
+
   it("supports root basePath '/' without prefix errors", () => {
     const outDir = makeTempDir();
     const installerSourcePath = seedValidExport(outDir);
@@ -205,11 +227,13 @@ describe("verifySiteExport", () => {
     const outDir = path.join(parentDir, "out");
     mkdirSync(path.join(outDir, "docs"), { recursive: true });
     writeFileSync(path.join(parentDir, "secret.txt"), "top-secret");
+    writeFileSync(path.join(parentDir, "out.html"), "<h1>Sibling</h1>");
     writeFileSync(path.join(outDir, "docs", "index.html"), "<h1>Docs</h1>");
 
     expect(resolveStaticTarget(outDir, "/%E0%A4%A")).toBeNull();
     expect(resolveStaticTarget(outDir, "/%")).toBeNull();
     expect(resolveStaticTarget(outDir, "/")).toBeNull();
+    expect(resolveStaticTarget(outDir, "/%2e%2f")).toBeNull();
     expect(resolveStaticTarget(outDir, "../secret.txt")).toBeNull();
     expect(resolveStaticTarget(outDir, "//docs/")).toBe(
       path.join(path.resolve(outDir), "docs", "index.html"),

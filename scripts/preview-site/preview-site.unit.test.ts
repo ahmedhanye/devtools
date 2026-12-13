@@ -121,6 +121,60 @@ describe("startPreviewServer", () => {
     expect(redirectRes.headers.get("location")).toBe("/devtools/");
   });
 
+  it("derives basePath from NEXT_PUBLIC_SITE_URL when basePath option is omitted", async () => {
+    const outDir = makeOutDir();
+
+    const rootEnvServer = startPreviewServer({
+      outDir,
+      port: 0,
+      env: { NEXT_PUBLIC_SITE_URL: "https://example.com/" },
+    });
+    servers.push(rootEnvServer);
+    const rootRes = await fetch(`http://127.0.0.1:${rootEnvServer.port}/`);
+    expect(rootRes.status).toBe(200);
+    expect(await rootRes.text()).toContain("<h1>Home</h1>");
+
+    const customEnvServer = startPreviewServer({
+      outDir,
+      port: 0,
+      env: { NEXT_PUBLIC_SITE_URL: "https://example.com/custom-docs///" },
+    });
+    servers.push(customEnvServer);
+    const customRedirect = await fetch(
+      `http://127.0.0.1:${customEnvServer.port}/`,
+      { redirect: "manual" },
+    );
+    expect(customRedirect.status).toBe(302);
+    expect(customRedirect.headers.get("location")).toBe("/custom-docs/");
+
+    const defaultEnvServer = startPreviewServer({
+      outDir,
+      port: 0,
+      env: { NEXT_PUBLIC_SITE_URL: "   " },
+    });
+    servers.push(defaultEnvServer);
+    const defaultRedirect = await fetch(
+      `http://127.0.0.1:${defaultEnvServer.port}/`,
+      { redirect: "manual" },
+    );
+    expect(defaultRedirect.status).toBe(302);
+    expect(defaultRedirect.headers.get("location")).toBe("/devtools/");
+
+    const overrideServer = startPreviewServer({
+      outDir,
+      port: 0,
+      basePath: "/override",
+      env: { NEXT_PUBLIC_SITE_URL: "https://example.com/" },
+    });
+    servers.push(overrideServer);
+    const overrideRedirect = await fetch(
+      `http://127.0.0.1:${overrideServer.port}/`,
+      { redirect: "manual" },
+    );
+    expect(overrideRedirect.status).toBe(302);
+    expect(overrideRedirect.headers.get("location")).toBe("/override/");
+  });
+
   it("starts and logs the normalized basePath via startPreviewServerCli", () => {
     const outDir = makeOutDir();
     const writes: string[] = [];

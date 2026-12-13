@@ -2,17 +2,19 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { resolveStaticTarget } from "../verify-site/verify-site";
 
+const DEFAULT_SITE_URL = "https://ahmedhanye.github.io/devtools";
+
 /** Options for starting the local static preview server for `site/out`. */
 export interface PreviewServerOptions {
   /** Directory containing exported static files (defaults to `site/out`). */
   outDir?: string;
-  /** Base path where the site is mounted (defaults to `"/devtools"`). */
+  /** Base path where the site is mounted (defaults to `NEXT_PUBLIC_SITE_URL` pathname or `"/devtools"`). */
   basePath?: string;
   /** TCP port to bind (defaults to `PORT` env var or `3001`). */
   port?: number;
   /** Hostname to bind (defaults to `"127.0.0.1"`). */
   hostname?: string;
-  /** Optional env map for resolving `PORT` when `port` is omitted. */
+  /** Optional env map for resolving `PORT` and `NEXT_PUBLIC_SITE_URL`. */
   env?: Record<string, string | undefined>;
 }
 
@@ -22,6 +24,17 @@ function normalizeBasePath(rawBasePath: string): string {
     return "";
   }
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
+function resolveBasePath(
+  explicitBasePath: string | undefined,
+  env: Record<string, string | undefined>,
+): string {
+  if (explicitBasePath !== undefined) {
+    return normalizeBasePath(explicitBasePath);
+  }
+  const rawSiteUrl = env.NEXT_PUBLIC_SITE_URL?.trim() || DEFAULT_SITE_URL;
+  return normalizeBasePath(new URL(rawSiteUrl).pathname);
 }
 
 function createNotFoundResponse(outDir: string): Response {
@@ -47,8 +60,8 @@ export function startPreviewServer(
   const outDir = path.resolve(
     options.outDir ?? path.join(repoRoot, "site", "out"),
   );
-  const basePath = normalizeBasePath(options.basePath ?? "/devtools");
   const env = options.env ?? process.env;
+  const basePath = resolveBasePath(options.basePath, env);
   const parsedPort = Number.parseInt(env.PORT ?? "3001", 10);
   const port =
     options.port ?? (Number.isFinite(parsedPort) ? parsedPort : 3001);
@@ -88,7 +101,8 @@ export function startPreviewServerCli(
   options?: PreviewServerOptions,
 ): ReturnType<typeof Bun.serve> {
   const server = startPreviewServer(options);
-  const basePath = normalizeBasePath(options?.basePath ?? "/devtools");
+  const env = options?.env ?? process.env;
+  const basePath = resolveBasePath(options?.basePath, env);
   process.stdout.write(
     `Preview server listening at http://${server.hostname}:${server.port}${basePath}/\n`,
   );

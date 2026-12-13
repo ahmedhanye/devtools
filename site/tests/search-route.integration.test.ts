@@ -1,18 +1,54 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { staticClient } from "fumadocs-core/search/client/orama-static";
 import { GET, revalidate } from "../src/app/api/search/route";
 import { parseMarkdownMetadata } from "../src/lib/docs-index";
+import { buildAssetPath } from "../src/lib/site-config";
 
 describe("search api route seam", () => {
-  it("exports static search index marked non-revalidating for static export", async () => {
+  it("exports static search index searchable via Fumadocs staticClient", async () => {
     expect(revalidate).toBe(false);
     const response = await GET();
 
     expect(response.status).toBe(200);
-    const data = await response.json();
-    expect(data).toBeDefined();
-    expect(typeof data).toBe("object");
-    expect(data).not.toBeNull();
-    expect(JSON.stringify(data)).toContain("/docs");
+    const payload = await response.text();
+    const expectedSearchUrl = buildAssetPath("/api/search");
+    expect(expectedSearchUrl).toBe("/devtools/api/search");
+
+    const layoutSource = readFileSync(
+      path.resolve(import.meta.dir, "../src/app/layout.tsx"),
+      "utf8",
+    );
+    expect(layoutSource).toContain('type: "static"');
+    expect(layoutSource).toContain('api: buildAssetPath("/api/search")');
+
+    const requestedUrls: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      requestedUrls.push(url);
+      return new Response(payload, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const client = staticClient({ from: expectedSearchUrl });
+      const results = await client.search("installation");
+      expect(requestedUrls).toEqual([expectedSearchUrl]);
+      expect(results.some((entry) => entry.url === "/docs/installation")).toBe(
+        true,
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 
