@@ -1,6 +1,22 @@
 import { source } from "@/lib/source";
 import { resolvePageDetails } from "@/lib/docs-index";
+import { buildSiteUrl } from "@/lib/site-config";
 import { llms } from "fumadocs-core/source";
+
+function buildDocUrl(pathname: string): string {
+  const hashIndex = pathname.indexOf("#");
+  const basePath = hashIndex >= 0 ? pathname.slice(0, hashIndex) : pathname;
+  const hash = hashIndex >= 0 ? pathname.slice(hashIndex) : "";
+  const trimmed = basePath.replace(/\/+$/, "");
+  return `${buildSiteUrl(`${trimmed}/`)}${hash}`;
+}
+
+function rewriteDocLinks(markdown: string): string {
+  return markdown.replace(
+    /\]\((\/docs(?:\/[^)#]*)?)(#[^)]*)?\)/g,
+    (_, docPath: string, hash = "") => `](${buildDocUrl(`${docPath}${hash}`)})`,
+  );
+}
 
 function getNodePageDetails(node: unknown) {
   if (
@@ -49,6 +65,7 @@ const docsLlms = llms(source, {
     }
     return "Platform overview and documentation directory for developer tooling services.";
   },
+  renderUrl: (node) => buildDocUrl(node.url),
   renderPage: async (page) => {
     const details = resolvePageDetails(page);
     let bodyText = "";
@@ -58,7 +75,7 @@ const docsLlms = llms(source, {
     if (!bodyText) {
       bodyText = details.content;
     }
-    return `# ${details.title}\nURL: ${page.url}\n\n${bodyText}`;
+    return `# ${details.title}\nURL: ${buildDocUrl(page.url)}\n\n${rewriteDocLinks(bodyText)}`;
   },
 });
 

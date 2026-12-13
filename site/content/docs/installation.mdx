@@ -15,6 +15,8 @@ DevTools is distributed as a self-contained native binary for Linux and macOS. N
 | **Linux (glibc)** | `x64`                   | `devtools-linux-x64.tar.gz`    |
 | **Linux (glibc)** | `arm64`                 | `devtools-linux-arm64.tar.gz`  |
 
+Windows (`MINGW`/`MSYS`/`CYGWIN`) and Alpine/musl Linux are not currently supported. The installer script requires `curl`, `tar`, and either `sha256sum` or `shasum`.
+
 <Callout type="info" title="Chromium requirement">
   The standalone binary does not bundle Chromium. For browser-powered tools such
   as Lighthouse, DevTools checks for an existing Chrome, Chromium, Edge, Brave,
@@ -31,15 +33,15 @@ Run the install script to detect your OS and architecture, verify SHA-256 checks
 curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
 ```
 
-Pass `--no-modify-path` (or `DEVTOOLS_NO_MODIFY_PATH=1`) to skip shell profile edits, or `--install-dir <dir>` / `--version <ver>` to customize the target directory or release version.
+Pass `--no-modify-path` (or `DEVTOOLS_NO_MODIFY_PATH=1`) to skip shell profile edits, or `--install-dir <dir>` / `--version <ver>` to customize the target directory or release version. You can also set `DEVTOOLS_INSTALL_DIR`, `DEVTOOLS_VERSION`, or `DEVTOOLS_RELEASE_BASE_URL` (documented in [Configuration & Storage](/docs/reference/configuration#environment-variables)).
 
-If `~/.local/bin` was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
+If your selected install directory (`~/.local/bin` by default, or the directory set via `DEVTOOLS_INSTALL_DIR` / `--install-dir`) was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
 
 ```bash
-# Bash / Zsh
+# Bash / Zsh (replace $HOME/.local/bin with your --install-dir or DEVTOOLS_INSTALL_DIR path)
 export PATH="$HOME/.local/bin:$PATH"
 
-# Fish
+# Fish (replace $HOME/.local/bin with your --install-dir or DEVTOOLS_INSTALL_DIR path)
 fish_add_path "$HOME/.local/bin"
 ```
 

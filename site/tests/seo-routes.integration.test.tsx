@@ -74,14 +74,14 @@ describe("SEO routes, SVG icon, and 404 page", () => {
     const entries = sitemap();
     const urls = new Set(entries.map((entry) => entry.url));
     expect(urls.has("https://ahmedhanye.github.io/devtools/")).toBe(true);
-    expect(urls.has("https://ahmedhanye.github.io/devtools/docs")).toBe(true);
+    expect(urls.has("https://ahmedhanye.github.io/devtools/docs/")).toBe(true);
 
     const pages = source.getPages();
     expect(pages.length).toBeGreaterThan(0);
     for (const page of pages) {
-      expect(urls.has(`https://ahmedhanye.github.io/devtools${page.url}`)).toBe(
-        true,
-      );
+      expect(
+        urls.has(`https://ahmedhanye.github.io/devtools${page.url}/`),
+      ).toBe(true);
     }
   });
 
@@ -178,12 +178,12 @@ describe("SEO routes, SVG icon, and 404 page", () => {
       params: Promise.resolve({ slug: ["reference", "cli"] }),
     });
     expect(cliMeta.alternates?.canonical).toBe(
-      "https://ahmedhanye.github.io/devtools/docs/reference/cli",
+      "https://ahmedhanye.github.io/devtools/docs/reference/cli/",
     );
     expect(cliMeta.openGraph).toEqual(
       expect.objectContaining({
         type: "article",
-        url: "https://ahmedhanye.github.io/devtools/docs/reference/cli",
+        url: "https://ahmedhanye.github.io/devtools/docs/reference/cli/",
       }),
     );
     expect(cliMeta.openGraph?.images).toBeDefined();

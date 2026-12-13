@@ -139,7 +139,7 @@ export async function generateMetadata({
   }
 
   const { title, description } = resolvePageMetadataText(page);
-  const pageUrl = buildSiteUrl(page.url);
+  const pageUrl = buildSiteUrl(`${page.url}/`);
   const images = [...buildSharedSocialImages()];
 
   return {

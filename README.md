@@ -2,6 +2,22 @@
 
 Developer tooling monorepo providing local workflows across CLI, Daemon, HTTP API, and web dashboard interfaces.
 
+## Installation
+
+Install the standalone `devtools` binary without cloning the repository or installing Bun:
+
+```bash
+curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
+```
+
+| Platform          | Architecture            |
+| :---------------- | :---------------------- |
+| **macOS**         | Apple Silicon (`arm64`) |
+| **macOS**         | Intel (`x64`)           |
+| **Linux (glibc)** | `x64`, `arm64`          |
+
+Windows and Alpine/musl Linux are not currently supported. To uninstall the binary, run `rm -f ~/.local/bin/devtools` (or `rm -f "$DEVTOOLS_INSTALL_DIR/devtools"` if you customized the install directory). To permanently delete the local database and saved Lighthouse reports, run `rm -rf ~/.devtools`. For updates (`devtools update`), browser setup, and CLI command references, see the [Product Docs](https://ahmedhanye.github.io/devtools/).
+
 ## Workspaces
 
 | Directory             | Package                | Responsibility                                                                                       |

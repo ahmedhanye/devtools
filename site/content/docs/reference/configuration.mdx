@@ -8,18 +8,30 @@ DevTools works with zero configuration files. You can customize runtime paths, W
 
 ## Environment variables
 
-| Variable                            | Default                            | Purpose                                                                     |
-| :---------------------------------- | :--------------------------------- | :-------------------------------------------------------------------------- |
-| `PORT`                              | `4000`                             | Port bound by `devtools web` (`--port` overrides)                           |
-| `HOST`                              | `127.0.0.1`                        | Hostname bound by `devtools web` (`--host` overrides)                       |
-| `DEVTOOLS_STATIC_DIR`               | Built-in dashboard                 | Static asset directory served by `devtools web` (`--static-dir` overrides)  |
-| `DEVTOOLS_DB_PATH`                  | `~/.devtools/devtools.db`          | Custom SQLite database file path                                            |
-| `DATABASE_URL`                      | —                                  | Alternative database path/URL (used if `DEVTOOLS_DB_PATH` is unset)         |
-| `DEVTOOLS_CHROME_PATH`              | —                                  | Explicit Chromium executable path (`--chrome-path` overrides)               |
-| `CHROME_PATH`                       | —                                  | Fallback explicit Chromium executable path                                  |
-| `DEVTOOLS_BROWSERS_DIR`             | `~/.devtools/browsers`             | Custom browser cache directory (`--path` overrides)                         |
-| `DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR` | `~/.devtools/artifacts/lighthouse` | Custom directory for saved Lighthouse reports (`--artifacts-dir` overrides) |
-| `NO_COLOR` / `FORCE_COLOR`          | —                                  | Disable or force ANSI terminal colors                                       |
+| Variable                            | Default                                           | Purpose                                                                     |
+| :---------------------------------- | :------------------------------------------------ | :-------------------------------------------------------------------------- |
+| `PORT`                              | `4000`                                            | Port bound by `devtools web` (`--port` overrides)                           |
+| `HOST`                              | `127.0.0.1`                                       | Hostname bound by `devtools web` (`--host` overrides)                       |
+| `DEVTOOLS_STATIC_DIR`               | Built-in dashboard                                | Static asset directory served by `devtools web` (`--static-dir` overrides)  |
+| `DEVTOOLS_DB_PATH`                  | `~/.devtools/devtools.db`                         | Custom SQLite database file path                                            |
+| `DATABASE_URL`                      | —                                                 | Alternative database path/URL (used if `DEVTOOLS_DB_PATH` is unset)         |
+| `DEVTOOLS_CHROME_PATH`              | —                                                 | Explicit Chromium executable path (`--chrome-path` overrides)               |
+| `CHROME_PATH`                       | —                                                 | Fallback explicit Chromium executable path                                  |
+| `DEVTOOLS_BROWSERS_DIR`             | `~/.devtools/browsers`                            | Custom browser cache directory (`--path` overrides)                         |
+| `DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR` | `~/.devtools/artifacts/lighthouse`                | Custom directory for saved Lighthouse reports (`--artifacts-dir` overrides) |
+| `DEVTOOLS_RELEASE_BASE_URL`         | `https://github.com/AhmedHanye/devtools/releases` | Override release base URL for `devtools update` and `install.sh`            |
+| `NO_COLOR` / `FORCE_COLOR`          | —                                                 | Disable or force ANSI terminal colors                                       |
+
+### Installer script variables
+
+These environment variables apply when running `install.sh`:
+
+| Variable                    | Default                                           | Purpose                                                                       |
+| :-------------------------- | :------------------------------------------------ | :---------------------------------------------------------------------------- |
+| `DEVTOOLS_INSTALL_DIR`      | `~/.local/bin`                                    | Target directory for the installed binary (`--install-dir` overrides)         |
+| `DEVTOOLS_VERSION`          | Latest release                                    | Pin a specific release tag (`--version` overrides)                            |
+| `DEVTOOLS_NO_MODIFY_PATH`   | Unset                                             | Set to `1` to skip shell profile `PATH` edits (`--no-modify-path` overrides)  |
+| `DEVTOOLS_RELEASE_BASE_URL` | `https://github.com/AhmedHanye/devtools/releases` | Override the GitHub Releases base URL used to download archives and checksums |
 
 ## Local storage layout
 

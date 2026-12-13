@@ -27,6 +27,16 @@ Release Please maintains an open release pull request (`chore(main): release X.Y
 2. Compile standalone native binaries on `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, and `macos-15-intel` (with ad-hoc `codesign` on macOS), package versionless `.tar.gz` archives (`devtools-linux-x64.tar.gz`, `devtools-linux-arm64.tar.gz`, `devtools-darwin-arm64.tar.gz`, `devtools-darwin-x64.tar.gz`), and verify each archive outside the repository.
 3. Compute `SHA256SUMS.txt` and SLSA build provenance attestations (`actions/attest-build-provenance`).
 4. Upload the archives and checksums to the draft release and un-draft it (`gh release edit --draft=false`) only after every target passes.
+5. Call the reusable [`.github/workflows/deploy-pages.yml`](../../.github/workflows/deploy-pages.yml) workflow to build the static export of `site/` (with `scripts/install/install.sh` copied into `/devtools/install.sh`), run static artifact checks, deploy to GitHub Pages, and verify live HTTP responses.
+
+## GitHub Pages deployment
+
+[`.github/workflows/deploy-pages.yml`](../../.github/workflows/deploy-pages.yml) publishes the Product Docs site and installer script to `https://ahmedhanye.github.io/devtools/`.
+
+- **Automatic deploys:** `.github/workflows/release.yml` calls `deploy-pages.yml` via `workflow_call` after `publish-release-assets` un-drafts the GitHub Release.
+- **Manual deploys:** Trigger `workflow_dispatch` on `deploy-pages.yml` to deploy `main` by default, or pass the optional `ref` input (for example `v0.1.0`) to deploy a specific release tag.
+- **Verification gates:** Before deploying, the workflow runs `scripts/verify-site/verify-site.ts` against `site/out` (required files, `.nojekyll`, root `404.html`, `/devtools` prefix, internal links, static search JSON, and `install.sh` byte parity). After deploying, bounded HTTP smoke checks verify the live landing page, docs page, static search index, and `install.sh`.
+- **One-time repository settings:** Enable **GitHub Actions** as the Pages source in Settings → Pages, confirm the `github-pages` environment branch policy allows `main` (and release tags if deploying by tag), and set the repository homepage URL to `https://ahmedhanye.github.io/devtools/`.
 
 ## Milestones and release cadence
 

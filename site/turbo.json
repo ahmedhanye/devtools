@@ -15,7 +15,8 @@
       "outputs": ["public/install.sh"]
     },
     "build": {
-      "dependsOn": ["^build", "generate", "sync:install"]
+      "dependsOn": ["^build", "generate", "sync:install"],
+      "env": ["NEXT_PUBLIC_SITE_URL"]
     },
     "typecheck": {
       "dependsOn": ["transit", "generate"]

@@ -79,6 +79,7 @@ jobs:
             site:
               - 'site/**'
               - 'scripts/install/install.sh'
+              - 'scripts/verify-site/**'
             scripts:
               - 'scripts/**'
 
@@ -216,6 +217,10 @@ jobs:
       - name: Build documentation site production bundle
         if: needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true'
         run: bunx turbo run build --filter=@devtools/site
+
+      - name: Verify exported documentation site artifact
+        if: needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true'
+        run: bun scripts/verify-site/verify-site.ts
 
       - name: Build Storybook static production bundle
         if: needs.changes.outputs.frontend == 'true'

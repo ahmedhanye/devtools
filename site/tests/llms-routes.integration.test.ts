@@ -12,6 +12,11 @@ describe("structured llm context endpoints seam", () => {
     const text = await response.text();
     expect(text.length).toBeGreaterThan(0);
     expect(text.startsWith("#")).toBe(true);
+    expect(text).toContain("](https://ahmedhanye.github.io/devtools/docs/)");
+    expect(text).toContain(
+      "](https://ahmedhanye.github.io/devtools/docs/installation/)",
+    );
+    expect(text).not.toContain("](/docs");
   });
 
   it("exposes full plain-text documentation corpus at /llms-full.txt with url headings", async () => {
@@ -22,6 +27,11 @@ describe("structured llm context endpoints seam", () => {
 
     const text = await response.text();
     expect(text.length).toBeGreaterThan(0);
-    expect(text).toContain("URL: /docs");
+    expect(text).toContain("URL: https://ahmedhanye.github.io/devtools/docs/");
+    expect(text).not.toContain("URL: /docs");
+    expect(text).not.toContain("](/docs");
+    expect(text).toContain(
+      "](https://ahmedhanye.github.io/devtools/docs/reference/configuration/#environment-variables)",
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
   SITE_THEME_DARK,
   SITE_THEME_LIGHT,
   SITE_TITLE,
+  buildAssetPath,
   buildSiteUrl,
   resolveSiteUrl,
 } from "@/lib/site-config";
@@ -78,7 +79,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <body className="flex min-h-dvh flex-col font-sans antialiased">
-        <RootProvider>{children}</RootProvider>
+        <RootProvider
+          search={{
+            options: {
+              type: "static",
+              api: buildAssetPath("/api/search"),
+            },
+          }}
+        >
+          {children}
+        </RootProvider>
       </body>
     </html>
   );
