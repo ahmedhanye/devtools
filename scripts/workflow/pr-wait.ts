@@ -3,6 +3,7 @@ import {
   isRecord,
   parseCheckRunRecords,
   parseReviewThreadPages,
+  WorkflowCommandTimeoutError,
   type WorkflowIoRuntime,
 } from "./workflow-runtime";
 
@@ -27,6 +28,8 @@ export type CheckRunEntry = {
   startedAt: string;
   completedAt: string;
   htmlUrl: string;
+  checkSuiteId?: number;
+  appSlug?: string;
 };
 
 export type CommitStatusEntry = {
@@ -92,6 +95,16 @@ function parseTimestampMs(raw: string): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
+function extractPositiveId(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
+function extractNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 /**
  * Parses paginated GitHub check-runs JSONL output into normalized entries.
  *
@@ -99,15 +112,26 @@ function parseTimestampMs(raw: string): number | undefined {
  * @returns Parsed check-run entries.
  */
 export function parseCheckRuns(rawOut: string): CheckRunEntry[] {
-  return parseCheckRunRecords(rawOut).map((run) => ({
-    id: asNumber(run.id),
-    name: asString(run.name),
-    status: asString(run.status),
-    conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
-    startedAt: asString(run.started_at),
-    completedAt: asString(run.completed_at),
-    htmlUrl: asString(run.html_url),
-  }));
+  return parseCheckRunRecords(rawOut).map((run) => {
+    const checkSuiteId = isRecord(run.check_suite)
+      ? extractPositiveId(run.check_suite.id)
+      : undefined;
+    const appSlug = isRecord(run.app)
+      ? extractNonEmptyString(run.app.slug)
+      : undefined;
+    const entry: CheckRunEntry = {
+      id: asNumber(run.id),
+      name: asString(run.name),
+      status: asString(run.status),
+      conclusion: typeof run.conclusion === "string" ? run.conclusion : null,
+      startedAt: asString(run.started_at),
+      completedAt: asString(run.completed_at),
+      htmlUrl: asString(run.html_url),
+    };
+    if (checkSuiteId !== undefined) entry.checkSuiteId = checkSuiteId;
+    if (appSlug !== undefined) entry.appSlug = appSlug;
+    return entry;
+  });
 }
 
 function isNewerCheckRun(
@@ -135,8 +159,20 @@ function isNewerCheckRun(
   return candidateOrder > currentOrder;
 }
 
+function checkRunDedupKey(entry: CheckRunEntry, index: number): string {
+  if (!entry.name) return `__unnamed_${index}`;
+  if (entry.checkSuiteId !== undefined) {
+    return `${entry.checkSuiteId}\0${entry.name}`;
+  }
+  if (entry.appSlug !== undefined) {
+    return `${entry.appSlug}\0${entry.name}`;
+  }
+  return entry.name;
+}
+
 /**
- * Deduplicates check runs by name, retaining the newest run for each name.
+ * Deduplicates check runs by suite + name (falling back to app slug + name, then name),
+ * retaining the newest run for each key.
  *
  * @param runs - Raw check-run entries for a commit.
  * @returns Deduplicated check-run entries.
@@ -144,20 +180,20 @@ function isNewerCheckRun(
 export function deduplicateCheckRuns(
   runs: readonly CheckRunEntry[],
 ): CheckRunEntry[] {
-  const byName = new Map<string, { entry: CheckRunEntry; order: number }>();
+  const byKey = new Map<string, { entry: CheckRunEntry; order: number }>();
   for (let i = 0; i < runs.length; i++) {
     const entry = runs[i];
     if (!entry) continue;
-    const key = entry.name || `__unnamed_${i}`;
-    const existing = byName.get(key);
+    const key = checkRunDedupKey(entry, i);
+    const existing = byKey.get(key);
     if (
       !existing ||
       isNewerCheckRun(entry, existing.entry, i, existing.order)
     ) {
-      byName.set(key, { entry, order: i });
+      byKey.set(key, { entry, order: i });
     }
   }
-  return Array.from(byName.values(), (item) => item.entry);
+  return Array.from(byKey.values(), (item) => item.entry);
 }
 
 /**
@@ -447,66 +483,120 @@ export async function runPrWait(
   }
 
   let lastHeadSha: string | undefined;
+  let lastEvaluation: WaitEvaluation = {
+    stillRunning: true,
+    pendingReasons: ["Timed out before completing a poll"],
+    pendingChecks: [],
+    failedChecks: [],
+    failedStatuses: [],
+    passedCount: 0,
+    skippedCount: 0,
+    totalCheckCount: 0,
+  };
+  let lastThreadCounts: ReviewThreadCounts = {
+    unresolvedThreads: 0,
+    needsReplyThreads: 0,
+    awaitingReviewerThreads: 0,
+  };
   let stablePolls = 0;
   let finalReport: PrWaitReport | undefined;
 
-  while (!finalReport) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
-    const metaRaw = await execOrThrow(
-      runtime,
-      "gh",
-      ["pr", "view", String(prNumber), "--json", PR_VIEW_FIELDS],
-      `Inspect PR #${prNumber}`,
-    );
-    const metadata = parsePrMetadata(metaRaw);
-    if (lastHeadSha !== undefined && metadata.headRefOid !== lastHeadSha) {
-      stablePolls = 0;
-    }
-    lastHeadSha = metadata.headRefOid;
+  const makeTimeoutReport = (): PrWaitReport =>
+    buildFinalReport({
+      prNumber,
+      headRefOid: lastHeadSha ?? "",
+      elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
+      threadCounts: lastThreadCounts,
+      evaluation: lastEvaluation,
+      timedOut: true,
+    });
 
-    // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
-    const [checksRaw, statusRaw, threadsRaw] = await Promise.all([
-      execOrThrow(
+  while (!finalReport) {
+    const pollRemainingMs = deadlineMs - now();
+    if (pollRemainingMs <= 0) {
+      finalReport = makeTimeoutReport();
+      break;
+    }
+
+    let metadata: PrMetadataSnapshot;
+    let checksRaw: string;
+    let statusRaw: string;
+    let threadsRaw: string;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
+      const metaRaw = await execOrThrow(
         runtime,
         "gh",
-        [
-          "api",
-          "--paginate",
-          `repos/{owner}/{repo}/commits/${metadata.headRefOid}/check-runs?per_page=100`,
-        ],
-        `Query check-runs for PR #${prNumber}`,
-      ),
-      execOrThrow(
-        runtime,
-        "gh",
-        ["api", `repos/{owner}/{repo}/commits/${metadata.headRefOid}/status`],
-        `Query commit status for PR #${prNumber}`,
-      ),
-      execOrThrow(
-        runtime,
-        "gh",
-        [
-          "api",
-          "graphql",
-          "--paginate",
-          "-F",
-          "owner={owner}",
-          "-F",
-          "repo={repo}",
-          "-F",
-          `pr=${prNumber}`,
-          "-f",
-          `query=${REVIEW_THREADS_QUERY}`,
-        ],
-        `Query review threads for PR #${prNumber}`,
-      ),
-    ]);
+        ["pr", "view", String(prNumber), "--json", PR_VIEW_FIELDS],
+        `Inspect PR #${prNumber}`,
+        { timeoutMs: Math.max(1, deadlineMs - now()) },
+      );
+      metadata = parsePrMetadata(metaRaw);
+      if (lastHeadSha !== undefined && metadata.headRefOid !== lastHeadSha) {
+        stablePolls = 0;
+      }
+      lastHeadSha = metadata.headRefOid;
+
+      const apiRemainingMs = deadlineMs - now();
+      if (apiRemainingMs <= 0) {
+        finalReport = makeTimeoutReport();
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
+      [checksRaw, statusRaw, threadsRaw] = await Promise.all([
+        execOrThrow(
+          runtime,
+          "gh",
+          [
+            "api",
+            "--paginate",
+            `repos/{owner}/{repo}/commits/${metadata.headRefOid}/check-runs?per_page=100`,
+          ],
+          `Query check-runs for PR #${prNumber}`,
+          { timeoutMs: apiRemainingMs },
+        ),
+        execOrThrow(
+          runtime,
+          "gh",
+          ["api", `repos/{owner}/{repo}/commits/${metadata.headRefOid}/status`],
+          `Query commit status for PR #${prNumber}`,
+          { timeoutMs: apiRemainingMs },
+        ),
+        execOrThrow(
+          runtime,
+          "gh",
+          [
+            "api",
+            "graphql",
+            "--paginate",
+            "-F",
+            "owner={owner}",
+            "-F",
+            "repo={repo}",
+            "-F",
+            `pr=${prNumber}`,
+            "-f",
+            `query=${REVIEW_THREADS_QUERY}`,
+          ],
+          `Query review threads for PR #${prNumber}`,
+          { timeoutMs: apiRemainingMs },
+        ),
+      ]);
+    } catch (error) {
+      if (error instanceof WorkflowCommandTimeoutError) {
+        finalReport = makeTimeoutReport();
+        break;
+      }
+      throw error;
+    }
 
     const evaluation = evaluateWaitState({
       checkRuns: parseCheckRuns(checksRaw),
       commitStatuses: parseCommitStatuses(statusRaw),
     });
     const threadCounts = classifyReviewThreads(threadsRaw);
+    lastEvaluation = evaluation;
+    lastThreadCounts = threadCounts;
 
     if (!evaluation.stillRunning) {
       stablePolls++;
@@ -527,14 +617,7 @@ export async function runPrWait(
 
     const remainingMs = deadlineMs - now();
     if (remainingMs <= 0) {
-      finalReport = buildFinalReport({
-        prNumber,
-        headRefOid: metadata.headRefOid,
-        elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
-        threadCounts,
-        evaluation,
-        timedOut: true,
-      });
+      finalReport = makeTimeoutReport();
       break;
     }
 

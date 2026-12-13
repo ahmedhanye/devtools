@@ -732,8 +732,12 @@ async function runCreatePreflight(
   const cleanWorkingTree =
     statusRes.exitCode === 0 && statusRes.stdout.trim() === "";
   const branch = branchRes.stdout.trim();
-  const stats =
-    numstatRes.exitCode === 0 ? parseNumstat(numstatRes.stdout) : [];
+  if (numstatRes.exitCode !== 0) {
+    throw new Error(
+      `Failed to diff ${baseRef}...HEAD: ${numstatRes.stderr.trim() || `exit ${numstatRes.exitCode}`}`,
+    );
+  }
+  const stats = parseNumstat(numstatRes.stdout);
   const changedPaths = stats.map((s) => s.path);
   const totalFiles = stats.length;
   const totalLines = stats.reduce(
@@ -1126,6 +1130,13 @@ async function runCreate(
       "[dry-run] gh stack submit --auto -> patch layers -> gh stack submit --auto --open",
     );
     return 0;
+  }
+
+  const topLayer = options.layers[options.layers.length - 1];
+  if (topLayer && preflight.branch !== topLayer.branch) {
+    throw new Error(
+      `Stack creation must run from the top layer branch "${topLayer.branch}" (current branch: "${preflight.branch || "(detached)"}").`,
+    );
   }
 
   const verifyCode = await runVerify(runtime, baseRef);

@@ -2,13 +2,27 @@ export interface WorkflowCommandResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  timedOut?: boolean;
+}
+
+export interface WorkflowCommandOptions {
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+  timeoutMs?: number;
+}
+
+export class WorkflowCommandTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkflowCommandTimeoutError";
+  }
 }
 
 export interface WorkflowIoRuntime {
   exec: (
     command: string,
     args: readonly string[],
-    options?: { cwd?: string; env?: Record<string, string | undefined> },
+    options?: WorkflowCommandOptions,
   ) => Promise<WorkflowCommandResult>;
   writeStdout: (message: string) => void;
   writeStderr: (message: string) => void;
@@ -116,6 +130,14 @@ export function createBaseWorkflowRuntime(
 ): WorkflowIoRuntime {
   return {
     exec: async (cmd, args, opts) => {
+      if (opts?.timeoutMs !== undefined && opts.timeoutMs <= 0) {
+        return {
+          exitCode: 124,
+          stdout: "",
+          stderr: "Command timed out",
+          timedOut: true,
+        };
+      }
       const proc = Bun.spawn([cmd, ...args], {
         cwd: opts?.cwd,
         env: {
@@ -127,12 +149,32 @@ export function createBaseWorkflowRuntime(
         stdout: "pipe",
         stderr: "pipe",
       });
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { exitCode, stdout, stderr };
+      let timedOut = false;
+      const timer =
+        opts?.timeoutMs !== undefined
+          ? setTimeout(() => {
+              timedOut = true;
+              proc.kill();
+            }, opts.timeoutMs)
+          : undefined;
+      try {
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        if (timedOut) {
+          return {
+            exitCode: 124,
+            stdout,
+            stderr: stderr || `Command timed out after ${opts?.timeoutMs}ms`,
+            timedOut: true,
+          };
+        }
+        return { exitCode, stdout, stderr };
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     },
     writeStdout: (msg) => process.stdout.write(`${msg}\n`),
     writeStderr: (msg) => process.stderr.write(`${msg}\n`),
@@ -201,7 +243,7 @@ export async function runWorkflowCliMain<TRuntime>(
  * @param command - Executable name.
  * @param args - Argument list.
  * @param label - Human-readable action label for error context.
- * @param options - Optional working directory or environment overrides.
+ * @param options - Optional working directory, environment overrides, or timeout in milliseconds.
  * @returns Captured stdout.
  */
 export async function execOrThrow(
@@ -209,9 +251,14 @@ export async function execOrThrow(
   command: string,
   args: readonly string[],
   label: string,
-  options?: { cwd?: string; env?: Record<string, string | undefined> },
+  options?: WorkflowCommandOptions,
 ): Promise<string> {
   const res = await runtime.exec(command, args, options);
+  if (res.timedOut) {
+    throw new WorkflowCommandTimeoutError(
+      `${label} timed out: ${res.stderr.trim() || "deadline exceeded"}`,
+    );
+  }
   if (res.exitCode !== 0) {
     throw new Error(
       `${label} failed: ${res.stderr.trim() || res.stdout.trim()}`,

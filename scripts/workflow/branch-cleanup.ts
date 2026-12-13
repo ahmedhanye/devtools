@@ -397,6 +397,7 @@ function classifyBranchSide(
   indexes: ReturnType<typeof buildPrIndexes>,
   localByName: Map<string, LocalBranchRecord>,
   worktreeByBranch: Map<string, WorktreeAuditRecord>,
+  remoteNames: Set<string>,
 ): SideClassification {
   if (isProtectedPattern(branch)) {
     return { bucket: "protected", reason: "protected branch" };
@@ -419,6 +420,7 @@ function classifyBranchSide(
       snapshot,
       indexes,
       localByName,
+      remoteNames,
     );
     if (underlying.bucket === "safe") {
       return {
@@ -442,7 +444,41 @@ function classifyBranchSide(
     }
   }
 
-  return classifyBranchCore(side, branch, sha, snapshot, indexes, localByName);
+  return classifyBranchCore(
+    side,
+    branch,
+    sha,
+    snapshot,
+    indexes,
+    localByName,
+    remoteNames,
+  );
+}
+
+function classifyLocalPreSplitBranch(
+  branch: string,
+  snapshot: AuditSnapshot,
+  localByName: Map<string, LocalBranchRecord>,
+  remoteNames: Set<string>,
+): SideClassification | null {
+  if (!remoteNames.has(branch)) {
+    return {
+      bucket: "needs-review",
+      reason:
+        "local pre-split branch has no remote ref; verify commits are preserved",
+    };
+  }
+  const local = localByName.get(branch);
+  if (
+    (local && local.aheadOfUpstream > 0) ||
+    snapshot.localAheadOfRemote.has(branch)
+  ) {
+    return {
+      bucket: "needs-review",
+      reason: "local has unpushed commits ahead of origin",
+    };
+  }
+  return null;
 }
 
 function classifyBranchCore(
@@ -452,6 +488,7 @@ function classifyBranchCore(
   snapshot: AuditSnapshot,
   indexes: ReturnType<typeof buildPrIndexes>,
   localByName: Map<string, LocalBranchRecord>,
+  remoteNames: Set<string>,
 ): SideClassification {
   const openPr = indexes.openPrByHead.get(branch);
   if (openPr) {
@@ -496,16 +533,13 @@ function classifyBranchCore(
     const mergedStack = indexes.mergedPrsByTicket.get(ticket) ?? [];
     if (issueState === "CLOSED" && mergedStack.length > 0) {
       if (side === "local") {
-        const local = localByName.get(branch);
-        if (
-          (local && local.aheadOfUpstream > 0) ||
-          snapshot.localAheadOfRemote.has(branch)
-        ) {
-          return {
-            bucket: "needs-review",
-            reason: "local has unpushed commits ahead of origin",
-          };
-        }
+        const localResult = classifyLocalPreSplitBranch(
+          branch,
+          snapshot,
+          localByName,
+          remoteNames,
+        );
+        if (localResult) return localResult;
       }
       return {
         bucket: "safe",
@@ -579,6 +613,7 @@ export function classifyCleanupPlan(snapshot: AuditSnapshot): CleanupPlan {
   const indexes = buildPrIndexes(snapshot);
   const localByName = new Map(snapshot.localBranches.map((b) => [b.name, b]));
   const remoteByName = new Map(snapshot.remoteRefs.map((r) => [r.name, r]));
+  const remoteNames = new Set(remoteByName.keys());
   const worktreeByBranch = new Map<string, WorktreeAuditRecord>();
   for (const wt of snapshot.worktrees) {
     if (wt.branch) worktreeByBranch.set(wt.branch, wt);
@@ -602,6 +637,7 @@ export function classifyCleanupPlan(snapshot: AuditSnapshot): CleanupPlan {
           indexes,
           localByName,
           worktreeByBranch,
+          remoteNames,
         )
       : null;
     if (localClass) localClassificationByBranch.set(name, localClass);
@@ -615,6 +651,7 @@ export function classifyCleanupPlan(snapshot: AuditSnapshot): CleanupPlan {
           indexes,
           localByName,
           worktreeByBranch,
+          remoteNames,
         )
       : null;
 
@@ -989,7 +1026,7 @@ export async function collectAuditSnapshot(
         "--count",
         `${remoteSha}..${local.sha}`,
       ]);
-      if (revRes.exitCode === 0 && Number(revRes.stdout.trim()) > 0) {
+      if (revRes.exitCode !== 0 || Number(revRes.stdout.trim()) > 0) {
         localAheadOfRemote.add(local.name);
       }
     }),
@@ -1059,6 +1096,34 @@ async function runDeletionBatch<T>(
   return failures;
 }
 
+function formatTruncationError(truncation?: {
+  refsTruncated?: boolean;
+  openPrsTruncated?: boolean;
+}): string | null {
+  const truncated: string[] = [];
+  if (truncation?.refsTruncated) truncated.push("remote refs");
+  if (truncation?.openPrsTruncated) truncated.push("open PRs");
+  if (truncated.length === 0) return null;
+  return `Refusing deletion: GitHub audit query was truncated (${truncated.join(" and ")}). Re-run with --dry-run to inspect safely.`;
+}
+
+async function collectLiveCheckedOutBranches(
+  runtime: BranchCleanupRuntime,
+): Promise<Set<string> | null> {
+  const wtRes = await runtime.exec("git", ["worktree", "list", "--porcelain"]);
+  if (wtRes.exitCode !== 0) {
+    runtime.writeStderr(
+      `✗ Skipping local branch deletions: failed to re-check live worktrees (${wtRes.stderr.trim() || wtRes.stdout.trim()})`,
+    );
+    return null;
+  }
+  const branches = new Set<string>();
+  for (const wt of parseWorktreePorcelain(wtRes.stdout)) {
+    if (wt.branch) branches.add(wt.branch);
+  }
+  return branches;
+}
+
 /**
  * Prompts for confirmation or executes safe-to-delete worktree and branch removals.
  *
@@ -1066,6 +1131,7 @@ async function runDeletionBatch<T>(
  * @param options - Parsed CLI options (`yes`, `dryRun`).
  * @param expectedNwo - Audited GitHub `owner/repo` slug for remote lease verification.
  * @param runtime - Injectable process/IO runtime seam.
+ * @param truncation - Optional GitHub pagination truncation flags from the audit snapshot.
  * @returns Process exit code (`0` on success or abort, `1` on refusal or failure).
  */
 export async function executeCleanupPlan(
@@ -1073,9 +1139,18 @@ export async function executeCleanupPlan(
   options: BranchCleanupCliOptions,
   expectedNwo: string,
   runtime: BranchCleanupRuntime,
+  truncation?: { refsTruncated?: boolean; openPrsTruncated?: boolean },
 ): Promise<number> {
   const branchCount = plan.safe.branches.length;
   const worktreeCount = plan.safe.worktrees.length;
+
+  const truncationError = options.dryRun
+    ? null
+    : formatTruncationError(truncation);
+  if (truncationError) {
+    runtime.writeStderr(truncationError);
+    return 1;
+  }
 
   if (branchCount === 0 && worktreeCount === 0) {
     runtime.writeStdout("Nothing safe to delete.");
@@ -1143,7 +1218,7 @@ export async function executeCleanupPlan(
     await runtime.exec("git", ["worktree", "prune"]);
   }
 
-  const localTargets: Array<{ name: string; sha: string }> = [];
+  const localCandidates: Array<{ name: string; sha: string }> = [];
   for (const branch of plan.safe.branches) {
     if (!branch.localSha) continue;
     if (failedWorktreeBranches.has(branch.name)) {
@@ -1152,7 +1227,26 @@ export async function executeCleanupPlan(
         `✗ Skipped local branch ${branch.name}: worktree removal failed`,
       );
     } else {
-      localTargets.push({ name: branch.name, sha: branch.localSha });
+      localCandidates.push({ name: branch.name, sha: branch.localSha });
+    }
+  }
+
+  const localTargets: Array<{ name: string; sha: string }> = [];
+  if (localCandidates.length > 0) {
+    const liveCheckedOut = await collectLiveCheckedOutBranches(runtime);
+    if (liveCheckedOut === null) {
+      failures += 1;
+    } else {
+      for (const candidate of localCandidates) {
+        if (liveCheckedOut.has(candidate.name)) {
+          failures += 1;
+          runtime.writeStderr(
+            `✗ Skipped local branch ${candidate.name}: branch is currently checked out in a worktree`,
+          );
+        } else {
+          localTargets.push(candidate);
+        }
+      }
     }
   }
 
@@ -1218,7 +1312,16 @@ export async function runBranchCleanup(
       );
       runtime.writeStdout("");
 
-      return executeCleanupPlan(plan, options, snapshot.nameWithOwner, runtime);
+      return executeCleanupPlan(
+        plan,
+        options,
+        snapshot.nameWithOwner,
+        runtime,
+        {
+          refsTruncated: snapshot.refsTruncated,
+          openPrsTruncated: snapshot.openPrsTruncated,
+        },
+      );
     },
   );
 }

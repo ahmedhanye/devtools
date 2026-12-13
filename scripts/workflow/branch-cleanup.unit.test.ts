@@ -941,6 +941,89 @@ describe("collectAuditSnapshot", () => {
     expect(stderr.join("\n")).toContain("Warning:");
   });
 
+  test("marks local pre-split branch without remote ref as needs-review and fails closed on rev-list error", async () => {
+    const plan = classifyCleanupPlan(
+      makeSnapshot({
+        localBranches: [
+          {
+            name: "140-local-only",
+            sha: "l1",
+            upstream: null,
+            aheadOfUpstream: 0,
+          },
+        ],
+        remoteRefs: [],
+        worktrees: [
+          {
+            path: "/tmp/wt-local-only",
+            headSha: "l1",
+            branch: "140-local-only",
+            detached: false,
+            locked: false,
+            isPrimary: false,
+            isActive: false,
+            isDirty: false,
+            statusError: false,
+          },
+        ],
+        recentPrs: [
+          {
+            number: 201,
+            headRefName: "140-stack/01-part",
+            baseRefName: "main",
+            headRefOid: "p1",
+            state: "MERGED",
+            title: "Part",
+          },
+        ],
+        issueStates: new Map([[140, "CLOSED"]]),
+      }),
+    );
+    expect(plan.safe.branches).toHaveLength(0);
+    expect(plan.safe.worktrees).toHaveLength(0);
+    expect(plan.needsReview.branches[0]?.reason).toContain("no remote ref");
+    expect(plan.needsReview.worktrees[0]?.reason).toContain("no remote ref");
+
+    const gqlPayload = JSON.stringify({
+      data: {
+        repository: {
+          nameWithOwner: "AhmedHanye/devtools",
+          refs: {
+            pageInfo: { hasNextPage: false },
+            nodes: [{ name: "99-pre", target: { oid: "rem99" } }],
+          },
+          openPRs: { pageInfo: { hasNextPage: false }, nodes: [] },
+          recentPRs: { nodes: [] },
+          recentIssues: { nodes: [{ number: 99, state: "CLOSED" }] },
+        },
+      },
+    });
+    const { runtime } = createMockRuntime((cmd, args) => {
+      if (cmd === "gh" && args[0] === "api") {
+        return { exitCode: 0, stdout: gqlPayload, stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "rev-parse") {
+        return { exitCode: 0, stdout: "/repo\n", stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "for-each-ref") {
+        return { exitCode: 0, stdout: "99-pre\tloc99\t\t\n", stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "worktree") {
+        return {
+          exitCode: 0,
+          stdout: "worktree /repo\nHEAD m1\nbranch refs/heads/main\n",
+          stderr: "",
+        };
+      }
+      if (cmd === "git" && args[0] === "rev-list") {
+        return { exitCode: 128, stdout: "", stderr: "bad revision" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const snapshot = await collectAuditSnapshot({ noFetch: true }, runtime);
+    expect(snapshot.localAheadOfRemote.has("99-pre")).toBe(true);
+  });
+
   test("skips fetch when noFetch is true and throws if git fetch or gh graphql fails", async () => {
     const { runtime: failFetch } = createMockRuntime((cmd, args) => {
       if (cmd === "git" && args[0] === "fetch") {
@@ -1209,6 +1292,149 @@ describe("executeCleanupPlan", () => {
     ).toBe(1);
     expect(failExecErr.join("\n")).toContain("cas mismatch");
     expect(failExecErr.join("\n")).toContain("stale lease");
+  });
+
+  test("skips local branches newly checked out during confirmation and fails closed if worktree re-check fails", async () => {
+    const plan = classifyCleanupPlan(
+      makeSnapshot({
+        localBranches: [
+          { name: "150-racy", sha: "s1", upstream: null, aheadOfUpstream: 0 },
+        ],
+        recentPrs: [
+          {
+            number: 250,
+            headRefName: "150-racy",
+            baseRefName: "main",
+            headRefOid: "s1",
+            state: "MERGED",
+            title: "Racy",
+          },
+        ],
+      }),
+    );
+
+    const {
+      runtime: checkedOutRt,
+      calls: checkedOutCalls,
+      stderr: checkedOutErr,
+    } = createMockRuntime((cmd, args) => {
+      if (cmd === "git" && args[0] === "worktree" && args[1] === "list") {
+        return {
+          exitCode: 0,
+          stdout: [
+            "worktree /repo/new-wt",
+            "HEAD s1",
+            "branch refs/heads/150-racy",
+            "",
+          ].join("\n"),
+          stderr: "",
+        };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const checkedOutCode = await executeCleanupPlan(
+      plan,
+      { yes: true, dryRun: false, noFetch: true, help: false },
+      "AhmedHanye/devtools",
+      checkedOutRt,
+    );
+    expect(checkedOutCode).toBe(1);
+    expect(checkedOutErr.join("\n")).toContain(
+      "branch is currently checked out in a worktree",
+    );
+    expect(checkedOutCalls.some((c) => c.args[0] === "update-ref")).toBe(false);
+
+    const {
+      runtime: failListRt,
+      calls: failListCalls,
+      stderr: failListErr,
+    } = createMockRuntime((cmd, args) => {
+      if (cmd === "git" && args[0] === "worktree" && args[1] === "list") {
+        return { exitCode: 128, stdout: "", stderr: "worktree lock error" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const failListCode = await executeCleanupPlan(
+      plan,
+      { yes: true, dryRun: false, noFetch: true, help: false },
+      "AhmedHanye/devtools",
+      failListRt,
+    );
+    expect(failListCode).toBe(1);
+    expect(failListErr.join("\n")).toContain(
+      "failed to re-check live worktrees",
+    );
+    expect(failListCalls.some((c) => c.args[0] === "update-ref")).toBe(false);
+  });
+
+  test("refuses live deletion when GitHub audit queries are truncated while keeping --dry-run exit 0", async () => {
+    const truncatedGql = JSON.stringify({
+      data: {
+        repository: {
+          nameWithOwner: "AhmedHanye/devtools",
+          refs: {
+            pageInfo: { hasNextPage: true },
+            nodes: [{ name: "160-merged", target: { oid: "m160" } }],
+          },
+          openPRs: { pageInfo: { hasNextPage: true }, nodes: [] },
+          recentPRs: {
+            nodes: [
+              {
+                number: 260,
+                headRefName: "160-merged",
+                baseRefName: "main",
+                headRefOid: "m160",
+                state: "MERGED",
+                title: "Merged",
+              },
+            ],
+          },
+          recentIssues: { nodes: [{ number: 160, state: "CLOSED" }] },
+        },
+      },
+    });
+    const makeTruncatedHandler = (cmd: string, args: readonly string[]) => {
+      if (cmd === "gh" && args[0] === "api") {
+        return { exitCode: 0, stdout: truncatedGql, stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "rev-parse") {
+        return { exitCode: 0, stdout: "/repo\n", stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "for-each-ref") {
+        return { exitCode: 0, stdout: "main\tm1\t\t\n", stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "worktree") {
+        return {
+          exitCode: 0,
+          stdout: "worktree /repo\nHEAD m1\nbranch refs/heads/main\n",
+          stderr: "",
+        };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+
+    const { runtime: dryRt, stderr: dryErr } =
+      createMockRuntime(makeTruncatedHandler);
+    expect(await runBranchCleanup(["--no-fetch", "--dry-run"], dryRt)).toBe(0);
+    expect(dryErr.join("\n")).toContain("Warning:");
+
+    const {
+      runtime: liveRt,
+      calls: liveCalls,
+      stderr: liveErr,
+    } = createMockRuntime(makeTruncatedHandler);
+    expect(await runBranchCleanup(["--no-fetch", "--yes"], liveRt)).toBe(1);
+    expect(liveErr.join("\n")).toContain("Refusing deletion");
+    expect(liveErr.join("\n")).toContain("remote refs and open PRs");
+    expect(
+      liveCalls.some(
+        (c) =>
+          c.cmd === "git" &&
+          (c.args[0] === "update-ref" ||
+            c.args[0] === "push" ||
+            (c.args[0] === "worktree" && c.args[1] === "remove")),
+      ),
+    ).toBe(false);
   });
 });
 

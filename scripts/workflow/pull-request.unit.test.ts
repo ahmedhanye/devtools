@@ -561,6 +561,13 @@ describe("runPullRequestCli subcommands", () => {
         "b2.md": "Layer 2",
       },
       execHandler: (cmd, args) => {
+        if (
+          cmd === "git" &&
+          args[0] === "branch" &&
+          args[1] === "--show-current"
+        ) {
+          return { exitCode: 0, stdout: "183-stack/02-docs\n", stderr: "" };
+        }
         if (cmd === "gh" && args[0] === "stack" && args[1] === "view") {
           return {
             exitCode: 0,
@@ -697,6 +704,101 @@ describe("runPullRequestCli subcommands", () => {
     expect(stderr[0]).toContain("183-stack/02-missing");
     expect(stderr[0]).toContain("fatal: ambiguous argument");
     expect(calls.some((c) => c.cmd === "bun")).toBe(false);
+  });
+
+  test("create stack mode fails before verify when current branch does not match top layer", async () => {
+    const { runtime, calls, stderr } = createFakeRuntime({
+      files: {
+        "b1.md": "Layer 1",
+        "b2.md": "Layer 2",
+      },
+      execHandler: (cmd, args) => {
+        if (
+          cmd === "git" &&
+          args[0] === "branch" &&
+          args[1] === "--show-current"
+        ) {
+          return { exitCode: 0, stdout: "183-stack/01-cli\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    const code = await runPullRequestCli(
+      [
+        "create",
+        "--mode",
+        "stack",
+        "--layer",
+        "183-stack/01-cli|chore(scripts): add cli|b1.md|area:tooling",
+        "--layer",
+        "183-stack/02-docs|docs: add guide|b2.md|area:docs",
+      ],
+      runtime,
+    );
+    expect(code).toBe(1);
+    expect(stderr[0]).toContain(
+      'Stack creation must run from the top layer branch "183-stack/02-docs"',
+    );
+    expect(stderr[0]).toContain('current branch: "183-stack/01-cli"');
+    expect(calls.some((c) => c.cmd === "bun")).toBe(false);
+    expect(calls.some((c) => c.cmd === "gh" && c.args[0] === "stack")).toBe(
+      false,
+    );
+
+    const { runtime: detachedRt, stderr: detachedErr } = createFakeRuntime({
+      files: { "b1.md": "Layer 1", "b2.md": "Layer 2" },
+      execHandler: () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    });
+    const detachedCode = await runPullRequestCli(
+      [
+        "create",
+        "--mode",
+        "stack",
+        "--layer",
+        "183-stack/01-cli|chore(scripts): add cli|b1.md|area:tooling",
+        "--layer",
+        "183-stack/02-docs|docs: add guide|b2.md|area:docs",
+      ],
+      detachedRt,
+    );
+    expect(detachedCode).toBe(1);
+    expect(detachedErr[0]).toContain('current branch: "(detached)"');
+  });
+
+  test("create single mode --dry-run fails when git diff --numstat fails", async () => {
+    const { runtime, stderr } = createFakeRuntime({
+      files: { "body.md": "Single PR body" },
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "diff" && args[1] === "--numstat") {
+          return {
+            exitCode: 128,
+            stdout: "",
+            stderr: "fatal: bad revision origin/main...HEAD",
+          };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    const code = await runPullRequestCli(
+      [
+        "create",
+        "--mode",
+        "single",
+        "--title",
+        "chore(scripts): fix preflight",
+        "--body-file",
+        "body.md",
+        "--labels",
+        "area:tooling",
+        "--dry-run",
+      ],
+      runtime,
+    );
+    expect(code).toBe(1);
+    expect(stderr[0]).toContain("Failed to diff origin/main...HEAD");
+    expect(stderr[0]).toContain("fatal: bad revision origin/main...HEAD");
   });
 
   test("update patches PR metadata and supports --dry-run", async () => {
@@ -1029,10 +1131,18 @@ describe("runPullRequestCli subcommands", () => {
     ).toBe(1);
     const stackVerifyFail = createFakeRuntime({
       files: { "1.md": "1", "2.md": "2" },
-      execHandler: (cmd, args) =>
-        cmd === "bun" && args[1] === "verify:check"
+      execHandler: (cmd, args) => {
+        if (
+          cmd === "git" &&
+          args[0] === "branch" &&
+          args[1] === "--show-current"
+        ) {
+          return { exitCode: 0, stdout: "b2\n", stderr: "" };
+        }
+        return cmd === "bun" && args[1] === "verify:check"
           ? { exitCode: 1, stdout: "", stderr: "verify failed" }
-          : { exitCode: 0, stdout: "", stderr: "" },
+          : { exitCode: 0, stdout: "", stderr: "" };
+      },
     });
     expect(
       await runPullRequestCli(
@@ -1055,14 +1165,22 @@ describe("runPullRequestCli subcommands", () => {
     ).toBe(false);
     const stackMismatch = createFakeRuntime({
       files: { "1.md": "1", "2.md": "2" },
-      execHandler: (cmd, args) =>
-        cmd === "gh" && args[0] === "stack" && args[1] === "view"
+      execHandler: (cmd, args) => {
+        if (
+          cmd === "git" &&
+          args[0] === "branch" &&
+          args[1] === "--show-current"
+        ) {
+          return { exitCode: 0, stdout: "b2\n", stderr: "" };
+        }
+        return cmd === "gh" && args[0] === "stack" && args[1] === "view"
           ? {
               exitCode: 0,
               stdout: JSON.stringify({ branches: [{ pr: { number: 10 } }] }),
               stderr: "",
             }
-          : { exitCode: 0, stdout: "", stderr: "" },
+          : { exitCode: 0, stdout: "", stderr: "" };
+      },
     });
     expect(
       await runPullRequestCli(
@@ -1078,6 +1196,7 @@ describe("runPullRequestCli subcommands", () => {
         stackMismatch.runtime,
       ),
     ).toBe(1);
+    expect(stackMismatch.stderr[0]).toContain("Expected 2 stack PRs, found 1.");
 
     // stack-ready failure modes: empty, collision, missing target, unapproved/failed checks
     const emptyStack = createFakeRuntime({

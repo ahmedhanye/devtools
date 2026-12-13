@@ -75,6 +75,8 @@ function makeCheckRunsJson(
       startedAt: string;
       completedAt: string;
       htmlUrl: string;
+      checkSuiteId: number;
+      appSlug: string;
     }>
   >,
 ): string {
@@ -87,6 +89,10 @@ function makeCheckRunsJson(
       started_at: r.startedAt ?? "2026-12-11T06:55:00Z",
       completed_at: r.completedAt ?? "2026-12-11T06:58:00Z",
       html_url: r.htmlUrl ?? `https://github.com/org/repo/runs/${idx + 1}`,
+      ...(r.checkSuiteId !== undefined
+        ? { check_suite: { id: r.checkSuiteId } }
+        : {}),
+      ...(r.appSlug !== undefined ? { app: { slug: r.appSlug } } : {}),
     })),
   });
 }
@@ -176,6 +182,67 @@ describe("pr-wait parsers and evaluation", () => {
     expect(deduped.find((r) => r.name === "OrderCheck")?.conclusion).toBe(
       "success",
     );
+  });
+
+  test("keeps distinct check suites sharing the same name and deduplicates reruns within a suite", () => {
+    const raw = makeCheckRunsJson([
+      {
+        id: 100,
+        name: "Detect Changes",
+        status: "completed",
+        conclusion: "success",
+        checkSuiteId: 1111,
+        appSlug: "github-actions",
+      },
+      {
+        id: 101,
+        name: "Detect Changes",
+        status: "completed",
+        conclusion: "failure",
+        checkSuiteId: 2222,
+        appSlug: "github-actions",
+      },
+      {
+        id: 102,
+        name: "Detect Changes",
+        status: "completed",
+        conclusion: "success",
+        checkSuiteId: 1111,
+        appSlug: "github-actions",
+      },
+      {
+        id: 200,
+        name: "Custom App Check",
+        status: "completed",
+        conclusion: "failure",
+        appSlug: "app-a",
+      },
+      {
+        id: 201,
+        name: "Custom App Check",
+        status: "completed",
+        conclusion: "success",
+        appSlug: "app-b",
+      },
+      {
+        id: 300,
+        name: "",
+        status: "completed",
+        conclusion: "success",
+        checkSuiteId: 0,
+        appSlug: "",
+      },
+    ]);
+    const parsed = parseCheckRuns(raw);
+    const deduped = deduplicateCheckRuns(parsed);
+    expect(deduped).toHaveLength(5);
+
+    const evaluation = evaluateWaitState({
+      checkRuns: parsed,
+      commitStatuses: [],
+    });
+    expect(evaluation.failedChecks).toHaveLength(2);
+    expect(evaluation.passedCount).toBe(3);
   });
 
   test("treats empty commit status list as non-pending and rejects invalid metadata", () => {
@@ -642,5 +709,151 @@ describe("runPrWait", () => {
         json: false,
       }),
     ).rejects.toThrow("No open pull request found");
+  });
+
+  test("returns exit 3 with timed-out report when deadline expires before or during a poll command", async () => {
+    const startMs = Date.parse("2026-12-11T07:00:00Z");
+    const { runtime: immediateRt, stdout: immediateOut } =
+      createFakeWaitRuntime({
+        startMs,
+        execHandler: () => ({ exitCode: 0, stdout: "", stderr: "" }),
+      });
+    const immediateCode = await runPrWait(immediateRt, {
+      prNumber: 183,
+      timeoutSec: 0,
+      intervalSec: 10,
+      settleSec: 0,
+      json: true,
+    });
+    expect(immediateCode).toBe(3);
+    const immediateReport = JSON.parse(immediateOut[0] ?? "{}") as PrWaitReport;
+    expect(immediateReport.status).toBe("timed-out");
+
+    const { runtime: cmdTimeoutRt, stdout: cmdTimeoutOut } =
+      createFakeWaitRuntime({
+        startMs,
+        execHandler: () => ({
+          exitCode: 124,
+          stdout: "",
+          stderr: "Command timed out after 1000ms",
+          timedOut: true,
+        }),
+      });
+    const cmdTimeoutCode = await runPrWait(cmdTimeoutRt, {
+      prNumber: 183,
+      timeoutSec: 30,
+      intervalSec: 10,
+      settleSec: 0,
+      json: true,
+    });
+    expect(cmdTimeoutCode).toBe(3);
+    const cmdTimeoutReport = JSON.parse(
+      cmdTimeoutOut[0] ?? "{}",
+    ) as PrWaitReport;
+    expect(cmdTimeoutReport.status).toBe("timed-out");
+    expect(cmdTimeoutReport.exitCode).toBe(3);
+
+    const { runtime: errRt } = createFakeWaitRuntime({
+      startMs,
+      execHandler: () => ({
+        exitCode: 1,
+        stdout: "",
+        stderr: "HTTP 500",
+      }),
+    });
+    await expect(
+      runPrWait(errRt, {
+        prNumber: 183,
+        timeoutSec: 30,
+        intervalSec: 10,
+        settleSec: 0,
+        json: true,
+      }),
+    ).rejects.toThrow("HTTP 500");
+
+    // Deadline expires during a poll after commands succeed
+    let clockMs = startMs;
+    const midPollRt: PullRequestRuntime = {
+      ...immediateRt,
+      now: () => clockMs,
+      sleep: async (ms) => {
+        clockMs += ms;
+      },
+      exec: async (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              { name: "Build", status: "in_progress", conclusion: null },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          clockMs = startMs + 31_000;
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ state: "pending", statuses: [] }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    };
+    const midPollOut: string[] = [];
+    midPollRt.writeStdout = (msg) => midPollOut.push(msg);
+    const midPollCode = await runPrWait(midPollRt, {
+      prNumber: 183,
+      timeoutSec: 30,
+      intervalSec: 10,
+      settleSec: 0,
+      json: true,
+    });
+    expect(midPollCode).toBe(3);
+    const midPollReport = JSON.parse(midPollOut[0] ?? "{}") as PrWaitReport;
+    expect(midPollReport.status).toBe("timed-out");
+    expect(midPollReport.pendingChecks).toEqual(["Build"]);
+  });
+
+  test("returns exit 3 without calling gh api when gh pr view finishes at or after deadlineMs", async () => {
+    const startMs = Date.parse("2026-12-11T07:00:00Z");
+    let clockMs = startMs;
+    const calls: string[][] = [];
+    const { runtime: baseRt } = createFakeWaitRuntime({
+      startMs,
+      execHandler: () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    });
+    const out: string[] = [];
+    const rt: PullRequestRuntime = {
+      ...baseRt,
+      now: () => clockMs,
+      writeStdout: (msg) => out.push(msg),
+      exec: async (cmd, args) => {
+        calls.push([cmd, ...args]);
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          clockMs = startMs + 30_000;
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    };
+
+    const code = await runPrWait(rt, {
+      prNumber: 183,
+      timeoutSec: 30,
+      intervalSec: 10,
+      settleSec: 0,
+      json: true,
+    });
+
+    expect(code).toBe(3);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.slice(0, 3)).toEqual(["gh", "pr", "view"]);
+    const report = JSON.parse(out[0] ?? "{}") as PrWaitReport;
+    expect(report.status).toBe("timed-out");
+    expect(report.exitCode).toBe(3);
   });
 });
