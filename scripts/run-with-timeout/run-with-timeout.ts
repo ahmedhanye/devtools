@@ -170,6 +170,7 @@ export async function runWithTimeout(
   });
 
   let timedOut = false;
+  let graceKillFired = false;
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
 
   const timeoutTimer = setTimeout(() => {
@@ -179,6 +180,7 @@ export async function runWithTimeout(
     );
     void killTree(proc.pid, "SIGTERM", killDeps);
     graceTimer = setTimeout(() => {
+      graceKillFired = true;
       void killTree(proc.pid, "SIGKILL", killDeps);
     }, killGraceMs);
   }, timeoutSeconds * 1_000);
@@ -202,6 +204,9 @@ export async function runWithTimeout(
     }
     for (const [signal, listener] of signalListeners) {
       process.off(signal, listener);
+    }
+    if (timedOut && !graceKillFired) {
+      await killTree(proc.pid, "SIGKILL", killDeps);
     }
   }
 }

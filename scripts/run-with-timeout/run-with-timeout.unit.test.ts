@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   DEFAULT_TIMEOUT_SECONDS,
   TIMEOUT_EXIT_CODE,
@@ -179,9 +182,62 @@ describe("runWithTimeout", () => {
     });
 
     expect(code).toBe(TIMEOUT_EXIT_CODE);
-    expect(signals).toEqual(["SIGTERM"]);
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
     expect(stderr.join("")).toContain("TIMEOUT after 0.05s");
     expect(stderr.join("")).toContain("setTimeout");
+  });
+
+  test("kills surviving grandchildren that ignore SIGTERM when parent exits on timeout", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "run-with-timeout-"));
+    const pidFile = path.join(tempDir, "grandchild.pid");
+    let grandchildPid: number | undefined;
+    const signals: NodeJS.Signals[] = [];
+
+    try {
+      const code = await runWithTimeout({
+        command: [
+          "sh",
+          "-c",
+          'sh -c \'trap "" TERM; echo $$ > "$1"; sleep 30\' _ "$1" & wait',
+          "_",
+          pidFile,
+        ],
+        timeoutSeconds: 0.3,
+        killGraceMs: 5_000,
+        killTree: async (pid, signal, deps) => {
+          signals.push(signal);
+          await killProcessTree(pid, signal, deps);
+        },
+      });
+
+      expect(code).toBe(TIMEOUT_EXIT_CODE);
+      expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+      expect(fs.existsSync(pidFile)).toBe(true);
+      grandchildPid = Number(fs.readFileSync(pidFile, "utf8").trim());
+      expect(Number.isInteger(grandchildPid) && grandchildPid > 0).toBe(true);
+
+      // Wait briefly for init/subreaper to reap the SIGKILLed grandchild.
+      let alive = true;
+      for (let i = 0; i < 20; i += 1) {
+        try {
+          process.kill(grandchildPid, 0);
+        } catch {
+          alive = false;
+          break;
+        }
+        await Bun.sleep(25);
+      }
+      expect(alive).toBe(false);
+    } finally {
+      if (grandchildPid !== undefined) {
+        try {
+          process.kill(grandchildPid, "SIGKILL");
+        } catch {
+          // Already exited.
+        }
+      }
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   test("escalates to SIGKILL after grace period when child ignores SIGTERM", async () => {
@@ -193,7 +249,8 @@ describe("runWithTimeout", () => {
         "-e",
         "process.on('SIGTERM', () => {}); setTimeout(() => {}, 10000);",
       ],
-      timeoutSeconds: 0.05,
+      // Allow generous startup margin so the child registers its SIGTERM handler before timeout.
+      timeoutSeconds: 0.5,
       killGraceMs: 50,
       killTree: async (pid, signal, deps) => {
         signals.push(signal);
