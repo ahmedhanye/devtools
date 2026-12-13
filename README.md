@@ -16,7 +16,7 @@ curl -fsSL https://ahmedhanye.github.io/devtools/install.sh | sh
 | **macOS**         | Intel (`x64`)           |
 | **Linux (glibc)** | `x64`, `arm64`          |
 
-Windows and Alpine/musl Linux are not currently supported. To uninstall the binary, run `rm -f ~/.local/bin/devtools` (or `rm -f "$DEVTOOLS_INSTALL_DIR/devtools"` if you customized the install directory). Optionally run `rm -rf ~/.devtools`. Warning: this permanently deletes your local database and saved Lighthouse reports. For updates (`devtools update`), browser setup, and CLI command references, see the [Product Docs](https://ahmedhanye.github.io/devtools/).
+Windows and Alpine/musl Linux are not currently supported. To uninstall the binary, run `rm -f ~/.local/bin/devtools` (or `rm -f "$DEVTOOLS_INSTALL_DIR/devtools"` if you customized the install directory). To permanently delete the local database and saved Lighthouse reports, run `rm -rf ~/.devtools`. For updates (`devtools update`), browser setup, and CLI command references, see the [Product Docs](https://ahmedhanye.github.io/devtools/).
 
 ## Workspaces
 
