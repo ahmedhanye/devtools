@@ -261,13 +261,13 @@ jobs:
       - name: Execute script unit tests with coverage (scripts-only change)
         if: needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
         run: |
-          bunx turbo run test:coverage:scripts
+          bunx turbo run test:coverage:scripts --output-logs=new-only --log-order=stream
           bun scripts/merge-coverage/merge-coverage.ts
 
       - name: Execute workspace and script test suites with coverage
         if: needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true'
         run: |
-          bunx turbo run test:coverage test:coverage:scripts --filter='!@devtools/frontend' --concurrency=3
+          bunx turbo run test:coverage test:coverage:scripts --filter='!@devtools/frontend' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
           bun scripts/merge-coverage/merge-coverage.ts
 
       - name: Upload workspace LCOV coverage
@@ -327,7 +327,7 @@ jobs:
 
       - name: Execute frontend coverage and dark-mode accessibility checks
         run: |
-          bunx turbo run test:coverage test:a11y:dark --filter=@devtools/frontend --concurrency=1
+          bunx turbo run test:coverage test:a11y:dark --filter=@devtools/frontend --concurrency=1 --output-logs=new-only --log-order=stream
           bun scripts/merge-coverage/merge-coverage.ts
 
       - name: Upload frontend LCOV coverage

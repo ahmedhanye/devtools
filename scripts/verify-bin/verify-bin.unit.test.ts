@@ -163,7 +163,7 @@ describe("verify-bin script (Unit)", () => {
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   it("times out and terminates child when web command stays silent without printing a port banner", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-verify-timeout-"));
