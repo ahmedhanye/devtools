@@ -24,7 +24,7 @@ Combine these capabilities in one pass or repeat them across turns in any order 
 
 Write session artifacts as `product_engineer_<kind>_<slug>.md` (such as `notes`, `triage`, `plan`, or `preview`) following [human-report](../human-report/SKILL.md) so repeated passes on the same topic do not overwrite earlier work and the issue tracker stays the single durable source of truth.
 
-1. **Present one unified preview.** Combine all planned creates, edits, links, status updates, and closures into a single preview artifact, with issue closures highlighted in a dedicated warning block. Wait for explicit user confirmation before mutating GitHub.
+1. **Present one unified preview.** Combine all planned creates, edits, links, status updates, and closures into a single preview artifact, with issue closures highlighted in a dedicated warning block. When proposing more than 7 issue actions, add a top summary count table and group items under `Close` (warning block), `Create / Edit`, and `Defer / No change`. Wait for explicit user confirmation before mutating GitHub.
 2. **Publish in dependency order.** Create Specs before child Tickets and create blockers before blocked issues, using repository templates, live labels, active milestones, and native sub-issue and blocking links.
 3. **Support local fallback.** When explicitly requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` instead of creating GitHub issues.
-4. **Report results.** Return all created or updated issue URLs or local file paths.
+4. **Report results.** Post a concise link list of all created or updated issue URLs or local file paths.

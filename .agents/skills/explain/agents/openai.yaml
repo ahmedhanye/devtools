@@ -1,5 +1,5 @@
 interface:
   display_name: "Explain"
-  short_description: "Explain a concept, codebase area, or question in a visual Markdown artifact with diagrams"
+  short_description: "Explain a concept or code area in a clear Markdown artifact"
 policy:
   allow_implicit_invocation: false

@@ -50,19 +50,7 @@ Curate verified sources: official docs, specifications, peer-reviewed texts, and
 
 ## GLOSSARY.md
 
-Define canonical domain terms mastered by the user. Add a term only after the user applies it accurately. Pick one canonical name with `_Avoid_` aliases, write one or two sentences stating what it is, and reuse existing terms inside definitions. Note colliding terms under `## Flagged ambiguities` and update definitions in place as understanding deepens.
-
-```markdown
-# <Topic> Glossary
-
-<One-sentence scope of this glossary.>
-
-## Terms
-
-**<Canonical Term>**:
-<One or two sentence definition.>
-_Avoid_: <Synonym 1>, <Synonym 2>
-```
+Follow [GLOSSARY-FORMAT.md](../../domain-modeling/GLOSSARY-FORMAT.md) for entry format and `## Flagged ambiguities`. Track-local delta: store at `.scratch/teach/<topic-slug>/GLOSSARY.md` (not repo-root `GLOSSARY.md`), add a term only after the user applies it accurately, and omit unused repo-architecture sections.
 
 ## learning-records/
 

@@ -32,17 +32,17 @@ Assign non-overlapping read-only commands so shared artifact-mutating steps such
 | **Black-box** | [references/black-box-testing.md](references/black-box-testing.md) | Plain-language user-facing scope, public entrypoints, acceptance criteria, and assigned E2E, UI, or binary commands, excluding internal paths and ADRs; writes `<out_dir>/black-box-testing.md` |
 | **Internal**  | [references/internal-testing.md](references/internal-testing.md)   | Scope mode, base ref or target paths, exact in-scope file list, issue or PR context, and assigned check commands; writes `<out_dir>/internal-testing.md`                                        |
 
-Launch each selected subagent (write-capable per `agent-notes`) with its playbook, inline handoff, and target report path `<out_dir>/<lens>-testing.md`. Wait for all selected subagents to return their paths and confirm every expected report file exists.
+Launch each selected subagent with its playbook, [`references/report-schema.md`](references/report-schema.md), inline handoff, and target report path `<out_dir>/<lens>-testing.md`. Confirm every expected report file exists before synthesizing.
 
-### 3. Synthesize and report in chat
+### 3. Synthesize and deliver
 
 Read the written report files and deduplicate findings under their primary owner.
 
-Reply in chat with a scannable combined dashboard:
-
-- **Overall verdict.** `Pass`, `Pass with notes`, or `Action required`.
-- **Scorecard table.** One row per subagent that ran (`Lens`, `Verdict`, `Checks`, `Proven issues`, `Second-look hints`).
-- **Proven issues.** Deduplicated confirmed defects and gaps, omitted when empty.
-- **Worth a second look.** Combined subjective doubts worth human review, omitted when empty.
-- **Human checks needed.** Copy-pasteable manual checks when automated checks cannot verify behavior, omitted when empty.
-- **Reports.** Links to every written `<out_dir>/<lens>-testing.md` file.
+- **Direct invocation.** Write `qa_<slug>.md` following [human-report](../human-report/SKILL.md) with:
+  - **Overall verdict.** `Pass`, `Pass with notes`, or `Action required`.
+  - **Scorecard table.** One row per lens that ran (`Lens`, `Verdict`, `Checks`, `Proven issues`, `Second-look hints`).
+  - **Proven issues (optional).** Deduplicated confirmed defects and gaps.
+  - **Human checks needed (optional).** Copy-pasteable `- [ ]` manual verification checklist (UI, visual, accessibility, or smoke checks automated tools cannot verify).
+  - **FYI / deferred (optional).** Collapsed `<details>` block containing `Worth a second look` hints and links to every `<out_dir>/<lens>-testing.md` file.
+  - Post only a compact verdict-first scorecard in chat (12 lines or fewer) plus a clickable link to `qa_<slug>.md`.
+- **Nested invocation (`implement` or `guided-ship`).** Skip `qa_<slug>.md` and chat output, and return the `<out_dir>/<lens>-testing.md` paths alongside deduplicated `Proven issues`, `Worth a second look` hints, and `- [ ]` manual checks to the calling workflow skill.

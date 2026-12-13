@@ -26,6 +26,5 @@ Gather neutral, sourced information from external primary sources and the codeba
 
 ## Output
 
-- **Report.** Write complete sourced findings to `.scratch/research/<topic>.md` per `agent-notes`, organized by discovery question with direct primary URLs, repository file references, objective trade-offs, and unverified gaps.
-- **Subagent return.** Return only the `.scratch/research/<topic>.md` path per `agent-notes`.
-- **Direct user invocation.** When the user invokes `/research` directly in chat, reply with only a clickable link to `.scratch/research/<topic>.md` without reading the report into the main conversation.
+- **Report.** Write complete sourced findings to `.scratch/research/<topic>.md`, organized by discovery question with direct primary URLs, repository file references, objective trade-offs, and unverified gaps. Open with a 1 to 2 sentence `Summary:` header line directly under metadata.
+- **Direct user invocation.** When the user invokes `/research` directly in chat, read only the compact top metadata and `Summary:` header from `.scratch/research/<topic>.md` and reply with a 1 to 2 sentence headline summary plus a clickable link to the file.

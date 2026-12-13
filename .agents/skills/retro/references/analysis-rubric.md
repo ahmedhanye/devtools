@@ -43,7 +43,7 @@ Route each verified, unresolved finding to the lowest-cost fix in this order:
 4. **Repair context pointers.** Fix dead links and add concise navigation pointers at root entry docs instead of duplicating policy text.
 5. **Update canonical docs.** Fix stale commands once at their canonical doc.
 
-Surface personal-only habit feedback concisely in a short human-facing callout in the `/retro` chat reply rather than inside `report.md`. Escalate a human habit to a repository fix proposal only when it exposes a shared workflow problem, such as a confusing skill trigger or unclear command entry point.
+Escalate a human habit to a repository fix proposal only when it exposes a shared workflow problem, such as a confusing skill trigger or unclear command entry point.
 
 ## Report layout (`.scratch/retro/<run-id>/report.md`)
 

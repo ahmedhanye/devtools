@@ -16,6 +16,8 @@ Format any Markdown artifact written for a human reader so it is fast to scan, c
 ## Structure and scannability
 
 - **Lead with the verdict.** Open with the headline verdict, answer, or decision gate in 2 to 3 plain sentences.
+- **Length and item caps.** Target 700 words or fewer and at most 7 items per table or section. Link deeper lists in `.scratch/` or defer overflow to a follow-up round.
+- **Action line and recommendation marker.** Use `**Next:** <single reply or command>` for the action the reader must take, and plain `**Recommended:** <choice>` when proposing a default.
 - **Keep only useful sections.** Include only sections that add new value and omit empty optional sections.
 - **Keep lines short.** Split dense paragraphs and bullets instead of writing walls of text over 400 characters. State each piece of metadata once rather than repeating it across headers, tables, and prose.
 
@@ -34,3 +36,10 @@ Format any Markdown artifact written for a human reader so it is fast to scan, c
 ## Chat delivery
 
 After writing the artifact, post only a clickable link and 1 to 2 plain sentences stating the headline verdict or next action. Never restate tables, bullets, questions, or options from the artifact in chat.
+
+## Declared exceptions
+
+- **`grilling`.** Keeps `❓` and `➡️` visual markers on question headings and recommendation callouts.
+- **`teach`.** Uses multiple progressive-reveal `<details>` blocks (drills and sources) and persistent `.scratch/teach/` storage with `file://` links.
+- **`expert-eye`.** Keeps 1 top-level overview Mermaid diagram visible and places per-candidate Before/After diagrams inside `<details>`.
+- **Chat-only fast paths.** `ask`, direct `research`, direct `investigate`, `pull-request` metadata-only updates, and `pr-loop` halts reply directly in chat with a verdict-first summary (at most 3 sentences or 12 lines plus at most 1 compact table and any report link).

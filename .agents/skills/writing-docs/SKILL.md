@@ -36,5 +36,5 @@ Before finishing any documentation edit, confirm all of the following:
 
 1. Every documented fact, CLI flag, default, script name, file path, symbol, internal link, and `#heading` anchor is verified against live files in the repository.
 2. Engineering Docs pass [`/unslop`](../unslop/SKILL.md) and contain zero agent-harness leakage or orphan documents under `docs/**`.
-3. Product Docs keep navigation manifests synchronized, include required user prerequisites (such as `PATH` activation or external runtime requirements), and have balanced code fences with zero leaked machine paths.
-4. The repository's docs linter (`lint:docs`), Markdown formatter, and docs site build (when Product Docs changed) exit `0`.
+3. Product Docs follow the navigation, prerequisite, fence, and path-hygiene rules in `references/product-docs.md`.
+4. The docs linter, Markdown formatter, and docs site build (when Product Docs changed) discovered from project manifests exit `0`.

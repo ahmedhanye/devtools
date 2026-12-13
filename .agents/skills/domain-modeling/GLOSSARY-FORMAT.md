@@ -39,8 +39,3 @@ _Avoid_: Client, buyer, account
 - **No CI/CD, lint rules, or git tracking concepts.** Verification gates belong in `TESTING.md`. Issue hierarchies belong in `CONTRIBUTING.md`.
 - **No architecture duplication.** Omit relationship maps or component topology that duplicate `ARCHITECTURE.md`.
 - **Flagged ambiguities are strictly bounded.** Only include `## Flagged ambiguities` when an overloaded or confusable term causes genuine friction during design. Limit each entry to a maximum of two sentences explaining the boundary distinction. Never record implementation details, schema definitions, runtime specs, or ticket histories.
-
-## Repository location
-
-- Domain glossary: `GLOSSARY.md` at the repository root.
-- Architectural decisions: Sequential ADR files linked and indexed in `ARCHITECTURE.md`.

@@ -1,3 +1,5 @@
 interface:
   display_name: "Pull Request"
   short_description: "Create, update, or stack pull requests with a validated PR plan"
+policy:
+  allow_implicit_invocation: false

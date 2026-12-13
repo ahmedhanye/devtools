@@ -26,11 +26,9 @@ Before writing or editing Product Docs, inspect the repository's manifests, site
 ## 4. Make every command runnable and complete
 
 - **Include every prerequisite in the flow.** When an install or setup step modifies shell profiles, writes to a user bin directory, or relies on an external runtime (such as a browser or system dependency), show the exact session activation command (for example, `export PATH=...`), shell reload step, and verification command right where a first-time user runs it.
-- **Verify every claim against live code.** Cross-check every CLI command, flag name, default value, environment variable, configuration schema key, storage path, and output format against live source code and CLI `--help` output.
 - **Show clear recovery paths.** Include concrete platform caveats (OS/architecture differences, permission or quarantine prompts) and actionable troubleshooting steps for common failure modes.
 
-## 5. Keep navigation, links, and formatting synchronized
+## 5. Product Docs manifest and hygiene delta
 
 - **Sync navigation manifests.** Whenever you add, rename, move, or delete a page, update the directory's navigation manifest so every page is listed and no entry points to a missing file.
-- **Verify links, anchors, and fences.** Confirm every internal page link and `#heading` anchor resolves to a real page and heading, code fences are balanced, and zero local machine paths leak into tracked pages.
-- **Run site verification.** Run the repository's docs linter, formatter, and docs site build or smoke checks before finishing.
+- **Keep code fences balanced and machine paths out.** Verify every code fence closes cleanly and zero local machine paths leak into tracked pages.

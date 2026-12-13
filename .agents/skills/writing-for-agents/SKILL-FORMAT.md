@@ -7,16 +7,16 @@ Skill-specific rules for [`writing-for-agents`](SKILL.md), covering `SKILL.md` f
 Every `.agents/skills/<name>/SKILL.md` must start with a YAML frontmatter block delimited by `---`.
 
 - **`name`.** Required string that must match the `<name>` directory name for all repository and custom skills.
-- **`description`.** Required string; the Agent Skills spec allows 1 to 1,024 characters, and this repository's lint rule requires at least 10 characters. Follow the context-pointer rules in [`SKILL.md`](SKILL.md) for model-invoked descriptions, and quote any description that contains a colon so YAML parsing succeeds.
-- **`disable-model-invocation`.** Optional boolean that hides the skill's trigger description from model context in supporting platforms.
-- **`argument-hint`.** Optional string displaying expected parameter placeholders in `/` command autocomplete menus, such as `"[issue-number]"`.
-- **Optional spec fields.** `license`, `compatibility`, `metadata`, and `allowed-tools` are supported by the Agent Skills specification when needed.
+- **`description`.** Required string; the Agent Skills spec allows 1 to 1,024 characters (check the repository's agent-governance lint config for any stricter minimum). Follow the context-pointer rules in `SKILL.md` for model-invoked descriptions, and quote any description that contains a colon so YAML parsing succeeds.
+- **`disable-model-invocation`.** Optional client-extension boolean (outside core Agent Skills spec fields) that hides the skill's trigger description from model context in supporting platforms.
+- **`argument-hint`.** Optional client-extension string (outside core Agent Skills spec fields) displaying expected parameter placeholders in `/` command autocomplete menus, such as `"[issue-number]"`.
+- **Optional spec fields.** `license`, `compatibility`, `metadata`, and `allowed-tools` are core Agent Skills specification fields.
 
 ## Invocation modes
 
 Choose between model invocation and user invocation based on who triggers the skill.
 
-- **Model-invoked skills.** Omit `disable-model-invocation`. Both the agent and the user can invoke the skill, and other skills can reference it. Write `description` using the context-pointer rules in [`SKILL.md`](SKILL.md). A model-invoked skill can also hold shared rules that multiple skills consult.
+- **Model-invoked skills.** Omit `disable-model-invocation`. Both the agent and the user can invoke the skill, and other skills can reference it. Write `description` using the context-pointer rules in `SKILL.md`. A model-invoked skill can also hold shared rules that multiple skills consult.
 - **User-invoked skills.** Set `disable-model-invocation: true`. Only the user typing `/<name>` can invoke the skill, avoiding model auto-selection in supporting platforms. Write a concise one-sentence `description` for the human without `Use when...` trigger branches.
 - **Shared reference.** Two user-invoked skills cannot invoke each other automatically by name. Either model-invoked or user-invoked skills may link directly to a sibling `SKILL.md` file when referencing its rules directly, or place shared rules in a standalone Markdown file or a model-invoked skill that both skills link to.
 

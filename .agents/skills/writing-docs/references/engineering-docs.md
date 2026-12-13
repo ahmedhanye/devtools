@@ -2,7 +2,7 @@
 
 Rules for contributor-facing **Engineering Docs** across `docs/**`, package and app READMEs, and root `*.md` files (`README.md`, `ARCHITECTURE.md`, `CODE_OF_CONDUCT.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `SECURITY.md`, and `TESTING.md`).
 
-Apply [`/unslop`](../../unslop/SKILL.md) to all Engineering Docs prose (sentence-case headings, no em dashes or en dashes, plain active voice). For Architecture Decision Records (`docs/adr/`) and the domain glossary (`GLOSSARY.md`), read and follow [`domain-modeling`](../../domain-modeling/SKILL.md) and obtain explicit maintainer confirmation before authoring or editing any ADR.
+Follow `unslop` for Engineering Docs prose. For Architecture Decision Records (`docs/adr/`) and the domain glossary (`GLOSSARY.md`), follow [`domain-modeling`](../../domain-modeling/SKILL.md).
 
 ## Contributor prose and ownership
 
@@ -18,4 +18,4 @@ Apply [`/unslop`](../../unslop/SKILL.md) to all Engineering Docs prose (sentence
 - **Keep root indexes thin.** Root `*.md` files act as hub-and-spoke maps: a short overview, core invariants, and a `When to read` routing table pointing to topic guides under `docs/**` so readers open only the single file they need.
 - **Front-load answers and keep bullets scannable.** Place decision tables, commands, and hard constraints before background rationale. Break multi-sentence walls of text into short, single-idea bullets or compact tables.
 - **Co-locate and split cleanly.** Group a contract's definition, rules, and edge cases under one concrete, searchable heading (for example, `## Loopback security boundary` instead of `## Security`). Split a guide only when it serves distinct workflows or grows dense past ~150 lines; place shared rules in a parent guide and branch-specific procedures in sibling files under a matching subfolder.
-- **Leave zero orphan documents.** Every file under `docs/**` must be reachable via local links from a root `*.md` hub or parent guide. When creating, renaming, splitting, merging, or deleting any file, update every incoming link and `#heading` anchor across root `*.md`, `docs/**`, and package or app READMEs.
+- **Leave zero orphan documents.** Every file under `docs/**` must be reachable via local links from a root `*.md` hub or parent guide.

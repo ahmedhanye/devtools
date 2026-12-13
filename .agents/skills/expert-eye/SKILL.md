@@ -20,16 +20,15 @@ Act as a thin coordinator delivering grounded senior-engineer advice on a scoped
 
 ### 2. Fan out research and optional investigations
 
-1. **Dispatch focused research subagents.** Read [the research skill](../research/SKILL.md) and [agent-notes](../agent-notes/SKILL.md) first. Split the scope into one or more non-overlapping topics or repository areas and launch parallel subagents, passing `.agents/skills/research/SKILL.md` and a distinct `.scratch/research/<topic>.md` path in each brief.
-2. **Dispatch optional investigation subagents.** When the scope involves suspected bugs, disputed claims, unclear runtime behavior, or hidden root causes, read [the investigate skill](../investigate/SKILL.md) and launch one or more parallel subagents, passing `.agents/skills/investigate/SKILL.md` and a distinct `.scratch/investigate/<topic>.md` path in each brief.
-3. **Wait for path-only returns.** Keep the coordinator thin while subagents run. Wait for all dispatched subagents to return their `.scratch/` report paths and verify every expected file exists on disk before synthesizing.
+1. **Dispatch focused research subagents.** Split the scope into one or more non-overlapping topics or repository areas and launch parallel subagents following [agent-notes](../agent-notes/SKILL.md), passing `.agents/skills/research/SKILL.md` and a distinct `.scratch/research/<topic>.md` path by reference in each brief.
+2. **Dispatch optional investigation subagents.** When the scope involves suspected bugs, disputed claims, unclear runtime behavior, or hidden root causes, launch one or more parallel subagents, passing `.agents/skills/investigate/SKILL.md` and a distinct `.scratch/investigate/<topic>.md` path by reference in each brief.
+3. **Wait for reports.** Keep the coordinator thin while subagents run and verify every expected `.scratch/` file exists before synthesizing.
 
 ### 3. Synthesize expert advice
 
-1. **Read subagent reports and spot-check selectively.** Read the returned `.scratch/research/` and `.scratch/investigate/` reports. Read tracked files or run read-only verification commands in the coordinator only to spot-check shortlisted claims or candidate seams.
+1. **Read subagent reports and spot-check selectively.** Read the returned `.scratch/` reports and inspect tracked files or run read-only checks only to verify shortlisted claims.
 2. **Form a clear expert point of view.** Weigh trade-offs, challenge weak assumptions, discard cosmetic nits and speculative rewrites, and rank concrete recommendations by impact and effort. Apply any loaded domain checklist criteria and report requirements.
 
 ### 4. Write the session artifact and stop
 
-- Write `expert_eye_<scope>.md` following [human-report](../human-report/SKILL.md), covering the scope, headline verdict, ranked recommendations with trade-offs and concrete evidence, risks or counter-arguments, and links to every `.scratch/research/` and `.scratch/investigate/` file used.
-- Deliver the chat link and headline verdict per `human-report`, then stop. Do not start a grilling interview or modify repository files unless the user asks in a follow-up turn.
+- Write `expert_eye_<scope>.md` following [human-report](../human-report/SKILL.md), covering the scope, headline verdict, **top 5 ranked recommendations** (listing any lower-impact extras on one deferred line), risks or counter-arguments, and links to every `.scratch/research/` and `.scratch/investigate/` file used, then stop. Do not start a grilling interview or modify repository files unless asked in a follow-up turn.

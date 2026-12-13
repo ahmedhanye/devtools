@@ -24,6 +24,5 @@ Act as a skeptical detective investigating a bug, anomaly, or claim. Run the inv
 
 ## Output
 
-- **Report.** Write `.scratch/investigate/<topic>.md` per `agent-notes` covering verified or refuted claims, confirmed problems and root causes, supporting evidence, linked `.scratch/research/` files (if any), and unverified gaps, with zero solution proposals.
-- **Subagent return.** Return only the `.scratch/investigate/<topic>.md` path per `agent-notes`.
+- **Report.** Write `.scratch/investigate/<topic>.md` covering verified or refuted claims, confirmed problems and root causes, supporting evidence, linked `.scratch/research/` files (if any), and unverified gaps.
 - **Direct user invocation.** When the user invokes `/investigate` directly in chat, read the written report and reply with a concise 2 to 3 sentence verdict of confirmed findings or refuted premises plus clickable links to `.scratch/investigate/<topic>.md` and any linked `.scratch/research/` files.

@@ -35,8 +35,6 @@ When the user states how something works, check whether the code agrees. If you 
 
 When a term is resolved, update `GLOSSARY.md` right there using [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md), placing it under the matching section heading. Capture resolved terms as they happen rather than batching them.
 
-Keep the glossary free of implementation details, code paths, magic numbers, and CI or git workflow rules. Mechanics belong in `ARCHITECTURE.md` and its linked architecture guides, verification gates belong in `TESTING.md`, and issue tracking belongs in `CONTRIBUTING.md`.
-
 ### Offer ADRs sparingly
 
-Only offer to create an ADR when all criteria in [ADR-FORMAT.md](./ADR-FORMAT.md) are met and explicitly approved by the maintainer. If any criterion is missing, skip the ADR. When an ADR is added or updated, update the ADR index table in `ARCHITECTURE.md`.
+Only offer an ADR when all criteria in [ADR-FORMAT.md](./ADR-FORMAT.md) pass and the maintainer confirms it.
