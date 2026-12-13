@@ -38,10 +38,10 @@ Pass `--no-modify-path` (or `DEVTOOLS_NO_MODIFY_PATH=1`) to skip shell profile e
 If your selected install directory (`~/.local/bin` by default, or the directory set via `DEVTOOLS_INSTALL_DIR` / `--install-dir`) was not already on your `PATH`, open a new terminal or activate it in your current session before verifying:
 
 ```bash
-# Bash / Zsh (replace the fallback with your --install-dir path if passed)
-export PATH="${DEVTOOLS_INSTALL_DIR:-$HOME/.local/bin}:$PATH"
+# Bash / Zsh (replace $HOME/.local/bin with your --install-dir or DEVTOOLS_INSTALL_DIR path)
+export PATH="$HOME/.local/bin:$PATH"
 
-# Fish (replace $HOME/.local/bin with your DEVTOOLS_INSTALL_DIR or --install-dir path)
+# Fish (replace $HOME/.local/bin with your --install-dir or DEVTOOLS_INSTALL_DIR path)
 fish_add_path "$HOME/.local/bin"
 ```
 
