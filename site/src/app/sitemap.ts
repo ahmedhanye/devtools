@@ -18,7 +18,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   for (const page of source.getPages()) {
     entries.push({
-      url: buildSiteUrl(page.url),
+      url: buildSiteUrl(`${page.url}/`),
       changeFrequency: "weekly",
       priority: page.slugs.length === 0 ? 0.9 : 0.8,
     });
