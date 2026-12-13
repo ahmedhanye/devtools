@@ -17,7 +17,6 @@ export type PrWaitOptions = {
   timeoutSec: number;
   intervalSec: number;
   settleSec: number;
-  json: boolean;
 };
 
 export type CheckRunEntry = {
@@ -41,45 +40,72 @@ export type CommitStatusEntry = {
 export type PrMetadataSnapshot = {
   number: number;
   headRefOid: string;
+  reviewDecision: string;
+  mergeStateStatus: string;
+  mergeable: string;
+};
+
+export type NeedsReplyThread = {
+  dbId: number | null;
+  location: string;
+  isOutdated: boolean;
+  author: string;
+  body: string;
 };
 
 export type ReviewThreadCounts = {
   unresolvedThreads: number;
   needsReplyThreads: number;
   awaitingReviewerThreads: number;
+  needsReplyDetails: NeedsReplyThread[];
+};
+
+export type FailedCheckEntry = {
+  id: number;
+  name: string;
+  conclusion: string;
+  url: string;
+  detail?: {
+    title: string;
+    summary: string;
+    annotations: Array<{
+      path: string;
+      line: number;
+      level: string;
+      message: string;
+    }>;
+  };
 };
 
 export type WaitEvaluation = {
   stillRunning: boolean;
   pendingReasons: string[];
   pendingChecks: string[];
-  failedChecks: Array<{ name: string; conclusion: string; url: string }>;
+  failedChecks: FailedCheckEntry[];
   failedStatuses: Array<{ context: string; state: string; url: string }>;
   passedCount: number;
   skippedCount: number;
   totalCheckCount: number;
 };
 
-export type PrWaitReport = ReviewThreadCounts & {
+type PrWaitReport = {
   prNumber: number;
-  headRefOid: string;
+  metadata: PrMetadataSnapshot;
+  threadCounts: ReviewThreadCounts;
+  evaluation: WaitEvaluation;
+  failedChecks: FailedCheckEntry[];
   status: "green" | "failed" | "timed-out";
   exitCode: number;
   elapsedSec: number;
-  totalChecks: number;
-  passedChecks: number;
-  skippedChecks: number;
-  pendingChecks: string[];
-  pendingReasons: string[];
-  failedChecks: Array<{ name: string; conclusion: string; url: string }>;
-  failedStatuses: Array<{ context: string; state: string; url: string }>;
 };
 
-const PR_VIEW_FIELDS = "number,headRefOid";
-const POST_CHECK_WAIT_MS = 30_000;
+const PR_VIEW_FIELDS =
+  "number,headRefOid,reviewDecision,mergeStateStatus,mergeable";
+const POST_CHECK_WAIT_MS = 10_000;
+const MAX_ANNOTATIONS_PER_CHECK = 5;
 
 const REVIEW_THREADS_QUERY =
-  "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { author { login } reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved comments(last: 1) { nodes { author { login } } } } } } } }";
+  "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { author { login } reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line originalLine comments(last: 1) { nodes { databaseId author { login } body } } } } } } }";
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -233,18 +259,29 @@ export function parsePrMetadata(rawOut: string): PrMetadataSnapshot {
   return {
     number: asNumber(parsed.number),
     headRefOid: asString(parsed.headRefOid),
+    reviewDecision: asString(parsed.reviewDecision),
+    mergeStateStatus: asString(parsed.mergeStateStatus),
+    mergeable: asString(parsed.mergeable),
   };
 }
 
+function formatThreadLocation(node: Record<string, unknown>): string {
+  const path = asString(node.path);
+  const line =
+    extractPositiveId(node.line) ?? extractPositiveId(node.originalLine);
+  if (!path) return "file";
+  return `${path}:${line ?? "file"}`;
+}
+
 /**
- * Counts open review threads classified by whether the PR author commented last.
+ * Classifies open review threads and collects full comment details for `needs-reply` threads only.
  *
  * @param rawOut - Raw paginated GraphQL stdout containing `pullRequest.author` and `reviewThreads`.
- * @returns Total unresolved count plus `needs-reply` and `awaiting-reviewer` counts.
+ * @returns Thread counts plus details for unresolved threads awaiting author reply.
  */
 export function classifyReviewThreads(rawOut: string): ReviewThreadCounts {
-  let needsReplyThreads = 0;
   let awaitingReviewerThreads = 0;
+  const needsReplyDetails: NeedsReplyThread[] = [];
 
   for (const page of parseReviewThreadPages(rawOut)) {
     for (const node of page.nodes) {
@@ -253,24 +290,37 @@ export function classifyReviewThreads(rawOut: string): ReviewThreadCounts {
         isRecord(node.comments) && Array.isArray(node.comments.nodes)
           ? node.comments.nodes
           : [];
-      const lastComment = commentNodes[commentNodes.length - 1];
-      const lastAuthor =
-        isRecord(lastComment) && isRecord(lastComment.author)
-          ? asString(lastComment.author.login).toLowerCase()
+      const lastComment = isRecord(commentNodes[commentNodes.length - 1])
+        ? commentNodes[commentNodes.length - 1]
+        : undefined;
+      const rawAuthor =
+        lastComment && isRecord(lastComment.author)
+          ? asString(lastComment.author.login)
           : "";
+      const lastAuthor = rawAuthor.toLowerCase();
 
       if (page.prAuthor && lastAuthor === page.prAuthor) {
         awaitingReviewerThreads++;
-      } else {
-        needsReplyThreads++;
+        continue;
       }
+
+      needsReplyDetails.push({
+        dbId: lastComment
+          ? (extractPositiveId(lastComment.databaseId) ?? null)
+          : null,
+        location: formatThreadLocation(node),
+        isOutdated: node.isOutdated === true,
+        author: rawAuthor || "unknown",
+        body: lastComment ? asString(lastComment.body).trim() : "",
+      });
     }
   }
 
   return {
-    unresolvedThreads: needsReplyThreads + awaitingReviewerThreads,
-    needsReplyThreads,
+    unresolvedThreads: needsReplyDetails.length + awaitingReviewerThreads,
+    needsReplyThreads: needsReplyDetails.length,
     awaitingReviewerThreads,
+    needsReplyDetails,
   };
 }
 
@@ -287,7 +337,7 @@ export function evaluateWaitState(input: {
   const deduped = deduplicateCheckRuns(input.checkRuns);
   const pendingChecks: string[] = [];
   const pendingReasons: string[] = [];
-  const failedChecks: WaitEvaluation["failedChecks"] = [];
+  const failedChecks: FailedCheckEntry[] = [];
   const failedStatuses: WaitEvaluation["failedStatuses"] = [];
   let passedCount = 0;
   let skippedCount = 0;
@@ -304,6 +354,7 @@ export function evaluateWaitState(input: {
       skippedCount++;
     } else {
       failedChecks.push({
+        id: run.id,
         name: run.name,
         conclusion: run.conclusion ?? "unknown",
         url: run.htmlUrl,
@@ -339,6 +390,95 @@ export function evaluateWaitState(input: {
     skippedCount,
     totalCheckCount: deduped.length,
   };
+}
+
+function parseCheckOutput(rawOut: string): { title: string; summary: string } {
+  const parsed: unknown = JSON.parse(rawOut);
+  if (!isRecord(parsed) || !isRecord(parsed.output)) {
+    return { title: "", summary: "" };
+  }
+  return {
+    title: asString(parsed.output.title).trim(),
+    summary: asString(parsed.output.summary).trim(),
+  };
+}
+
+function parseAnnotations(
+  rawOut: string,
+): NonNullable<FailedCheckEntry["detail"]>["annotations"] {
+  const parsed: unknown = JSON.parse(rawOut);
+  if (!Array.isArray(parsed)) return [];
+  const annotations: NonNullable<FailedCheckEntry["detail"]>["annotations"] =
+    [];
+  for (const item of parsed) {
+    if (!isRecord(item)) continue;
+    annotations.push({
+      path: asString(item.path),
+      line: asNumber(item.start_line),
+      level: asString(item.annotation_level) || "notice",
+      message: asString(item.message).trim(),
+    });
+    if (annotations.length >= MAX_ANNOTATIONS_PER_CHECK) break;
+  }
+  return annotations;
+}
+
+async function fetchFailedCheckDetail(
+  runtime: PrWaitRuntime,
+  checkId: number,
+  timeoutMs: number,
+): Promise<FailedCheckEntry["detail"]> {
+  if (checkId <= 0 || timeoutMs <= 0) return undefined;
+  try {
+    const [runRaw, annotationsRaw] = await Promise.all([
+      execOrThrow(
+        runtime,
+        "gh",
+        ["api", `repos/{owner}/{repo}/check-runs/${checkId}`],
+        `Fetch check run ${checkId}`,
+        { timeoutMs },
+      ),
+      execOrThrow(
+        runtime,
+        "gh",
+        [
+          "api",
+          `repos/{owner}/{repo}/check-runs/${checkId}/annotations?per_page=10`,
+        ],
+        `Fetch annotations for check run ${checkId}`,
+        { timeoutMs },
+      ),
+    ]);
+    const output = parseCheckOutput(runRaw);
+    const annotations = parseAnnotations(annotationsRaw);
+    if (!output.title && !output.summary && annotations.length === 0) {
+      return undefined;
+    }
+    return { title: output.title, summary: output.summary, annotations };
+  } catch {
+    return undefined;
+  }
+}
+
+async function enrichFailedChecks(
+  runtime: PrWaitRuntime,
+  failedChecks: readonly FailedCheckEntry[],
+  deadlineMs: number,
+  now: () => number,
+): Promise<FailedCheckEntry[]> {
+  if (failedChecks.length === 0) return [];
+  const remainingMs = deadlineMs - now();
+  if (remainingMs <= 0) return [...failedChecks];
+  return Promise.all(
+    failedChecks.map(async (check) => {
+      const detail = await fetchFailedCheckDetail(
+        runtime,
+        check.id,
+        remainingMs,
+      );
+      return detail ? { ...check, detail } : check;
+    }),
+  );
 }
 
 async function resolveTargetPrNumber(
@@ -386,15 +526,17 @@ async function resolveTargetPrNumber(
 
 function buildFinalReport(input: {
   prNumber: number;
-  headRefOid: string;
+  metadata: PrMetadataSnapshot;
   elapsedSec: number;
   threadCounts: ReviewThreadCounts;
   evaluation: WaitEvaluation;
+  failedChecks?: FailedCheckEntry[];
   timedOut: boolean;
 }): PrWaitReport {
-  const { evaluation, timedOut, threadCounts } = input;
+  const { evaluation, timedOut, threadCounts, metadata } = input;
+  const failedChecks = input.failedChecks ?? evaluation.failedChecks;
   const hasFailures =
-    evaluation.failedChecks.length > 0 || evaluation.failedStatuses.length > 0;
+    failedChecks.length > 0 || evaluation.failedStatuses.length > 0;
 
   let status: PrWaitReport["status"];
   let exitCode: number;
@@ -411,57 +553,91 @@ function buildFinalReport(input: {
 
   return {
     prNumber: input.prNumber,
-    headRefOid: input.headRefOid,
+    metadata,
+    threadCounts,
+    evaluation,
+    failedChecks,
     status,
     exitCode,
     elapsedSec: input.elapsedSec,
-    unresolvedThreads: threadCounts.unresolvedThreads,
-    needsReplyThreads: threadCounts.needsReplyThreads,
-    awaitingReviewerThreads: threadCounts.awaitingReviewerThreads,
-    totalChecks: evaluation.totalCheckCount,
-    passedChecks: evaluation.passedCount,
-    skippedChecks: evaluation.skippedCount,
-    pendingChecks: evaluation.pendingChecks,
-    pendingReasons: evaluation.pendingReasons,
-    failedChecks: evaluation.failedChecks,
-    failedStatuses: evaluation.failedStatuses,
   };
 }
 
-function formatHumanReport(report: PrWaitReport): string {
-  const lines = [
-    `PR #${report.prNumber} (${report.headRefOid.slice(0, 7)}) wait result: ${report.status} (exit ${report.exitCode}, ${report.elapsedSec}s)`,
-    `Checks: ${report.passedChecks} passed, ${report.failedChecks.length + report.failedStatuses.length} failed, ${report.skippedChecks} skipped/neutral, ${report.pendingChecks.length} pending (total ${report.totalChecks})`,
-    `Unresolved review threads: ${report.unresolvedThreads} (${report.needsReplyThreads} needs-reply, ${report.awaitingReviewerThreads} awaiting-reviewer)`,
-  ];
-  if (report.failedChecks.length > 0) {
-    lines.push("Failed checks:");
-    for (const check of report.failedChecks) {
-      lines.push(
-        `  - ${check.name} (${check.conclusion})${check.url ? `: ${check.url}` : ""}`,
-      );
+function appendFailedCheckLines(
+  lines: string[],
+  failedChecks: readonly FailedCheckEntry[],
+): void {
+  if (failedChecks.length === 0) return;
+  lines.push("Failed checks:");
+  for (const check of failedChecks) {
+    lines.push(
+      `  - ${check.name} (${check.conclusion})${check.url ? `: ${check.url}` : ""}`,
+    );
+    if (!check.detail) continue;
+    if (check.detail.title) lines.push(`    Title: ${check.detail.title}`);
+    if (check.detail.summary) {
+      lines.push(`    Summary: ${check.detail.summary}`);
+    }
+    for (const ann of check.detail.annotations) {
+      lines.push(`    - ${ann.path}:${ann.line} [${ann.level}] ${ann.message}`);
     }
   }
-  if (report.failedStatuses.length > 0) {
+}
+
+function appendNeedsReplyLines(
+  lines: string[],
+  threads: readonly NeedsReplyThread[],
+): void {
+  if (threads.length === 0) return;
+  lines.push("Needs-reply threads:");
+  for (const thread of threads) {
+    const dbTag = thread.dbId !== null ? `[dbId=${thread.dbId}] ` : "";
+    const outdatedTag = thread.isOutdated ? "[outdated] " : "";
+    lines.push(
+      `  - ${dbTag}${outdatedTag}${thread.location} @${thread.author}:`,
+    );
+    if (thread.body) {
+      for (const bodyLine of thread.body.split("\n")) {
+        lines.push(`    ${bodyLine}`);
+      }
+    }
+  }
+}
+
+function formatHumanReport(report: PrWaitReport): string {
+  const { metadata, evaluation, threadCounts, failedChecks } = report;
+  const review = metadata.reviewDecision || "NONE";
+  const mergeState = metadata.mergeStateStatus || "UNKNOWN";
+  const mergeable = metadata.mergeable || "UNKNOWN";
+  const lines = [
+    `PR #${report.prNumber} (${metadata.headRefOid.slice(0, 7)}) wait result: ${report.status} (exit ${report.exitCode}, ${report.elapsedSec}s)`,
+    `Review: ${review} | Merge state: ${mergeState} | Mergeable: ${mergeable}`,
+    `Checks: ${evaluation.passedCount} passed, ${failedChecks.length + evaluation.failedStatuses.length} failed, ${evaluation.skippedCount} skipped/neutral, ${evaluation.pendingChecks.length} pending (total ${evaluation.totalCheckCount})`,
+    `Unresolved review threads: ${threadCounts.unresolvedThreads} (${threadCounts.needsReplyThreads} needs-reply, ${threadCounts.awaitingReviewerThreads} awaiting-reviewer)`,
+  ];
+  appendFailedCheckLines(lines, failedChecks);
+  if (evaluation.failedStatuses.length > 0) {
     lines.push("Failed commit statuses:");
-    for (const st of report.failedStatuses) {
+    for (const st of evaluation.failedStatuses) {
       lines.push(
         `  - ${st.context} (${st.state})${st.url ? `: ${st.url}` : ""}`,
       );
     }
   }
-  if (report.pendingReasons.length > 0) {
+  if (evaluation.pendingReasons.length > 0) {
     lines.push("Still pending:");
-    for (const reason of report.pendingReasons) {
+    for (const reason of evaluation.pendingReasons) {
       lines.push(`  - ${reason}`);
     }
   }
+  appendNeedsReplyLines(lines, threadCounts.needsReplyDetails);
   return lines.join("\n");
 }
 
 /**
  * Waits for triggered CI check runs and commit statuses on a PR to settle,
- * followed by a 30-second confirmation poll before reporting final status and thread counts.
+ * exiting immediately on failure or running a 10-second confirmation poll when green,
+ * then prints compact plain-text status, metadata, failure annotations, and `needs-reply` thread details.
  *
  * @param runtime - Pull-request CLI runtime.
  * @param options - Wait command options.
@@ -482,7 +658,13 @@ export async function runPrWait(
     await sleep(Math.min(options.settleSec * 1000, deadlineMs - now()));
   }
 
-  let lastHeadSha: string | undefined;
+  let lastMetadata: PrMetadataSnapshot = {
+    number: prNumber,
+    headRefOid: "",
+    reviewDecision: "",
+    mergeStateStatus: "",
+    mergeable: "",
+  };
   let lastEvaluation: WaitEvaluation = {
     stillRunning: true,
     pendingReasons: ["Timed out before completing a poll"],
@@ -497,6 +679,7 @@ export async function runPrWait(
     unresolvedThreads: 0,
     needsReplyThreads: 0,
     awaitingReviewerThreads: 0,
+    needsReplyDetails: [],
   };
   let stablePolls = 0;
   let finalReport: PrWaitReport | undefined;
@@ -504,7 +687,7 @@ export async function runPrWait(
   const makeTimeoutReport = (): PrWaitReport =>
     buildFinalReport({
       prNumber,
-      headRefOid: lastHeadSha ?? "",
+      metadata: lastMetadata,
       elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
       threadCounts: lastThreadCounts,
       evaluation: lastEvaluation,
@@ -532,10 +715,13 @@ export async function runPrWait(
         { timeoutMs: Math.max(1, deadlineMs - now()) },
       );
       metadata = parsePrMetadata(metaRaw);
-      if (lastHeadSha !== undefined && metadata.headRefOid !== lastHeadSha) {
+      if (
+        lastMetadata.headRefOid &&
+        metadata.headRefOid !== lastMetadata.headRefOid
+      ) {
         stablePolls = 0;
       }
-      lastHeadSha = metadata.headRefOid;
+      lastMetadata = metadata;
 
       const apiRemainingMs = deadlineMs - now();
       if (apiRemainingMs <= 0) {
@@ -599,11 +785,33 @@ export async function runPrWait(
     lastThreadCounts = threadCounts;
 
     if (!evaluation.stillRunning) {
+      const hasFailures =
+        evaluation.failedChecks.length > 0 ||
+        evaluation.failedStatuses.length > 0;
+      if (hasFailures) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
+        const enrichedChecks = await enrichFailedChecks(
+          runtime,
+          evaluation.failedChecks,
+          deadlineMs,
+          now,
+        );
+        finalReport = buildFinalReport({
+          prNumber,
+          metadata,
+          elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
+          threadCounts,
+          evaluation,
+          failedChecks: enrichedChecks,
+          timedOut: false,
+        });
+        break;
+      }
       stablePolls++;
       if (stablePolls >= 2) {
         finalReport = buildFinalReport({
           prNumber,
-          headRefOid: metadata.headRefOid,
+          metadata,
           elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
           threadCounts,
           evaluation,
@@ -627,8 +835,6 @@ export async function runPrWait(
     await sleep(Math.min(waitMs, remainingMs));
   }
 
-  runtime.writeStdout(
-    options.json ? JSON.stringify(finalReport) : formatHumanReport(finalReport),
-  );
+  runtime.writeStdout(formatHumanReport(finalReport));
   return finalReport.exitCode;
 }

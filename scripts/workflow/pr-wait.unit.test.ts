@@ -8,7 +8,6 @@ import {
   parsePrMetadata,
   runPrWait,
   type CheckRunEntry,
-  type PrWaitReport,
 } from "./pr-wait";
 import type { CommandResult, PullRequestRuntime } from "./pull-request";
 
@@ -21,18 +20,21 @@ function createFakeWaitRuntime(options: {
   ) => CommandResult;
 }): {
   runtime: PullRequestRuntime;
+  calls: Array<{ cmd: string; args: readonly string[] }>;
   stdout: string[];
   stderr: string[];
   sleeps: number[];
 } {
   let currentMs = options.startMs ?? Date.parse("2026-12-11T07:00:00Z");
   let pollIndex = 0;
+  const calls: Array<{ cmd: string; args: readonly string[] }> = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
   const sleeps: number[] = [];
 
   const runtime: PullRequestRuntime = {
     exec: async (cmd, args) => {
+      calls.push({ cmd, args });
       if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
         pollIndex++;
       }
@@ -51,17 +53,23 @@ function createFakeWaitRuntime(options: {
     },
   };
 
-  return { runtime, stdout, stderr, sleeps };
+  return { runtime, calls, stdout, stderr, sleeps };
 }
 
 function makePrMetaJson(overrides?: {
   number?: number;
   headRefOid?: string;
+  reviewDecision?: string;
+  mergeStateStatus?: string;
+  mergeable?: string;
 }): string {
   return JSON.stringify({
     number: overrides?.number ?? 183,
     state: "OPEN",
     headRefOid: overrides?.headRefOid ?? "aaaa1111bbbb2222",
+    reviewDecision: overrides?.reviewDecision ?? "APPROVED",
+    mergeStateStatus: overrides?.mergeStateStatus ?? "CLEAN",
+    mergeable: overrides?.mergeable ?? "MERGEABLE",
   });
 }
 
@@ -100,6 +108,12 @@ function makeCheckRunsJson(
 function makeThreadsJson(
   threads: Array<{
     isResolved?: boolean;
+    isOutdated?: boolean;
+    path?: string;
+    line?: number | null;
+    originalLine?: number | null;
+    dbId?: number;
+    body?: string;
     lastAuthor?: string | null;
   }>,
   prAuthor = "octocat",
@@ -111,15 +125,30 @@ function makeThreadsJson(
           author: prAuthor ? { login: prAuthor } : null,
           reviewThreads: {
             pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: threads.map((t) => ({
+            nodes: threads.map((t, idx) => ({
               isResolved: t.isResolved ?? false,
+              isOutdated: t.isOutdated ?? false,
+              path: t.path ?? `src/file-${idx}.ts`,
+              line: t.line === undefined ? idx + 10 : t.line,
+              originalLine:
+                t.originalLine === undefined ? idx + 10 : t.originalLine,
               comments: {
                 nodes:
-                  t.lastAuthor === undefined
-                    ? [{ author: { login: "reviewer" } }]
-                    : t.lastAuthor === null
-                      ? [{ author: null }]
-                      : [{ author: { login: t.lastAuthor } }],
+                  t.lastAuthor === null
+                    ? [
+                        {
+                          databaseId: t.dbId ?? 1000 + idx,
+                          author: null,
+                          body: t.body ?? `Comment body ${idx}`,
+                        },
+                      ]
+                    : [
+                        {
+                          databaseId: t.dbId ?? 1000 + idx,
+                          author: { login: t.lastAuthor ?? "reviewer" },
+                          body: t.body ?? `Comment body ${idx}`,
+                        },
+                      ],
               },
             })),
           },
@@ -245,9 +274,26 @@ describe("pr-wait parsers and evaluation", () => {
     expect(evaluation.passedCount).toBe(3);
   });
 
-  test("treats empty commit status list as non-pending and rejects invalid metadata", () => {
+  test("treats empty commit status list as non-pending and parses PR metadata fields", () => {
     expect(parseCommitStatuses("")).toEqual([]);
     expect(() => parsePrMetadata("[]")).toThrow("Invalid PR metadata");
+
+    const meta = parsePrMetadata(
+      makePrMetaJson({
+        number: 42,
+        headRefOid: "deadbeef1234",
+        reviewDecision: "CHANGES_REQUESTED",
+        mergeStateStatus: "BLOCKED",
+        mergeable: "CONFLICTING",
+      }),
+    );
+    expect(meta).toEqual({
+      number: 42,
+      headRefOid: "deadbeef1234",
+      reviewDecision: "CHANGES_REQUESTED",
+      mergeStateStatus: "BLOCKED",
+      mergeable: "CONFLICTING",
+    });
 
     const statuses = parseCommitStatuses(
       JSON.stringify({ state: "pending", total_count: 0, statuses: [] }),
@@ -265,28 +311,72 @@ describe("pr-wait parsers and evaluation", () => {
     expect(evalResult.passedCount).toBe(1);
   });
 
-  test("classifies open review threads as needs-reply vs awaiting-reviewer by latest author", () => {
+  test("classifies open review threads and captures full details for needs-reply only", () => {
     const raw = [
       makeThreadsJson(
         [
-          { isResolved: true, lastAuthor: "reviewer" },
-          { isResolved: false, lastAuthor: "reviewer" },
-          { isResolved: false, lastAuthor: "OctoCat" },
-          { isResolved: false, lastAuthor: null },
+          {
+            isResolved: true,
+            lastAuthor: "reviewer",
+            dbId: 1,
+            body: "Resolved comment",
+          },
+          {
+            isResolved: false,
+            isOutdated: true,
+            path: "src/a.ts",
+            line: null,
+            originalLine: 42,
+            dbId: 101,
+            lastAuthor: "reviewer",
+            body: "Please handle empty input.",
+          },
+          {
+            isResolved: false,
+            path: "src/awaiting.ts",
+            line: 7,
+            dbId: 102,
+            lastAuthor: "OctoCat",
+            body: "Author reply — should be omitted from details",
+          },
+          {
+            isResolved: false,
+            path: "src/b.ts",
+            line: null,
+            originalLine: null,
+            dbId: 103,
+            lastAuthor: null,
+            body: "Anonymous finding",
+          },
         ],
         "octocat",
       ),
       makeThreadsJson(
-        [{ isResolved: false, lastAuthor: "octocat" }],
+        [{ isResolved: false, lastAuthor: "octocat", dbId: 104 }],
         "octocat",
       ),
     ].join("\n");
 
-    expect(classifyReviewThreads(raw)).toEqual({
-      unresolvedThreads: 4,
-      needsReplyThreads: 2,
-      awaitingReviewerThreads: 2,
-    });
+    const summary = classifyReviewThreads(raw);
+    expect(summary.unresolvedThreads).toBe(4);
+    expect(summary.needsReplyThreads).toBe(2);
+    expect(summary.awaitingReviewerThreads).toBe(2);
+    expect(summary.needsReplyDetails).toEqual([
+      {
+        dbId: 101,
+        location: "src/a.ts:42",
+        isOutdated: true,
+        author: "reviewer",
+        body: "Please handle empty input.",
+      },
+      {
+        dbId: 103,
+        location: "src/b.ts:file",
+        isOutdated: false,
+        author: "unknown",
+        body: "Anonymous finding",
+      },
+    ]);
   });
 
   test("classifies open thread as needs-reply when comments list is empty or PR author is missing", () => {
@@ -306,13 +396,22 @@ describe("pr-wait parsers and evaluation", () => {
       unresolvedThreads: 1,
       needsReplyThreads: 1,
       awaitingReviewerThreads: 0,
+      needsReplyDetails: [
+        {
+          dbId: null,
+          location: "file",
+          isOutdated: false,
+          author: "unknown",
+          body: "",
+        },
+      ],
     });
   });
 });
 
 describe("runPrWait", () => {
-  test("settles from wall-clock start time, waits 30s after checks finish, and exits 0 with thread counts", async () => {
-    const { runtime, stdout, sleeps } = createFakeWaitRuntime({
+  test("uses 10s green confirmation poll and outputs bundled plain text with needs-reply details only", async () => {
+    const { runtime, calls, stdout, sleeps } = createFakeWaitRuntime({
       execHandler: (cmd, args) => {
         if (cmd === "git" && args[0] === "branch") {
           return { exitCode: 0, stdout: "feat/183-test\n", stderr: "" };
@@ -321,7 +420,15 @@ describe("runPrWait", () => {
           return { exitCode: 0, stdout: "183\n", stderr: "" };
         }
         if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
-          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+          return {
+            exitCode: 0,
+            stdout: makePrMetaJson({
+              reviewDecision: "REVIEW_REQUIRED",
+              mergeStateStatus: "BLOCKED",
+              mergeable: "MERGEABLE",
+            }),
+            stderr: "",
+          };
         }
         if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
           return {
@@ -347,8 +454,23 @@ describe("runPrWait", () => {
         return {
           exitCode: 0,
           stdout: makeThreadsJson([
-            { isResolved: false, lastAuthor: "reviewer" },
-            { isResolved: false, lastAuthor: "octocat" },
+            {
+              isResolved: false,
+              isOutdated: true,
+              path: "src/foo.ts",
+              line: 25,
+              dbId: 9001,
+              lastAuthor: "reviewer",
+              body: "Fix this boundary check.\nSecond line.",
+            },
+            {
+              isResolved: false,
+              path: "src/already-replied.ts",
+              line: 99,
+              dbId: 9002,
+              lastAuthor: "octocat",
+              body: "SECRET_AWAITING_BODY",
+            },
           ]),
           stderr: "",
         };
@@ -357,41 +479,88 @@ describe("runPrWait", () => {
 
     const code = await runPrWait(runtime, {
       timeoutSec: 1200,
-      intervalSec: 60,
-      settleSec: 45,
-      json: true,
+      intervalSec: 15,
+      settleSec: 10,
     });
     expect(code).toBe(0);
-    expect(sleeps).toEqual([45_000, 30_000]);
-    const report = JSON.parse(stdout[0] ?? "{}") as PrWaitReport;
-    expect(report.prNumber).toBe(183);
-    expect(report.status).toBe("green");
-    expect(report.passedChecks).toBe(2);
-    expect(report.unresolvedThreads).toBe(2);
-    expect(report.needsReplyThreads).toBe(1);
-    expect(report.awaitingReviewerThreads).toBe(1);
+    expect(sleeps).toEqual([10_000, 10_000]);
+    expect(
+      calls.some((c) => c.args.some((a) => a.includes("/annotations"))),
+    ).toBe(false);
+
+    const output = stdout[0] ?? "";
+    expect(output).toContain("PR #183 (aaaa111) wait result: green (exit 0");
+    expect(output).toContain(
+      "Review: REVIEW_REQUIRED | Merge state: BLOCKED | Mergeable: MERGEABLE",
+    );
+    expect(output).toContain(
+      "Checks: 2 passed, 0 failed, 0 skipped/neutral, 0 pending (total 2)",
+    );
+    expect(output).toContain(
+      "Unresolved review threads: 2 (1 needs-reply, 1 awaiting-reviewer)",
+    );
+    expect(output).toContain("Needs-reply threads:");
+    expect(output).toContain("[dbId=9001] [outdated] src/foo.ts:25 @reviewer:");
+    expect(output).toContain("Fix this boundary check.");
+    expect(output).toContain("Second line.");
+    expect(output).not.toContain("SECRET_AWAITING_BODY");
+    expect(output).not.toContain("9002");
   });
 
-  test("never fails fast: waits for in-progress checks before reporting all failures (exit 1)", async () => {
+  test("exits immediately on failure without confirmation poll and bundles check output and annotations", async () => {
     const { runtime, stdout, sleeps } = createFakeWaitRuntime({
       execHandler: (cmd, args, pollIndex) => {
         if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
           return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
         }
-        if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("check-runs?per_page=100"))
+        ) {
           return {
             exitCode: 0,
             stdout: makeCheckRunsJson([
               {
+                id: 555,
                 name: "Lint & Format",
                 status: "completed",
                 conclusion: "failure",
                 htmlUrl: "https://example.com/lint",
               },
               {
+                id: 556,
                 name: "Tests",
                 status: pollIndex <= 1 ? "in_progress" : "completed",
                 conclusion: pollIndex <= 1 ? null : "success",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.endsWith("/check-runs/555"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              output: {
+                title: "Lint failed",
+                summary: "1 formatting error found.",
+              },
+            }),
+            stderr: "",
+          };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("/check-runs/555/annotations"))
+        ) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                path: "src/index.ts",
+                start_line: 12,
+                annotation_level: "failure",
+                message: "Unexpected any",
               },
             ]),
             stderr: "",
@@ -411,8 +580,8 @@ describe("runPrWait", () => {
         return {
           exitCode: 0,
           stdout: makeThreadsJson([
-            { isResolved: false, lastAuthor: "alice" },
-            { isResolved: false, lastAuthor: "bob" },
+            { isResolved: false, lastAuthor: "alice", dbId: 201 },
+            { isResolved: false, lastAuthor: "bob", dbId: 202 },
           ]),
           stderr: "",
         };
@@ -422,20 +591,370 @@ describe("runPrWait", () => {
     const code = await runPrWait(runtime, {
       prNumber: 183,
       timeoutSec: 1200,
-      intervalSec: 60,
+      intervalSec: 15,
       settleSec: 0,
-      json: true,
     });
     expect(code).toBe(1);
-    expect(sleeps).toEqual([60_000, 30_000]);
-    const report = JSON.parse(stdout[0] ?? "{}") as PrWaitReport;
-    expect(report.status).toBe("failed");
-    expect(report.failedChecks).toHaveLength(1);
-    expect(report.failedChecks[0]?.name).toBe("Lint & Format");
-    expect(report.unresolvedThreads).toBe(2);
-    expect(report.needsReplyThreads).toBe(2);
-    expect(report.awaitingReviewerThreads).toBe(0);
-    expect(report.pendingChecks).toHaveLength(0);
+    expect(sleeps).toEqual([15_000]);
+
+    const output = stdout[0] ?? "";
+    expect(output).toContain("wait result: failed (exit 1");
+    expect(output).toContain(
+      "Lint & Format (failure): https://example.com/lint",
+    );
+    expect(output).toContain("Title: Lint failed");
+    expect(output).toContain("Summary: 1 formatting error found.");
+    expect(output).toContain("src/index.ts:12 [failure] Unexpected any");
+    expect(output).toContain(
+      "Unresolved review threads: 2 (2 needs-reply, 0 awaiting-reviewer)",
+    );
+  });
+
+  test("exits immediately without confirmation poll when only commit statuses fail", async () => {
+    const { runtime, calls, stdout, sleeps } = createFakeWaitRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              { name: "Typecheck", conclusion: "success" },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              state: "failure",
+              total_count: 1,
+              statuses: [
+                {
+                  context: "deploy/preview",
+                  state: "failure",
+                  target_url: "https://example.com/deploy",
+                },
+              ],
+            }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    });
+
+    const code = await runPrWait(runtime, {
+      prNumber: 183,
+      timeoutSec: 120,
+      intervalSec: 15,
+      settleSec: 0,
+    });
+    expect(code).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(
+      calls.some((c) => c.args.some((a) => a.includes("/annotations"))),
+    ).toBe(false);
+    expect(stdout[0]).not.toContain("Failed checks:");
+    expect(stdout[0]).toContain("Failed commit statuses:");
+    expect(stdout[0]).toContain(
+      "deploy/preview (failure): https://example.com/deploy",
+    );
+  });
+
+  test("handles non-array annotations, default annotation level, missing url, and non-outdated thread without dbId", async () => {
+    const { runtime, stdout } = createFakeWaitRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("check-runs?per_page=100"))
+        ) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              {
+                id: 901,
+                name: "NoUrlCheck",
+                status: "completed",
+                conclusion: "failure",
+                htmlUrl: "",
+              },
+              {
+                id: 902,
+                name: "NonArrayAnn",
+                status: "completed",
+                conclusion: "failure",
+                htmlUrl: "https://example.com/non-array",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.endsWith("/check-runs/901"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ output: { title: "Check output" } }),
+            stderr: "",
+          };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("/check-runs/901/annotations"))
+        ) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                path: "src/warn.ts",
+                start_line: 3,
+                message: "Default level message",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.endsWith("/check-runs/902"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ output: { title: "Bad annotations" } }),
+            stderr: "",
+          };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("/check-runs/902/annotations"))
+        ) {
+          return { exitCode: 0, stdout: "{}", stderr: "" };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ state: "success", statuses: [] }),
+            stderr: "",
+          };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  author: { login: "octocat" },
+                  reviewThreads: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        isResolved: false,
+                        isOutdated: false,
+                        path: "src/live.ts",
+                        line: 14,
+                        originalLine: 14,
+                        comments: {
+                          nodes: [
+                            {
+                              author: { login: "reviewer" },
+                              body: "Needs attention.",
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      },
+    });
+
+    const code = await runPrWait(runtime, {
+      prNumber: 183,
+      timeoutSec: 120,
+      intervalSec: 15,
+      settleSec: 0,
+    });
+    expect(code).toBe(1);
+    const output = stdout[0] ?? "";
+    expect(output).toContain("  - NoUrlCheck (failure)\n");
+    expect(output).toContain("src/warn.ts:3 [notice] Default level message");
+    expect(output).toContain(
+      "NonArrayAnn (failure): https://example.com/non-array",
+    );
+    expect(output).toContain("Title: Bad annotations");
+    expect(output).toContain("  - src/live.ts:14 @reviewer:");
+    expect(output).not.toContain("[dbId=");
+    expect(output).not.toContain("[outdated]");
+  });
+
+  test("skips failed-check enrichment when deadline expires before enrichFailedChecks", async () => {
+    const startMs = Date.parse("2026-12-11T07:00:00Z");
+    let clockMs = startMs;
+    const calls: string[][] = [];
+    const { runtime: baseRt } = createFakeWaitRuntime({
+      startMs,
+      execHandler: () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    });
+    const out: string[] = [];
+    const rt: PullRequestRuntime = {
+      ...baseRt,
+      now: () => clockMs,
+      writeStdout: (msg) => out.push(msg),
+      exec: async (cmd, args) => {
+        calls.push([cmd, ...args]);
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("check-runs?per_page=100"))
+        ) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              {
+                id: 999,
+                name: "LateFailure",
+                status: "completed",
+                conclusion: "failure",
+                htmlUrl: "https://example.com/late",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          clockMs = startMs + 30_000;
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ state: "success", statuses: [] }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    };
+
+    const code = await runPrWait(rt, {
+      prNumber: 183,
+      timeoutSec: 30,
+      intervalSec: 15,
+      settleSec: 0,
+    });
+    expect(code).toBe(1);
+    expect(
+      calls.some((args) => args.some((a) => a.includes("/check-runs/999"))),
+    ).toBe(false);
+    expect(out[0]).toContain("LateFailure (failure): https://example.com/late");
+    expect(out[0]).not.toContain("Title:");
+  });
+
+  test("falls back gracefully when failed-check annotation fetch errors", async () => {
+    const { runtime, stdout, sleeps } = createFakeWaitRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("check-runs?per_page=100"))
+        ) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              {
+                id: 777,
+                name: "CodeQL",
+                status: "completed",
+                conclusion: "failure",
+                htmlUrl: "https://example.com/codeql",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/check-runs/777"))) {
+          return {
+            exitCode: 1,
+            stdout: "",
+            stderr: "HTTP 502 Bad Gateway",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ state: "success", statuses: [] }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    });
+
+    const code = await runPrWait(runtime, {
+      prNumber: 183,
+      timeoutSec: 120,
+      intervalSec: 15,
+      settleSec: 0,
+    });
+    expect(code).toBe(1);
+    expect(sleeps).toEqual([]);
+    const output = stdout[0] ?? "";
+    expect(output).toContain("CodeQL (failure): https://example.com/codeql");
+    expect(output).not.toContain("Title:");
+
+    const { runtime: emptyRt, stdout: emptyOut } = createFakeWaitRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("check-runs?per_page=100"))
+        ) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              { id: 888, name: "EmptyFail", conclusion: "failure" },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.endsWith("/check-runs/888"))) {
+          return { exitCode: 0, stdout: "{}", stderr: "" };
+        }
+        if (
+          cmd === "gh" &&
+          args.some((a) => a.includes("/check-runs/888/annotations"))
+        ) {
+          return { exitCode: 0, stdout: "[]", stderr: "" };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ state: "success", statuses: [] }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    });
+    expect(
+      await runPrWait(emptyRt, {
+        prNumber: 183,
+        timeoutSec: 120,
+        intervalSec: 15,
+        settleSec: 0,
+      }),
+    ).toBe(1);
+    expect(emptyOut[0]).toContain("EmptyFail (failure)");
+    expect(emptyOut[0]).not.toContain("Title:");
   });
 
   test("handles Detect Changes fan-out gap and head SHA drift", async () => {
@@ -508,14 +1027,59 @@ describe("runPrWait", () => {
     const code = await runPrWait(runtime, {
       prNumber: 183,
       timeoutSec: 1200,
-      intervalSec: 60,
+      intervalSec: 15,
       settleSec: 0,
-      json: true,
     });
     expect(code).toBe(0);
-    const report = JSON.parse(stdout[0] ?? "{}") as PrWaitReport;
-    expect(report.headRefOid).toBe("cccc3333dddd4444");
-    expect(report.passedChecks).toBe(2);
+    expect(stdout[0]).toContain("PR #183 (cccc333) wait result: green");
+    expect(stdout[0]).toContain("Checks: 2 passed");
+  });
+
+  test("resets green confirmation poll count when head SHA drifts between consecutive green polls", async () => {
+    const { runtime, calls, stdout, sleeps } = createFakeWaitRuntime({
+      execHandler: (cmd, args, pollIndex) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          const sha = pollIndex === 1 ? "aaaa1111bbbb2222" : "bbbb2222cccc3333";
+          return {
+            exitCode: 0,
+            stdout: makePrMetaJson({ headRefOid: sha }),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              { name: "Typecheck", conclusion: "success" },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ state: "success", statuses: [] }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    });
+
+    const code = await runPrWait(runtime, {
+      prNumber: 183,
+      timeoutSec: 1200,
+      intervalSec: 15,
+      settleSec: 0,
+    });
+    expect(code).toBe(0);
+    expect(
+      calls.filter(
+        (c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "view",
+      ),
+    ).toHaveLength(3);
+    expect(sleeps).toEqual([10_000, 10_000]);
+    expect(stdout[0]).toContain("PR #183 (bbbb222) wait result: green");
   });
 
   test("ignores skipped/neutral bot check runs instead of returning exit 2", async () => {
@@ -556,15 +1120,12 @@ describe("runPrWait", () => {
     const code = await runPrWait(runtime, {
       prNumber: 180,
       timeoutSec: 1200,
-      intervalSec: 60,
+      intervalSec: 15,
       settleSec: 0,
-      json: true,
     });
     expect(code).toBe(0);
-    const report = JSON.parse(stdout[0] ?? "{}") as PrWaitReport;
-    expect(report.status).toBe("green");
-    expect(report.skippedChecks).toBe(1);
-    expect(report.passedChecks).toBe(1);
+    expect(stdout[0]).toContain("wait result: green");
+    expect(stdout[0]).toContain("1 passed, 0 failed, 1 skipped/neutral");
   });
 
   test("times out with exit 3 when triggered check runs remain pending", async () => {
@@ -599,7 +1160,7 @@ describe("runPrWait", () => {
         return {
           exitCode: 0,
           stdout: makeThreadsJson([
-            { isResolved: false, lastAuthor: "reviewer" },
+            { isResolved: false, lastAuthor: "reviewer", dbId: 301 },
           ]),
           stderr: "",
         };
@@ -608,10 +1169,9 @@ describe("runPrWait", () => {
 
     const code = await runPrWait(runtime, {
       prNumber: 183,
-      timeoutSec: 120,
-      intervalSec: 60,
-      settleSec: 45,
-      json: false,
+      timeoutSec: 60,
+      intervalSec: 15,
+      settleSec: 10,
     });
     expect(code).toBe(3);
     expect(stdout[0]).toContain("wait result: timed-out (exit 3");
@@ -623,17 +1183,25 @@ describe("runPrWait", () => {
     );
   });
 
-  test("formats failed human output and handles branch lookup errors", async () => {
+  test("formats failed statuses with empty metadata defaults and handles branch lookup errors", async () => {
     const { runtime: failedRt, stdout: failedOut } = createFakeWaitRuntime({
       execHandler: (cmd, args) => {
         if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
-          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              number: 183,
+              headRefOid: "aaaa1111bbbb2222",
+            }),
+            stderr: "",
+          };
         }
         if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
           return {
             exitCode: 0,
             stdout: makeCheckRunsJson([
               {
+                id: 0,
                 name: "Lint",
                 status: "completed",
                 conclusion: null,
@@ -663,7 +1231,7 @@ describe("runPrWait", () => {
         return {
           exitCode: 0,
           stdout: makeThreadsJson([
-            { isResolved: false, lastAuthor: "octocat" },
+            { isResolved: false, lastAuthor: "octocat", dbId: 401 },
           ]),
           stderr: "",
         };
@@ -672,16 +1240,19 @@ describe("runPrWait", () => {
     const failedCode = await runPrWait(failedRt, {
       prNumber: 183,
       timeoutSec: 120,
-      intervalSec: 60,
+      intervalSec: 15,
       settleSec: 0,
-      json: false,
     });
     expect(failedCode).toBe(1);
+    expect(failedOut[0]).toContain(
+      "Review: NONE | Merge state: UNKNOWN | Mergeable: UNKNOWN",
+    );
     expect(failedOut[0]).toContain("Failed checks:");
     expect(failedOut[0]).toContain("Failed commit statuses:");
     expect(failedOut[0]).toContain(
       "Unresolved review threads: 1 (0 needs-reply, 1 awaiting-reviewer)",
     );
+    expect(failedOut[0]).not.toContain("Needs-reply threads:");
 
     const { runtime: detachedRt } = createFakeWaitRuntime({
       execHandler: () => ({ exitCode: 0, stdout: "\n", stderr: "" }),
@@ -689,9 +1260,8 @@ describe("runPrWait", () => {
     await expect(
       runPrWait(detachedRt, {
         timeoutSec: 60,
-        intervalSec: 10,
+        intervalSec: 15,
         settleSec: 0,
-        json: false,
       }),
     ).rejects.toThrow("detached HEAD");
 
@@ -704,9 +1274,8 @@ describe("runPrWait", () => {
     await expect(
       runPrWait(noPrRt, {
         timeoutSec: 60,
-        intervalSec: 10,
+        intervalSec: 15,
         settleSec: 0,
-        json: false,
       }),
     ).rejects.toThrow("No open pull request found");
   });
@@ -723,11 +1292,12 @@ describe("runPrWait", () => {
       timeoutSec: 0,
       intervalSec: 10,
       settleSec: 0,
-      json: true,
     });
     expect(immediateCode).toBe(3);
-    const immediateReport = JSON.parse(immediateOut[0] ?? "{}") as PrWaitReport;
-    expect(immediateReport.status).toBe("timed-out");
+    expect(immediateOut[0]).toContain("wait result: timed-out (exit 3");
+    expect(immediateOut[0]).toContain(
+      "Review: NONE | Merge state: UNKNOWN | Mergeable: UNKNOWN",
+    );
 
     const { runtime: cmdTimeoutRt, stdout: cmdTimeoutOut } =
       createFakeWaitRuntime({
@@ -744,14 +1314,12 @@ describe("runPrWait", () => {
       timeoutSec: 30,
       intervalSec: 10,
       settleSec: 0,
-      json: true,
     });
     expect(cmdTimeoutCode).toBe(3);
-    const cmdTimeoutReport = JSON.parse(
-      cmdTimeoutOut[0] ?? "{}",
-    ) as PrWaitReport;
-    expect(cmdTimeoutReport.status).toBe("timed-out");
-    expect(cmdTimeoutReport.exitCode).toBe(3);
+    expect(cmdTimeoutOut[0]).toContain("wait result: timed-out (exit 3");
+    expect(cmdTimeoutOut[0]).toContain(
+      "Review: NONE | Merge state: UNKNOWN | Mergeable: UNKNOWN",
+    );
 
     const { runtime: errRt } = createFakeWaitRuntime({
       startMs,
@@ -767,11 +1335,9 @@ describe("runPrWait", () => {
         timeoutSec: 30,
         intervalSec: 10,
         settleSec: 0,
-        json: true,
       }),
     ).rejects.toThrow("HTTP 500");
 
-    // Deadline expires during a poll after commands succeed
     let clockMs = startMs;
     const midPollRt: PullRequestRuntime = {
       ...immediateRt,
@@ -810,12 +1376,10 @@ describe("runPrWait", () => {
       timeoutSec: 30,
       intervalSec: 10,
       settleSec: 0,
-      json: true,
     });
     expect(midPollCode).toBe(3);
-    const midPollReport = JSON.parse(midPollOut[0] ?? "{}") as PrWaitReport;
-    expect(midPollReport.status).toBe("timed-out");
-    expect(midPollReport.pendingChecks).toEqual(["Build"]);
+    expect(midPollOut[0]).toContain("wait result: timed-out (exit 3");
+    expect(midPollOut[0]).toContain("1 check(s) still running: Build");
   });
 
   test("returns exit 3 without calling gh api when gh pr view finishes at or after deadlineMs", async () => {
@@ -846,14 +1410,11 @@ describe("runPrWait", () => {
       timeoutSec: 30,
       intervalSec: 10,
       settleSec: 0,
-      json: true,
     });
 
     expect(code).toBe(3);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.slice(0, 3)).toEqual(["gh", "pr", "view"]);
-    const report = JSON.parse(out[0] ?? "{}") as PrWaitReport;
-    expect(report.status).toBe("timed-out");
-    expect(report.exitCode).toBe(3);
+    expect(out[0]).toContain("wait result: timed-out (exit 3");
   });
 });

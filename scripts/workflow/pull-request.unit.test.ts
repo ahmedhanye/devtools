@@ -77,8 +77,9 @@ describe("parsePullRequestArgs & formatUsage", () => {
     expect(formatUsage()).toContain("0");
     expect(formatUsage()).toContain("1");
     expect(formatUsage()).toContain("3");
-    expect(formatUsage()).toContain("45s");
-    expect(formatUsage()).toContain("30s");
+    expect(formatUsage()).toContain("10s");
+    expect(formatUsage()).toContain("15s");
+    expect(formatUsage()).not.toContain("--json");
   });
 
   test("parses create, update, and stack-ready options", () => {
@@ -139,9 +140,8 @@ describe("parsePullRequestArgs & formatUsage", () => {
       help: false,
       prNumber: undefined,
       timeoutSec: 1200,
-      intervalSec: 60,
-      settleSec: 45,
-      json: false,
+      intervalSec: 15,
+      settleSec: 10,
     });
 
     expect(
@@ -154,7 +154,6 @@ describe("parsePullRequestArgs & formatUsage", () => {
         "30",
         "--settle",
         "0",
-        "--json",
       ]),
     ).toEqual({
       command: "wait",
@@ -163,8 +162,10 @@ describe("parsePullRequestArgs & formatUsage", () => {
       timeoutSec: 900,
       intervalSec: 30,
       settleSec: 0,
-      json: true,
     });
+    expect(() => parsePullRequestArgs(["wait", "--json"])).toThrow(
+      /Unknown wait option/,
+    );
     expect(() =>
       parsePullRequestArgs(["wait", "--greptile-grace", "0"]),
     ).toThrow(/Unknown wait option/);
@@ -1341,7 +1342,7 @@ describe("runPullRequestCli subcommands", () => {
     waitMock.runtime.sleep = async () => {};
     expect(
       await runPullRequestCli(
-        ["wait", "183", "--settle", "0", "--json"],
+        ["wait", "183", "--settle", "0"],
         waitMock.runtime,
       ),
     ).toBe(0);
