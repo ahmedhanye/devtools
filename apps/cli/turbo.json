@@ -37,6 +37,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/dist/devtools",
         "$TURBO_ROOT$/bunfig.toml",
+        "$TURBO_ROOT$/scripts/run-with-timeout/**",
         "!coverage/**"
       ],
       "outputLogs": "errors-only",

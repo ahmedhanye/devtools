@@ -11,9 +11,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test --isolate",
-    "test:unit": "bun test --isolate tests/*.unit.test.ts",
-    "test:coverage": "bun test --isolate --coverage --coverage-reporter=lcov --coverage-dir=coverage"
+    "test": "bun test --isolate --no-orphans",
+    "test:unit": "bun test --isolate --no-orphans tests/*.unit.test.ts",
+    "test:coverage": "bun ../../scripts/run-with-timeout/run-with-timeout.ts -- bun test --isolate --no-orphans --coverage --coverage-reporter=lcov --coverage-dir=coverage"
   },
   "dependencies": {
     "zod": "^4.6.7"
