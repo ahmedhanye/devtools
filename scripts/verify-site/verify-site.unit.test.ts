@@ -180,10 +180,10 @@ describe("verifySiteExport", () => {
 
     const result = verifySiteExport({ outDir, installerSourcePath });
     expect(result.ok).toBe(false);
-    expect(result.errors).toEqual([
+    expect(result.errors.toSorted()).toEqual([
       "docs/index.html: broken relative link './missing-doc/'",
-      "index.html: broken relative link './missing/'",
       "index.html: broken relative link '../nope.html'",
+      "index.html: broken relative link './missing/'",
     ]);
   });
 
