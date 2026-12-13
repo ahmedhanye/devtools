@@ -12,6 +12,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import urllib.parse
 
 sys.dont_write_bytecode = True
 from dataclasses import dataclass, field
@@ -196,7 +197,7 @@ def matches_repo_uris(workspace_uris_raw: str, prefixes: list[str]) -> bool:
     for uri in uris:
         s = str(uri)
         if s.startswith("file://"):
-            s = s[len("file://") :]
+            s = urllib.parse.unquote(s[len("file://") :])
         for pref in prefixes:
             if s == pref or s.startswith(pref.rstrip("/") + "/"):
                 return True
@@ -941,6 +942,10 @@ def run_scan(args: argparse.Namespace) -> int:
             )
             tm.error_snippets.extend(ch_tm.error_snippets)
 
+        total_in = tm.input_tokens + tm.child_input_tokens
+        total_cache = tm.cache_read_tokens + tm.child_cache_read_tokens
+        total_denom = total_in + total_cache
+        tm.cache_hit_pct = round(100.0 * total_cache / total_denom, 1) if total_denom > 0 else 0.0
         finalize_scores(tm)
         matched_roots.append(tm)
 
@@ -960,7 +965,7 @@ def run_scan(args: argparse.Namespace) -> int:
         by_slow = sorted(passing_pool, key=lambda x: -x.slow_score)
         selected.extend(by_slow[: args.top_slow])
 
-    run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
     out_dir = pathlib.Path(args.out).resolve() if args.out else (repo_root / ".scratch" / "retro" / run_id)
     threads_dir = out_dir / "threads"
     batches_dir = out_dir / "batches"
@@ -1175,8 +1180,8 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--store", default=None, help="Antigravity store path (default: $ANTIGRAVITY_HOME or ~/.gemini/antigravity).")
     scan.add_argument("--out", default=None, help="Output directory (default: <repo>/.scratch/retro/<timestamp>/).")
     scan.add_argument("--since", default=None, help="Lower time bound (e.g. 7d, 24h, or ISO date).")
-    scan.add_argument("--until", default=None, help="Upper ISO time bound.")
-    scan.add_argument("--branch", default=None, help="Filter by branch or title substring.")
+    scan.add_argument("--until", default=None, help="Upper time bound (e.g. 7d, 24h, or ISO date).")
+    scan.add_argument("--branch", default=None, help="Filter by substring in workspace URI, title, or opening prompt.")
     scan.add_argument("--sessions", action="append", default=[], help="Target conversation ID or prefix (repeatable or comma-separated).")
     scan.add_argument("--limit", type=int, default=0, help="Max newest matched root conversations (0 = unlimited).")
     scan.add_argument("--top-anomalies", type=int, default=15, help="Top anomaly threads to extract (default: 15).")

@@ -3,7 +3,8 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/pr-title.yml': []
+    '.github/workflows/pr-title.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/regression-testing.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

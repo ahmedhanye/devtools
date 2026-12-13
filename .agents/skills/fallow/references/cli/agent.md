@@ -6,10 +6,13 @@ Steps per harness:
 
 | Step | Claude Code | Codex | Cursor |
 |---|---|---|---|
-| `guide` | `AGENTS.md` task map; `CLAUDE.md` gains an `@AGENTS.md` import (created when absent, appended as a marked block otherwise) | `AGENTS.md` task map | `AGENTS.md` task map (Cursor reads it) |
+| `guide` | `AGENTS.md` guide; `CLAUDE.md` gains an `@AGENTS.md` import (created when absent, appended as a marked block otherwise) | `AGENTS.md` guide | `AGENTS.md` guide (Cursor reads it) |
+
 | `skill` | `.claude/skills/fallow/` and `.claude/skills/fallow-setup/` | `.agents/skills/fallow/` and `.agents/skills/fallow-setup/` | `.agents/skills/fallow/` and `.agents/skills/fallow-setup/` |
 | `mcp` | `mcpServers.fallow` in `.mcp.json` (`--approve` also lists it in `.claude/settings.local.json`) | `[mcp_servers.fallow]` in `.codex/config.toml` (applies once the project is trusted; the `codex mcp add` next step works immediately) | `mcpServers.fallow` in `.cursor/mcp.json` |
 | `hooks` | `.claude/settings.json` PreToolUse gate plus `.claude/hooks/fallow-gate.sh` | `.codex/hooks.json` PreToolUse gate plus `.codex/hooks/fallow-gate.sh` (Codex runs it after you trust it in `/hooks`), and a marked routing block in `AGENTS.md` | skipped (`unsupported_harness`) |
+
+The guide is a starter `AGENTS.md` with the task map when the file is absent. An existing `AGENTS.md` gets a marked block with the commit and push gate and a pointer to the `fallow` skill, which has the task map.
 
 The step writes each released skill: `fallow` for analysis and `fallow-setup` for setting up code-quality tooling. Each skill is a small pointer to `node_modules/fallow/skills/<name>` when that copy exists (so it never drifts from the installed binary); otherwise the tree embedded in the binary is written. Each skill picks its source on its own, so an older npm package without `fallow-setup` still gets the embedded copy of that skill. The MCP command is probed before anything is written: `npx --no fallow-mcp` for an npm-installed project, `fallow-mcp` from `PATH`, or the running multicall binary. A user-level entry (`--user`) and the printed `codex mcp add` and `claude mcp add --scope user` commands never use `npx`, because a user-level server starts in every project: they use the absolute path of the first `fallow-mcp` on `PATH`, as found, that is outside the project and has no `node_modules` component, or of the running multicall binary under the same rule. `agent status` reports a user-level `npx` entry and a user-level gate script from an older fallow as `stale`. When no launcher exists the step is `skipped` with `mcp_entry_unavailable` rather than writing a config that cannot start.
 
@@ -23,9 +26,11 @@ Every file or block carries a `<!-- fallow:agent-install v1 ... -->` marker. Re-
 | `--without <guide\|skill\|mcp\|hooks>` | `install` | Skip a step; repeatable |
 | `--dry-run` | `install`, `uninstall` | Print the plan without touching the filesystem |
 | `--force` | `install`, `uninstall` | Replace or remove skills, hook scripts, or config files fallow did not write |
-| `--approve` | `install` | Pre-approve the project MCP server for yourself in `.claude/settings.local.json`; refused when that file is tracked by git |
+| `--approve` | `install` | Pre-approve the project MCP server for yourself in `.claude/settings.local.json`; refused when that file is tracked by git, and skipped when `.mcp.json` has no fallow-managed `fallow` entry |
 | `--user` | `install`, `uninstall` | Skill, MCP config, and gate under `$HOME` (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/config.toml`, `~/.cursor/mcp.json`, `~/.claude/hooks`, `~/.codex/hooks.json`); the guide step and the `AGENTS.md` routing block are skipped, and Claude Code prints the `claude mcp add --scope user` command instead of editing `~/.claude.json` |
 | `--gitignore-claude` | `install` | Append `.claude/` to `.gitignore` |
+| `--strict` | `install` | Write strict mode into the gate script: the gate blocks a git commit or push when it cannot run the audit. Commit the script to turn on strict mode for each user of the repository. A reinstall without `--strict` or `--no-strict` keeps the value of the script. With `--user`, strict mode applies to each repository that the user gate audits. Refused with `--without hooks` |
+| `--no-strict` | `install` | Turn off the strict mode that `--strict` wrote into the gate script |
 
 Root: the git toplevel of the current directory unless `--root` is passed explicitly, so a run from a monorepo package still writes where the harnesses read. The chosen root is the first line of output and `root` in JSON.
 
@@ -36,8 +41,8 @@ Human output groups paths under "Shared with your team (commit these)" and "Loca
 ```json
 {
   "kind": "agent-install",
-  "schema_version": 1,
-  "fallow_version": "3.49.0",
+  "schema_version": 2,
+  "fallow_version": "3.57.0",
   "root": "/abs/path",
   "mode": "install",
   "dry_run": false,

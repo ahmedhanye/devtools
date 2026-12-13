@@ -7,15 +7,15 @@ Analyzes the project for unused files, exports, dependencies, types, members, an
 <!-- generated:flags:dead-code:start -->
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--include-dupes` | `bool` | `false` | Cross-reference with duplication findings |
-| `--trace` | `string` | - | Trace export usage chain |
-| `--trace-file` | `string` | - | Show all edges for a file |
-| `--trace-dependency` | `string` | - | Trace where a dependency is used |
-| `--impact-closure` | `string` | - | Compute the impact closure for a file (the transitive affected-but-not-in-diff set + coordination gap). Walks reverse-deps and re-export chains; powers the `inspect_target` MCP tool |
-| `--symbol-impact` | `string` | - | Compute exact-symbol consumers, affected files, and targeted tests |
-| `--file` | `string` | - | Scope output to specific files. Only issues in the specified files are reported. Project-wide dependency issues are suppressed. Warns on non-existent paths. Useful for lint-staged |
-| `--finding-id` | `string` | - | Only report the findings with these `finding_id` values. Repeat the flag or pass a comma-separated list. Ids stay the same under every filter. The JSON output adds `finding_id_query`: a missing id means "resolved" only when `conclusive` is true |
-| `--top` | `string` | - | Show only the top N items per category |
+| `--include-dupes` | `bool` | `false` | Also run duplication analysis and cross-reference clone groups with dead code |
+| `--trace` | `string` | - | Trace why an export is used or unused (format: `FILE:EXPORT_NAME`) |
+| `--trace-file` | `string` | - | Trace all imports, exports, and importers for a file |
+| `--trace-dependency` | `string` | - | Trace where a package dependency is used |
+| `--impact-closure` | `string` | - | Compute the impact closure for a file: transitive affected files and coordination gaps along reverse dependencies and re-export chains. `fallow inspect` reports the same closure |
+| `--symbol-impact` | `string` | - | Compute callers, affected files, and targeted tests for an exported symbol |
+| `--file` | `string` | - | Only report findings in the specified files (repeatable). Fallow still builds the full project graph and filters only the reported findings. Useful for lint-staged pre-commit hooks |
+| `--finding-id` | `string` | - | Only report findings matching these `finding_id` values (repeatable or comma-separated). IDs remain stable across filters. JSON output adds `finding_id_query`, where a missing ID means resolved only if `conclusive` is true |
+| `--top` | `string` | - | Show only the top N findings per category in human output. JSON, SARIF, and CodeClimate outputs always include every finding because they control exit codes and CI baselines |
 
 Common global flags for this command: [`--format`](global-flags.md), [`--quiet`](global-flags.md), [`--output-file`](global-flags.md), [`--changed-since`](global-flags.md), [`--max-file-size`](global-flags.md), [`--production`](global-flags.md), [`--no-production`](global-flags.md), [`--production-dead-code`](global-flags.md), [`--baseline`](global-flags.md), [`--save-baseline`](global-flags.md), [`--workspace`](global-flags.md), [`--changed-workspaces`](global-flags.md), [`--include-entry-exports`](global-flags.md).
 <!-- generated:flags:dead-code:end -->
@@ -37,6 +37,7 @@ Common global flags for this command: [`--format`](global-flags.md), [`--quiet`]
 | `--unused-protected-class-members` | Protected class member is never referenced |
 | `--namespace-escapes` | Namespace binding is used as a whole value, so its exports are not checked |
 | `--test-only-exports` | Export is used only by test-side files |
+| `--low-signal-tests` | Test provides weak or noisy verification signal |
 | `--unprovided-injects` | inject() / getContext() reads a key that no provide() / setContext() supplies |
 | `--unrendered-components` | A Vue / Svelte component is reachable through a barrel but rendered nowhere |
 | `--unused-component-props` | A Vue defineProps prop or React component prop is referenced nowhere in its own component |
@@ -65,6 +66,8 @@ Common global flags for this command: [`--format`](global-flags.md), [`--quiet`]
 <!-- generated:flags:dead-code-filters:end -->
 
 `--deprecated-exports-in-use` is an opt-in migration sweep (default `off`). Each finding has the exact `consumer_count` and a sample of up to 10 consumers. `fallow dead-code --trace FILE:EXPORT` lists all of them. Enable it with this flag or with `deprecated-exports-in-use: "warn"` or `"error"` in [`rules`](configuration.md).
+
+Each `--low-signal-tests` finding has the `test_id` of its test in the format of `fallow mutation` (`<file>::<suite> > <test>`, with ` (n)` for a repeated name), and `test_id_exact`. Use the ID as a `--kill-matrix-for` target. When `test_id_exact` is `false`, the ID is the source text of a formatted title (an `.each` placeholder or a template literal), or the finding covers more than one test (a `.each` test or a test in a `.each` suite), or a test in a loop, a branch or a helper can move the ` (n)` number: match it by hand. Both fields are absent when a title is not a literal. A `duplicate-table-case` finding also has `table_row`, the 1-based row that repeats an earlier row. With more than one Vitest project, add the `<project>::` prefix that mutation uses.
 
 Each consumer in `--trace FILE:EXPORT` and each coordination gap in `--impact-closure` has `search_visibility` (`found`, `renamed`, `missed`). A `grep -w` for the export name does not find a `missed` consumer. When `search_as` is present, search for that name in that consumer file. A coordination gap with more than one consumed symbol names the symbol of these fields in `search_symbol`.
 

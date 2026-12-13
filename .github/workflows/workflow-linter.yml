@@ -10,8 +10,7 @@ on:
       - ".github/dependabot.yml"
       - ".github/actionlint.yaml"
       - ".github/zizmor.yml"
-      - "scripts/**/*.sh"
-      - ".agents/**/*.sh"
+      - "**/*.sh"
   pull_request:
     paths:
       - ".github/workflows/**"
@@ -19,8 +18,7 @@ on:
       - ".github/dependabot.yml"
       - ".github/actionlint.yaml"
       - ".github/zizmor.yml"
-      - "scripts/**/*.sh"
-      - ".agents/**/*.sh"
+      - "**/*.sh"
 
 permissions:
   contents: read
@@ -58,7 +56,7 @@ jobs:
 
       - name: Run ShellCheck on standalone shell scripts
         run: |
-          mapfile -t scripts < <(git ls-files ':(glob).github/**/*.sh' ':(glob)scripts/**/*.sh' ':(glob).agents/**/*.sh')
+          mapfile -t scripts < <(git ls-files ':(glob)**/*.sh')
           if [[ ${#scripts[@]} -gt 0 ]]; then
             shellcheck "${scripts[@]}"
           fi

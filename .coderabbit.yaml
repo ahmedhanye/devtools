@@ -41,7 +41,7 @@ reviews:
         Check semantic alignment between the PR title and the actual diff:
         1. Type matches the delivered change: `feat` for end-user runtime capabilities, `fix` for runtime bug fixes or security dependency patches (`fix(deps)`), `perf` for runtime performance, `ci` (preferred over `chore(ci)`) for CI/workflow changes, and non-releasing types (`docs`, `chore`, `refactor`, `style`, `test`, `build`) for internal or documentation work.
         2. Release safety: fail if non-runtime changes (`site`, `docs`, `.agents`, `scripts`, `.github`) use a release-triggering type (`feat`, `fix`, `perf`, `revert`)—especially when root `package.json` or `bun.lock` is also modified.
-        3. Canonical scope: when present, match the primary delivered workspace (`api`, `cli`, `frontend`, `browser`, `core`, `db`, `lighthouse`, `site`, `deps`) rather than synonyms (e.g., flag `ui` or `web` -> `frontend`, `lh` -> `lighthouse`). Clear sub-scopes (such as `cli/audit`) and omitted scopes for cross-cutting PRs are allowed.
+        3. Canonical scope: when present, match the primary delivered workspace (`api`, `cli`, `frontend`, `browser`, `core`, `db`, `lighthouse`, `site`, `deps`, `scripts`, `agents`) rather than synonyms (e.g., flag `ui` or `web` -> `frontend`, `lh` -> `lighthouse`). Use flat lowercase kebab-case scopes only (no slash sub-scopes); omitted scopes for cross-cutting PRs are allowed.
         4. Summary accuracy: verify the title summary accurately reflects the primary change delivered by the PR.
         Exception: Release Please candidate PRs (`chore(main): release X.Y.Z`).
     description:

@@ -4,7 +4,7 @@ Store track state under `.scratch/teach/<topic-slug>/`. Write `MISSION.md` when 
 
 ## MISSION.md
 
-Captures why the user is learning this topic and anchors every lesson. Keep `MISSION.md` under 25 lines. If the user states a broad goal such as "learn Rust", interview until `Why` names a concrete outcome and `Success looks like` lists observable capabilities. Update `MISSION.md` in place and add a learning record when the user confirms a goal shift.
+Capture why the user is learning this topic and anchor every lesson. Keep `MISSION.md` under 25 lines. If the user states a broad goal such as "learn Rust", interview until `Why` names a concrete outcome and `Success looks like` lists observable capabilities. Update `MISSION.md` in place and add a learning record when the user confirms a goal shift.
 
 ```markdown
 # Mission: <Topic>
@@ -28,7 +28,7 @@ Captures why the user is learning this topic and anchors every lesson. Keep `MIS
 
 ## RESOURCES.md
 
-Curates verified high-trust sources, including official documentation, specifications, peer-reviewed texts, and moderated practitioner communities. Annotate each entry with its scope and when to consult it, list missing coverage under `## Gaps`, remove shallow or inaccurate sources, and record when the user opts out of communities.
+Curate verified sources: official docs, specifications, peer-reviewed texts, and moderated practitioner communities. Annotate each entry with its scope and when to consult it. List missing coverage under `## Gaps`, remove shallow or inaccurate sources, and note when the user opts out of communities.
 
 ```markdown
 # <Topic> Resources
@@ -50,23 +50,11 @@ Curates verified high-trust sources, including official documentation, specifica
 
 ## GLOSSARY.md
 
-Defines canonical domain terms mastered by the user. Add a term only after the user applies it accurately, pick one canonical name with `_Avoid_` aliases, write one or two sentences stating what the term is, reuse existing glossary terms inside definitions, note field ambiguities under `## Flagged ambiguities` when terms collide, and update definitions in place as understanding deepens.
-
-```markdown
-# <Topic> Glossary
-
-<One-sentence scope of this glossary.>
-
-## Terms
-
-**<Canonical Term>**:
-<One or two sentence definition.>
-_Avoid_: <Synonym 1>, <Synonym 2>
-```
+Follow [GLOSSARY-FORMAT.md](../../domain-modeling/GLOSSARY-FORMAT.md) for entry format and `## Flagged ambiguities`. Track-local delta: store at `.scratch/teach/<topic-slug>/GLOSSARY.md` (not repo-root `GLOSSARY.md`), add a term only after the user applies it accurately, and omit unused repo-architecture sections.
 
 ## learning-records/
 
-Stores sequential decision-grade records (`0001-<slug>.md`, incrementing from the highest existing file number). Write a record only when one of these events occurs:
+Store sequential records (`0001-<slug>.md`, incrementing from the highest existing number). Write a record only when one of these events occurs:
 
 1. **Demonstrated mastery.** The user applies a non-trivial concept correctly, raising the floor for future lessons.
 2. **Disclosed prior knowledge.** The user states existing familiarity and claimed depth.

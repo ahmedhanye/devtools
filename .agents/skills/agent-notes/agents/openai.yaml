@@ -1,0 +1,5 @@
+interface:
+  display_name: "Agent Notes"
+  short_description: "Format token-dense .scratch/ Markdown notes for agents"
+policy:
+  allow_implicit_invocation: false

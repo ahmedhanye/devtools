@@ -1,0 +1,5 @@
+interface:
+  display_name: "Expert Eye"
+  short_description: "Senior-engineer advice from research and investigations"
+policy:
+  allow_implicit_invocation: false

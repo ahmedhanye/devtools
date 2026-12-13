@@ -1,0 +1,5 @@
+interface:
+  display_name: "Investigate"
+  short_description: "Diagnose root causes and verify claims with evidence"
+policy:
+  allow_implicit_invocation: false
