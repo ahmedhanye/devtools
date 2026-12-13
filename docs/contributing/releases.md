@@ -19,7 +19,7 @@ Configured in [`release-please-config.json`](../../release-please-config.json):
 - All other Conventional Commit types (`chore:`, `ci:`, `docs:`, `style:`, `refactor:`, `test:`, `build:`) are hidden from the changelog unless paired with `!:`.
 - Starting with `0.1.1+` (keeping existing `main` history and the inaugural `0.1.0` release entries intact), reserve `feat:` and `fix:` strictly for user-facing runtime changes rather than internal scaffolding. See [Commits](commits.md#commit-types) for the full type and release-safety rules.
 - Generated `CHANGELOG.md` and GitHub Release bodies use the default Release Please parser with plain section headings (`Features`, `Bug Fixes`, `Performance`, `Reverts`), no inline `(@author)` handles, and changelog-only GitHub Release bodies (no appended install footer or highlights boilerplate).
-- Commits touching only `exclude-paths` (`.agents`, `.github`, `docs`, `scripts`, `site`) are ignored by Release Please. `CHANGELOG.md` is listed in [`.oxfmtrc.json`](../../.oxfmtrc.json) `ignorePatterns` so Release Please PRs pass `oxfmt --check .`.
+- Commits touching only `exclude-paths` (`.agents`, `.github`, `docs`, `scripts`, `site`) are ignored by Release Please. `CHANGELOG.md` is listed in [`.oxfmtrc.json`](../../.oxfmtrc.json) `ignorePatterns` and excluded from `lint:docs` ([`scripts/verify-docs/verify-docs.ts`](../../scripts/verify-docs/verify-docs.ts)) so Release Please PRs pass `oxfmt --check .` and documentation verification.
 
 ## Release pull request workflow
 

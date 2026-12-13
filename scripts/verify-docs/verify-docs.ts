@@ -1334,6 +1334,8 @@ export function walkMarkdownFiles(
   return discovered;
 }
 
+const GENERATED_ROOT_DOCS = new Set(["CHANGELOG.md"]);
+
 /**
  * Discovers all Engineering Docs (`*.md`, `docs/**\/*.md`), Product Docs (`site/content/docs/**`), and `.agents/**\/*.md` files.
  *
@@ -1342,7 +1344,12 @@ export function walkMarkdownFiles(
  */
 export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
   const rootFiles = readdirSync(repoRoot, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.endsWith(".md") &&
+        !GENERATED_ROOT_DOCS.has(entry.name),
+    )
     .map((entry) => entry.name);
 
   return [
@@ -1365,7 +1372,7 @@ function isSupportedDocOrAgentPath(rel: string): boolean {
   ) {
     return true;
   }
-  if (!rel.endsWith(".md")) return false;
+  if (!rel.endsWith(".md") || GENERATED_ROOT_DOCS.has(rel)) return false;
   if (!rel.includes("/") || rel.startsWith("docs/")) return true;
   return rel.startsWith(".agents/rules/") || rel.startsWith(".agents/skills/");
 }

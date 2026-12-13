@@ -583,5 +583,26 @@ describe("verify-docs", () => {
         rmSync(tempDir, { recursive: true, force: true });
       }
     });
+
+    it("excludes generated root CHANGELOG.md from discovery and direct checks", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-changelog-"));
+      try {
+        writeFileSync(join(tempDir, "README.md"), "# Clean\n");
+        writeFileSync(
+          join(tempDir, "CHANGELOG.md"),
+          "# Changelog\n\n* feat: generated — entry\n",
+        );
+
+        expect(discoverDocsFiles(tempDir)).toEqual(["README.md"]);
+
+        const direct = verifyDocs(["CHANGELOG.md"], tempDir);
+        expect(direct.scannedCount).toBe(0);
+        expect(direct.findings).toHaveLength(0);
+
+        expect(runDocsCli(["CHANGELOG.md"], tempDir)).toBe(0);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
   });
 });
