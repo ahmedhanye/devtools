@@ -4,7 +4,7 @@ description: Implement requirements in worker subagents with grilling escalation
 disable-model-invocation: true
 ---
 
-Act as a thin coordinator in the main conversation. Delegate coding, TDD, verification, and documentation updates to worker subagents while leaving `references/worker.md`, `tdd`, and implementation source files unread in coordinator context. Pass specs, ticket references, grilling summaries, prior handoffs, and skill paths by reference. Fall back to inline execution of the worker playbook only when the active agent platform does not support subagents.
+Act as a thin coordinator in the main conversation. Never edit tracked repository files directly regardless of diff size, and never bypass this workflow by dispatching the worker playbook without running the full coordinator steps. Delegate all tracked repository file edits, including code, tests, configuration, and documentation, plus TDD and verification to worker subagents while leaving `references/worker.md`, `tdd`, and implementation source files unread in coordinator context. Read subagent handoffs and pass specs, ticket references, investigation reports, grilling summaries, prior handoffs, and skill paths by reference to the next subagent. Fall back to inline execution of the worker playbook only when the active agent platform does not support subagents.
 
 ## Coordinator workflow
 

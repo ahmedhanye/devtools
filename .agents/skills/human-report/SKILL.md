@@ -10,6 +10,7 @@ Format any Markdown artifact written for a human reader so it is fast to scan, c
 
 ## Storage and naming
 
+- **Read-only mode handoff.** Writing the session artifact is write work: unless the invoking skill is listed under `Chat-only fast paths`, transition out of read-only planning mode upfront with a scoped handoff that writes only the session artifact while keeping tracked repository files untouched, even for explanations, reviews, or side threads such as `/btw`. Only if the active runtime mode prevents exiting read-only mode, answer inline with an explicit note stating the session artifact could not be written in that mode instead of silently skipping it.
 - Write to the platform's native session artifact directory using `<skill>_<slug>.md` (or `<topic>.md` when invoked directly).
 - Keep repository files and `.scratch/` working notes out of the artifact body except as links.
 
