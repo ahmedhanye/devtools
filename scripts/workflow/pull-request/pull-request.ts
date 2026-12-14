@@ -79,6 +79,7 @@ export type PullRequestCliOptions =
       timeoutSec: number;
       intervalSec: number;
       settleSec: number;
+      commentWaitSec: number;
     };
 
 export interface TitleValidationResult {
@@ -189,8 +190,8 @@ export function formatUsage(): string {
     "         [--no-project] [--no-atomic] [--dry-run]",
     "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]",
     "  stack-ready [pr-or-stack]",
-    "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>]",
-    "       Exits 0 (green), 1 (failed), or 3 (timed out); default settle 10s, interval 15s, green-only 10s confirmation poll.",
+    "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]",
+    "       Exits 0 (green), 1 (failed), or 3 (timed out); default settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.",
     "",
     "Flags:",
     "  -h, --help   Show this help message",
@@ -418,6 +419,7 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
   let timeoutSec = 1200;
   let intervalSec = 15;
   let settleSec = 10;
+  let commentWaitSec = 120;
 
   parseFlags(
     args.slice(flagStart),
@@ -431,6 +433,9 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
       "--settle": (v) => {
         settleSec = parseNonNegativeInt(v, "--settle");
       },
+      "--comment-wait": (v) => {
+        commentWaitSec = parseNonNegativeInt(v, "--comment-wait");
+      },
     },
     {},
     "wait",
@@ -443,6 +448,7 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
     timeoutSec,
     intervalSec,
     settleSec,
+    commentWaitSec,
   };
 }
 

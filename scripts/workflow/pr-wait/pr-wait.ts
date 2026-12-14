@@ -2,6 +2,7 @@ import {
   execOrThrow,
   isRecord,
   parseCheckRunRecords,
+  parsePullRequestGraphqlPages,
   parseReviewThreadPages,
   WorkflowCommandTimeoutError,
   type WorkflowIoRuntime,
@@ -17,6 +18,7 @@ export type PrWaitOptions = {
   timeoutSec: number;
   intervalSec: number;
   settleSec: number;
+  commentWaitSec?: number;
 };
 
 export type CheckRunEntry = {
@@ -53,11 +55,21 @@ export type NeedsReplyThread = {
   body: string;
 };
 
+export type AwaitingReviewerThread = {
+  dbId: number | null;
+  location: string;
+  isOutdated: boolean;
+  acknowledged: boolean;
+};
+
 export type ReviewThreadCounts = {
   unresolvedThreads: number;
   needsReplyThreads: number;
   awaitingReviewerThreads: number;
+  acknowledgedAwaitingThreads: number;
+  unconfirmedAwaitingThreads: number;
   needsReplyDetails: NeedsReplyThread[];
+  unconfirmedAwaitingDetails: AwaitingReviewerThread[];
 };
 
 export type FailedCheckEntry = {
@@ -81,6 +93,7 @@ export type WaitEvaluation = {
   stillRunning: boolean;
   pendingReasons: string[];
   pendingChecks: string[];
+  nonRequiredPendingChecks: string[];
   failedChecks: FailedCheckEntry[];
   failedStatuses: Array<{ context: string; state: string; url: string }>;
   passedCount: number;
@@ -94,6 +107,7 @@ type PrWaitReport = {
   threadCounts: ReviewThreadCounts;
   evaluation: WaitEvaluation;
   failedChecks: FailedCheckEntry[];
+  warnings: string[];
   status: "green" | "failed" | "timed-out";
   exitCode: number;
   elapsedSec: number;
@@ -102,10 +116,18 @@ type PrWaitReport = {
 const PR_VIEW_FIELDS =
   "number,headRefOid,reviewDecision,mergeStateStatus,mergeable";
 const POST_CHECK_WAIT_MS = 10_000;
+const DEFAULT_COMMENT_WAIT_SEC = 120;
 const MAX_ANNOTATIONS_PER_CHECK = 5;
+const GITHUB_ACTIONS_APP_SLUG = "github-actions";
+const POSITIVE_REACTION_CONTENTS = new Set([
+  "THUMBS_UP",
+  "ROCKET",
+  "HOORAY",
+  "HEART",
+]);
 
 const REVIEW_THREADS_QUERY =
-  "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { author { login } reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line originalLine comments(last: 1) { nodes { databaseId author { login } body } } } } } } }";
+  "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { author { login } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name isRequired(pullRequestNumber: $pr) } ... on StatusContext { context isRequired(pullRequestNumber: $pr) } } } } } } } reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line originalLine comments(last: 1) { nodes { databaseId author { login } body reactions(first: 20) { nodes { content user { login } } } } } } } } } }";
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -274,14 +296,61 @@ function formatThreadLocation(node: Record<string, unknown>): string {
 }
 
 /**
- * Classifies open review threads and collects full comment details for `needs-reply` threads only.
+ * Extracts required check names (`CheckRun.name` or `StatusContext.context`) from GraphQL `statusCheckRollup`.
+ *
+ * @param rawOut - Raw paginated GraphQL stdout containing `pullRequest.commits`.
+ * @returns Set of check names marked `isRequired: true` for the target PR.
+ */
+export function parseRequiredCheckNames(rawOut: string): Set<string> {
+  const required = new Set<string>();
+  for (const pr of parsePullRequestGraphqlPages(rawOut)) {
+    const commits = pr.commits;
+    if (!isRecord(commits) || !Array.isArray(commits.nodes)) continue;
+    const lastCommitNode = commits.nodes[commits.nodes.length - 1];
+    if (!isRecord(lastCommitNode) || !isRecord(lastCommitNode.commit)) continue;
+    const rollup = lastCommitNode.commit.statusCheckRollup;
+    if (!isRecord(rollup) || !isRecord(rollup.contexts)) continue;
+    if (!Array.isArray(rollup.contexts.nodes)) continue;
+    for (const ctx of rollup.contexts.nodes) {
+      if (!isRecord(ctx) || ctx.isRequired !== true) continue;
+      const checkName =
+        extractNonEmptyString(ctx.name) ?? extractNonEmptyString(ctx.context);
+      if (checkName) required.add(checkName);
+    }
+  }
+  return required;
+}
+
+function hasPositiveReviewerReaction(
+  lastComment: Record<string, unknown> | undefined,
+  prAuthor: string,
+): boolean {
+  if (!lastComment || !isRecord(lastComment.reactions)) return false;
+  const nodes = lastComment.reactions.nodes;
+  if (!Array.isArray(nodes)) return false;
+  for (const reaction of nodes) {
+    if (!isRecord(reaction)) continue;
+    const content = asString(reaction.content);
+    if (!POSITIVE_REACTION_CONTENTS.has(content)) continue;
+    const reactor = isRecord(reaction.user)
+      ? asString(reaction.user.login).toLowerCase()
+      : "";
+    if (reactor && reactor !== prAuthor) return true;
+  }
+  return false;
+}
+
+/**
+ * Classifies open review threads and collects details for `needs-reply` and unconfirmed `awaiting-reviewer` threads.
  *
  * @param rawOut - Raw paginated GraphQL stdout containing `pullRequest.author` and `reviewThreads`.
- * @returns Thread counts plus details for unresolved threads awaiting author reply.
+ * @returns Thread counts plus details for unresolved threads awaiting author reply or reviewer confirmation.
  */
 export function classifyReviewThreads(rawOut: string): ReviewThreadCounts {
   let awaitingReviewerThreads = 0;
+  let acknowledgedAwaitingThreads = 0;
   const needsReplyDetails: NeedsReplyThread[] = [];
+  const unconfirmedAwaitingDetails: AwaitingReviewerThread[] = [];
 
   for (const page of parseReviewThreadPages(rawOut)) {
     for (const node of page.nodes) {
@@ -298,18 +367,35 @@ export function classifyReviewThreads(rawOut: string): ReviewThreadCounts {
           ? asString(lastComment.author.login)
           : "";
       const lastAuthor = rawAuthor.toLowerCase();
+      const dbId = lastComment
+        ? (extractPositiveId(lastComment.databaseId) ?? null)
+        : null;
+      const location = formatThreadLocation(node);
+      const isOutdated = node.isOutdated === true;
 
       if (page.prAuthor && lastAuthor === page.prAuthor) {
         awaitingReviewerThreads++;
+        const acknowledged = hasPositiveReviewerReaction(
+          lastComment,
+          page.prAuthor,
+        );
+        if (acknowledged) {
+          acknowledgedAwaitingThreads++;
+        } else {
+          unconfirmedAwaitingDetails.push({
+            dbId,
+            location,
+            isOutdated,
+            acknowledged: false,
+          });
+        }
         continue;
       }
 
       needsReplyDetails.push({
-        dbId: lastComment
-          ? (extractPositiveId(lastComment.databaseId) ?? null)
-          : null,
-        location: formatThreadLocation(node),
-        isOutdated: node.isOutdated === true,
+        dbId,
+        location,
+        isOutdated,
         author: rawAuthor || "unknown",
         body: lastComment ? asString(lastComment.body).trim() : "",
       });
@@ -320,22 +406,36 @@ export function classifyReviewThreads(rawOut: string): ReviewThreadCounts {
     unresolvedThreads: needsReplyDetails.length + awaitingReviewerThreads,
     needsReplyThreads: needsReplyDetails.length,
     awaitingReviewerThreads,
+    acknowledgedAwaitingThreads,
+    unconfirmedAwaitingThreads: unconfirmedAwaitingDetails.length,
     needsReplyDetails,
+    unconfirmedAwaitingDetails,
   };
+}
+
+function isCoreCheckRun(
+  run: CheckRunEntry,
+  requiredCheckNames?: ReadonlySet<string>,
+): boolean {
+  if (requiredCheckNames?.has(run.name)) return true;
+  if (run.appSlug === undefined) return true;
+  return run.appSlug === GITHUB_ACTIONS_APP_SLUG;
 }
 
 /**
  * Evaluates triggered check runs and commit statuses for one poll.
  *
- * @param input - Current poll check runs and commit statuses.
- * @returns Structured evaluation indicating whether checks are still running.
+ * @param input - Current poll check runs, commit statuses, and optional required check names.
+ * @returns Structured evaluation indicating whether core checks are still running.
  */
 export function evaluateWaitState(input: {
   checkRuns: readonly CheckRunEntry[];
   commitStatuses: readonly CommitStatusEntry[];
+  requiredCheckNames?: ReadonlySet<string>;
 }): WaitEvaluation {
   const deduped = deduplicateCheckRuns(input.checkRuns);
   const pendingChecks: string[] = [];
+  const nonRequiredPendingChecks: string[] = [];
   const pendingReasons: string[] = [];
   const failedChecks: FailedCheckEntry[] = [];
   const failedStatuses: WaitEvaluation["failedStatuses"] = [];
@@ -344,7 +444,11 @@ export function evaluateWaitState(input: {
 
   for (const run of deduped) {
     if (run.status !== "completed") {
-      pendingChecks.push(run.name);
+      if (isCoreCheckRun(run, input.requiredCheckNames)) {
+        pendingChecks.push(run.name);
+      } else {
+        nonRequiredPendingChecks.push(run.name);
+      }
       continue;
     }
 
@@ -384,6 +488,7 @@ export function evaluateWaitState(input: {
     stillRunning: pendingReasons.length > 0,
     pendingReasons,
     pendingChecks,
+    nonRequiredPendingChecks,
     failedChecks,
     failedStatuses,
     passedCount,
@@ -524,6 +629,32 @@ async function resolveTargetPrNumber(
   return Number(prOut);
 }
 
+function buildWarnings(input: {
+  evaluation: WaitEvaluation;
+  threadCounts: ReviewThreadCounts;
+  commentWaitTimedOut: boolean;
+  commentWaitSec: number;
+}): string[] {
+  const warnings: string[] = [];
+  if (input.evaluation.nonRequiredPendingChecks.length > 0) {
+    warnings.push(
+      `Non-required check(s) still running: ${input.evaluation.nonRequiredPendingChecks.join(", ")}`,
+    );
+  }
+  if (
+    input.commentWaitTimedOut &&
+    input.threadCounts.unconfirmedAwaitingDetails.length > 0
+  ) {
+    const locations = input.threadCounts.unconfirmedAwaitingDetails.map(
+      (thread) => `${thread.isOutdated ? "[outdated] " : ""}${thread.location}`,
+    );
+    warnings.push(
+      `${input.threadCounts.unconfirmedAwaitingDetails.length} awaiting-reviewer thread(s) still unconfirmed after ${input.commentWaitSec}s comment wait: ${locations.join(", ")}`,
+    );
+  }
+  return warnings;
+}
+
 function buildFinalReport(input: {
   prNumber: number;
   metadata: PrMetadataSnapshot;
@@ -532,6 +663,8 @@ function buildFinalReport(input: {
   evaluation: WaitEvaluation;
   failedChecks?: FailedCheckEntry[];
   timedOut: boolean;
+  commentWaitTimedOut?: boolean;
+  commentWaitSec?: number;
 }): PrWaitReport {
   const { evaluation, timedOut, threadCounts, metadata } = input;
   const failedChecks = input.failedChecks ?? evaluation.failedChecks;
@@ -551,12 +684,23 @@ function buildFinalReport(input: {
     exitCode = 0;
   }
 
+  const warnings =
+    status === "green"
+      ? buildWarnings({
+          evaluation,
+          threadCounts,
+          commentWaitTimedOut: input.commentWaitTimedOut === true,
+          commentWaitSec: input.commentWaitSec ?? DEFAULT_COMMENT_WAIT_SEC,
+        })
+      : [];
+
   return {
     prNumber: input.prNumber,
     metadata,
     threadCounts,
     evaluation,
     failedChecks,
+    warnings,
     status,
     exitCode,
     elapsedSec: input.elapsedSec,
@@ -609,10 +753,13 @@ function formatHumanReport(report: PrWaitReport): string {
   const review = metadata.reviewDecision || "NONE";
   const mergeState = metadata.mergeStateStatus || "UNKNOWN";
   const mergeable = metadata.mergeable || "UNKNOWN";
+  const totalPending =
+    evaluation.pendingChecks.length +
+    evaluation.nonRequiredPendingChecks.length;
   const lines = [
     `PR #${report.prNumber} (${metadata.headRefOid.slice(0, 7)}) wait result: ${report.status} (exit ${report.exitCode}, ${report.elapsedSec}s)`,
     `Review: ${review} | Merge state: ${mergeState} | Mergeable: ${mergeable}`,
-    `Checks: ${evaluation.passedCount} passed, ${failedChecks.length + evaluation.failedStatuses.length} failed, ${evaluation.skippedCount} skipped/neutral, ${evaluation.pendingChecks.length} pending (total ${evaluation.totalCheckCount})`,
+    `Checks: ${evaluation.passedCount} passed, ${failedChecks.length + evaluation.failedStatuses.length} failed, ${evaluation.skippedCount} skipped/neutral, ${totalPending} pending (total ${evaluation.totalCheckCount})`,
     `Unresolved review threads: ${threadCounts.unresolvedThreads} (${threadCounts.needsReplyThreads} needs-reply, ${threadCounts.awaitingReviewerThreads} awaiting-reviewer)`,
   ];
   appendFailedCheckLines(lines, failedChecks);
@@ -630,14 +777,113 @@ function formatHumanReport(report: PrWaitReport): string {
       lines.push(`  - ${reason}`);
     }
   }
+  if (report.warnings.length > 0) {
+    lines.push("Warnings:");
+    for (const warning of report.warnings) {
+      lines.push(`  - ${warning}`);
+    }
+  }
   appendNeedsReplyLines(lines, threadCounts.needsReplyDetails);
   return lines.join("\n");
 }
 
+type PollOutcome =
+  | { kind: "timed-out" }
+  | { kind: "failed" }
+  | { kind: "done"; commentWaitTimedOut: boolean }
+  | {
+      kind: "sleep";
+      waitMs: number;
+      nextStablePolls: number;
+      nextCommentWindowStartMs: number | undefined;
+    };
+
+function evaluatePollOutcome(input: {
+  evaluation: WaitEvaluation;
+  threadCounts: ReviewThreadCounts;
+  stablePolls: number;
+  commentWindowStartMs: number | undefined;
+  commentWaitMs: number;
+  nowMs: number;
+  deadlineMs: number;
+  intervalMs: number;
+}): PollOutcome {
+  const {
+    evaluation,
+    threadCounts,
+    stablePolls,
+    commentWindowStartMs,
+    commentWaitMs,
+    nowMs,
+    deadlineMs,
+    intervalMs,
+  } = input;
+  const remainingMs = deadlineMs - nowMs;
+
+  if (evaluation.stillRunning) {
+    if (remainingMs <= 0) return { kind: "timed-out" };
+    return {
+      kind: "sleep",
+      waitMs: Math.min(intervalMs, remainingMs),
+      nextStablePolls: 0,
+      nextCommentWindowStartMs: undefined,
+    };
+  }
+
+  const hasFailures =
+    evaluation.failedChecks.length > 0 || evaluation.failedStatuses.length > 0;
+  if (hasFailures) return { kind: "failed" };
+
+  const nextStablePolls = stablePolls + 1;
+  if (nextStablePolls < 2) {
+    if (remainingMs <= 0) {
+      return {
+        kind: "done",
+        commentWaitTimedOut:
+          evaluation.nonRequiredPendingChecks.length > 0 ||
+          threadCounts.unconfirmedAwaitingThreads > 0,
+      };
+    }
+    return {
+      kind: "sleep",
+      waitMs: Math.min(POST_CHECK_WAIT_MS, remainingMs),
+      nextStablePolls,
+      nextCommentWindowStartMs: undefined,
+    };
+  }
+
+  if (threadCounts.needsReplyThreads > 0) {
+    return { kind: "done", commentWaitTimedOut: false };
+  }
+
+  const needsCommentWait =
+    commentWaitMs > 0 &&
+    (threadCounts.unconfirmedAwaitingThreads > 0 ||
+      evaluation.nonRequiredPendingChecks.length > 0);
+  if (!needsCommentWait) {
+    return { kind: "done", commentWaitTimedOut: false };
+  }
+
+  const windowStart = commentWindowStartMs ?? nowMs;
+  const commentRemainingMs = windowStart + commentWaitMs - nowMs;
+  const sleepBudgetMs = Math.min(commentRemainingMs, remainingMs);
+  if (sleepBudgetMs <= 0) {
+    return { kind: "done", commentWaitTimedOut: true };
+  }
+
+  return {
+    kind: "sleep",
+    waitMs: Math.min(intervalMs, sleepBudgetMs),
+    nextStablePolls,
+    nextCommentWindowStartMs: windowStart,
+  };
+}
+
 /**
- * Waits for triggered CI check runs and commit statuses on a PR to settle,
+ * Waits for core CI check runs and commit statuses on a PR to settle,
  * exiting immediately on failure or running a 10-second confirmation poll when green,
- * then prints compact plain-text status, metadata, failure annotations, and `needs-reply` thread details.
+ * then waits up to `commentWaitSec` for unconfirmed `awaiting-reviewer` threads or non-required checks to settle,
+ * and prints compact plain-text status, metadata, warnings, failure annotations, and `needs-reply` thread details.
  *
  * @param runtime - Pull-request CLI runtime.
  * @param options - Wait command options.
@@ -653,6 +899,8 @@ export async function runPrWait(
   const prNumber = await resolveTargetPrNumber(runtime, options.prNumber);
   const startMs = now();
   const deadlineMs = startMs + options.timeoutSec * 1000;
+  const commentWaitSec = options.commentWaitSec ?? DEFAULT_COMMENT_WAIT_SEC;
+  const commentWaitMs = Math.max(0, commentWaitSec * 1000);
 
   if (options.settleSec > 0 && now() < deadlineMs) {
     await sleep(Math.min(options.settleSec * 1000, deadlineMs - now()));
@@ -669,6 +917,7 @@ export async function runPrWait(
     stillRunning: true,
     pendingReasons: ["Timed out before completing a poll"],
     pendingChecks: [],
+    nonRequiredPendingChecks: [],
     failedChecks: [],
     failedStatuses: [],
     passedCount: 0,
@@ -679,20 +928,32 @@ export async function runPrWait(
     unresolvedThreads: 0,
     needsReplyThreads: 0,
     awaitingReviewerThreads: 0,
+    acknowledgedAwaitingThreads: 0,
+    unconfirmedAwaitingThreads: 0,
     needsReplyDetails: [],
+    unconfirmedAwaitingDetails: [],
   };
   let stablePolls = 0;
+  let commentWindowStartMs: number | undefined;
   let finalReport: PrWaitReport | undefined;
 
-  const makeTimeoutReport = (): PrWaitReport =>
-    buildFinalReport({
+  const makeTimeoutReport = (): PrWaitReport => {
+    const coreChecksGreen =
+      stablePolls >= 1 &&
+      !lastEvaluation.stillRunning &&
+      lastEvaluation.failedChecks.length === 0 &&
+      lastEvaluation.failedStatuses.length === 0;
+    return buildFinalReport({
       prNumber,
       metadata: lastMetadata,
       elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
       threadCounts: lastThreadCounts,
       evaluation: lastEvaluation,
-      timedOut: true,
+      timedOut: !coreChecksGreen,
+      commentWaitTimedOut: coreChecksGreen,
+      commentWaitSec,
     });
+  };
 
   while (!finalReport) {
     const pollRemainingMs = deadlineMs - now();
@@ -720,6 +981,7 @@ export async function runPrWait(
         metadata.headRefOid !== lastMetadata.headRefOid
       ) {
         stablePolls = 0;
+        commentWindowStartMs = undefined;
       }
       lastMetadata = metadata;
 
@@ -779,60 +1041,64 @@ export async function runPrWait(
     const evaluation = evaluateWaitState({
       checkRuns: parseCheckRuns(checksRaw),
       commitStatuses: parseCommitStatuses(statusRaw),
+      requiredCheckNames: parseRequiredCheckNames(threadsRaw),
     });
     const threadCounts = classifyReviewThreads(threadsRaw);
     lastEvaluation = evaluation;
     lastThreadCounts = threadCounts;
 
-    if (!evaluation.stillRunning) {
-      const hasFailures =
-        evaluation.failedChecks.length > 0 ||
-        evaluation.failedStatuses.length > 0;
-      if (hasFailures) {
-        // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
-        const enrichedChecks = await enrichFailedChecks(
-          runtime,
-          evaluation.failedChecks,
-          deadlineMs,
-          now,
-        );
-        finalReport = buildFinalReport({
-          prNumber,
-          metadata,
-          elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
-          threadCounts,
-          evaluation,
-          failedChecks: enrichedChecks,
-          timedOut: false,
-        });
-        break;
-      }
-      stablePolls++;
-      if (stablePolls >= 2) {
-        finalReport = buildFinalReport({
-          prNumber,
-          metadata,
-          elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
-          threadCounts,
-          evaluation,
-          timedOut: false,
-        });
-        break;
-      }
-    } else {
-      stablePolls = 0;
-    }
+    const outcome = evaluatePollOutcome({
+      evaluation,
+      threadCounts,
+      stablePolls,
+      commentWindowStartMs,
+      commentWaitMs,
+      nowMs: now(),
+      deadlineMs,
+      intervalMs: options.intervalSec * 1000,
+    });
 
-    const remainingMs = deadlineMs - now();
-    if (remainingMs <= 0) {
+    if (outcome.kind === "timed-out") {
       finalReport = makeTimeoutReport();
       break;
     }
+    if (outcome.kind === "failed") {
+      // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
+      const enrichedChecks = await enrichFailedChecks(
+        runtime,
+        evaluation.failedChecks,
+        deadlineMs,
+        now,
+      );
+      finalReport = buildFinalReport({
+        prNumber,
+        metadata,
+        elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
+        threadCounts,
+        evaluation,
+        failedChecks: enrichedChecks,
+        timedOut: false,
+      });
+      break;
+    }
+    if (outcome.kind === "done") {
+      finalReport = buildFinalReport({
+        prNumber,
+        metadata,
+        elapsedSec: Math.max(0, Math.round((now() - startMs) / 1000)),
+        threadCounts,
+        evaluation,
+        timedOut: false,
+        commentWaitTimedOut: outcome.commentWaitTimedOut,
+        commentWaitSec,
+      });
+      break;
+    }
 
-    const waitMs =
-      stablePolls === 1 ? POST_CHECK_WAIT_MS : options.intervalSec * 1000;
+    stablePolls = outcome.nextStablePolls;
+    commentWindowStartMs = outcome.nextCommentWindowStartMs;
     // oxlint-disable-next-line no-await-in-loop -- sequential CI poll loop
-    await sleep(Math.min(waitMs, remainingMs));
+    await sleep(outcome.waitMs);
   }
 
   runtime.writeStdout(formatHumanReport(finalReport));

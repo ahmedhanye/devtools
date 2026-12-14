@@ -142,6 +142,7 @@ describe("parsePullRequestArgs & formatUsage", () => {
       timeoutSec: 1200,
       intervalSec: 15,
       settleSec: 10,
+      commentWaitSec: 120,
     });
 
     expect(
@@ -154,6 +155,8 @@ describe("parsePullRequestArgs & formatUsage", () => {
         "30",
         "--settle",
         "0",
+        "--comment-wait",
+        "90",
       ]),
     ).toEqual({
       command: "wait",
@@ -162,7 +165,15 @@ describe("parsePullRequestArgs & formatUsage", () => {
       timeoutSec: 900,
       intervalSec: 30,
       settleSec: 0,
+      commentWaitSec: 90,
     });
+    expect(parsePullRequestArgs(["wait", "--comment-wait", "0"])).toMatchObject(
+      {
+        command: "wait",
+        commentWaitSec: 0,
+      },
+    );
+    expect(formatUsage()).toContain("--comment-wait");
     expect(() => parsePullRequestArgs(["wait", "--json"])).toThrow(
       /Unknown wait option/,
     );
@@ -200,6 +211,12 @@ describe("parsePullRequestArgs & formatUsage", () => {
       /Invalid --settle/,
     );
     expect(() => parsePullRequestArgs(["wait", "--settle", "abc"])).toThrow();
+    expect(() =>
+      parsePullRequestArgs(["wait", "--comment-wait", "-1"]),
+    ).toThrow(/Invalid --comment-wait/);
+    expect(() =>
+      parsePullRequestArgs(["wait", "--comment-wait", "abc"]),
+    ).toThrow();
     expect(() => parsePullRequestArgs(["preflight"])).toThrow(
       /Unknown subcommand/,
     );

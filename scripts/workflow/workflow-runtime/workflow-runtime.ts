@@ -61,6 +61,26 @@ function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
 }
 
 /**
+ * Extracts `pullRequest` GraphQL objects from paginated `gh api graphql --paginate` output.
+ *
+ * @param rawOut - Raw `gh api graphql --paginate` stdout.
+ * @returns Array of `pullRequest` record objects.
+ */
+export function parsePullRequestGraphqlPages(
+  rawOut: string,
+): Record<string, unknown>[] {
+  const result: Record<string, unknown>[] = [];
+  for (const page of parseJsonlPages(rawOut)) {
+    const data = page.data;
+    if (!isRecord(data)) continue;
+    const repo = data.repository;
+    if (!isRecord(repo) || !isRecord(repo.pullRequest)) continue;
+    result.push(repo.pullRequest);
+  }
+  return result;
+}
+
+/**
  * Extracts PR author login and review thread nodes from paginated GraphQL output.
  *
  * @param rawOut - Raw `gh api graphql --paginate` stdout.
@@ -71,12 +91,7 @@ export function parseReviewThreadPages(
 ): Array<{ prAuthor: string; nodes: Record<string, unknown>[] }> {
   const result: Array<{ prAuthor: string; nodes: Record<string, unknown>[] }> =
     [];
-  for (const page of parseJsonlPages(rawOut)) {
-    const data = page.data;
-    if (!isRecord(data)) continue;
-    const repo = data.repository;
-    if (!isRecord(repo) || !isRecord(repo.pullRequest)) continue;
-    const pr = repo.pullRequest;
+  for (const pr of parsePullRequestGraphqlPages(rawOut)) {
     const prAuthor =
       isRecord(pr.author) && typeof pr.author.login === "string"
         ? pr.author.login.toLowerCase()
