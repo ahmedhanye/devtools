@@ -25,15 +25,15 @@ git config rerere.autoupdate true
 
 Keep the primary clone (main checkout) on `main`, and work on tickets inside linked worktrees placed at `~/worktrees/<repo_name>/<branch_name>` where the folder name matches the linked ticket branch name. Do not check out ticket branches inside the main checkout itself; Git also refuses to check out the same branch in two worktrees at once.
 
-Run [`ticket-start.ts`](../../scripts/workflow/ticket-start.ts) via `bun run ticket:start` from a clean primary clone on `main` to validate the issue, fast-forward `main`, assign `@me`, create or reuse the linked branch, add or reuse the worktree, install dependencies, and move the ticket (plus any parent Spec) to `In Progress` on Project `#8`:
+Run [`ticket-start.ts`](../../scripts/workflow/ticket-start/ticket-start.ts) via `bun run ticket:start` from a clean primary clone on `main` to validate the issue, fast-forward `main`, assign `@me`, create or reuse the linked branch, add or reuse the worktree, install dependencies, and move the ticket (plus any parent Spec) to `In Progress` on Project `#8`:
 
-| Command                                            | Behavior                                                                                                                 |
-| :------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `bun run ticket:start <issue-number-or-url>`       | Accepts `183`, `#183`, or a repository issue URL, creates or reuses the worktree, runs `bun install`, and updates board. |
-| `bun run ticket:start <issue-or-url> --dry-run`    | Runs preflight checks and prints the planned Git, worktree, and Project `#8` actions without modifying anything.         |
-| `bun run ticket:start <issue-or-url> --no-project` | Skips the Project `#8` status update after preparing the branch and worktree.                                            |
+| Command                                            | Behavior                                                                                                                                                                                                      |
+| :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bun run ticket:start <issue-number-or-url>`       | Accepts `183`, quoted `"#183"` (shells strip unquoted `#` as a comment), or a repository issue URL, creates or reuses the worktree, runs `bun install --frozen-lockfile --prefer-offline`, and updates board. |
+| `bun run ticket:start <issue-or-url> --dry-run`    | Runs preflight checks and prints the planned Git, worktree, and Project `#8` actions without modifying anything.                                                                                              |
+| `bun run ticket:start <issue-or-url> --no-project` | Skips the Project `#8` status update after preparing the branch and worktree.                                                                                                                                 |
 
-Always ensure `bun install` runs inside the new worktree before editing or committing so `node_modules` and `lefthook` hooks are active (re-running `bun run ticket:start` reuses an existing worktree and runs `bun install` if `node_modules` is missing). If a linked ticket branch is later split into stacked pull request layers, stay in the ticket's worktree folder and check out stack layers there.
+Always ensure `bun install` runs inside the new worktree before editing or committing so `node_modules` and `lefthook` hooks are active (`bun run ticket:start` runs `bun install --frozen-lockfile --prefer-offline` for new worktrees and on reuse when `node_modules` is missing). If a linked ticket branch is later split into stacked pull request layers, stay in the ticket's worktree folder and check out stack layers there.
 
 ## Auditing and cleaning up stale branches and worktrees
 
@@ -42,7 +42,7 @@ GitHub has `deleteBranchOnMerge` enabled, so merged pull request head branches d
 > [!WARNING]
 > Because `main` accepts squash merges only, `git branch --merged main` misses merged branches and `git branch -d` rejects them. Deleting a squash-merged local branch requires `git branch -D`, so verify pull request state and unpushed commits before deleting rather than piping `[gone]` branches directly into `-D`.
 
-Run [`branch-cleanup.ts`](../../scripts/workflow/branch-cleanup.ts) via `bun run branches:clean` to audit local branches, remote branches, and linked worktrees, then confirm cleanup of safe items:
+Run [`branch-cleanup.ts`](../../scripts/workflow/branch-cleanup/branch-cleanup.ts) via `bun run branches:clean` to audit local branches, remote branches, and linked worktrees, then confirm cleanup of safe items:
 
 | Command                             | Behavior                                                                                                                            |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |

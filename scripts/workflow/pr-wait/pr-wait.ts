@@ -5,7 +5,7 @@ import {
   parseReviewThreadPages,
   WorkflowCommandTimeoutError,
   type WorkflowIoRuntime,
-} from "./workflow-runtime";
+} from "../workflow-runtime/workflow-runtime";
 
 export type PrWaitRuntime = WorkflowIoRuntime & {
   now?: () => number;

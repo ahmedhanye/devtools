@@ -3,13 +3,13 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runPrTitleCli, validatePrTitleHeader } from "./pr-title-validator.mjs";
-import { validatePrTitle } from "./pull-request";
+import { validatePrTitle } from "../pull-request/pull-request";
 
-const REPO_ROOT = resolve(import.meta.dir, "../..");
+const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const WORKFLOW_PATH = resolve(REPO_ROOT, ".github/workflows/pr-title.yml");
 const VALIDATOR_PATH = resolve(
   REPO_ROOT,
-  "scripts/workflow/pr-title-validator.mjs",
+  "scripts/workflow/pr-title-validator/pr-title-validator.mjs",
 );
 const COMMITLINT_CONFIG = resolve(REPO_ROOT, "commitlint.config.mjs");
 
@@ -348,7 +348,7 @@ describe("PR title validation contract (pr-title.yml, pr-title-validator.mjs, pu
     expect(workflowYaml).toContain("actions/checkout@v7.0.1");
     expect(workflowYaml).toContain("persist-credentials: false");
     expect(workflowYaml).toContain(
-      "sparse-checkout: scripts/workflow/pr-title-validator.mjs",
+      "sparse-checkout: scripts/workflow/pr-title-validator/pr-title-validator.mjs",
     );
     expect(workflowYaml).toContain("sparse-checkout-cone-mode: false");
     expect(workflowYaml).toContain(
@@ -361,7 +361,7 @@ describe("PR title validation contract (pr-title.yml, pr-title-validator.mjs, pu
       "PR_AUTHOR: ${{ github.event.pull_request.user.login }}",
     );
     expect(workflowYaml).toContain(
-      "run: node scripts/workflow/pr-title-validator.mjs",
+      "run: node scripts/workflow/pr-title-validator/pr-title-validator.mjs",
     );
   });
 

@@ -9,7 +9,10 @@ import {
   runPrWait,
   type CheckRunEntry,
 } from "./pr-wait";
-import type { CommandResult, PullRequestRuntime } from "./pull-request";
+import type {
+  CommandResult,
+  PullRequestRuntime,
+} from "../pull-request/pull-request";
 
 function createFakeWaitRuntime(options: {
   startMs?: number;

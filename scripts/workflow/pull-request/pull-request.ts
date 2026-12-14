@@ -8,8 +8,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { YAML } from "bun";
-import { runPrWait } from "./pr-wait";
-import { validatePrTitleHeader } from "./pr-title-validator.mjs";
+import { runPrWait } from "../pr-wait/pr-wait";
+import { updateProjectStatus } from "../project-status/project-status";
+import { validatePrTitleHeader } from "../pr-title-validator/pr-title-validator.mjs";
 import {
   countUnresolvedThreads,
   createBaseWorkflowRuntime,
@@ -20,7 +21,7 @@ import {
   runWorkflowCliMain,
   type WorkflowCommandResult,
   type WorkflowIoRuntime,
-} from "./workflow-runtime";
+} from "../workflow-runtime/workflow-runtime";
 
 export type CommandResult = WorkflowCommandResult;
 
@@ -498,7 +499,7 @@ export function areAllPathsNonRuntime(paths: readonly string[]): boolean {
 }
 
 /**
- * Validates a PR title against the shared validator (`scripts/workflow/pr-title-validator.mjs`) and release-safety rules.
+ * Validates a PR title against the shared validator (`scripts/workflow/pr-title-validator/pr-title-validator.mjs`) and release-safety rules.
  *
  * @param rawTitle - Candidate PR title.
  * @param options - Optional PR number, author login, and changed paths for release-safety checks.
@@ -975,15 +976,15 @@ async function syncIssueAndProject(
   }
 
   if (!options.noProject) {
-    const args = [String(options.issue), "In Review"];
-    if (options.dryRun) args.push("--dry-run");
-    const out = await execOrThrow(
-      runtime,
-      "./scripts/workflow/project-status.sh",
-      args,
-      `Set Project #8 status for #${options.issue}`,
-    );
-    if (out.trim()) runtime.writeStdout(out.trim());
+    const result = await updateProjectStatus(runtime, {
+      issueNumber: options.issue,
+      status: "In Review",
+      withParent: false,
+      dryRun: options.dryRun,
+    });
+    for (const line of result.lines) {
+      runtime.writeStdout(line);
+    }
   }
 }
 

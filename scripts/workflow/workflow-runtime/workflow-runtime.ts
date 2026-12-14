@@ -18,6 +18,10 @@ export class WorkflowCommandTimeoutError extends Error {
   }
 }
 
+export interface WorkflowRuntimeSeam {
+  isStderrTty?: boolean;
+}
+
 export interface WorkflowIoRuntime {
   exec: (
     command: string,
@@ -27,6 +31,7 @@ export interface WorkflowIoRuntime {
   writeStdout: (message: string) => void;
   writeStderr: (message: string) => void;
   homeDir: string;
+  isStderrTty?: boolean;
 }
 
 /**
@@ -123,10 +128,12 @@ export function parseCheckRunRecords(
  * Builds the default Bun subprocess and stdout/stderr IO runtime for workflow CLIs.
  *
  * @param env - Optional environment map override for testing.
+ * @param seam - Optional TTY seam override for testing.
  * @returns Production {@link WorkflowIoRuntime}.
  */
 export function createBaseWorkflowRuntime(
   env: Record<string, string | undefined> = process.env,
+  seam?: WorkflowRuntimeSeam,
 ): WorkflowIoRuntime {
   return {
     exec: async (cmd, args, opts) => {
@@ -179,7 +186,95 @@ export function createBaseWorkflowRuntime(
     writeStdout: (msg) => process.stdout.write(`${msg}\n`),
     writeStderr: (msg) => process.stderr.write(`${msg}\n`),
     homeDir: env.HOME ?? "",
+    isStderrTty: seam?.isStderrTty ?? process.stderr.isTTY,
   };
+}
+
+/**
+ * Formats an unknown thrown value into a readable message string.
+ *
+ * @param error - Unknown caught value.
+ * @returns `error.message` for `Error` instances, otherwise `String(error)`.
+ */
+export function formatErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Checks whether a string represents a positive base-10 integer (`>= 1`).
+ *
+ * @param value - Raw string to validate.
+ * @returns True when `value` consists of digits and is at least `1`.
+ */
+export function isPositiveIntString(value: string): boolean {
+  return /^[0-9]+$/.test(value) && Number(value) >= 1;
+}
+
+/**
+ * Parses a subcommand name and checks for `-h` / `--help` flags.
+ *
+ * @param argv - CLI arguments excluding executable and script path.
+ * @param getUsage - Usage string formatter for missing-command errors.
+ * @returns Parsed subcommand, remaining arguments, and `help` flag.
+ */
+export function parseSubcommandHead(
+  argv: readonly string[],
+  getUsage: () => string,
+): { cmd: string; rest: string[]; help: boolean } {
+  const cmd = argv[0] ?? "";
+  if (!cmd) {
+    throw new Error(getUsage());
+  }
+  const rest = argv.slice(1);
+  if (
+    cmd === "-h" ||
+    cmd === "--help" ||
+    rest.includes("-h") ||
+    rest.includes("--help")
+  ) {
+    return { cmd: "", rest: [], help: true };
+  }
+  return { cmd, rest, help: false };
+}
+
+/**
+ * Parses a JSON string and returns it as a plain record, or `null` when not a record.
+ *
+ * @param raw - Raw JSON string.
+ * @returns Parsed record object, or `null`.
+ */
+export function parseJsonRecord(raw: string): Record<string, unknown> | null {
+  const parsed: unknown = JSON.parse(raw);
+  return isRecord(parsed) ? parsed : null;
+}
+
+/**
+ * Runs `gh <kind> view <number> --json <fields>` and returns the parsed JSON object.
+ *
+ * @param runtime - Workflow IO runtime.
+ * @param kind - GitHub entity kind (`"issue"` or `"pr"`).
+ * @param number - Issue or PR number.
+ * @param fields - Comma-separated `--json` field list.
+ * @returns Parsed JSON record.
+ * @throws When `gh` fails or returns a non-object JSON payload.
+ */
+export async function execGhViewJson(
+  runtime: Pick<WorkflowIoRuntime, "exec">,
+  kind: "issue" | "pr",
+  number: number,
+  fields: string,
+): Promise<Record<string, unknown>> {
+  const raw = await execOrThrow(
+    runtime,
+    "gh",
+    [kind, "view", String(number), "--json", fields],
+    `gh ${kind} view #${number}`,
+  );
+  const parsed = parseJsonRecord(raw);
+  if (!parsed) {
+    throw new Error(`Unexpected JSON shape from gh ${kind} view.`);
+  }
+  return parsed;
 }
 
 /**
@@ -190,6 +285,7 @@ export function createBaseWorkflowRuntime(
  * @param parseArgs - Argument parser returning options with a `help` flag.
  * @param getUsage - Usage string formatter for `--help`.
  * @param execute - Callback invoked with parsed options when `--help` is false.
+ * @param optionsCfg - Optional execution guard settings.
  * @returns Exit code (`0` for `--help`, `2` on parse error, or `execute` result).
  */
 export async function runWorkflowCli<TOptions extends { help: boolean }>(
@@ -198,12 +294,13 @@ export async function runWorkflowCli<TOptions extends { help: boolean }>(
   parseArgs: (args: readonly string[]) => TOptions,
   getUsage: () => string,
   execute: (options: TOptions) => Promise<number>,
+  optionsCfg?: { catchExecutionErrors?: boolean },
 ): Promise<number> {
   let options: TOptions;
   try {
     options = parseArgs(argv);
   } catch (error) {
-    runtime.writeStderr(error instanceof Error ? error.message : String(error));
+    runtime.writeStderr(formatErrorMessage(error));
     return 2;
   }
 
@@ -212,7 +309,16 @@ export async function runWorkflowCli<TOptions extends { help: boolean }>(
     return 0;
   }
 
-  return execute(options);
+  if (!optionsCfg?.catchExecutionErrors) {
+    return execute(options);
+  }
+
+  try {
+    return await execute(options);
+  } catch (error) {
+    runtime.writeStderr(formatErrorMessage(error));
+    return 1;
+  }
 }
 
 /**

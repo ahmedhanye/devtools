@@ -7,20 +7,21 @@ import {
   formatUsage,
   parseIssueReference,
   parseLinkedBranch,
-  parseNdjsonRecords,
   parseTicketStartArgs,
   runTicketStart,
   type CommandResult,
   type TicketStartRuntime,
 } from "./ticket-start";
-import { runWorkflowCliMain } from "./workflow-runtime";
+import { runWorkflowCliMain } from "../workflow-runtime/workflow-runtime";
 
 describe("formatUsage & parseIssueReference & parseTicketStartArgs", () => {
-  test("formats usage with bun run ticket:start and flags", () => {
+  test("formats usage with bun run ticket:start, flags, and shell-quoting note", () => {
     const usage = formatUsage();
     expect(usage).toContain(
       "Usage: bun run ticket:start <issue-number-or-url>",
     );
+    expect(usage).toContain('"#183"');
+    expect(usage).toContain("shells strip unquoted # as a comment");
     expect(usage).toContain("--dry-run");
     expect(usage).toContain("--no-project");
     expect(usage).toContain("--help");
@@ -73,7 +74,9 @@ describe("formatUsage & parseIssueReference & parseTicketStartArgs", () => {
       noProject: true,
       help: false,
     });
-    expect(() => parseTicketStartArgs([])).toThrow(/Missing issue/);
+    expect(() => parseTicketStartArgs([])).toThrow(
+      /your shell treated it as a comment/,
+    );
     expect(() => parseTicketStartArgs(["183", "184"])).toThrow(
       /Unexpected extra argument/,
     );
@@ -83,25 +86,7 @@ describe("formatUsage & parseIssueReference & parseTicketStartArgs", () => {
   });
 });
 
-describe("parseNdjsonRecords & parseLinkedBranch", () => {
-  test("parses NDJSON lines and skips blank or non-matching entries", () => {
-    const isItem = (v: unknown): v is { number: number; state: string } =>
-      typeof v === "object" &&
-      v !== null &&
-      typeof (v as { number?: unknown }).number === "number" &&
-      typeof (v as { state?: unknown }).state === "string";
-
-    const parsed = parseNdjsonRecords(
-      '\n{"number":12,"state":"open"}\n{"bad":true}\n{"number":15,"state":"closed"}\n',
-      isItem,
-    );
-    expect(parsed).toEqual([
-      { number: 12, state: "open" },
-      { number: 15, state: "closed" },
-    ]);
-    expect(parseNdjsonRecords("", isItem)).toEqual([]);
-  });
-
+describe("parseLinkedBranch", () => {
   test("extracts first linked branch from gh issue develop --list output", () => {
     expect(
       parseLinkedBranch(
@@ -128,6 +113,7 @@ function createMockRuntime(
     existingPaths?: readonly string[];
     canonicalMap?: Record<string, string>;
     homeDir?: string;
+    isStderrTty?: boolean;
   } = {},
 ): {
   runtime: TicketStartRuntime;
@@ -156,25 +142,30 @@ function createMockRuntime(
     },
     canonicalPath: (dirPath) => canonicalMap[dirPath] ?? dirPath,
     homeDir: overrides.homeDir ?? "/home/agent",
+    isStderrTty: overrides.isStderrTty,
   };
 
   return { runtime, stdout, stderr, calls, createdDirs };
 }
 
+interface PreflightOverrides {
+  showToplevel?: string;
+  commonDir?: string;
+  statusShort?: string;
+  headBranch?: string;
+  headExitCode?: number;
+  originUrl?: string;
+  worktreePorcelain?: string;
+  authScopes?: string;
+  viewerLogin?: string;
+  issue?: Record<string, unknown>;
+  planningStatuses?: Array<{ id: string; name: string }>;
+  developStdout?: string;
+  developList?: string;
+}
+
 function makeDefaultPreflightHandler(
-  overrides: {
-    showToplevel?: string;
-    commonDir?: string;
-    statusShort?: string;
-    headBranch?: string;
-    headExitCode?: number;
-    originUrl?: string;
-    issueJson?: Record<string, unknown>;
-    blockersNdjson?: string;
-    subsNdjson?: string;
-    developList?: string;
-    worktreePorcelain?: string;
-  } = {},
+  overrides: PreflightOverrides = {},
 ): (cmd: string, args: readonly string[]) => CommandResult {
   return (cmd, args) => {
     if (cmd === "git") {
@@ -224,46 +215,72 @@ function makeDefaultPreflightHandler(
       }
     }
     if (cmd === "gh") {
-      if (args[0] === "issue" && args[1] === "view") {
+      if (args[0] === "auth" && args[1] === "status") {
         return {
           exitCode: 0,
-          stdout: JSON.stringify(
-            overrides.issueJson ?? {
-              number: 183,
-              title: "Refine tooling",
-              state: "OPEN",
-              url: "https://github.com/AhmedHanye/devtools/issues/183",
-              labels: [{ name: "type:infra" }, { name: "area:tooling" }],
-              assignees: [],
+          stdout: overrides.authScopes ?? "Token scopes: 'project', 'repo'\n",
+          stderr: "",
+        };
+      }
+      if (args[0] === "api" && args[1] === "graphql") {
+        const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
+        if (queryArg.includes("mutation(")) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ data: {} }),
+            stderr: "",
+          };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            data: {
+              viewer: { login: overrides.viewerLogin ?? "ahmedhanye" },
+              repository: {
+                planningStatuses: {
+                  nodes: overrides.planningStatuses ?? [
+                    { id: "IS_PROG", name: "In progress" },
+                  ],
+                },
+                issue: overrides.issue ?? {
+                  id: "I_183",
+                  number: 183,
+                  title: "Refine tooling",
+                  state: "OPEN",
+                  url: "https://github.com/AhmedHanye/devtools/issues/183",
+                  labels: {
+                    nodes: [{ name: "type:infra" }, { name: "area:tooling" }],
+                  },
+                  assignees: { nodes: [] },
+                  linkedBranches: { nodes: [] },
+                  blockedBy: { nodes: [] },
+                  subIssues: { nodes: [] },
+                  projectItems: {
+                    nodes: [{ id: "PVTI_183", project: { number: 8 } }],
+                  },
+                  parent: null,
+                },
+              },
             },
-          ),
+          }),
           stderr: "",
         };
       }
-      if (args[0] === "api" && args[2]?.includes("/dependencies/blocked_by")) {
-        return {
-          exitCode: 0,
-          stdout: overrides.blockersNdjson ?? "",
-          stderr: "",
-        };
-      }
-      if (args[0] === "api" && args[2]?.includes("/sub_issues")) {
-        return {
-          exitCode: 0,
-          stdout: overrides.subsNdjson ?? "",
-          stderr: "",
-        };
-      }
-      if (
-        args[0] === "issue" &&
-        args[1] === "develop" &&
-        args.includes("--list")
-      ) {
-        return {
-          exitCode: 0,
-          stdout: overrides.developList ?? "",
-          stderr: "",
-        };
+      if (args[0] === "issue" && args[1] === "develop") {
+        if (args.includes("--list")) {
+          return {
+            exitCode: 0,
+            stdout: overrides.developList ?? "",
+            stderr: "",
+          };
+        }
+        if (args.includes("--base")) {
+          return {
+            exitCode: 0,
+            stdout: overrides.developStdout ?? "",
+            stderr: "",
+          };
+        }
       }
     }
     return { exitCode: 0, stdout: "", stderr: "" };
@@ -329,7 +346,7 @@ describe("runTicketStart preflight guards", () => {
     expect(errDetached.join("\n")).toContain("detached HEAD");
   });
 
-  test("refuses URL repository mismatch, closed issues, and open blockers", async () => {
+  test("refuses URL repository mismatch, bad remote, closed issues, and open blockers", async () => {
     const { runtime: rRepo, stderr: errRepo } = createMockRuntime(
       makeDefaultPreflightHandler({
         originUrl: "https://github.com/AhmedHanye/devtools.git",
@@ -340,15 +357,27 @@ describe("runTicketStart preflight guards", () => {
     ).toBe(1);
     expect(errRepo.join("\n")).toContain("does not match origin repository");
 
+    const { runtime: rBadOrigin, stderr: errBadOrigin } = createMockRuntime(
+      makeDefaultPreflightHandler({ originUrl: "local-path-only" }),
+    );
+    expect(await runTicketStart(["183"], rBadOrigin)).toBe(1);
+    expect(errBadOrigin.join("\n")).toContain("unable to parse GitHub");
+
     const { runtime: rClosed, stderr: errClosed } = createMockRuntime(
       makeDefaultPreflightHandler({
-        issueJson: {
+        issue: {
+          id: "I_183",
           number: 183,
           title: "Done task",
           state: "CLOSED",
           url: "https://github.com/AhmedHanye/devtools/issues/183",
-          labels: [],
-          assignees: [],
+          labels: { nodes: [] },
+          assignees: { nodes: [] },
+          linkedBranches: { nodes: [] },
+          blockedBy: { nodes: [] },
+          subIssues: { nodes: [] },
+          projectItems: { nodes: [] },
+          parent: null,
         },
       }),
     );
@@ -357,8 +386,25 @@ describe("runTicketStart preflight guards", () => {
 
     const { runtime: rBlocked, stderr: errBlocked } = createMockRuntime(
       makeDefaultPreflightHandler({
-        blockersNdjson:
-          '{"number":180,"title":"Prerequisite","state":"open"}\n',
+        issue: {
+          id: "I_183",
+          number: 183,
+          title: "Blocked task",
+          state: "OPEN",
+          url: "https://github.com/AhmedHanye/devtools/issues/183",
+          labels: { nodes: [] },
+          assignees: { nodes: [] },
+          linkedBranches: { nodes: [] },
+          blockedBy: {
+            nodes: [
+              { number: 179, title: "Done prereq", state: "CLOSED" },
+              { number: 180, title: "Prerequisite", state: "OPEN" },
+            ],
+          },
+          subIssues: { nodes: [] },
+          projectItems: { nodes: [] },
+          parent: null,
+        },
       }),
     );
     expect(await runTicketStart(["183"], rBlocked)).toBe(1);
@@ -367,18 +413,9 @@ describe("runTicketStart preflight guards", () => {
 });
 
 describe("runTicketStart dry-run and Spec visibility", () => {
-  test("previews new branch, worktree, bun install, and project-status --dry-run without mutating", async () => {
+  test("previews new branch, worktree, cache-first install, and project lines without network fetch or auth", async () => {
     const { runtime, stdout, calls, createdDirs } = createMockRuntime(
-      (cmd, args) => {
-        if (cmd.endsWith("project-status.sh")) {
-          return {
-            exitCode: 0,
-            stdout: '[dry-run] Would set #183 to "In Progress" on Project #8\n',
-            stderr: "",
-          };
-        }
-        return makeDefaultPreflightHandler()(cmd, args);
-      },
+      makeDefaultPreflightHandler(),
     );
 
     expect(await runTicketStart(["183", "--dry-run"], runtime)).toBe(0);
@@ -388,10 +425,16 @@ describe("runTicketStart dry-run and Spec visibility", () => {
     expect(out).toContain("git pull --ff-only origin main");
     expect(out).toContain("gh issue develop 183 --base main");
     expect(out).toContain("/home/agent/worktrees/repo/<linked-branch>");
-    expect(out).toContain("bun install");
-    expect(out).toContain('Would set #183 to "In Progress"');
+    expect(out).toContain("bun install --frozen-lockfile --prefer-offline");
+    expect(out).toContain('Would set #183 to "In Progress" on Project #8');
     expect(createdDirs).toEqual([]);
+    expect(calls.some((c) => c.cmd === "git" && c.args[0] === "fetch")).toBe(
+      false,
+    );
     expect(calls.some((c) => c.cmd === "git" && c.args[0] === "pull")).toBe(
+      false,
+    );
+    expect(calls.some((c) => c.cmd === "gh" && c.args[0] === "auth")).toBe(
       false,
     );
     expect(calls.some((c) => c.cmd === "gh" && c.args[1] === "edit")).toBe(
@@ -403,50 +446,68 @@ describe("runTicketStart dry-run and Spec visibility", () => {
   test("previews reused worktree with conditional bun install and --no-project", async () => {
     const wtPath = "/home/agent/worktrees/repo/183-refine-tooling";
     const baseHandler = makeDefaultPreflightHandler({
-      developList:
-        "183-refine-tooling\thttps://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n",
+      issue: {
+        id: "I_183",
+        number: 183,
+        title: "Refine tooling",
+        state: "OPEN",
+        url: "https://github.com/AhmedHanye/devtools/issues/183",
+        labels: { nodes: [{ name: "type:infra" }] },
+        assignees: { nodes: [] },
+        linkedBranches: {
+          nodes: [{ ref: { name: "183-refine-tooling" } }],
+        },
+        blockedBy: { nodes: [] },
+        subIssues: { nodes: [] },
+        projectItems: { nodes: [] },
+        parent: null,
+      },
       worktreePorcelain: `worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree ${wtPath}\nHEAD def\nbranch refs/heads/183-refine-tooling\n`,
     });
 
-    const {
-      runtime: rWithNm,
-      stdout: outWithNm,
-      calls: callsWithNm,
-    } = createMockRuntime(baseHandler, {
-      existingPaths: [`${wtPath}/node_modules`],
-    });
+    const { runtime: rWithNm, stdout: outWithNm } = createMockRuntime(
+      baseHandler,
+      { existingPaths: [`${wtPath}/node_modules`] },
+    );
     expect(
       await runTicketStart(["183", "--dry-run", "--no-project"], rWithNm),
     ).toBe(0);
     expect(outWithNm.join("\n")).toContain(`reuse worktree ${wtPath}`);
     expect(outWithNm.join("\n")).toContain("skip bun install");
     expect(outWithNm.join("\n")).toContain("skipped (--no-project)");
-    expect(callsWithNm.some((c) => c.cmd.endsWith("project-status.sh"))).toBe(
-      false,
-    );
 
     const { runtime: rNoNm, stdout: outNoNm } = createMockRuntime(baseHandler);
     expect(
       await runTicketStart(["183", "--dry-run", "--no-project"], rNoNm),
     ).toBe(0);
     expect(outNoNm.join("\n")).toContain(
-      "run bun install (node_modules missing)",
+      "run bun install --frozen-lockfile --prefer-offline (node_modules missing)",
     );
   });
 
   test("reports open sub-issue count when starting a type:spec issue", async () => {
     const { runtime, stdout } = createMockRuntime(
       makeDefaultPreflightHandler({
-        issueJson: {
+        issue: {
+          id: "I_138",
           number: 138,
           title: "Standalone binary",
           state: "OPEN",
           url: "https://github.com/AhmedHanye/devtools/issues/138",
-          labels: [{ name: "type:spec" }, { name: "area:cli" }],
-          assignees: [],
+          labels: { nodes: [{ name: "type:spec" }, { name: "area:cli" }] },
+          assignees: { nodes: [] },
+          linkedBranches: { nodes: [] },
+          blockedBy: { nodes: [] },
+          subIssues: {
+            nodes: [
+              { number: 140, state: "OPEN" },
+              { number: 141, state: "CLOSED" },
+              { number: 142, state: "OPEN" },
+            ],
+          },
+          projectItems: { nodes: [] },
+          parent: null,
         },
-        subsNdjson:
-          '{"number":140,"state":"open"}\n{"number":141,"state":"closed"}\n{"number":142,"state":"open"}\n',
       }),
     );
 
@@ -457,7 +518,7 @@ describe("runTicketStart dry-run and Spec visibility", () => {
   });
 });
 
-describe("runTicketStart execution, reuse, and partial failure", () => {
+describe("runTicketStart execution, reuse, TTY progress, and partial failure", () => {
   test("fast-forwards main before mutating GitHub and aborts if pull fails", async () => {
     const { runtime, stderr, calls } = createMockRuntime((cmd, args) => {
       if (cmd === "git" && args[0] === "pull") {
@@ -483,36 +544,46 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
           c.args.includes("--base"),
       ),
     ).toBe(false);
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === "gh" &&
+          c.args[1] === "graphql" &&
+          c.args.some((a) => a.includes("mutation(")),
+      ),
+    ).toBe(false);
   });
 
-  test("creates new worktree, installs deps, updates project board, and prints summary", async () => {
-    let createdBranch = false;
-    const { runtime, stdout, calls, createdDirs } = createMockRuntime(
-      (cmd, args) => {
-        if (cmd === "gh" && args[0] === "issue" && args[1] === "develop") {
-          if (args.includes("--base")) {
-            createdBranch = true;
-            return { exitCode: 0, stdout: "", stderr: "" };
-          }
-          if (args.includes("--list")) {
-            return {
-              exitCode: 0,
-              stdout: createdBranch
-                ? "183-refine-tooling\thttps://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n"
-                : "",
-              stderr: "",
-            };
-          }
-        }
-        if (cmd.endsWith("project-status.sh")) {
-          return {
-            exitCode: 0,
-            stdout: "Updated #183 -> In Progress on Project #8\n",
-            stderr: "",
-          };
-        }
-        return makeDefaultPreflightHandler()(cmd, args);
-      },
+  test("creates new worktree from develop URL stdout, installs frozen offline deps, updates project, and prints TTY progress", async () => {
+    const { runtime, stdout, stderr, calls, createdDirs } = createMockRuntime(
+      makeDefaultPreflightHandler({
+        developStdout:
+          "https://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n",
+        issue: {
+          id: "I_183",
+          number: 183,
+          title: "Refine tooling",
+          state: "OPEN",
+          url: "https://github.com/AhmedHanye/devtools/issues/183",
+          labels: { nodes: [{ name: "type:infra" }, { name: "area:tooling" }] },
+          assignees: { nodes: [] },
+          linkedBranches: { nodes: [] },
+          blockedBy: { nodes: [] },
+          subIssues: { nodes: [] },
+          projectItems: {
+            nodes: [{ id: "PVTI_183", project: { number: 8 } }],
+          },
+          parent: {
+            id: "I_180",
+            number: 180,
+            state: "OPEN",
+            projectItems: {
+              nodes: [{ id: "PVTI_180", project: { number: 8 } }],
+            },
+          },
+        },
+      }),
+      { isStderrTty: true },
     );
 
     expect(
@@ -522,14 +593,33 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
       ),
     ).toBe(0);
 
-    const pullIdx = calls.findIndex(
-      (c) => c.cmd === "git" && c.args[0] === "pull",
+    // Progress printed to stderr only when TTY
+    expect(stderr.join("\n")).toContain("Checking repository and issue #183");
+    expect(stderr.join("\n")).toContain("Syncing main and resolving branch");
+    expect(stderr.join("\n")).toContain(
+      "Preparing worktree, dependencies, and Project #8",
     );
-    const editIdx = calls.findIndex(
-      (c) => c.cmd === "gh" && c.args[1] === "edit",
-    );
-    expect(pullIdx).toBeGreaterThan(-1);
-    expect(editIdx).toBeGreaterThan(pullIdx);
+
+    // Did not call redundant develop --list when URL came from stdout
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === "gh" &&
+          c.args[1] === "develop" &&
+          c.args.includes("--list"),
+      ),
+    ).toBe(false);
+
+    // Single-branch fetch
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === "git" &&
+          c.args[0] === "fetch" &&
+          c.args[1] === "origin" &&
+          c.args[2] === "183-refine-tooling",
+      ),
+    ).toBe(true);
 
     expect(createdDirs).toContain("/home/agent/worktrees/repo");
     const wtAdd = calls.find(
@@ -545,6 +635,11 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
     const bunInstall = calls.find(
       (c) => c.cmd === "bun" && c.args[0] === "install",
     );
+    expect(bunInstall?.args).toEqual([
+      "install",
+      "--frozen-lockfile",
+      "--prefer-offline",
+    ]);
     expect(bunInstall?.cwd).toBe(
       "/home/agent/worktrees/repo/183-refine-tooling",
     );
@@ -555,39 +650,119 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
     expect(out).toContain(
       "Worktree: /home/agent/worktrees/repo/183-refine-tooling (created, dependencies installed)",
     );
-    expect(out).toContain("Project: Updated #183 -> In Progress on Project #8");
+    expect(out).toContain("Project: Updated #183 native status -> In progress");
+    expect(out).toContain("Updated #183 -> In Progress on Project #8");
     expect(out).toContain(
       "Next: cd /home/agent/worktrees/repo/183-refine-tooling",
     );
+  });
 
-    const wtSpecPath = "/home/agent/worktrees/repo/138-spec";
-    const { runtime: rSpec, stdout: outSpec } = createMockRuntime(
+  test("falls back to develop --list when develop stdout has no URL, skips self-assign when already assigned, and omits TTY progress when non-TTY", async () => {
+    const { runtime, stderr, calls } = createMockRuntime(
       makeDefaultPreflightHandler({
-        issueJson: {
-          number: 138,
-          title: "Spec item",
+        viewerLogin: "ahmedhanye",
+        issue: {
+          id: "I_183",
+          number: 183,
+          title: "Refine tooling",
           state: "OPEN",
-          url: "https://github.com/AhmedHanye/devtools/issues/138",
-          labels: [{ name: "type:spec" }],
-          assignees: [],
+          url: "https://github.com/AhmedHanye/devtools/issues/183",
+          labels: { nodes: [] },
+          assignees: { nodes: [{ login: "AhmedHanye" }] },
+          linkedBranches: { nodes: [] },
+          blockedBy: { nodes: [] },
+          subIssues: { nodes: [] },
+          projectItems: { nodes: [] },
+          parent: null,
         },
-        subsNdjson: '{"number":139,"state":"open"}\n',
+        developStdout: "",
         developList:
-          "138-spec\thttps://github.com/AhmedHanye/devtools/tree/138-spec\n",
-        worktreePorcelain: `worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree ${wtSpecPath}\nHEAD def\nbranch refs/heads/138-spec\n`,
+          "183-refine-tooling\thttps://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n",
       }),
-      { existingPaths: [`${wtSpecPath}/node_modules`] },
+      { isStderrTty: false },
     );
-    expect(await runTicketStart(["138", "--no-project"], rSpec)).toBe(0);
-    expect(outSpec.join("\n")).toContain("Open sub-issues: 1");
+
+    expect(await runTicketStart(["183", "--no-project"], runtime)).toBe(0);
+    expect(stderr).toEqual([]);
+    expect(calls.some((c) => c.cmd === "gh" && c.args[1] === "edit")).toBe(
+      false,
+    );
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === "gh" &&
+          c.args[1] === "develop" &&
+          c.args.includes("--list"),
+      ),
+    ).toBe(true);
+  });
+
+  test("retries preflight without projectItems when GraphQL reports INSUFFICIENT_SCOPES", async () => {
+    let gqlCalls = 0;
+    const { runtime, stdout } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          gqlCalls += 1;
+          if (gqlCalls === 1) {
+            return {
+              exitCode: 1,
+              stdout: "",
+              stderr: "Your token has INSUFFICIENT_SCOPES for read:project",
+            };
+          }
+        }
+        return makeDefaultPreflightHandler({
+          issue: {
+            id: "I_183",
+            number: 183,
+            title: "Refine tooling",
+            state: "OPEN",
+            url: "https://github.com/AhmedHanye/devtools/issues/183",
+            labels: { nodes: [] },
+            assignees: { nodes: [] },
+            linkedBranches: {
+              nodes: [{ ref: { name: "183-refine-tooling" } }],
+            },
+            blockedBy: { nodes: [] },
+            subIssues: { nodes: [] },
+            parent: null,
+          },
+          worktreePorcelain:
+            "worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /home/agent/worktrees/repo/183-refine-tooling\nHEAD def\nbranch refs/heads/183-refine-tooling\n",
+        })(cmd, args);
+      },
+      {
+        existingPaths: [
+          "/home/agent/worktrees/repo/183-refine-tooling/node_modules",
+        ],
+      },
+    );
+
+    expect(await runTicketStart(["183"], runtime)).toBe(0);
+    expect(gqlCalls).toBe(3);
+    expect(stdout.join("\n")).toContain("lacks 'project' scope");
   });
 
   test("refuses when target worktree path already exists outside git worktree list", async () => {
     const targetWt = "/home/agent/worktrees/repo/183-refine-tooling";
     const { runtime, stderr, calls } = createMockRuntime(
       makeDefaultPreflightHandler({
-        developList:
-          "183-refine-tooling\thttps://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n",
+        issue: {
+          id: "I_183",
+          number: 183,
+          title: "Refine tooling",
+          state: "OPEN",
+          url: "https://github.com/AhmedHanye/devtools/issues/183",
+          labels: { nodes: [] },
+          assignees: { nodes: [] },
+          linkedBranches: {
+            nodes: [{ ref: { name: "183-refine-tooling" } }],
+          },
+          blockedBy: { nodes: [] },
+          subIssues: { nodes: [] },
+          projectItems: { nodes: [] },
+          parent: null,
+        },
       }),
       { existingPaths: [targetWt] },
     );
@@ -602,8 +777,22 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
   test("reuses existing worktree with conditional bun install and supports --no-project", async () => {
     const wtPath = "/home/agent/worktrees/repo/183-refine-tooling";
     const baseHandler = makeDefaultPreflightHandler({
-      developList:
-        "183-refine-tooling\thttps://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n",
+      issue: {
+        id: "I_183",
+        number: 183,
+        title: "Refine tooling",
+        state: "OPEN",
+        url: "https://github.com/AhmedHanye/devtools/issues/183",
+        labels: { nodes: [] },
+        assignees: { nodes: [] },
+        linkedBranches: {
+          nodes: [{ ref: { name: "183-refine-tooling" } }],
+        },
+        blockedBy: { nodes: [] },
+        subIssues: { nodes: [] },
+        projectItems: { nodes: [] },
+        parent: null,
+      },
       worktreePorcelain: `worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree ${wtPath}\nHEAD def\nbranch refs/heads/183-refine-tooling\n`,
     });
 
@@ -630,7 +819,7 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
     expect(outNoNm.join("\n")).toContain("reused, dependencies installed");
   });
 
-  test("prints ready worktree summary and exits 1 when project-status.sh fails, and handles empty branch or bad JSON", async () => {
+  test("prints ready worktree summary and exits 1 when project update fails, and handles empty branch or bad JSON", async () => {
     const wtPath = "/home/agent/worktrees/repo/183-refine-tooling";
     const {
       runtime: rProjFail,
@@ -638,7 +827,12 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
       stderr: errProjFail,
     } = createMockRuntime(
       (cmd, args) => {
-        if (cmd.endsWith("project-status.sh")) {
+        if (
+          cmd === "gh" &&
+          args[0] === "api" &&
+          args[1] === "graphql" &&
+          args.some((a) => a.includes("mutation("))
+        ) {
           return {
             exitCode: 1,
             stdout: "",
@@ -646,8 +840,24 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
           };
         }
         return makeDefaultPreflightHandler({
-          developList:
-            "183-refine-tooling\thttps://github.com/AhmedHanye/devtools/tree/183-refine-tooling\n",
+          issue: {
+            id: "I_183",
+            number: 183,
+            title: "Refine tooling",
+            state: "OPEN",
+            url: "https://github.com/AhmedHanye/devtools/issues/183",
+            labels: { nodes: [] },
+            assignees: { nodes: [] },
+            linkedBranches: {
+              nodes: [{ ref: { name: "183-refine-tooling" } }],
+            },
+            blockedBy: { nodes: [] },
+            subIssues: { nodes: [] },
+            projectItems: {
+              nodes: [{ id: "PVTI_183", project: { number: 8 } }],
+            },
+            parent: null,
+          },
           worktreePorcelain: `worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree ${wtPath}\nHEAD def\nbranch refs/heads/183-refine-tooling\n`,
         })(cmd, args);
       },
@@ -660,7 +870,7 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
     expect(errProjFail.join("\n")).toContain("worktree is ready");
 
     const { runtime: rEmptyBranch, stderr: errEmptyBranch } = createMockRuntime(
-      makeDefaultPreflightHandler({ developList: "" }),
+      makeDefaultPreflightHandler({ developStdout: "", developList: "" }),
     );
     expect(await runTicketStart(["183"], rEmptyBranch)).toBe(1);
     expect(errEmptyBranch.join("\n")).toContain(
@@ -669,19 +879,92 @@ describe("runTicketStart execution, reuse, and partial failure", () => {
 
     const { runtime: rBadJson, stderr: errBadJson } = createMockRuntime(
       (cmd, args) => {
-        if (cmd === "gh" && args[0] === "issue" && args[1] === "view") {
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
           return { exitCode: 0, stdout: '{"unexpected":true}', stderr: "" };
         }
         return makeDefaultPreflightHandler()(cmd, args);
       },
     );
     expect(await runTicketStart(["183"], rBadJson)).toBe(1);
-    expect(errBadJson.join("\n")).toContain("Unexpected JSON shape");
+    expect(errBadJson.join("\n")).toContain("Unexpected GraphQL response");
+
+    const { runtime: rMissingIssue, stderr: errMissingIssue } =
+      createMockRuntime((cmd, args) => {
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ data: { repository: { issue: null } } }),
+            stderr: "",
+          };
+        }
+        return makeDefaultPreflightHandler()(cmd, args);
+      });
+    expect(await runTicketStart(["183"], rMissingIssue)).toBe(1);
+    expect(errMissingIssue.join("\n")).toContain("was not found");
+
+    const { runtime: rBadIssueShape, stderr: errBadIssueShape } =
+      createMockRuntime((cmd, args) => {
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: { repository: { issue: { id: 123 } } },
+            }),
+            stderr: "",
+          };
+        }
+        return makeDefaultPreflightHandler()(cmd, args);
+      });
+    expect(await runTicketStart(["183"], rBadIssueShape)).toBe(1);
+    expect(errBadIssueShape.join("\n")).toContain(
+      "Unexpected GraphQL issue shape",
+    );
+
+    const { runtime: rGqlFail, stderr: errGqlFail } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return { exitCode: 1, stdout: "", stderr: "502 Bad Gateway" };
+        }
+        return makeDefaultPreflightHandler()(cmd, args);
+      },
+    );
+    expect(await runTicketStart(["183"], rGqlFail)).toBe(1);
+    expect(errGqlFail.join("\n")).toContain("502 Bad Gateway");
+
+    const { runtime: rAssignFail, stderr: errAssignFail } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "issue" && args[1] === "edit") {
+          return { exitCode: 1, stdout: "", stderr: "assign forbidden" };
+        }
+        return makeDefaultPreflightHandler({
+          issue: {
+            id: "I_183",
+            number: 183,
+            title: "Refine tooling",
+            state: "OPEN",
+            url: "https://github.com/AhmedHanye/devtools/issues/183",
+            labels: { nodes: [] },
+            assignees: { nodes: [] },
+            linkedBranches: {
+              nodes: [{ ref: { name: "183-refine-tooling" } }],
+            },
+            blockedBy: { nodes: [] },
+            subIssues: { nodes: [] },
+            projectItems: { nodes: [] },
+            parent: { id: 123 },
+          },
+          worktreePorcelain: `worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree ${wtPath}\nHEAD def\nbranch refs/heads/183-refine-tooling\n`,
+        })(cmd, args);
+      },
+      { existingPaths: [`${wtPath}/node_modules`] },
+    );
+    expect(await runTicketStart(["183", "--no-project"], rAssignFail)).toBe(1);
+    expect(errAssignFail.join("\n")).toContain("assign forbidden");
   });
 });
 
 describe("createDefaultRuntime & runTicketStartMain", () => {
-  test("executes commands, fs helpers, canonicalPath, and stream writers in an isolated temp dir", async () => {
+  test("executes commands, fs helpers, canonicalPath, TTY seam, and stream writers in an isolated temp dir", async () => {
     const tempDir = realpathSync(
       mkdtempSync(join(tmpdir(), "ticket-start-test-")),
     );
@@ -693,6 +976,11 @@ describe("createDefaultRuntime & runTicketStartMain", () => {
     );
     try {
       const runtime = createDefaultRuntime();
+      expect(runtime.isStderrTty).toBe(process.stderr.isTTY);
+      expect(createDefaultRuntime({}, { isStderrTty: true }).isStderrTty).toBe(
+        true,
+      );
+
       const okRes = await runtime.exec("git", ["--version"], { cwd: tempDir });
       expect(okRes.exitCode).toBe(0);
       expect(okRes.stdout).toContain("git version");

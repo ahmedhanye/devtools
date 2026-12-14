@@ -4,7 +4,7 @@ import {
   createBaseWorkflowRuntime,
   runWorkflowCli,
   runWorkflowCliMain,
-} from "./workflow-runtime";
+} from "../workflow-runtime/workflow-runtime";
 
 export interface BranchCleanupCliOptions {
   yes: boolean;

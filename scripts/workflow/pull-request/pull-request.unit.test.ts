@@ -17,7 +17,7 @@ import {
   type CommandResult,
   type PullRequestRuntime,
 } from "./pull-request";
-import { runWorkflowCliMain } from "./workflow-runtime";
+import { runWorkflowCliMain } from "../workflow-runtime/workflow-runtime";
 
 interface FakeExecCall {
   cmd: string;
@@ -421,6 +421,43 @@ describe("runPullRequestCli subcommands", () => {
             stderr: "",
           };
         }
+        if (cmd === "git" && args[0] === "remote") {
+          return {
+            exitCode: 0,
+            stdout: "https://github.com/AhmedHanye/devtools.git\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "auth") {
+          return {
+            exitCode: 0,
+            stdout: "Token scopes: 'project', 'repo'\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  planningStatuses: {
+                    nodes: [{ id: "IS_REV", name: "In review" }],
+                  },
+                  issue: {
+                    id: "I_183",
+                    number: 183,
+                    state: "OPEN",
+                    projectItems: {
+                      nodes: [{ id: "PVTI_183", project: { number: 8 } }],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
         if (cmd === "gh" && args[0] === "issue" && args[1] === "view") {
           return { exitCode: 0, stdout: "- [ ] Add PR CLI\n", stderr: "" };
         }
@@ -466,10 +503,13 @@ describe("runPullRequestCli subcommands", () => {
     );
     expect(prCreateCall?.args).toContain("--base");
     expect(prCreateCall?.args).toContain("release");
-    expect(stdout).toContain("ok-out");
     expect(stdout.some((l) => l.includes("/pull/185"))).toBe(true);
+    expect(stdout).toContain("Updated #183 native status -> In review");
+    expect(stdout).toContain("Updated #183 -> In Review on Project #8");
     expect(
-      calls.some((c) => c.cmd === "./scripts/workflow/project-status.sh"),
+      calls.some(
+        (c) => c.cmd === "gh" && c.args[0] === "api" && c.args[1] === "graphql",
+      ),
     ).toBe(true);
   });
 
@@ -578,8 +618,82 @@ describe("runPullRequestCli subcommands", () => {
             stderr: "",
           };
         }
+        if (cmd === "git" && args[0] === "remote") {
+          return {
+            exitCode: 0,
+            stdout: "https://github.com/AhmedHanye/devtools.git\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "auth") {
+          return {
+            exitCode: 0,
+            stdout: "Token scopes: 'project', 'repo'\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  planningStatuses: {
+                    nodes: [{ id: "IS_REV", name: "In review" }],
+                  },
+                  issue: {
+                    id: "I_183",
+                    number: 183,
+                    state: "OPEN",
+                    projectItems: {
+                      nodes: [{ id: "PVTI_183", project: { number: 8 } }],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
         if (cmd === "gh" && args[0] === "api" && args[1] === "user") {
           return { exitCode: 0, stdout: "AhmedHanye\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "remote") {
+          return {
+            exitCode: 0,
+            stdout: "https://github.com/AhmedHanye/devtools.git\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "auth") {
+          return {
+            exitCode: 0,
+            stdout: "Token scopes: 'project', 'repo'\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  planningStatuses: {
+                    nodes: [{ id: "IS_REV", name: "In review" }],
+                  },
+                  issue: {
+                    id: "I_183",
+                    number: 183,
+                    state: "OPEN",
+                    projectItems: {
+                      nodes: [{ id: "PVTI_183", project: { number: 8 } }],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
         }
         if (cmd === "gh" && args[0] === "issue" && args[1] === "view") {
           return { exitCode: 0, stdout: "Initial body", stderr: "" };
@@ -612,6 +726,7 @@ describe("runPullRequestCli subcommands", () => {
       ),
     ).toBe(true);
     expect(stdout.some((l) => l.includes("Opened stack PR #190"))).toBe(true);
+    expect(stdout).toContain("Updated #183 -> In Review on Project #8");
   });
 
   test("create stack mode validates each layer title against its own changed files", async () => {
