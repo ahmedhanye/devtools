@@ -21,7 +21,7 @@ Drive a task from implementation through commits, pull request creation, and PR 
 
 ## Pre-merge report format
 
-- **Readiness status.** Open with a clear ready-to-merge line when green with zero unaddressed threads, or a warning listing every remaining failure, open thread, and blocker when stopped early.
+- **Readiness status.** Open with a clear ready-to-merge line when green with zero unaddressed threads (including any PR-loop warnings such as unconfirmed open threads or slow non-required checks), or a warning listing every remaining failure, open thread, and blocker when stopped early.
 - **Outcome.** Two to three plain sentences describing what changed and what works now from a user or workflow viewpoint.
 - **Pull requests.** One compact GFM table with each pull request link, merge order for stacks, base and head branches, CI status, and review thread status.
 - **Decisions settled (optional).** Plain-language bullets of any grilling decisions settled during implementation or the PR loop, linked to their grilling summary artifacts.
