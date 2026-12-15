@@ -11,11 +11,12 @@ disable-model-invocation: true
   - Use `**Next:** <single reply or command>` for required reader action and `**Recommended:** <choice>` for defaults.
   - Split dense paragraphs or bullets (>400 chars), omit empty optional sections, and state each metadata item once.
   - Use compact GFM tables for comparisons, statuses, and inventories; use GFM alerts sparingly and never nested or stacked.
-  - Include at most one compact Mermaid diagram (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`) when visual flow beats prose, capped at 10 nodes with quoted 2 to 5 word labels (no flags, paths, symbols, or HTML tags; never fall back to ASCII boxes).
+  - Reference issues and pull requests as `[#123 Short title](url)` or `[PR #123 Short title](url)` on first mention per section, then `#123` or `PR #123`; never use bare numbers without titles or links.
+  - Include at most one compact Mermaid diagram (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`) when visual flow beats prose, capped at 10 nodes with quoted 2 to 5 word labels (tracker prefixes like `#123 Short title` are allowed; no flags, paths, code symbols, or HTML tags; never fall back to ASCII boxes).
   - Keep raw dumps, diffs, traces, payloads, and long file lists out of main prose; put optional proof or key clickable file links inside at most one collapsed `<details>` block at the end.
 - **Chat delivery.** Post only a clickable link to the artifact and 1 to 2 plain sentences stating the headline verdict or next action. Never restate tables, bullets, questions, or options from the artifact in chat.
 
 ## Notes
 
-- Apply [unslop](../unslop/SKILL.md) to all prose.
+- Apply [unslop](../unslop/SKILL.md) to all prose, keeping tracker identifiers and version strings (`#123`, `PR #123`, `v1.2`) intact.
 - Calling skill templates or format rules take precedence over these defaults.
