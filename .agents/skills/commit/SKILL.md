@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Stage and commit changes following repository conventions. Use when committing changes.
+description: Stage and commit changes following repository conventions. Use when explicitly asked to stage or commit changes.
 ---
 
 Read `CONTRIBUTING.md` before acting.

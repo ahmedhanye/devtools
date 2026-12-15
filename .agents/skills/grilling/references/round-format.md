@@ -1,11 +1,11 @@
 # Grilling round format
 
-Author each round artifact following `human-report` plus these grilling-specific rules (including the declared `❓` and `➡️` marker exception).
+Write each round as a non-executable discussion draft (never mark round artifacts for one-click plan execution).
 
-- Use a small `mermaid` diagram (`flowchart TD` or `stateDiagram-v2`, bare `(Q1)` tags) in **Big picture** only when the round covers a connected flow, state machine, or component boundary.
-- Use a compact Markdown table (`# | Trigger | Affected area | Decision`) in **Big picture** when the round covers independent scenarios or edge cases.
-- Omit **Big picture** when **Goal** already frames the round.
-- Place one **Quick reply** cue near the top instead of repeating `(reply "yes" to accept)` on every question.
+- **One decision per question:** Split multi-part choices into separate numbered questions, committing each option to one concrete behavior (never bundle `"X or Y"` inside one option).
+- **Plain behavior over internals:** Describe user or system behavior in short, simple sentences without putting file paths, symbol names, or line numbers in question text; use neutral option wording.
+- **Big picture:** Use a small `mermaid` diagram (`flowchart TD` or `stateDiagram-v2`, bare `(Q1)` tags) for a connected flow, state machine, or component boundary; use a compact Markdown table (`# | Trigger | Affected area | Decision`) for independent scenarios or edge cases; omit when **Goal** already frames the round.
+- **Quick reply:** Place one **Quick reply** cue near the top instead of repeating `(reply "yes" to accept)` on every question.
 
 ```markdown
 # Grilling Round <N>: <Topic>

@@ -1,23 +1,4 @@
----
-name: comments
-description: Write helpful code comments and audit inline comments and docblocks against bad patterns.
-disable-model-invocation: true
----
-
-# Comments
-
-Read `CODING_STANDARDS.md` and `ARCHITECTURE.md` before acting.
-
-Write comments that add non-obvious context for humans and coding agents, and prune comments that add noise, hide hacks, or drift from reality. Follow any repository-specific docblock, directive, or tracking conventions in `CODING_STANDARDS.md`, and follow ADR admission rules in `ARCHITECTURE.md` and [domain-modeling](../domain-modeling/ADR-FORMAT.md).
-
-## Good comments
-
-Keep helpful comments that express what clear names, types, and tests cannot:
-
-- **Why, not what.** Explain ordering invariants, concurrency constraints, platform quirks, or failure modes behind non-obvious code.
-- **Public contracts and required directives.** Preserve required public API docblocks and justified linter, type, or scanner directives defined in `CODING_STANDARDS.md`.
-
-## Bad comment patterns
+# Bad comment patterns
 
 Audit both inline comments and docblock prose against these ten patterns:
 
@@ -26,7 +7,7 @@ Audit both inline comments and docblock prose against these ten patterns:
 | **Tautology**                         | Restates identifiers, types, or step-by-step control flow                           | Delete the comment; extract named helpers when step comments narrate a long function                                                                         |
 | **Excuse**                            | Rationalizes a hacky implementation so workarounds spread                           | Fix the hack and delete the comment when in scope; when deferred, open a tracking issue and follow repository tracking-marker rules in `CODING_STANDARDS.md` |
 | **Stale or misleading**               | References removed symbols or contradicts actual behavior                           | Check whether the code or comment is wrong; fix any defect and delete or update the comment                                                                  |
-| **Misplaced Decision Record**         | Buries a hard-to-reverse architectural trade-off in a source comment                | Follow `ADR-FORMAT.md` to promote or keep a brief local "why" note                                                                                           |
+| **Misplaced Decision Record**         | Buries a hard-to-reverse architectural trade-off in a source comment                | Follow [adr-format](../../domain-modeling/references/adr-format.md) to promote or keep a brief local "why" note                                              |
 | **Diff or prompt narration**          | Describes what changed in a commit, ticket, or prompt (`Updated to...`, `Fixed...`) | Delete the comment; version control history owns change narratives                                                                                           |
 | **Section banners and brace markers** | Visual dividers (`// === HELPERS ===`) or closing markers (`// end if`)             | Delete the markers; split oversized functions or modules instead                                                                                             |
 | **Unexplained warnings**              | Fear-based notes (`// Do not touch!`, `// Must be 30000`) with no reason            | State the concrete constraint and pin it with a test, or delete the warning                                                                                  |

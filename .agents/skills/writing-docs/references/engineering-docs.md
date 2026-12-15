@@ -2,7 +2,7 @@
 
 Rules for contributor-facing **Engineering Docs** across `docs/**`, package and app READMEs, and root `*.md` files (`README.md`, `ARCHITECTURE.md`, `CODE_OF_CONDUCT.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `SECURITY.md`, and `TESTING.md`).
 
-Follow `unslop` for Engineering Docs prose. For Architecture Decision Records (`docs/adr/`) and the domain glossary (`GLOSSARY.md`), follow [`domain-modeling`](../../domain-modeling/SKILL.md).
+Follow [unslop](../../unslop/SKILL.md) for Engineering Docs prose. For Architecture Decision Records (`docs/adr/`) and the domain glossary (`GLOSSARY.md`), follow [`domain-modeling`](../../domain-modeling/SKILL.md).
 
 ## Contributor prose and ownership
 

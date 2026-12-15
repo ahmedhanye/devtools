@@ -4,7 +4,7 @@ Apply this checklist inside [expert-eye](../SKILL.md) when advising on subsystem
 
 ## Vocabulary and design rules
 
-- Read [codebase-design](../../codebase-design/SKILL.md) and [DEEPENING.md](../../codebase-design/DEEPENING.md) alongside `ARCHITECTURE.md`, `GLOSSARY.md`, and ADRs covering the scope, applying `codebase-design`'s canonical vocabulary, deletion test, and dependency labels.
+- Read [codebase-design](../../codebase-design/SKILL.md) and [DEEPENING.md](../../codebase-design/DEEPENING.md) alongside `ARCHITECTURE.md`, `GLOSSARY.md`, and ADRs covering the scope.
 - Ground domain names in `GLOSSARY.md` and respect settled decisions in `ARCHITECTURE.md` and linked ADRs. Flag ADR conflicts explicitly (`Contradicts ADR-NNNN, but worth reopening because...`) only when real friction justifies revisiting the decision.
 
 ## Exploration criteria

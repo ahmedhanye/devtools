@@ -2,7 +2,7 @@
 
 Build a self-contained HTML file at `.scratch/prototypes/<topic>/round-<N>.html` that lets anyone drive a state model or workflow by clicking buttons and inspecting live state transitions. Use this when the question is about **business logic, state transitions, or data shape** rather than visual layout.
 
-If the question is "what should this look like?", use [UI.md](UI.md).
+If the question is "what should this look like?", use [ui.md](ui.md).
 
 ## Structure
 
@@ -13,10 +13,10 @@ If the question is "what should this look like?", use [UI.md](UI.md).
    - **Current state panel:** Render the full relevant state as readable labeled fields after every action, highlighting what just changed.
    - **Free-play buttons:** One button per action so the user can test any sequence.
    - **Guided scenario tabs:** Ordered step buttons for key flows (happy path, tricky edge cases, and illegal transitions) that reset to a known initial state when selected.
-5. **Support `#q<N>-<opt>` variant hashes.** When comparing multiple state-model or workflow options, include a switcher bar matching `UI.md`.
+5. **Support `#q<N>-<opt>` variant hashes.** When comparing multiple state-model or workflow options, include a switcher bar matching `ui.md`.
 
 ## Anti-patterns
 
 - **No test suites or build tools.** Plain HTML, CSS, and JS only; zero external dependencies or framework dev servers.
 - **No real database wiring.** Use in-memory state by default.
-- **No tracked source edits.** Follow the `.scratch/prototypes/` isolation rule in [`SKILL.md`](SKILL.md).
+- **No tracked source edits.** Follow the `.scratch/prototypes/` isolation rule in [`SKILL.md`](../SKILL.md).
