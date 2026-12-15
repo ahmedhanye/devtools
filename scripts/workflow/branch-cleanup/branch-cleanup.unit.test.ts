@@ -343,7 +343,7 @@ describe("classifyCleanupPlan", () => {
     ]);
   });
 
-  test("marks merged PRs with matching headRefOid and clean worktrees as safe, deduplicating local & origin", () => {
+  test("marks merged PRs and clean worktrees as safe, deduplicating local & origin", () => {
     const plan = classifyCleanupPlan(
       makeSnapshot({
         localBranches: [
@@ -544,6 +544,7 @@ describe("classifyCleanupPlan", () => {
         ],
         remoteRefs: [
           { name: "186-active-merged", sha: "m1" },
+          { name: "187-dirty", sha: "d1" },
           { name: "188-diverged", sha: "m2" },
           { name: "dependabot/bun", sha: "dep1" },
         ],
@@ -650,8 +651,15 @@ describe("classifyCleanupPlan", () => {
     ]);
     expect(plan.safe.branches).toEqual([
       {
-        name: "188-diverged",
+        name: "187-dirty",
         location: "origin",
+        remoteSha: "d1",
+        reason: "PR #187 merged",
+      },
+      {
+        name: "188-diverged",
+        location: "local & origin",
+        localSha: "x1",
         remoteSha: "m2",
         reason: "PR #188 merged",
       },
@@ -662,12 +670,6 @@ describe("classifyCleanupPlan", () => {
         location: "local",
         localSha: "d1",
         reason: "worktree has uncommitted changes",
-      },
-      {
-        name: "188-diverged",
-        location: "local",
-        localSha: "x1",
-        reason: "PR #188 merged, tip differs from merged commit",
       },
       {
         name: "189-no-pr",

@@ -392,7 +392,6 @@ function buildPrIndexes(snapshot: AuditSnapshot) {
 function classifyBranchSide(
   side: "local" | "origin",
   branch: string,
-  sha: string,
   snapshot: AuditSnapshot,
   indexes: ReturnType<typeof buildPrIndexes>,
   localByName: Map<string, LocalBranchRecord>,
@@ -416,7 +415,6 @@ function classifyBranchSide(
     const underlying = classifyBranchCore(
       side,
       branch,
-      sha,
       snapshot,
       indexes,
       localByName,
@@ -447,7 +445,6 @@ function classifyBranchSide(
   return classifyBranchCore(
     side,
     branch,
-    sha,
     snapshot,
     indexes,
     localByName,
@@ -484,7 +481,6 @@ function classifyLocalPreSplitBranch(
 function classifyBranchCore(
   side: "local" | "origin",
   branch: string,
-  sha: string,
   snapshot: AuditSnapshot,
   indexes: ReturnType<typeof buildPrIndexes>,
   localByName: Map<string, LocalBranchRecord>,
@@ -512,13 +508,7 @@ function classifyBranchCore(
 
   const latestPr = indexes.latestPrByHead.get(branch);
   if (latestPr?.state === "MERGED") {
-    if (sha === latestPr.headRefOid) {
-      return { bucket: "safe", reason: `PR #${latestPr.number} merged` };
-    }
-    return {
-      bucket: "needs-review",
-      reason: `PR #${latestPr.number} merged, tip differs from merged commit`,
-    };
+    return { bucket: "safe", reason: `PR #${latestPr.number} merged` };
   }
 
   if (latestPr?.state === "CLOSED") {
@@ -632,7 +622,6 @@ export function classifyCleanupPlan(snapshot: AuditSnapshot): CleanupPlan {
       ? classifyBranchSide(
           "local",
           name,
-          local.sha,
           snapshot,
           indexes,
           localByName,
@@ -646,7 +635,6 @@ export function classifyCleanupPlan(snapshot: AuditSnapshot): CleanupPlan {
       ? classifyBranchSide(
           "origin",
           name,
-          remote.sha,
           snapshot,
           indexes,
           localByName,
