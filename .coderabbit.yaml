@@ -14,10 +14,10 @@ reviews:
   high_level_summary: true
   high_level_summary_in_walkthrough: true
   collapse_walkthrough: true
-  sequence_diagrams: true
+  sequence_diagrams: false
   review_status: true
   poem: false
-  enable_prompt_for_ai_agents: true
+  enable_prompt_for_ai_agents: false
 
   auto_review:
     enabled: true
@@ -45,9 +45,9 @@ reviews:
         4. Summary accuracy: verify the title summary accurately reflects the primary change delivered by the PR.
         Exception: Release Please candidate PRs (`chore(main): release X.Y.Z`).
     description:
-      mode: "error"
+      mode: "off"
     issue_assessment:
-      mode: "warning"
+      mode: "off"
 
   # CodeRabbit built-in defaults already exclude *.lock, package-lock.json,
   # pnpm-lock.yaml, yarn.lock, **/dist/**, **/.next/**, media/fonts,
@@ -96,35 +96,128 @@ reviews:
 
   # Enable only tools that run here and add signal beyond GitHub Actions CI.
   # CI already enforces Oxlint, React Doctor, TruffleHog, actionlint, ShellCheck,
-  # and zizmor (CodeRabbit auto-skips tools detected in CI or missing configs).
+  # and zizmor; github-checks and all unused default-enabled tools are disabled
+  # so only ast-grep, gitleaks, and skillspector run.
   tools:
-    biome:
-      enabled: false
-    eslint:
-      enabled: false
-    oxc:
-      enabled: false
-    reactDoctor:
-      enabled: false
-    trufflehog:
-      enabled: false
-    zizmor:
-      enabled: false
-    actionlint:
-      enabled: false
-    shellcheck:
-      enabled: false
-    markdownlint:
-      enabled: false
     ast-grep:
       enabled: true
       essential_rules: true
-    github-checks:
-      enabled: true
     gitleaks:
       enabled: true
     skillspector:
       enabled: true
+    actionlint:
+      enabled: false
+    biome:
+      enabled: false
+    blinter:
+      enabled: false
+    brakeman:
+      enabled: false
+    buf:
+      enabled: false
+    checkmake:
+      enabled: false
+    checkov:
+      enabled: false
+    circleci:
+      enabled: false
+    clang:
+      enabled: false
+    clippy:
+      enabled: false
+    cppcheck:
+      enabled: false
+    detekt:
+      enabled: false
+    dotenvLint:
+      enabled: false
+    emberTemplateLint:
+      enabled: false
+    eslint:
+      enabled: false
+    fbinfer:
+      enabled: false
+    flake8:
+      enabled: false
+    fortitudeLint:
+      enabled: false
+    github-checks:
+      enabled: false
+    golangci-lint:
+      enabled: false
+    hadolint:
+      enabled: false
+    htmlhint:
+      enabled: false
+    languagetool:
+      enabled: false
+    luacheck:
+      enabled: false
+    markdownlint:
+      enabled: false
+    oasdiff:
+      enabled: false
+    opengrep:
+      enabled: false
+    osvScanner:
+      enabled: false
+    oxc:
+      enabled: false
+    phpcs:
+      enabled: false
+    phpmd:
+      enabled: false
+    phpstan:
+      enabled: false
+    pmd:
+      enabled: false
+    presidio:
+      enabled: false
+    prismaLint:
+      enabled: false
+    psscriptanalyzer:
+      enabled: false
+    pylint:
+      enabled: false
+    reactDoctor:
+      enabled: false
+    regal:
+      enabled: false
+    rubocop:
+      enabled: false
+    ruff:
+      enabled: false
+    semgrep:
+      enabled: false
+    shellcheck:
+      enabled: false
+    shopifyThemeCheck:
+      enabled: false
+    smartyLint:
+      enabled: false
+    sqlfluff:
+      enabled: false
+    squawk:
+      enabled: false
+    stylelint:
+      enabled: false
+    swiftlint:
+      enabled: false
+    tflint:
+      enabled: false
+    trivy:
+      enabled: false
+    trufflehog:
+      enabled: false
+    vale:
+      enabled: false
+    verilator:
+      enabled: false
+    yamllint:
+      enabled: false
+    zizmor:
+      enabled: false
 
 knowledge_base:
   code_guidelines:
