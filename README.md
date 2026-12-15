@@ -29,7 +29,7 @@ Windows and Alpine/musl Linux are not currently supported. To uninstall the bina
 | `packages/db`         | `@devtools/db`         | Embedded SQLite (`bun:sqlite`) handle pool, Drizzle ORM schemas, and bundled baseline migrations.    |
 | `packages/browser`    | `@devtools/browser`    | Chromium Browser Resolution Waterfall, Managed Browser Cache, and headless Chrome session ownership. |
 | `packages/lighthouse` | `@devtools/lighthouse` | In-process Lighthouse audit engine, Representative Run selection, diffing, and 3-tier persistence.   |
-| `site`                | `@devtools/site`       | Product Docs platform built with Fumadocs.                                                           |
+| `site`                | `@devtools/site`       | Product Docs platform built with Fumadocs (see [site/README.md](site/README.md)).                    |
 
 ## Quick start
 

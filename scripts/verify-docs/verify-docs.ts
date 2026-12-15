@@ -7,9 +7,9 @@ import { YAML } from "bun";
  * Documentation & Agent Governance Validator
  *
  * Enforces formatting, link integrity, portability, and boundary rules across:
- * - Root `*.md` and `docs/**\/*.md` (Engineering Docs): code fences, machine paths, relative links and `#heading` anchors, orphan detection, unslop, no `.scratch/` or agent-harness leakage.
+ * - Root `*.md`, `docs/**\/*.md`, and `site/README.md` (Engineering Docs): code fences, machine paths, relative links and `#heading` anchors, orphan detection, unslop, no `.scratch/` or agent-harness leakage.
  * - `site/content/docs/**\/*.mdx` and `meta.json` (Product Docs): code fences, machine paths, internal `/docs/...` and relative links, `#heading` anchors, and `meta.json` completeness.
- * - `.agents/rules/*.md`: frontmatter trigger globs, descriptions, and local Markdown checks.
+ * - `.agents/rules/*.md`: Antigravity frontmatter (`trigger`, `globs`/`glob`, `description`), unknown-key rejection, and local Markdown checks.
  * - `.agents/skills/<name>/SKILL.md` and skill references: frontmatter, directory name match, portability, and `skills-lock.json` vendor exemptions.
  * - `AGENTS.md`: local Markdown checks.
  */
@@ -751,36 +751,101 @@ function validateDescriptionField(
   return null;
 }
 
+const VALID_RULE_TRIGGERS = new Set([
+  "always_on",
+  "model_decision",
+  "glob",
+  "manual",
+]);
+
+const VALID_RULE_FRONTMATTER_KEYS = new Set([
+  "trigger",
+  "description",
+  "globs",
+  "glob",
+]);
+
+function validateRuleUnknownKeys(
+  data: Record<string, unknown>,
+  filePath: string,
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const key of Object.keys(data)) {
+    if (!VALID_RULE_FRONTMATTER_KEYS.has(key)) {
+      findings.push({
+        file: filePath,
+        line: 2,
+        rule: "rule/unknown-frontmatter-key",
+        message: `Unsupported rule frontmatter key '${key}'. Antigravity only supports trigger, description, and globs/glob.`,
+        severity: "error",
+      });
+    }
+  }
+  return findings;
+}
+
 function validateRuleTriggerField(
   data: Record<string, unknown>,
   filePath: string,
 ): Finding | null {
-  if (!data.trigger) {
+  if (data.trigger === undefined) {
     return {
       file: filePath,
       line: 2,
       rule: "rule/trigger-required",
       message:
-        "Rule frontmatter must define a 'trigger' string pattern (e.g. 'apps/frontend/**' or '{package.json,bun.lock}').",
+        "Rule frontmatter must define 'trigger' as one of: always_on, model_decision, glob, manual.",
       severity: "error",
     };
   }
-  if (Array.isArray(data.trigger)) {
-    return {
-      file: filePath,
-      line: 2,
-      rule: "rule/trigger-must-be-string",
-      message:
-        "Rule 'trigger' must be a single glob string, not a YAML sequence (array). Use brace expansion instead, for example: trigger: \"{package.json,bun.lock}\"",
-      severity: "error",
-    };
-  }
-  if (typeof data.trigger !== "string" || !data.trigger.trim()) {
+  if (
+    typeof data.trigger !== "string" ||
+    !VALID_RULE_TRIGGERS.has(data.trigger)
+  ) {
     return {
       file: filePath,
       line: 2,
       rule: "rule/trigger-invalid",
-      message: "Rule 'trigger' must be a non-empty glob string.",
+      message:
+        "Rule 'trigger' must be one of: always_on, model_decision, glob, manual.",
+      severity: "error",
+    };
+  }
+  return null;
+}
+
+function validateRuleGlobsField(
+  data: Record<string, unknown>,
+  filePath: string,
+): Finding | null {
+  const globsValue = data.globs ?? data.glob;
+  if (globsValue === undefined) {
+    return {
+      file: filePath,
+      line: 3,
+      rule: "rule/globs-required",
+      message:
+        "Rule with 'trigger: glob' must define 'globs' (or 'glob') as a comma-separated pattern string.",
+      severity: "error",
+    };
+  }
+  if (Array.isArray(globsValue)) {
+    return {
+      file: filePath,
+      line: 3,
+      rule: "rule/globs-must-be-string",
+      message:
+        "Rule 'globs' must be a comma-separated string, not a YAML array.",
+      severity: "error",
+    };
+  }
+  if (typeof globsValue !== "string" || !globsValue.trim()) {
+    return {
+      file: filePath,
+      line: 3,
+      rule: "rule/globs-invalid",
+      message:
+        "Rule 'globs' must be a non-empty comma-separated pattern string.",
       severity: "error",
     };
   }
@@ -824,13 +889,20 @@ export function validateRuleFile(
   if (envelopeError) return [envelopeError];
 
   const data = fm.data ?? {};
-  const findings: Finding[] = [];
+  const findings: Finding[] = [...validateRuleUnknownKeys(data, filePath)];
 
   const triggerError = validateRuleTriggerField(data, filePath);
   if (triggerError) findings.push(triggerError);
 
-  const descError = validateDescriptionField(data, filePath, "rule", "Rule");
-  if (descError) findings.push(descError);
+  if (data.trigger === "glob") {
+    const globsError = validateRuleGlobsField(data, filePath);
+    if (globsError) findings.push(globsError);
+  }
+
+  if (data.trigger === "model_decision" || data.description !== undefined) {
+    const descError = validateDescriptionField(data, filePath, "rule", "Rule");
+    if (descError) findings.push(descError);
+  }
 
   findings.push(
     ...runLocalMarkdownChecks(content, fm.body, filePath, repoRoot),
@@ -1513,8 +1585,13 @@ export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
     )
     .map((entry) => entry.name);
 
+  const siteReadme = existsSync(join(repoRoot, "site/README.md"))
+    ? ["site/README.md"]
+    : [];
+
   return [
     ...rootFiles,
+    ...siteReadme,
     ...walkMarkdownFiles(join(repoRoot, "docs"), repoRoot),
     ...walkMarkdownFiles(join(repoRoot, ".agents"), repoRoot),
     ...walkMarkdownFiles(join(repoRoot, "site/content/docs"), repoRoot, [
@@ -1525,6 +1602,7 @@ export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
 }
 
 function isSupportedDocOrAgentPath(rel: string): boolean {
+  if (rel === "site/README.md") return true;
   if (
     rel.startsWith("site/content/docs/") &&
     (rel.endsWith(".mdx") ||

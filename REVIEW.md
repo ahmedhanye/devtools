@@ -6,13 +6,14 @@ Verification commands, Git hook behavior, and Fallow baseline rules for changes 
 
 Run the checks that match the files you changed:
 
-| Changed files                                                                        | Command                                                                                                      |
-| :----------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
-| Docs or agent instructions (`*.md`, `docs/**`, `site/content/docs/**`, `.agents/**`) | `bun run lint:docs && bun run format:check`                                                                  |
-| Code, config, or workflows                                                           | `bun run verify`                                                                                             |
-| GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)                          | Also run `bun run lint:workflows` (not included in `bun run verify`)                                         |
-| Dependencies or lockfile (`**/package.json`, `bun.lock`, `bunfig.toml`)              | Run `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit`                            |
-| Before opening or updating any pull request                                          | `bun run verify:check && bun run lint:workflows && bun run audit` (run automatically by `bun run pr create`) |
+| Changed files                                                                  | Command                                                                                                      |
+| :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| Docs or agent instructions (`*.md`, `docs/**`, `site/README.md`, `.agents/**`) | `bun run lint:docs && bun run format:check`                                                                  |
+| Product Docs (`site/content/docs/**`)                                          | `bun run lint:docs && bun run format:check && bunx turbo run build test --filter=@devtools/site`             |
+| Code, config, or workflows                                                     | `bun run verify`                                                                                             |
+| GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)                    | Also run `bun run lint:workflows` (not included in `bun run verify`)                                         |
+| Dependencies or lockfile (`**/package.json`, `bun.lock`, `bunfig.toml`)        | Run `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit`                            |
+| Before opening or updating any pull request                                    | `bun run verify:check && bun run lint:workflows && bun run audit` (run automatically by `bun run pr create`) |
 
 ## Verification rules
 
@@ -29,4 +30,4 @@ Run the checks that match the files you changed:
 
 ## Documentation sync
 
-After code, config, or workflow changes, check affected Engineering Docs (`*.md`, `docs/**`) and update anything that drifted. When user-facing CLI commands, HTTP API routes, or runtime config change, also check Product Docs (`site/content/docs/**`).
+After code, config, or workflow changes, check affected Engineering Docs (`*.md`, `docs/**`) and update anything that drifted. When user-facing CLI commands, Web Dashboard, HTTP API routes, browser management, runtime config, or installation change, also update affected Product Docs (`site/content/docs/**`) following [site/README.md](site/README.md).

@@ -232,11 +232,35 @@ describe("verify-docs", () => {
   });
 
   describe("validateRuleFile and validateSkillFile", () => {
-    it("validates rule frontmatter, triggers, and description length", () => {
+    it("validates rule frontmatter, triggers, globs, unknown keys, and descriptions", () => {
       expect(
         validateRuleFile(
           ".agents/rules/test.md",
-          '---\ntrigger: "apps/**"\ndescription: "A valid rule description."\n---\n# Rules',
+          "---\ntrigger: always_on\n---\n# Rules",
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          "---\ntrigger: manual\n---\n# Rules",
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: model_decision\ndescription: "A valid rule description."\n---\n# Rules',
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglobs: "apps/**, site/content/docs/**"\ndescription: "A valid rule description."\n---\n# Rules',
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglob: "apps/**"\n---\n# Rules',
         ),
       ).toHaveLength(0);
       expect(
@@ -257,15 +281,39 @@ describe("verify-docs", () => {
       expect(
         validateRuleFile(
           ".agents/rules/test.md",
-          '---\ntrigger:\n  - "apps/**"\ndescription: "Valid description."\n---\n',
+          '---\ntrigger: "apps/**"\n---\n',
         )[0]?.rule,
-      ).toBe("rule/trigger-must-be-string");
+      ).toBe("rule/trigger-invalid");
       expect(
         validateRuleFile(
           ".agents/rules/test.md",
-          '---\ntrigger: " "\ndescription: "short"\n---\n',
+          '---\ntrigger: glob\npaths:\n  - "apps/**"\n---\n',
         ).map((f) => f.rule),
-      ).toEqual(["rule/trigger-invalid", "rule/description-required"]);
+      ).toEqual(["rule/unknown-frontmatter-key", "rule/globs-required"]);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglobs:\n  - "apps/**"\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/globs-must-be-string");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglobs: " "\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/globs-invalid");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: model_decision\ndescription: "short"\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/description-required");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: always_on\ndescription: "short"\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/description-required");
     });
 
     it("validates local skills, vendor exemptions, harness tools, and repo-path leakage", () => {
@@ -497,12 +545,20 @@ describe("verify-docs", () => {
       const files = discoverDocsFiles();
       expect(files.some((f) => f === "README.md")).toBe(true);
       expect(files.some((f) => f === "AGENTS.md")).toBe(true);
+      expect(files.some((f) => f === "site/README.md")).toBe(true);
+      expect(files.some((f) => f === ".agents/rules/product-docs.md")).toBe(
+        true,
+      );
       expect(files.some((f) => f === "site/content/docs/meta.json")).toBe(true);
       expect(files.some((f) => f === "site/content/docs/index.mdx")).toBe(true);
 
       const result = verifyDocs();
       expect(result.scannedCount).toBeGreaterThan(0);
       expect(result.findings).toHaveLength(0);
+
+      const partialSiteReadme = verifyDocs(["site/README.md"]);
+      expect(partialSiteReadme.scannedCount).toBe(1);
+      expect(partialSiteReadme.findings).toHaveLength(0);
     });
 
     it("detects orphan Engineering Docs on full scan while skipping partial scans", () => {
