@@ -40,3 +40,12 @@ When the repository defines no Ticket template, keep only sections that add valu
 - **Problem (optional).** Concrete defect, gap, or motivation for the slice.
 - **Expected outcome.** Observable behavior across public interfaces when done.
 - **Acceptance criteria.** Verifiable checks proving the expected outcome holds.
+
+## Preview and publishing
+
+- **Unified preview.** Combine all planned creates, edits, links, status updates, and closures into `product_engineer_preview_<slug>.md`, putting closures in a dedicated warning block. Keep the top summary within the [human-report](../../human-report/SKILL.md) 700-word budget (verbatim issue bodies below it are exempt).
+  - Open the summary with a compact Mermaid `flowchart TD` (<=10 nodes; group sequential chains when a batch exceeds 10 items) showing Spec-to-Ticket hierarchy as solid edges and `blocked_by` dependencies as dashed edges.
+  - When proposing more than 7 actions, add a summary count table and group items under `Close`, `Create / Edit`, and `Defer / No change`.
+  - Render each issue as an H3 heading, one compact metadata line (`Type`, `Labels`, `Milestone`), and its verbatim body inside a four-backtick `md` fence so nested triple-backtick blocks render intact.
+- **Publish order.** After explicit confirmation, create Specs before child Tickets and blockers before blocked issues using repository templates, live labels, active milestones, and native sub-issue and blocking links. Then post the created or updated links.
+- **Local fallback.** When requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` instead of creating GitHub issues, then post the created or updated file paths.
