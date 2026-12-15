@@ -24,6 +24,7 @@ import {
   validateProductDocsMetaFile,
   validateRuleFile,
   validateSkillFile,
+  validateSkillOpenAiManifest,
   verifyDocs,
 } from "./verify-docs";
 
@@ -85,6 +86,13 @@ describe("verify-docs", () => {
           "test.md",
         ),
       ).toHaveLength(0);
+
+      expect(
+        checkCodeFences("~~~md\n```\nunclosed backtick\n~~~\n", "test.md"),
+      ).toHaveLength(0);
+      expect(checkCodeFences("~~~md\n```\n", "test.md")[0]?.rule).toBe(
+        "code-fence/unclosed",
+      );
     });
 
     it("flags leaked machine paths while allowing .scratch and /path/to/", () => {
@@ -190,12 +198,14 @@ describe("verify-docs", () => {
       }
     });
 
-    it("flags em dashes and en dashes while passing spaced hyphens", () => {
+    it("flags em dashes and en dashes outside fences while passing spaced hyphens", () => {
       expect(checkUnslop("A—B", "test.md")[0]?.rule).toBe("unslop/no-em-dash");
       expect(checkUnslop("Write 1–3.", "test.md")[0]?.rule).toBe(
         "unslop/no-en-dash",
       );
-      expect(checkUnslop("A - B", "test.md")).toHaveLength(0);
+      expect(
+        checkUnslop("A - B\n```md\nA—B 1–3\n```\n", "test.md"),
+      ).toHaveLength(0);
     });
 
     it("flags .scratch/ paths and agent-harness terms in Engineering Docs", () => {
@@ -211,6 +221,12 @@ describe("verify-docs", () => {
       ).toHaveLength(2);
       expect(
         checkAgentHarnessLeakage("Run `bun run verify`.", "REVIEW.md"),
+      ).toHaveLength(0);
+      expect(
+        checkAgentHarnessLeakage(
+          "```md\n.scratch/out.json subagent invoke_subagent\n```\n",
+          "REVIEW.md",
+        ),
       ).toHaveLength(0);
     });
   });
@@ -331,6 +347,134 @@ describe("verify-docs", () => {
       expect(badRef.some((f) => f.rule === "skill/frontmatter-syntax")).toBe(
         true,
       );
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\nname: my-skill\ndescription: "Valid — dash in frontmatter."\n---\n',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ),
+      ).toHaveLength(0);
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          `---\nname: my-skill\ndescription: "${"a".repeat(1025)}"\n---\n# Skill\n`,
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ).some((f) => f.rule === "skill/description-too-long"),
+      ).toBe(true);
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\nname: my-skill\ndescription: "Valid skill description."\ndisable-model-invocation: "yes"\n---\n# Skill\n',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ).some((f) => f.rule === "skill/disable-model-invocation-invalid"),
+      ).toBe(true);
+
+      expect(
+        checkSkillPortability(
+          "```md\ninvoke_subagent\n```\n",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ),
+      ).toHaveLength(0);
+
+      expect(
+        checkMarkdownLinks(
+          "See [missing](missing-before.md). For example, [sample](sample.md).",
+          "README.md",
+        ).map((f) => f.rule),
+      ).toEqual(["markdown/broken-link"]);
+
+      expect(
+        checkSkillRepoPathLeakage(
+          "Read apps/cli/src/index.ts; for example, docs/sample.md.",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ).map((f) => f.rule),
+      ).toEqual(["skill/no-repo-path-leakage"]);
+    });
+
+    it("validates Codex agents/openai.yaml manifests and invocation-mode parity", () => {
+      expect(
+        validateSkillOpenAiManifest(".agents/skills/ask/SKILL.md", {
+          "disable-model-invocation": true,
+        }),
+      ).toHaveLength(0);
+
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-openai-"));
+      try {
+        const writeManifest = (skill: string, yamlText?: string): string => {
+          const skillDir = join(tempDir, ".agents", "skills", skill);
+          mkdirSync(join(skillDir, "agents"), { recursive: true });
+          const skillRel = `.agents/skills/${skill}/SKILL.md`;
+          writeFileSync(join(skillDir, "SKILL.md"), "---\nname: x\n---\n");
+          if (yamlText !== undefined) {
+            writeFileSync(join(skillDir, "agents", "openai.yaml"), yamlText);
+          }
+          return skillRel;
+        };
+
+        const missingDir = join(tempDir, ".agents", "skills", "missing");
+        mkdirSync(missingDir, { recursive: true });
+        expect(
+          validateSkillOpenAiManifest(
+            ".agents/skills/missing/SKILL.md",
+            {},
+            tempDir,
+          )[0]?.rule,
+        ).toBe("skill/openai-manifest-missing");
+
+        const badYaml = writeManifest("bad-yaml", "interface: [unclosed");
+        expect(validateSkillOpenAiManifest(badYaml, {}, tempDir)[0]?.rule).toBe(
+          "skill/openai-manifest-syntax",
+        );
+
+        const nonMap = writeManifest("non-map", "- item\n");
+        expect(validateSkillOpenAiManifest(nonMap, {}, tempDir)[0]?.rule).toBe(
+          "skill/openai-manifest-syntax",
+        );
+
+        const invalidIface = writeManifest(
+          "bad-iface",
+          'interface:\n  display_name: ""\n  short_description: "Ok"\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(invalidIface, {}, tempDir)[0]?.rule,
+        ).toBe("skill/openai-manifest-invalid");
+
+        const userMissingPolicy = writeManifest(
+          "user-drift",
+          'interface:\n  display_name: "User"\n  short_description: "User skill"\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(
+            userMissingPolicy,
+            { "disable-model-invocation": true },
+            tempDir,
+          )[0]?.rule,
+        ).toBe("skill/openai-manifest-invocation-mismatch");
+
+        const modelWithFalsePolicy = writeManifest(
+          "model-drift",
+          'interface:\n  display_name: "Model"\n  short_description: "Model skill"\npolicy:\n  allow_implicit_invocation: false\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(modelWithFalsePolicy, {}, tempDir)[0]
+            ?.rule,
+        ).toBe("skill/openai-manifest-invocation-mismatch");
+
+        const validModel = writeManifest(
+          "valid-model",
+          'interface:\n  display_name: "Model"\n  short_description: "Model skill"\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(validModel, {}, tempDir),
+        ).toHaveLength(0);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     });
   });
 

@@ -151,7 +151,7 @@ export function checkCodeFences(content: string, filePath: string): Finding[] {
   let openLine = 0;
 
   for (let i = 0; i < lines.length; i++) {
-    const match = (lines[i] ?? "").match(/^(\s*)(`{3,})/);
+    const match = (lines[i] ?? "").match(/^(\s*)(`{3,}|~{3,})/);
     if (!match?.[2]) continue;
 
     const marker = match[2];
@@ -159,7 +159,10 @@ export function checkCodeFences(content: string, filePath: string): Finding[] {
       insideFence = true;
       fenceMarker = marker;
       openLine = i + 1;
-    } else if (marker.length >= fenceMarker.length) {
+    } else if (
+      marker.length >= fenceMarker.length &&
+      marker[0] === fenceMarker[0]
+    ) {
       insideFence = false;
       fenceMarker = "";
     }
@@ -319,6 +322,20 @@ function stripFencedCodeLines(content: string): string {
   return masked.join("\n");
 }
 
+function isPrecededByExamplePhrase(
+  line: string,
+  matchIndexInLine: number,
+): boolean {
+  const before = line.slice(0, matchIndexInLine);
+  const lastClauseBreak = Math.max(
+    before.lastIndexOf(". "),
+    before.lastIndexOf("; "),
+  );
+  const clause =
+    lastClauseBreak === -1 ? before : before.slice(lastClauseBreak + 2);
+  return /\bfor example,/i.test(clause);
+}
+
 function isExampleOrCodeWrapped(
   maskedContent: string,
   match: RegExpExecArray,
@@ -334,7 +351,7 @@ function isExampleOrCodeWrapped(
     lineStart,
     lineEndIdx === -1 ? maskedContent.length : lineEndIdx,
   );
-  return /[Ff]or example,/.test(snippet);
+  return isPrecededByExamplePhrase(snippet, idx - lineStart);
 }
 
 function forEachNonFencedMarkdownLink(
@@ -531,14 +548,12 @@ export function checkMarkdownLinks(
  */
 export function checkUnslop(content: string, filePath: string): Finding[] {
   const findings: Finding[] = [];
-  const lines = content.split("\n");
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
+  forEachNonFencedLine(content, (line, lineNumber) => {
     if (line.includes("—")) {
       findings.push({
         file: filePath,
-        line: i + 1,
+        line: lineNumber,
         rule: "unslop/no-em-dash",
         message:
           "Found prohibited em dash ('—'). Use periods or commas per .agents/skills/unslop.",
@@ -548,15 +563,41 @@ export function checkUnslop(content: string, filePath: string): Finding[] {
     if (line.includes("–")) {
       findings.push({
         file: filePath,
-        line: i + 1,
+        line: lineNumber,
         rule: "unslop/no-en-dash",
         message:
           "Found prohibited en dash ('–'). Use 'to', commas, or hyphens per .agents/skills/unslop.",
         severity: "error",
       });
     }
-  }
+  });
 
+  return findings;
+}
+
+function collectNonFencedRegexFindings(
+  content: string,
+  filePath: string,
+  specs: ReadonlyArray<{
+    regex: RegExp;
+    rule: string;
+    message: (match: RegExpExecArray) => string;
+  }>,
+): Finding[] {
+  const findings: Finding[] = [];
+  forEachNonFencedLine(content, (line, lineNumber) => {
+    for (const spec of specs) {
+      for (const match of line.matchAll(spec.regex)) {
+        findings.push({
+          file: filePath,
+          line: lineNumber,
+          rule: spec.rule,
+          message: spec.message(match),
+          severity: "error",
+        });
+      }
+    }
+  });
   return findings;
 }
 
@@ -574,20 +615,14 @@ export function checkSkillPortability(
   skillDirName?: string,
 ): Finding[] {
   if (skillDirName === "writing-for-agents") return [];
-
-  const findings: Finding[] = [];
-  for (const [idx, line] of content.split("\n").entries()) {
-    for (const match of line.matchAll(HARNESS_TOOL_REGEX)) {
-      findings.push({
-        file: filePath,
-        line: idx + 1,
-        rule: "skill/no-harness-tool-name",
-        message: `Found harness-specific tool reference "${match[0]}". Keep skill instructions agent-agnostic.`,
-        severity: "error",
-      });
-    }
-  }
-  return findings;
+  return collectNonFencedRegexFindings(content, filePath, [
+    {
+      regex: HARNESS_TOOL_REGEX,
+      rule: "skill/no-harness-tool-name",
+      message: (match) =>
+        `Found harness-specific tool reference "${match[0]}". Keep skill instructions agent-agnostic.`,
+    },
+  ]);
 }
 
 /**
@@ -611,27 +646,23 @@ export function checkSkillRepoPathLeakage(
     return [];
   }
 
-  const findings: Finding[] = [];
+  const findings = collectNonFencedRegexFindings(content, filePath, [
+    {
+      regex: HARDCODED_AGENTS_LINK_REGEX,
+      rule: "skill/no-hardcoded-agents-dir-link",
+      message: (match) =>
+        `Found hardcoded ".agents/skills/" in link display text "${match[0]}". Use relative sibling links without ".agents/skills/" in the label.`,
+    },
+  ]);
 
   forEachNonFencedLine(content, (line, lineNumber) => {
-    if (!line.includes("for example,") && !line.includes("For example,")) {
-      for (const match of line.matchAll(REPO_PATH_LEAKAGE_REGEX)) {
-        findings.push({
-          file: filePath,
-          line: lineNumber,
-          rule: "skill/no-repo-path-leakage",
-          message: `Found repo-specific path reference "${match[1]}". Keep general skills repository-agnostic.`,
-          severity: "error",
-        });
-      }
-    }
-
-    for (const match of line.matchAll(HARDCODED_AGENTS_LINK_REGEX)) {
+    for (const match of line.matchAll(REPO_PATH_LEAKAGE_REGEX)) {
+      if (isPrecededByExamplePhrase(line, match.index)) continue;
       findings.push({
         file: filePath,
         line: lineNumber,
-        rule: "skill/no-hardcoded-agents-dir-link",
-        message: `Found hardcoded ".agents/skills/" in link display text "${match[0]}". Use relative sibling links without ".agents/skills/" in the label.`,
+        rule: "skill/no-repo-path-leakage",
+        message: `Found repo-specific path reference "${match[1]}". Keep general skills repository-agnostic.`,
         severity: "error",
       });
     }
@@ -651,21 +682,15 @@ export function checkAgentHarnessLeakage(
   content: string,
   filePath: string,
 ): Finding[] {
-  const findings: Finding[] = [];
-  for (const [idx, line] of content.split("\n").entries()) {
-    for (const spec of DOCS_HARNESS_RULES) {
-      for (const match of line.matchAll(spec.regex)) {
-        findings.push({
-          file: filePath,
-          line: idx + 1,
-          rule: spec.rule,
-          message: spec.message(match[0]),
-          severity: "error",
-        });
-      }
-    }
-  }
-  return findings;
+  return collectNonFencedRegexFindings(
+    content,
+    filePath,
+    DOCS_HARNESS_RULES.map((spec) => ({
+      regex: spec.regex,
+      rule: spec.rule,
+      message: (match) => spec.message(match[0]),
+    })),
+  );
 }
 
 function validateFrontmatterPresence(
@@ -702,18 +727,28 @@ function validateDescriptionField(
   label: string,
 ): Finding | null {
   if (
-    typeof data.description === "string" &&
-    data.description.trim().length >= 10
+    typeof data.description !== "string" ||
+    data.description.trim().length < 10
   ) {
-    return null;
+    return {
+      file: filePath,
+      line: 3,
+      rule: `${prefix}/description-required`,
+      message: `${label} frontmatter must define a 'description' string with at least 10 characters.`,
+      severity: "error",
+    };
   }
-  return {
-    file: filePath,
-    line: 3,
-    rule: `${prefix}/description-required`,
-    message: `${label} frontmatter must define a 'description' string with at least 10 characters.`,
-    severity: "error",
-  };
+  if (prefix === "skill" && data.description.trim().length > 1024) {
+    return {
+      file: filePath,
+      line: 3,
+      rule: "skill/description-too-long",
+      message:
+        "SKILL.md frontmatter 'description' must be 1,024 characters or fewer.",
+      severity: "error",
+    };
+  }
+  return null;
 }
 
 function validateRuleTriggerField(
@@ -762,7 +797,7 @@ function runLocalMarkdownChecks(
     ...checkCodeFences(content, filePath),
     ...checkMachinePaths(content, filePath),
     ...checkMarkdownLinks(bodyForLinks, filePath, repoRoot),
-    ...checkUnslop(content, filePath),
+    ...checkUnslop(bodyForLinks, filePath),
   ];
 }
 
@@ -881,6 +916,20 @@ export function validateSkillFile(
       "SKILL.md",
     );
     if (descError) findings.push(descError);
+
+    if (
+      "disable-model-invocation" in data &&
+      typeof data["disable-model-invocation"] !== "boolean"
+    ) {
+      findings.push({
+        file: filePath,
+        line: 4,
+        rule: "skill/disable-model-invocation-invalid",
+        message:
+          "SKILL.md frontmatter 'disable-model-invocation' must be a boolean.",
+        severity: "error",
+      });
+    }
   } else if (fm.exists && fm.error) {
     findings.push({
       file: filePath,
@@ -892,16 +941,128 @@ export function validateSkillFile(
   }
 
   if (!options.isVendor) {
+    const body = fm.exists ? fm.body : content;
     findings.push(
-      ...checkMarkdownLinks(fm.body || content, filePath, repoRoot),
-      ...checkUnslop(content, filePath),
-      ...checkSkillPortability(content, filePath, options.skillDirName),
-      ...checkSkillRepoPathLeakage(
-        fm.body || content,
-        filePath,
-        options.skillDirName,
-      ),
+      ...checkMarkdownLinks(body, filePath, repoRoot),
+      ...checkUnslop(body, filePath),
+      ...checkSkillPortability(body, filePath, options.skillDirName),
+      ...checkSkillRepoPathLeakage(body, filePath, options.skillDirName),
     );
+  }
+
+  return findings;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+}
+
+/**
+ * Validates a non-vendor skill's Codex `agents/openai.yaml` manifest for existence, syntax,
+ * required interface metadata, and invocation-mode parity with `SKILL.md`.
+ *
+ * @param skillFilePath - Repository-relative path to the skill's `SKILL.md`.
+ * @param frontmatterData - Parsed YAML frontmatter from `SKILL.md`.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of manifest validation findings.
+ */
+export function validateSkillOpenAiManifest(
+  skillFilePath: string,
+  frontmatterData: Record<string, unknown>,
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  const manifestAbs = join(
+    dirname(resolve(repoRoot, skillFilePath)),
+    "agents",
+    "openai.yaml",
+  );
+  const manifestRel = toRepoRelative(manifestAbs, repoRoot);
+
+  if (!existsSync(manifestAbs)) {
+    return [
+      {
+        file: manifestRel,
+        line: 1,
+        rule: "skill/openai-manifest-missing",
+        message: `Non-vendor skill '${skillFilePath}' is missing Codex manifest '${manifestRel}'.`,
+        severity: "error",
+      },
+    ];
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = YAML.parse(readFileSync(manifestAbs, "utf8"));
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    return [
+      {
+        file: manifestRel,
+        line: 1,
+        rule: "skill/openai-manifest-syntax",
+        message: `Invalid YAML in '${manifestRel}': ${errorMsg}`,
+        severity: "error",
+      },
+    ];
+  }
+
+  const root = asRecord(parsed);
+  if (!root) {
+    return [
+      {
+        file: manifestRel,
+        line: 1,
+        rule: "skill/openai-manifest-syntax",
+        message: `Codex manifest '${manifestRel}' must be a YAML mapping.`,
+        severity: "error",
+      },
+    ];
+  }
+
+  const findings: Finding[] = [];
+  const iface = asRecord(root.interface);
+  const displayName = iface?.display_name;
+  const shortDesc = iface?.short_description;
+  if (
+    typeof displayName !== "string" ||
+    !displayName.trim() ||
+    typeof shortDesc !== "string" ||
+    !shortDesc.trim()
+  ) {
+    findings.push({
+      file: manifestRel,
+      line: 1,
+      rule: "skill/openai-manifest-invalid",
+      message:
+        "Codex manifest must define non-empty string 'interface.display_name' and 'interface.short_description'.",
+      severity: "error",
+    });
+  }
+
+  const disableModelInvocation =
+    frontmatterData["disable-model-invocation"] === true;
+  const policy = asRecord(root.policy);
+  const allowImplicit = policy?.allow_implicit_invocation;
+  if (disableModelInvocation && allowImplicit !== false) {
+    findings.push({
+      file: manifestRel,
+      line: 1,
+      rule: "skill/openai-manifest-invocation-mismatch",
+      message:
+        "SKILL.md sets 'disable-model-invocation: true', so agents/openai.yaml must set 'policy.allow_implicit_invocation: false'.",
+      severity: "error",
+    });
+  } else if (!disableModelInvocation && allowImplicit === false) {
+    findings.push({
+      file: manifestRel,
+      line: 1,
+      rule: "skill/openai-manifest-invocation-mismatch",
+      message:
+        "SKILL.md omits 'disable-model-invocation: true', so agents/openai.yaml must not set 'policy.allow_implicit_invocation: false'.",
+      severity: "error",
+    });
   }
 
   return findings;
@@ -1394,12 +1555,23 @@ function validateSingleFile(
   if (relFile.startsWith(".agents/skills/")) {
     const parts = relFile.split("/");
     const skillDirName = parts[2] ?? "";
-    return validateSkillFile(relFile, content, {
-      isVendor: vendorSkills.has(skillDirName),
+    const isVendor = vendorSkills.has(skillDirName);
+    const isMainSkillFile = parts[parts.length - 1] === "SKILL.md";
+    const skillFindings = validateSkillFile(relFile, content, {
+      isVendor,
       skillDirName,
-      isMainSkillFile: parts[parts.length - 1] === "SKILL.md",
+      isMainSkillFile,
       repoRoot,
     });
+    if (!isVendor && isMainSkillFile) {
+      const fm = parseFrontmatter(content);
+      if (fm.exists && fm.data) {
+        skillFindings.push(
+          ...validateSkillOpenAiManifest(relFile, fm.data, repoRoot),
+        );
+      }
+    }
+    return skillFindings;
   }
   if (relFile === "AGENTS.md") {
     return runLocalMarkdownChecks(content, content, relFile, repoRoot);
