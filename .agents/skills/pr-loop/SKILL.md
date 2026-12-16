@@ -16,7 +16,7 @@ disable-model-invocation: true
 5. **Apply fixes, push, and reply.**
    - For every tracked repository file fix (code, tests, config, or docs, regardless of diff size), read and run [implement](../implement/SKILL.md) passing the investigation report path by reference. Never edit tracked files in the coordinator, emit file-level edit plans, or dispatch `implement/references/playbook.md` directly. Before pushing loop fixes, confirm you hold the investigation report path from step 3 and a completed `implement` handoff plus QA outcome. If `implement` halts without completing, stop the loop without pushing.
    - Patch clear mechanical PR title or description violations.
-   - Push any new commits via [push](../push/SKILL.md).
+   - Commit and push any new changes via [push](../push/SKILL.md).
    - Reply to resolved review threads (citing the fix commit SHA) and verified false positives (stating the verified reason).
 6. **Repeat or halt.** After pushing changes, return to step 2 (up to 3 fix-and-push cycles per pull request or layer); after a reply-only or metadata-only cycle with checks already green, re-check readiness in step 3. Stop when every pull request in scope is green or after cycle 3 finishes without turning green.
 7. **Write the report.** Read [`references/report.md`](references/report.md) and follow it.

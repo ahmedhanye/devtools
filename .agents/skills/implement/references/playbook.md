@@ -2,7 +2,7 @@
 
 Read `CODING_STANDARDS.md`, `TESTING.md`, `ARCHITECTURE.md`, and `REVIEW.md` before acting.
 
-Execute scoped implementation, verification, and documentation updates inside a worker subagent and exit through a handoff file without talking to the user directly.
+Execute scoped implementation, verification, and documentation updates inside a worker subagent, leave verified changes uncommitted in the working tree (never run `git commit` or `git push`), and exit through a handoff file without talking to the user directly.
 
 ## Workflow
 
