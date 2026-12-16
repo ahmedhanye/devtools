@@ -1308,6 +1308,35 @@ export function buildRoomScene(options: BuildRoomSceneOptions): RoomSceneRig {
   };
 }
 
+type ColorIntensityPair = readonly [color: number, intensity: number];
+
+type LightingScalarsTuple = readonly [
+  floorColor: number,
+  bulbColor: number,
+  shadeInnerColor: number,
+  fogColor: number,
+  fogDensity: number,
+  clearColor: number,
+  toneMappingExposure: number,
+  crtSoft: number,
+  pcAccent: number,
+  lampPoint: number,
+];
+
+type LightingPairsTuple = readonly [
+  ambient: ColorIntensityPair,
+  sun: ColorIntensityPair,
+  bulbKey: ColorIntensityPair,
+  rimDir: ColorIntensityPair,
+  wallFill: ColorIntensityPair,
+  rightShelf: ColorIntensityPair,
+];
+
+interface LightingPresetTuple {
+  readonly scalars: LightingScalarsTuple;
+  readonly pairs: LightingPairsTuple;
+}
+
 interface LightingPreset {
   readonly floorColor: number;
   readonly bulbColor: number;
@@ -1316,18 +1345,18 @@ interface LightingPreset {
   readonly fogDensity: number;
   readonly clearColor: number;
   readonly toneMappingExposure: number;
-  readonly ambient: readonly [number, number];
-  readonly sun: readonly [number, number];
-  readonly bulbKey: readonly [number, number];
+  readonly ambient: readonly [color: number, intensity: number];
+  readonly sun: readonly [color: number, intensity: number];
+  readonly bulbKey: readonly [color: number, intensity: number];
   readonly crtSoft: number;
   readonly pcAccent: number;
   readonly lampPoint: number;
-  readonly rimDir: readonly [number, number];
-  readonly wallFill: readonly [number, number];
-  readonly rightShelf: readonly [number, number];
+  readonly rimDir: readonly [color: number, intensity: number];
+  readonly wallFill: readonly [color: number, intensity: number];
+  readonly rightShelf: readonly [color: number, intensity: number];
 }
 
-const LIGHTING_PRESET_DATA = {
+const LIGHTING_PRESET_DATA: Record<"dark" | "light", LightingPresetTuple> = {
   dark: {
     scalars: [
       0x100e0d, 0xfff5de, 0xffdf9e, 0x0b0a08, 0.022, 0x0b0a08, 1.08, 2.0, 0.45,
@@ -1356,38 +1385,51 @@ const LIGHTING_PRESET_DATA = {
       [0xe6cda9, 2.8],
     ],
   },
-} as const;
+};
 
 function getLightingPreset(isLight: boolean): LightingPreset {
-  const { scalars: s, pairs: p } = isLight
-    ? LIGHTING_PRESET_DATA.light
-    : LIGHTING_PRESET_DATA.dark;
+  const {
+    scalars: [
+      floorColor,
+      bulbColor,
+      shadeInnerColor,
+      fogColor,
+      fogDensity,
+      clearColor,
+      toneMappingExposure,
+      crtSoft,
+      pcAccent,
+      lampPoint,
+    ],
+    pairs: [ambient, sun, bulbKey, rimDir, wallFill, rightShelf],
+  } = isLight ? LIGHTING_PRESET_DATA.light : LIGHTING_PRESET_DATA.dark;
   return {
-    floorColor: s[0],
-    bulbColor: s[1],
-    shadeInnerColor: s[2],
-    fogColor: s[3],
-    fogDensity: s[4],
-    clearColor: s[5],
-    toneMappingExposure: s[6],
-    ambient: p[0],
-    sun: p[1],
-    bulbKey: p[2],
-    crtSoft: s[7],
-    pcAccent: s[8],
-    lampPoint: s[9],
-    rimDir: p[3],
-    wallFill: p[4],
-    rightShelf: p[5],
+    floorColor,
+    bulbColor,
+    shadeInnerColor,
+    fogColor,
+    fogDensity,
+    clearColor,
+    toneMappingExposure,
+    ambient,
+    sun,
+    bulbKey,
+    crtSoft,
+    pcAccent,
+    lampPoint,
+    rimDir,
+    wallFill,
+    rightShelf,
   };
 }
 
 function setLightColorAndIntensity(
   light: THREE.Light,
-  pair: readonly [number, number],
+  pair: ColorIntensityPair,
 ): void {
-  light.color.setHex(pair[0]);
-  light.intensity = pair[1];
+  const [color, intensity] = pair;
+  light.color.setHex(color);
+  light.intensity = intensity;
 }
 
 /**

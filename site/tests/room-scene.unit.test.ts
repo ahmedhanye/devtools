@@ -71,11 +71,15 @@ describe("room-scene unit tests", () => {
 
     const darkCfg = applyRoomLighting(rig, false);
     expect(darkCfg.clearColor).toBe(0x0b0a08);
+    expect(rig.ambientLight.color.getHex()).toBe(0x2b251e);
+    expect(rig.morningSunDirLight.color.getHex()).toBe(0xffebd0);
     expect(rig.morningSunDirLight.intensity).toBe(0);
     expect(rig.screenMat.uniforms["uIsLightTerm"]?.value).toBe(0);
 
     const lightCfg = applyRoomLighting(rig, true);
     expect(lightCfg.clearColor).toBe(0x2e2218);
+    expect(rig.ambientLight.color.getHex()).toBe(0x9c846b);
+    expect(rig.morningSunDirLight.color.getHex()).toBe(0xfff0d8);
     expect(rig.morningSunDirLight.intensity).toBe(2.6);
     expect(rig.lampPointLight.intensity).toBe(0.2);
     expect(rig.screenMat.uniforms["uIsLightTerm"]?.value).toBe(1);
