@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Dispatch one subagent immediately.** Before running main-session debugging, dispatch a single fresh, write-capable background subagent with this prompt:
+1. **Dispatch one subagent immediately.** Exit read-only planning mode upfront without reading implementation source files or running main-session debugging, and dispatch a single fresh, write-capable background subagent with this prompt:
 
    ```text
    Read .agents/skills/investigate/references/playbook.md and investigate <question, symptoms, or claims>.

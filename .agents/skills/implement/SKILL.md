@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Dispatch the implementation worker.** Dispatch one write-capable worker subagent with this prompt, then read its returned handoff path for exit status and details:
+1. **Dispatch the implementation worker.** Stay a thin coordinator: exit read-only planning mode upfront with a delegation-only plan covering steps 1 to 5 without reading implementation source files or drafting file-level edit plans, then dispatch one write-capable worker subagent with this prompt and read its returned handoff path for exit status and details:
 
    ```text
    Read .agents/skills/implement/references/playbook.md and implement <user request>.
@@ -22,7 +22,6 @@ disable-model-invocation: true
 
 ## Notes
 
-- Act as a thin coordinator: delegate all tracked repository file edits, [tdd](../tdd/SKILL.md), and verification to worker subagents while leaving implementation source files unread in coordinator context.
+- Never edit tracked repository files directly, run code verification in the coordinator, or bypass steps 1 to 5 by dispatching `references/playbook.md` directly, regardless of diff size. Delegate all tracked repository file edits (code, tests, config, and docs), [tdd](../tdd/SKILL.md), and verification to worker subagents while leaving implementation source files unread in coordinator context.
 - **Nested invocation:** Skip step 5 and return the run outcomes and artifact paths to the calling skill.
-- Never bypass this workflow by dispatching `references/playbook.md` directly without running all coordinator steps, regardless of diff size.
 - Fall back to inline execution of [`references/playbook.md`](references/playbook.md) only when the active platform does not support subagents.
