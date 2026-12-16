@@ -195,20 +195,49 @@ function formatReadFileResult(
   return Buffer.from(content, "utf-8");
 }
 
+class MockDirent extends fs.Dirent {
+  private readonly isDir: boolean;
+  path: string;
+
+  constructor(name: string, dirPath: string) {
+    super();
+    this.name = name;
+    this.parentPath = dirPath;
+    this.path = dirPath;
+    this.isDir = !name.includes(".");
+  }
+
+  override isFile(): boolean {
+    return !this.isDir;
+  }
+
+  override isDirectory(): boolean {
+    return this.isDir;
+  }
+
+  override isBlockDevice(): boolean {
+    return false;
+  }
+
+  override isCharacterDevice(): boolean {
+    return false;
+  }
+
+  override isFIFO(): boolean {
+    return false;
+  }
+
+  override isSocket(): boolean {
+    return false;
+  }
+
+  override isSymbolicLink(): boolean {
+    return false;
+  }
+}
+
 function createMockDirent(name: string, dirPath = ""): fs.Dirent {
-  const isDir = !name.includes(".");
-  return {
-    name,
-    parentPath: dirPath,
-    path: dirPath,
-    isFile: () => !isDir,
-    isDirectory: () => isDir,
-    isBlockDevice: () => false,
-    isCharacterDevice: () => false,
-    isFIFO: () => false,
-    isSocket: () => false,
-    isSymbolicLink: () => false,
-  } as fs.Dirent;
+  return new MockDirent(name, dirPath);
 }
 
 function formatReaddirResult(
