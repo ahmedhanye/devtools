@@ -87,7 +87,7 @@ export function applyPreviewTheme(
   root.style.colorScheme = nextColorScheme;
 
   if (typeof window !== "undefined") {
-    void window.getComputedStyle(root).opacity;
+    window.getComputedStyle(root).getPropertyValue("opacity");
     if (typeof window.requestAnimationFrame === "function") {
       window.requestAnimationFrame(() => {
         style.remove();

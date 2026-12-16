@@ -1,6 +1,9 @@
 import { Buffer } from "node:buffer";
 import fs from "node:fs";
+
 import { describe, expect, it } from "bun:test";
+import lighthousePackageJson from "lighthouse/package.json" with { type: "json" };
+
 import {
   CANONICAL_LOCALES_FILES,
   ensureLighthouseVirtualFs,
@@ -152,6 +155,11 @@ describe("virtual-fs", () => {
       expect(typeof enUs?.isFile).toBe("function");
       expect(enUs?.isDirectory()).toBe(false);
       expect(enUs?.isFile()).toBe(true);
+      expect(enUs?.isBlockDevice()).toBe(false);
+      expect(enUs?.isCharacterDevice()).toBe(false);
+      expect(enUs?.isFIFO()).toBe(false);
+      expect(enUs?.isSocket()).toBe(false);
+      expect(enUs?.isSymbolicLink()).toBe(false);
 
       // readdirSync with directory entry in virtual dirs returns isDirectory: true
       const gathererDirents = fs.readdirSync(
@@ -191,7 +199,7 @@ describe("virtual-fs", () => {
       const pkgRaw = fs.readFileSync("/$bunfs/package.json", "utf-8");
       const pkg = JSON.parse(pkgRaw);
       expect(pkg.name).toBe("lighthouse");
-      expect(pkg.version).toBe("13.6.0");
+      expect(pkg.version).toBe(lighthousePackageJson.version);
 
       // HTML template assets
       const standaloneHtml = fs.readFileSync(

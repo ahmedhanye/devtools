@@ -187,8 +187,8 @@ const FIXTURES: TitleFixture[] = [
     title: "chore:  Test",
     valid: false,
     errorIncludes: "leading whitespace",
-    // @commitlint/config-conventional does not reject leading whitespace in subject
-    commitlint: true,
+    // @commitlint/cli >=21.3.0 rejects leading whitespace before capitalized subject via subject-case
+    commitlint: false,
   },
   {
     name: "rejects double-spaced lowercase subject",

@@ -5,11 +5,13 @@ const isDev = process.env.NODE_ENV !== "production";
 const nextConfig: NextConfig = {
   output: "export",
   pageExtensions: ["next.tsx", "next.ts"],
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+    ...(isDev ? { proxyTimeout: 300_000 } : {}),
+  },
   ...(isDev
     ? {
-        experimental: {
-          proxyTimeout: 300_000,
-        },
         async rewrites() {
           return [
             {

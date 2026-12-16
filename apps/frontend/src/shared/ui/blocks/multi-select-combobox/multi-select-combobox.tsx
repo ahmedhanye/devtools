@@ -160,10 +160,12 @@ function getTriggerSummary(
 
 function FooterActionButton({
   label,
+  disabled,
   onClick,
   className,
 }: {
   label?: string;
+  disabled?: boolean;
   onClick: () => void;
   className: string;
 }) {
@@ -173,28 +175,38 @@ function FooterActionButton({
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
       onKeyDown={handleActionButtonKeyDown}
-      className={className}
+      className={cn(
+        className,
+        "disabled:pointer-events-none disabled:opacity-50",
+      )}
     >
       {label}
     </button>
   );
 }
 
+interface ComboboxFooterProps {
+  footerText?: string;
+  clearLabel?: string;
+  clearDisabled?: boolean;
+  selectAllLabel?: string;
+  selectAllDisabled?: boolean;
+  onSelectAll: () => void;
+  onClearAll: () => void;
+}
+
 function ComboboxFooter({
   footerText,
   clearLabel,
+  clearDisabled,
   selectAllLabel,
+  selectAllDisabled,
   onSelectAll,
   onClearAll,
-}: {
-  footerText?: string;
-  clearLabel?: string;
-  selectAllLabel?: string;
-  onSelectAll: () => void;
-  onClearAll: () => void;
-}) {
+}: ComboboxFooterProps) {
   if (!selectAllLabel && !clearLabel && !footerText) {
     return null;
   }
@@ -204,11 +216,13 @@ function ComboboxFooter({
       <div className="flex shrink-0 items-center gap-2">
         <FooterActionButton
           label={clearLabel}
+          disabled={clearDisabled}
           onClick={onClearAll}
           className="shrink-0 font-medium text-muted-foreground hover:text-foreground"
         />
         <FooterActionButton
           label={selectAllLabel}
+          disabled={selectAllDisabled}
           onClick={onSelectAll}
           className="shrink-0 font-medium text-primary hover:text-primary/80"
         />
@@ -256,46 +270,33 @@ function useComboboxHandlers({
   return { handleToggle, handleSelectOnly, handleSelectAll, handleClearAll };
 }
 
-function ComboboxPopoverBody({
-  options,
-  selectedSet,
-  searchPlaceholder,
-  emptyText,
-  onlyActionLabel,
-  footerText,
-  clearLabel,
-  selectAllLabel,
-  onToggle,
-  onSelectOnly,
-  onSelectAll,
-  onClearAll,
-}: {
+function filterComboboxOptions(
+  options: readonly MultiSelectOption[],
+  search: string,
+): readonly MultiSelectOption[] {
+  const normalizedSearch = search.trim().toLowerCase();
+  if (!normalizedSearch) {
+    return options;
+  }
+  return options.filter((option) =>
+    `${option.label} ${option.value} ${option.description ?? ""}`
+      .toLowerCase()
+      .includes(normalizedSearch),
+  );
+}
+
+interface ComboboxPopoverBodyProps extends ComboboxFooterProps {
   options: readonly MultiSelectOption[];
   selectedSet: ReadonlySet<string>;
   searchPlaceholder: string;
   emptyText: string;
   onlyActionLabel?: string;
-  footerText?: string;
-  clearLabel?: string;
-  selectAllLabel?: string;
   onToggle: (value: string) => void;
   onSelectOnly: (value: string) => void;
-  onSelectAll: () => void;
-  onClearAll: () => void;
-}) {
-  const [search, setSearch] = useState("");
+}
+
+function useComboboxSearchNavigation(optionCount: number) {
   const listRef = useRef<HTMLDivElement>(null);
-  const normalizedSearch = search.trim().toLowerCase();
-  const filteredOptions = useMemo(() => {
-    if (!normalizedSearch) {
-      return options;
-    }
-    return options.filter((option) =>
-      `${option.label} ${option.value} ${option.description ?? ""}`
-        .toLowerCase()
-        .includes(normalizedSearch),
-    );
-  }, [normalizedSearch, options]);
 
   const focusOptionAt = useCallback((index: number) => {
     const checkboxes =
@@ -310,11 +311,38 @@ function ComboboxPopoverBody({
         focusOptionAt(0);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        focusOptionAt(filteredOptions.length - 1);
+        focusOptionAt(optionCount - 1);
       }
     },
-    [filteredOptions.length, focusOptionAt],
+    [focusOptionAt, optionCount],
   );
+
+  return { listRef, focusOptionAt, handleSearchKeyDown };
+}
+
+function ComboboxPopoverBody({
+  options,
+  selectedSet,
+  searchPlaceholder,
+  emptyText,
+  onlyActionLabel,
+  footerText,
+  clearLabel,
+  clearDisabled,
+  selectAllLabel,
+  selectAllDisabled,
+  onToggle,
+  onSelectOnly,
+  onSelectAll,
+  onClearAll,
+}: ComboboxPopoverBodyProps) {
+  const [search, setSearch] = useState("");
+  const filteredOptions = useMemo(
+    () => filterComboboxOptions(options, search),
+    [options, search],
+  );
+  const { listRef, focusOptionAt, handleSearchKeyDown } =
+    useComboboxSearchNavigation(filteredOptions.length);
 
   return (
     <div className="flex size-full flex-col overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground">
@@ -363,7 +391,9 @@ function ComboboxPopoverBody({
       <ComboboxFooter
         footerText={footerText}
         clearLabel={clearLabel}
+        clearDisabled={clearDisabled}
         selectAllLabel={selectAllLabel}
+        selectAllDisabled={selectAllDisabled}
         onSelectAll={onSelectAll}
         onClearAll={onClearAll}
       />
@@ -390,17 +420,10 @@ function useComboboxState({
   options,
   selectedValues,
   placeholder = "Select items",
-  selectAllLabel,
-  clearAllLabel,
   onSelectedValuesChange,
 }: Pick<
   MultiSelectComboboxProps,
-  | "options"
-  | "selectedValues"
-  | "placeholder"
-  | "selectAllLabel"
-  | "clearAllLabel"
-  | "onSelectedValuesChange"
+  "options" | "selectedValues" | "placeholder" | "onSelectedValuesChange"
 >) {
   const selectedSet = useMemo(() => new Set(selectedValues), [selectedValues]);
   const handlers = useComboboxHandlers({
@@ -416,15 +439,14 @@ function useComboboxState({
   const hasUnselected = options.some(
     (option) => !selectedSet.has(option.value),
   );
-  const visibleSelectAllLabel = hasUnselected ? selectAllLabel : undefined;
-  const visibleClearLabel =
-    selectedValues.length > 0 ? clearAllLabel : undefined;
+  const selectAllDisabled = !hasUnselected;
+  const clearDisabled = selectedValues.length === 0;
 
   return {
     selectedSet,
     triggerSummary,
-    visibleSelectAllLabel,
-    visibleClearLabel,
+    selectAllDisabled,
+    clearDisabled,
     ...handlers,
   };
 }
@@ -452,8 +474,6 @@ export function MultiSelectCombobox({
     options,
     selectedValues,
     placeholder,
-    selectAllLabel,
-    clearAllLabel,
     onSelectedValuesChange,
   });
 
@@ -482,8 +502,10 @@ export function MultiSelectCombobox({
           emptyText={emptyText}
           onlyActionLabel={onlyActionLabel}
           footerText={footerText}
-          clearLabel={state.visibleClearLabel}
-          selectAllLabel={state.visibleSelectAllLabel}
+          clearLabel={clearAllLabel}
+          clearDisabled={state.clearDisabled}
+          selectAllLabel={selectAllLabel}
+          selectAllDisabled={state.selectAllDisabled}
           onToggle={state.handleToggle}
           onSelectOnly={state.handleSelectOnly}
           onSelectAll={state.handleSelectAll}

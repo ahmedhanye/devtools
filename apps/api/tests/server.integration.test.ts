@@ -670,7 +670,8 @@ describe("Standalone Server Lifecycle", () => {
   });
 
   test("supports custom Hono app without shutdown() and forwards AbortSignal abort cleanly", async () => {
-    const customApp = new Hono().get("/ping", (c) => c.text("pong"));
+    const customApp = new Hono();
+    customApp.get("/ping", (c) => c.text("pong"));
     activeInstance = startServer({
       port: 0,
       hostname: "127.0.0.1",

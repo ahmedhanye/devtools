@@ -132,8 +132,8 @@ export const InteractiveSelection: Story = {
       async () => {
         await expect(trigger).toHaveTextContent("3 selected");
         await expect(
-          body.queryByRole("button", { name: "Select all" }),
-        ).not.toBeInTheDocument();
+          body.getByRole("button", { name: "Select all" }),
+        ).toBeDisabled();
       },
       { timeout: 3000 },
     );
@@ -147,8 +147,8 @@ export const InteractiveSelection: Story = {
       async () => {
         await expect(trigger).toHaveTextContent("All items included");
         await expect(
-          body.queryByRole("button", { name: "Clear all" }),
-        ).not.toBeInTheDocument();
+          body.getByRole("button", { name: "Clear all" }),
+        ).toBeDisabled();
       },
       { timeout: 3000 },
     );

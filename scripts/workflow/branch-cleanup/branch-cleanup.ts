@@ -372,12 +372,9 @@ function buildPrIndexes(snapshot: AuditSnapshot) {
     }
   }
 
-  const latestPrByHead = new Map<string, PullRequestRecord>();
+  const latestPrByHead = indexLatestPrByHead(snapshot.recentPrs);
   const mergedPrsByTicket = new Map<number, number[]>();
   for (const pr of snapshot.recentPrs) {
-    if (!latestPrByHead.has(pr.headRefName)) {
-      latestPrByHead.set(pr.headRefName, pr);
-    }
     if (pr.state === "MERGED") {
       const ticket = extractTicketNumber(pr.headRefName);
       if (ticket !== null) {
@@ -389,6 +386,18 @@ function buildPrIndexes(snapshot: AuditSnapshot) {
   }
 
   return { openPrByHead, openStackByTicket, latestPrByHead, mergedPrsByTicket };
+}
+
+function indexLatestPrByHead(
+  recentPrs: readonly PullRequestRecord[],
+): Map<string, PullRequestRecord> {
+  const latestPrByHead = new Map<string, PullRequestRecord>();
+  for (const pr of recentPrs) {
+    if (!latestPrByHead.has(pr.headRefName)) {
+      latestPrByHead.set(pr.headRefName, pr);
+    }
+  }
+  return latestPrByHead;
 }
 
 function classifyBranchSide(
@@ -1021,12 +1030,7 @@ export async function collectAuditSnapshot(
     }),
   );
 
-  const latestPrByHead = new Map<string, PullRequestRecord>();
-  for (const pr of gql.recentPrs) {
-    if (!latestPrByHead.has(pr.headRefName)) {
-      latestPrByHead.set(pr.headRefName, pr);
-    }
-  }
+  const latestPrByHead = indexLatestPrByHead(gql.recentPrs);
 
   const isAncestorOf = async (
     tipSha: string,

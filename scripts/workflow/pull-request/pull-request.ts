@@ -17,6 +17,7 @@ import {
   execOrThrow,
   isRecord,
   parseCheckRunRecords,
+  parseJsonlChunks,
   runWorkflowCli,
   runWorkflowCliMain,
   type WorkflowCommandResult,
@@ -1258,12 +1259,9 @@ async function runStackReady(
       ["api", "--paginate", "repos/{owner}/{repo}/stacks"],
       "List repository stacks",
     );
-    const stacks: unknown[] = [];
-    for (const chunk of stacksRaw.trim().split("\n")) {
-      if (!chunk.trim()) continue;
-      const parsed: unknown = JSON.parse(chunk);
-      if (Array.isArray(parsed)) stacks.push(...parsed);
-    }
+    const stacks = parseJsonlChunks(stacksRaw).flatMap((parsed) =>
+      Array.isArray(parsed) ? parsed : [],
+    );
 
     const currentStack = stacks.find(
       (entry) =>

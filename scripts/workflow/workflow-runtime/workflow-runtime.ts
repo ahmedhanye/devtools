@@ -45,19 +45,28 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Parses newline-delimited JSON chunks (e.g. `gh api --paginate`) into raw values.
+ *
+ * @param rawOut - Raw paginated stdout.
+ * @returns Parsed JSON values in line order.
+ */
+export function parseJsonlChunks(rawOut: string): unknown[] {
+  const chunks: unknown[] = [];
+  for (const line of rawOut.trim().split("\n")) {
+    if (!line.trim()) continue;
+    chunks.push(JSON.parse(line));
+  }
+  return chunks;
+}
+
+/**
  * Parses newline-delimited JSON pages (e.g. `gh api --paginate`) into records.
  *
  * @param rawOut - Raw paginated stdout.
  * @returns Parsed JSON page objects.
  */
 export function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
-  const pages: Record<string, unknown>[] = [];
-  for (const line of rawOut.trim().split("\n")) {
-    if (!line.trim()) continue;
-    const page: unknown = JSON.parse(line);
-    if (isRecord(page)) pages.push(page);
-  }
-  return pages;
+  return parseJsonlChunks(rawOut).filter(isRecord);
 }
 
 /**

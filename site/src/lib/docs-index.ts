@@ -91,6 +91,16 @@ export function resolvePageDetails(
   description?: string;
   content: string;
 } {
+  const docsRoot =
+    options?.docsRoot ?? path.resolve(process.cwd(), "content/docs");
+  const rawBody = "body" in page.data ? page.data.body : undefined;
+  if (typeof rawBody === "string") {
+    const raw = readConfinedDocFile(rawBody, docsRoot);
+    if (raw !== null) {
+      return parseMarkdownMetadata(raw);
+    }
+  }
+
   const title = (page.data as { title?: string }).title;
   const description = (page.data as { description?: string }).description;
 
@@ -100,16 +110,6 @@ export function resolvePageDetails(
       description,
       content: description ?? "",
     };
-  }
-
-  const docsRoot =
-    options?.docsRoot ?? path.resolve(process.cwd(), "content/docs");
-  const rawBody = "body" in page.data ? page.data.body : undefined;
-  if (typeof rawBody === "string") {
-    const raw = readConfinedDocFile(rawBody, docsRoot);
-    if (raw !== null) {
-      return parseMarkdownMetadata(raw);
-    }
   }
 
   const rawInfo = "info" in page.data ? page.data.info : undefined;

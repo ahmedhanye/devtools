@@ -95,6 +95,74 @@ describe("resolvePageDetails path confinement (Unit)", () => {
     }
   });
 
+  it("defaults docsRoot to content/docs under process.cwd() when options.docsRoot is omitted", () => {
+    const tempBase = mkdtempSync(
+      path.join(tmpdir(), "devtools-docs-default-root-"),
+    );
+    const defaultDocsRoot = path.join(tempBase, "content", "docs");
+    const confinedDoc = path.join(defaultDocsRoot, "default-root.mdx");
+    const outsideDoc = path.join(tempBase, "outside.mdx");
+    const previousCwd = process.cwd();
+
+    mkdirSync(defaultDocsRoot, { recursive: true });
+    writeFileSync(confinedDoc, "---\ntitle: Default Root Doc\n---\nBody");
+    writeFileSync(outsideDoc, "---\ntitle: Outside Root Doc\n---\nLeak");
+
+    try {
+      process.chdir(tempBase);
+
+      const confinedPage = {
+        path: "default-root.mdx",
+        data: { body: confinedDoc },
+      } as unknown as Page;
+      expect(resolvePageDetails(confinedPage).title).toBe("Default Root Doc");
+
+      const outsidePage = {
+        path: "outside.mdx",
+        data: { body: outsideDoc },
+      } as unknown as Page;
+      expect(resolvePageDetails(outsidePage).title).toBe(
+        "DevTools Documentation",
+      );
+    } finally {
+      process.chdir(previousCwd);
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  });
+
+  it("prefers readable data.body markdown content even when data.title is already present", () => {
+    const tempBase = mkdtempSync(
+      path.join(tmpdir(), "devtools-docs-body-title-"),
+    );
+    const docsRoot = path.join(tempBase, "content", "docs");
+    const docPath = path.join(docsRoot, "guide.mdx");
+
+    mkdirSync(docsRoot, { recursive: true });
+    writeFileSync(
+      docPath,
+      "---\ntitle: Frontmatter Title\ndescription: Frontmatter description\n---\nFull markdown body content",
+    );
+
+    try {
+      const pageWithTitleAndBody = {
+        path: "guide.mdx",
+        data: {
+          title: "Fallback Title",
+          description: "Fallback description",
+          body: docPath,
+        },
+      } as unknown as Page;
+
+      expect(resolvePageDetails(pageWithTitleAndBody, { docsRoot })).toEqual({
+        title: "Frontmatter Title",
+        description: "Frontmatter description",
+        content: "Full markdown body content",
+      });
+    } finally {
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  });
+
   it("extracts structuredData from eager functions, async load(), and fallback metadata", async () => {
     const sampleStructuredData = {
       headings: [{ id: "intro", content: "Intro" }],
