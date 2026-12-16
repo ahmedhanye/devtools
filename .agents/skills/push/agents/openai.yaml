@@ -1,0 +1,5 @@
+interface:
+  display_name: "Push"
+  short_description: "Commit remaining changes and push branch safely"
+policy:
+  allow_implicit_invocation: false

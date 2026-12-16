@@ -1,40 +1,20 @@
 ---
 name: writing-docs
-description: "Write, structure, and update Engineering Docs and Product Docs. Use when writing, editing, restructuring, or syncing contributor guides, architecture, standards, testing, review, security, or end-user product documentation, including doc updates after code, CI, or workflow changes."
+description: "Write, organize, and update Engineering Docs. Use when writing, restructuring, or syncing contributor guides, READMEs, architecture, standards, testing, review, or security documentation."
 ---
 
-# Writing documentation
-
-Authoring guide for both **Engineering Docs** (contributor guides across root `*.md`, `docs/**`, and package or app READMEs) and **Product Docs** (end-user documentation pages and navigation manifests).
-
-## Choose the documentation track
-
-Load the track reference that matches the files you are editing:
-
-| Track                | Audience                          | Reference                                                        |
-| :------------------- | :-------------------------------- | :--------------------------------------------------------------- |
-| **Engineering Docs** | Contributors and coding agents    | [references/engineering-docs.md](references/engineering-docs.md) |
-| **Product Docs**     | End users and external tool users | [references/product-docs.md](references/product-docs.md)         |
-
-## Shared authoring rules
-
-- **Lead with a summary.** Open every page or guide with one or two sentences stating what it covers and when it applies.
-- **Verify facts against live code first.** Read live source files, manifests, configs, and CLI `--help` output before writing or updating claims. Ban volatile literals that silently rot, such as patch version strings, hardcoded CI check counts, terminal directory listings, or file-by-file ASCII trees.
-- **Keep one source of truth.** Record each contract, table, diagram, or procedure in one canonical file and link to it elsewhere instead of duplicating prose across pages.
-- **Use canonical domain language.** Reuse exact terms from `GLOSSARY.md` and replace synonyms listed under `_Avoid_`. Reserve Title Case for canonical `GLOSSARY.md` terms and proper nouns; write general implementation patterns in lowercase prose.
-- **Maintain link and anchor hygiene.** When creating, renaming, splitting, merging, or deleting any page or heading, update every incoming link, `#heading` anchor, and navigation manifest entry.
-
-## Visuals and formatting
-
-- **Format structured data in tables.** Put CLI commands, flags, environment variables, folder responsibilities, status codes, schemas, and commit matrices in Markdown tables instead of prose lists.
-- **Use GitHub Flavored Markdown features purposefully.** Use language-tagged fenced code blocks, task lists (`- [ ]`, `- [x]`) for checklists, relative or route links with `#heading` anchors, footnotes for secondary citations, and collapsible `<details>` sections only for optional reference details while keeping required rules visible inline. Use callouts or GitHub Alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`) sparingly, never nested or stacked consecutively.
-- **Express flows in Mermaid.** Use `flowchart` for topology and decisions, `sequenceDiagram` for protocols and lifecycles, and `stateDiagram-v2` for state machines. Keep diagrams readable (~10 to 12 nodes maximum), quote labels containing special characters (`()`, `[]`, `/`, `:`), and never duplicate the same diagram across two files.
-
-## Verification
-
-Before finishing any documentation edit, confirm all of the following:
-
-1. Every documented fact, CLI flag, default, script name, file path, symbol, internal link, and `#heading` anchor is verified against live files in the repository.
-2. Engineering Docs pass [`/unslop`](../unslop/SKILL.md) and contain zero agent-harness leakage or orphan documents under `docs/**`.
-3. Product Docs follow the navigation, prerequisite, fence, and path-hygiene rules in `references/product-docs.md`.
-4. The docs linter, Markdown formatter, and docs site build (when Product Docs changed) discovered from project manifests exit `0`.
+- **Scope and shared skills.** Author contributor-facing Engineering Docs across root `*.md` hubs, `docs/**`, and workspace READMEs. Apply [unslop](../unslop/SKILL.md) to all prose, follow [domain-modeling](../domain-modeling/SKILL.md) for `GLOSSARY.md` and `docs/adr/`, and read [references/repo-layout.md](references/repo-layout.md) when organizing Engineering Docs from scratch or restructuring repository hubs.
+- **Human-first contributor prose.** Write so humans and coding agents follow identical procedures. Omit agent-harness mechanics (`subagent`, `coordinator`, `prompt`, `token`, `turn`, `.scratch/`) and execution-control directives; keep orchestration rules in `.agents/`.
+- **Authoring rules.**
+  - **Lead with a summary.** Open every guide with one or two sentences stating what it covers and when it applies, then front-load decision tables and commands before rationale.
+  - **Verify against live sources.** Read live source files, manifests, configs, and CLI `--help` output before drafting. Ban volatile literals such as patch versions, hardcoded check counts, or terminal directory trees.
+  - **Keep one source of truth.** Record each contract, table, or diagram once and link elsewhere. Point to repository-relative paths (`path/to/file.ext#L10-L25`), exported symbols (`ClassName.method`), and live config files instead of pasting files; keep inline snippets to 5 to 12 lines.
+  - **Use canonical vocabulary.** Reuse exact terms from `GLOSSARY.md` and replace `_Avoid_` synonyms. Reserve Title Case for glossary terms and proper nouns.
+- **Structure and hygiene.**
+  - **Keep root hubs thin.** Root `*.md` files act as hub-and-spoke maps with core invariants and a `When to read` table linking `docs/**` topic guides. Leave zero orphan files under `docs/**`.
+  - **Co-locate and split cleanly.** Group a contract's rules and edge cases under one searchable heading; split past ~150 lines or when workflows diverge. Update every incoming link and `#heading` anchor on rename, split, move, or delete.
+- **Visuals and structured data.**
+  - Put CLI commands, flags, env vars, folder responsibilities, status codes, schemas, and matrices in Markdown tables.
+  - Use language-tagged fenced code blocks, task lists (`- [ ]`, `- [x]`), `#heading` anchors, footnotes for secondary citations, `<details>` only for optional reference details, and GFM alerts sparingly (never nested or stacked).
+  - Use Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`) capped at 10 nodes with quoted labels for special characters (`()`, `[]`, `/`, `:`), and never duplicate a diagram across files.
+- **Verification.** Verify every fact, flag, default, path, symbol, link, and `#heading` anchor against live files, then run the repository docs linter and Markdown formatter from project manifests until all exit `0`.

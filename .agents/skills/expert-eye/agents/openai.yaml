@@ -1,5 +1,5 @@
 interface:
   display_name: "Expert Eye"
-  short_description: "Senior-engineer advice from research and investigations"
+  short_description: "Grounded domain-expert advice on a scoped topic"
 policy:
   allow_implicit_invocation: false

@@ -18,4 +18,4 @@ Run uncovered-edge probes in isolated OS temp directories with ephemeral loopbac
 - **`## What was reviewed`.** Bullets covering audited flows, modules, configs, or docs.
 - **`## Proven issues` (optional).** Numbered items with `Category`, `Where` (per playbook), `What happened` (reproduction inputs and evidence), and `Fix`.
 - **`## Worth a second look` (optional).** Numbered items with `Where`, `What it does`, `Why it feels off`, and `What to check`.
-- **`## Human checks needed` (optional).** Prerequisites, copy-pasteable `- [ ]` manual checks (such as UI, visual, or accessibility checks) with expected outcomes, and any environment blockers.
+- **`## Human checks needed` (optional).** Prerequisites, numbered manual checks (such as UI, visual, or accessibility checks) with expected outcomes, and any environment blockers.

@@ -48,4 +48,7 @@ Test your recall from memory before expanding each answer.
 </details>
 ```
 
-Keep the header on one line without `<br>` tags or repeated fields. Include 2 or 3 drill questions with matched option lengths and varied correct answer letters. When a visual clarifies the concept, embed an image from `.scratch/teach/<topic-slug>/assets/<name>.<ext>` by absolute path below the takeaway, or include one Mermaid diagram leaving nodes unstyled or pairing `fill:` with a high-contrast `color:`.
+- Apply [unslop](../../unslop/SKILL.md) to all lesson prose.
+- Keep the header on one line without `<br>` tags or repeated fields.
+- Include 2 or 3 drill questions with matched option lengths and varied correct answer letters.
+- When a visual clarifies the concept, embed an image from `.scratch/teach/<topic-slug>/assets/<name>.<ext>` by absolute path below the takeaway, or include one Mermaid diagram leaving nodes unstyled or pairing `fill:` with a high-contrast `color:`.

@@ -1,4 +1,4 @@
-// Keep header rules in sync with scripts/workflow/pr-title-validator.mjs
+// Keep header rules in sync with scripts/workflow/pr-title-validator/pr-title-validator.mjs
 const CLEAN_SCOPE_PATTERN = /^[a-z0-9-]+$/;
 
 export default {

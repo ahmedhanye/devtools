@@ -1,24 +1,28 @@
 ---
 name: pr-loop
-description: Loop a single or stacked pull request through checks, investigation, fixes, and pushes until green.
+description: Loop a single or stacked pull request through checks, review comments, investigation, fixes, and pushes until green.
 disable-model-invocation: true
 ---
 
-# Pull request loop
-
-Read `CONTRIBUTING.md` and `REVIEW.md` before acting.
-
-Drive a single pull request or dependent stack to green through bounded cycles of waiting, investigation, fixes, pushes, and comment replies.
-
 ## Workflow
 
-1. **Resolve scope and stack order.** Inspect the active branch, open pull request, and stack state using the workflow documented in `CONTRIBUTING.md` (or standard git and pull request CLI commands). For a dependent stack, work bottom-up one layer at a time from the lowest unmerged layer. Enforce a limit of 3 fix-and-push cycles per pull request or layer.
-2. **Wait for triggered checks.** Wait for triggered checks once using the check-wait workflow documented in `CONTRIBUTING.md` (or standard pull request check commands) and yield until it exits, then proceed to step 3 with its output (including on timeout). Never poll in a loop or inspect partial results while triggered checks are still running.
-3. **Stop when green or investigate findings.** Check the latest review decision, top-level review summaries, and unresolved review threads using the documented review workflow, avoiding redundant fetches for data already returned in step 2. Treat open threads where the pull request author commented last as already addressed. When all checks pass, no `CHANGES_REQUESTED` review remains active, and zero unanswered threads remain, mark the active layer green, list any open threads awaiting reviewer closure for human follow-up, and advance to the next upstack layer or finish on a single pull request. For outdated open threads with no author reply, verify the fix against the current branch and reply citing the commit SHA. Otherwise, run [`../investigate/SKILL.md`](../investigate/SKILL.md) across all failing checks, metadata errors, and unanswered comments to prove root causes and identify the owning layer.
-4. **Classify and escalate when needed.** Group verified findings into clear defects or mechanical metadata fixes, verified false positives, and items that require human alignment: architectural trade-offs, scope changes, ambiguous fixes or wording, or any disagreement with a human reviewer. When any item requires alignment, pause and run [`../grill-with-docs/SKILL.md`](../grill-with-docs/SKILL.md) until the user confirms the summary.
-5. **Apply fixes, handle stacks, and push.**
-   - Run [`../implement/SKILL.md`](../implement/SKILL.md) for code fixes, passing the investigation report path by reference. Skip it on reply-only cycles.
-   - Patch clear mechanical title or description violations following `CONTRIBUTING.md` (or standard pull request CLI commands).
-   - When an upper-layer finding has its root cause in a lower stack layer, switch to that lower layer, apply and verify the fix against its parent branch, cascade-rebase upstack layers, and resume the loop from that lower layer upward. Resolve straightforward rebase conflicts and verify each rebased layer against its parent, or pause with `grill-with-docs` on ambiguous conflicts.
-   - Push only the active layer via [`../push/SKILL.md`](../push/SKILL.md).
-6. **Repeat or halt at limit.** Return to step 2 for the active layer. When advancing to an upstack layer after a lower layer turns green, cascade-rebase and push that upstack layer before waiting on it. If the cycle limit is reached, post a 1-line headline stating the loop stopped at cycle 3 followed by one compact table (`PR / Layer | Blocker | Owner | Next step`).
+1. **Resolve scope and active phase.** Read `CONTRIBUTING.md`, then inspect the active branch, open pull request, and stack state using the documented workflow and start at the active phase (including reply-only cycles when checks are green).
+2. **Wait for triggered checks and post-check updates.** Run the documented check-wait workflow once per cycle and proceed to step 3 with its output (including on timeout).
+3. **Evaluate readiness or investigate findings.** Check the latest review decision, top-level review summaries, and unresolved review threads without re-fetching data already returned in step 2. Treat open threads where the author commented last as settled once confirmed or after the post-check wait finishes without new replies.
+   - When all triggered checks pass, no `CHANGES_REQUESTED` review remains active, and zero unanswered threads remain, mark the pull request green and finish (or advance upstack).
+   - For outdated open threads with no author reply, confirm the fix commit from git history without reading source files inline (or include the thread in `investigate` if uncertain) and reply citing the commit SHA.
+   - Otherwise, read and run [investigate](../investigate/SKILL.md) (exiting read-only planning mode upfront without reading source files inline) across all failing checks, metadata errors, and unanswered comments to prove root causes.
+4. **Classify and escalate when needed.** Group verified findings into clear defects or mechanical metadata fixes, verified false positives, and items needing human alignment (architectural trade-offs, scope changes, ambiguous fixes or wording, or disagreement with a human reviewer). When alignment is needed, run [expert-eye](../expert-eye/SKILL.md) if needed, then pause and run [grill-with-docs](../grill-with-docs/SKILL.md) until the user confirms the summary.
+5. **Apply fixes, push, and reply.**
+   - For every tracked repository file fix (code, tests, config, or docs, regardless of diff size), read and run [implement](../implement/SKILL.md) passing the investigation report path by reference. Never edit tracked files in the coordinator, emit file-level edit plans, or dispatch `implement/references/playbook.md` directly. Before pushing loop fixes, confirm you hold the investigation report path from step 3 and a completed `implement` handoff plus QA outcome. If `implement` halts without completing, stop the loop without pushing.
+   - Patch clear mechanical PR title or description violations.
+   - Commit and push any new changes via [push](../push/SKILL.md).
+   - Reply to resolved review threads (citing the fix commit SHA) and verified false positives (stating the verified reason).
+6. **Repeat or halt.** After pushing changes, return to step 2 (up to 3 fix-and-push cycles per pull request or layer); after a reply-only or metadata-only cycle with checks already green, re-check readiness in step 3. Stop when every pull request in scope is green or after cycle 3 finishes without turning green.
+7. **Write the report.** Read [`references/report.md`](references/report.md) and follow it.
+
+## Notes
+
+- Stay a thin coordinator across every cycle and handoff resume: never read implementation source files to diagnose findings or edit tracked repository files directly.
+- **Nested invocation:** Skip step 7 and return the loop outcomes and artifact paths to the calling skill.
+- **Dependent PR stack:** [`references/stacked-prs.md`](references/stacked-prs.md)

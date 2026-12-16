@@ -1,0 +1,5 @@
+interface:
+  display_name: "Code Comments"
+  short_description: "Write helpful code comments and prune noisy patterns"
+policy:
+  allow_implicit_invocation: false

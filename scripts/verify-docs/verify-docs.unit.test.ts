@@ -24,6 +24,7 @@ import {
   validateProductDocsMetaFile,
   validateRuleFile,
   validateSkillFile,
+  validateSkillOpenAiManifest,
   verifyDocs,
 } from "./verify-docs";
 
@@ -85,6 +86,13 @@ describe("verify-docs", () => {
           "test.md",
         ),
       ).toHaveLength(0);
+
+      expect(
+        checkCodeFences("~~~md\n```\nunclosed backtick\n~~~\n", "test.md"),
+      ).toHaveLength(0);
+      expect(checkCodeFences("~~~md\n```\n", "test.md")[0]?.rule).toBe(
+        "code-fence/unclosed",
+      );
     });
 
     it("flags leaked machine paths while allowing .scratch and /path/to/", () => {
@@ -190,12 +198,14 @@ describe("verify-docs", () => {
       }
     });
 
-    it("flags em dashes and en dashes while passing spaced hyphens", () => {
+    it("flags em dashes and en dashes outside fences while passing spaced hyphens", () => {
       expect(checkUnslop("A—B", "test.md")[0]?.rule).toBe("unslop/no-em-dash");
       expect(checkUnslop("Write 1–3.", "test.md")[0]?.rule).toBe(
         "unslop/no-en-dash",
       );
-      expect(checkUnslop("A - B", "test.md")).toHaveLength(0);
+      expect(
+        checkUnslop("A - B\n```md\nA—B 1–3\n```\n", "test.md"),
+      ).toHaveLength(0);
     });
 
     it("flags .scratch/ paths and agent-harness terms in Engineering Docs", () => {
@@ -212,15 +222,45 @@ describe("verify-docs", () => {
       expect(
         checkAgentHarnessLeakage("Run `bun run verify`.", "REVIEW.md"),
       ).toHaveLength(0);
+      expect(
+        checkAgentHarnessLeakage(
+          "```md\n.scratch/out.json subagent invoke_subagent\n```\n",
+          "REVIEW.md",
+        ),
+      ).toHaveLength(0);
     });
   });
 
   describe("validateRuleFile and validateSkillFile", () => {
-    it("validates rule frontmatter, triggers, and description length", () => {
+    it("validates rule frontmatter, triggers, globs, unknown keys, and descriptions", () => {
       expect(
         validateRuleFile(
           ".agents/rules/test.md",
-          '---\ntrigger: "apps/**"\ndescription: "A valid rule description."\n---\n# Rules',
+          "---\ntrigger: always_on\n---\n# Rules",
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          "---\ntrigger: manual\n---\n# Rules",
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: model_decision\ndescription: "A valid rule description."\n---\n# Rules',
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglobs: "apps/**, site/content/docs/**"\ndescription: "A valid rule description."\n---\n# Rules',
+        ),
+      ).toHaveLength(0);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglob: "apps/**"\n---\n# Rules',
         ),
       ).toHaveLength(0);
       expect(
@@ -241,15 +281,39 @@ describe("verify-docs", () => {
       expect(
         validateRuleFile(
           ".agents/rules/test.md",
-          '---\ntrigger:\n  - "apps/**"\ndescription: "Valid description."\n---\n',
+          '---\ntrigger: "apps/**"\n---\n',
         )[0]?.rule,
-      ).toBe("rule/trigger-must-be-string");
+      ).toBe("rule/trigger-invalid");
       expect(
         validateRuleFile(
           ".agents/rules/test.md",
-          '---\ntrigger: " "\ndescription: "short"\n---\n',
+          '---\ntrigger: glob\npaths:\n  - "apps/**"\n---\n',
         ).map((f) => f.rule),
-      ).toEqual(["rule/trigger-invalid", "rule/description-required"]);
+      ).toEqual(["rule/unknown-frontmatter-key", "rule/globs-required"]);
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglobs:\n  - "apps/**"\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/globs-must-be-string");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: glob\nglobs: " "\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/globs-invalid");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: model_decision\ndescription: "short"\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/description-required");
+      expect(
+        validateRuleFile(
+          ".agents/rules/test.md",
+          '---\ntrigger: always_on\ndescription: "short"\n---\n',
+        )[0]?.rule,
+      ).toBe("rule/description-required");
     });
 
     it("validates local skills, vendor exemptions, harness tools, and repo-path leakage", () => {
@@ -331,6 +395,134 @@ describe("verify-docs", () => {
       expect(badRef.some((f) => f.rule === "skill/frontmatter-syntax")).toBe(
         true,
       );
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\nname: my-skill\ndescription: "Valid — dash in frontmatter."\n---\n',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ),
+      ).toHaveLength(0);
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          `---\nname: my-skill\ndescription: "${"a".repeat(1025)}"\n---\n# Skill\n`,
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ).some((f) => f.rule === "skill/description-too-long"),
+      ).toBe(true);
+
+      expect(
+        validateSkillFile(
+          ".agents/skills/my-skill/SKILL.md",
+          '---\nname: my-skill\ndescription: "Valid skill description."\ndisable-model-invocation: "yes"\n---\n# Skill\n',
+          { isVendor: false, skillDirName: "my-skill", isMainSkillFile: true },
+        ).some((f) => f.rule === "skill/disable-model-invocation-invalid"),
+      ).toBe(true);
+
+      expect(
+        checkSkillPortability(
+          "```md\ninvoke_subagent\n```\n",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ),
+      ).toHaveLength(0);
+
+      expect(
+        checkMarkdownLinks(
+          "See [missing](missing-before.md). For example, [sample](sample.md).",
+          "README.md",
+        ).map((f) => f.rule),
+      ).toEqual(["markdown/broken-link"]);
+
+      expect(
+        checkSkillRepoPathLeakage(
+          "Read apps/cli/src/index.ts; for example, docs/sample.md.",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ).map((f) => f.rule),
+      ).toEqual(["skill/no-repo-path-leakage"]);
+    });
+
+    it("validates Codex agents/openai.yaml manifests and invocation-mode parity", () => {
+      expect(
+        validateSkillOpenAiManifest(".agents/skills/ask/SKILL.md", {
+          "disable-model-invocation": true,
+        }),
+      ).toHaveLength(0);
+
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-openai-"));
+      try {
+        const writeManifest = (skill: string, yamlText?: string): string => {
+          const skillDir = join(tempDir, ".agents", "skills", skill);
+          mkdirSync(join(skillDir, "agents"), { recursive: true });
+          const skillRel = `.agents/skills/${skill}/SKILL.md`;
+          writeFileSync(join(skillDir, "SKILL.md"), "---\nname: x\n---\n");
+          if (yamlText !== undefined) {
+            writeFileSync(join(skillDir, "agents", "openai.yaml"), yamlText);
+          }
+          return skillRel;
+        };
+
+        const missingDir = join(tempDir, ".agents", "skills", "missing");
+        mkdirSync(missingDir, { recursive: true });
+        expect(
+          validateSkillOpenAiManifest(
+            ".agents/skills/missing/SKILL.md",
+            {},
+            tempDir,
+          )[0]?.rule,
+        ).toBe("skill/openai-manifest-missing");
+
+        const badYaml = writeManifest("bad-yaml", "interface: [unclosed");
+        expect(validateSkillOpenAiManifest(badYaml, {}, tempDir)[0]?.rule).toBe(
+          "skill/openai-manifest-syntax",
+        );
+
+        const nonMap = writeManifest("non-map", "- item\n");
+        expect(validateSkillOpenAiManifest(nonMap, {}, tempDir)[0]?.rule).toBe(
+          "skill/openai-manifest-syntax",
+        );
+
+        const invalidIface = writeManifest(
+          "bad-iface",
+          'interface:\n  display_name: ""\n  short_description: "Ok"\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(invalidIface, {}, tempDir)[0]?.rule,
+        ).toBe("skill/openai-manifest-invalid");
+
+        const userMissingPolicy = writeManifest(
+          "user-drift",
+          'interface:\n  display_name: "User"\n  short_description: "User skill"\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(
+            userMissingPolicy,
+            { "disable-model-invocation": true },
+            tempDir,
+          )[0]?.rule,
+        ).toBe("skill/openai-manifest-invocation-mismatch");
+
+        const modelWithFalsePolicy = writeManifest(
+          "model-drift",
+          'interface:\n  display_name: "Model"\n  short_description: "Model skill"\npolicy:\n  allow_implicit_invocation: false\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(modelWithFalsePolicy, {}, tempDir)[0]
+            ?.rule,
+        ).toBe("skill/openai-manifest-invocation-mismatch");
+
+        const validModel = writeManifest(
+          "valid-model",
+          'interface:\n  display_name: "Model"\n  short_description: "Model skill"\n',
+        );
+        expect(
+          validateSkillOpenAiManifest(validModel, {}, tempDir),
+        ).toHaveLength(0);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     });
   });
 
@@ -353,12 +545,17 @@ describe("verify-docs", () => {
       const files = discoverDocsFiles();
       expect(files.some((f) => f === "README.md")).toBe(true);
       expect(files.some((f) => f === "AGENTS.md")).toBe(true);
+      expect(files.some((f) => f === "site/README.md")).toBe(true);
       expect(files.some((f) => f === "site/content/docs/meta.json")).toBe(true);
       expect(files.some((f) => f === "site/content/docs/index.mdx")).toBe(true);
 
       const result = verifyDocs();
       expect(result.scannedCount).toBeGreaterThan(0);
       expect(result.findings).toHaveLength(0);
+
+      const partialSiteReadme = verifyDocs(["site/README.md"]);
+      expect(partialSiteReadme.scannedCount).toBe(1);
+      expect(partialSiteReadme.findings).toHaveLength(0);
     });
 
     it("detects orphan Engineering Docs on full scan while skipping partial scans", () => {
@@ -600,6 +797,91 @@ describe("verify-docs", () => {
         expect(direct.findings).toHaveLength(0);
 
         expect(runDocsCli(["CHANGELOG.md"], tempDir)).toBe(0);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it("validates targeted agents/openai.yaml files directly without duplicating SKILL.md findings", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-openai-"));
+      try {
+        const askDir = join(tempDir, ".agents", "skills", "ask");
+        mkdirSync(join(askDir, "agents"), { recursive: true });
+        writeFileSync(
+          join(askDir, "SKILL.md"),
+          [
+            "---",
+            "name: ask",
+            "description: Ask questions cleanly.",
+            "disable-model-invocation: true",
+            "---",
+            "",
+            "# Ask",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(askDir, "agents", "openai.yaml"),
+          [
+            "interface:",
+            '  display_name: "Ask"',
+            '  short_description: "Ask questions"',
+            "policy:",
+            "  allow_implicit_invocation: true",
+            "",
+          ].join("\n"),
+        );
+
+        const yamlOnly = verifyDocs(
+          [".agents/skills/ask/agents/openai.yaml"],
+          tempDir,
+        );
+        expect(yamlOnly.scannedCount).toBe(1);
+        expect(yamlOnly.findings).toHaveLength(1);
+        expect(yamlOnly.findings[0]?.rule).toBe(
+          "skill/openai-manifest-invocation-mismatch",
+        );
+
+        const both = verifyDocs(
+          [
+            ".agents/skills/ask/SKILL.md",
+            ".agents/skills/ask/agents/openai.yaml",
+          ],
+          tempDir,
+        );
+        expect(both.findings).toHaveLength(1);
+
+        mkdirSync(
+          join(tempDir, "nested", ".agents", "skills", "ask", "agents"),
+          {
+            recursive: true,
+          },
+        );
+        writeFileSync(
+          join(
+            tempDir,
+            "nested",
+            ".agents",
+            "skills",
+            "ask",
+            "agents",
+            "openai.yaml",
+          ),
+          "interface:\n  display_name: Ask\n",
+        );
+        writeFileSync(
+          join(askDir, "agents", "openai.yaml.bak"),
+          "interface:\n  display_name: Ask\n",
+        );
+        const nonAnchored = verifyDocs(
+          [
+            "nested/.agents/skills/ask/agents/openai.yaml",
+            ".agents/skills/ask/agents/openai.yaml.bak",
+          ],
+          tempDir,
+        );
+        expect(nonAnchored.scannedCount).toBe(0);
+        expect(nonAnchored.findings).toHaveLength(0);
       } finally {
         rmSync(tempDir, { recursive: true, force: true });
       }

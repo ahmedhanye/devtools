@@ -50,7 +50,7 @@ Curate verified sources: official docs, specifications, peer-reviewed texts, and
 
 ## GLOSSARY.md
 
-Follow [GLOSSARY-FORMAT.md](../../domain-modeling/GLOSSARY-FORMAT.md) for entry format and `## Flagged ambiguities`. Track-local delta: store at `.scratch/teach/<topic-slug>/GLOSSARY.md` (not repo-root `GLOSSARY.md`), add a term only after the user applies it accurately, and omit unused repo-architecture sections.
+Follow [glossary-format.md](../../domain-modeling/references/glossary-format.md) for entry format and `## Flagged ambiguities`. Track-local delta: store at `.scratch/teach/<topic-slug>/GLOSSARY.md` (not repo-root `GLOSSARY.md`), add a term only after the user applies it accurately, and omit unused repo-architecture sections.
 
 ## learning-records/
 

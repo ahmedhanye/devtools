@@ -1,13 +1,14 @@
 # Grilling round format
 
-Author each round artifact following `human-report` plus these grilling-specific rules (including the declared `❓` and `➡️` marker exception).
+Write each round as a non-executable discussion draft (never mark round artifacts for one-click plan execution).
 
-- Use a small `mermaid` diagram (`flowchart TD` or `stateDiagram-v2`, bare `(Q1)` tags) in **Big picture** only when the round covers a connected flow, state machine, or component boundary.
-- Use a compact Markdown table (`# | Trigger | Affected area | Decision`) in **Big picture** when the round covers independent scenarios or edge cases.
-- Omit **Big picture** when **Goal** already frames the round.
-- Place one **Quick reply** cue near the top instead of repeating `(reply "yes" to accept)` on every question.
+- **One decision per question:** Split multi-part choices into separate numbered questions, committing each option to one concrete behavior (never bundle `"X or Y"` inside one option).
+- **Plain behavior over internals:** Describe user or system behavior in short, simple sentences without putting file paths, symbol names, or line numbers in question text; use neutral option wording.
+- **Big picture:** Use a small `mermaid` diagram (`flowchart TD` or `stateDiagram-v2`, bare `(Q1)` tags) for a connected flow, state machine, or component boundary; use a compact Markdown table (`# | Trigger | Affected area | Decision`) for independent scenarios or edge cases; omit when **Goal** already frames the round.
+- **Option flow diagrams (optional):** When an option changes a flow, execution order, or boundary, place a collapsed `<details><summary>Flow</summary>` block with a compact `mermaid` diagram (<=6 nodes) directly under the option title and above its bullets. This overrides the single-diagram and single-`<details>` caps in [human-report](../../human-report/SKILL.md).
+- **Quick reply:** Place one **Quick reply** cue near the top instead of repeating `(reply "yes" to accept)` on every question.
 
-```markdown
+````markdown
 # Grilling Round <N>: <Topic>
 
 ## Context and terms
@@ -26,9 +27,21 @@ Author each round artifact following `human-report` plus these grilling-specific
 <1 to 2 short plain sentences framing the single decision.>
 
 - **Option A: <short option name>**
+
+  <details>
+  <summary>Flow</summary>
+
+  ```mermaid
+  flowchart LR
+    A["Step one"] --> B["Step two"]
+  ```
+
+  </details>
+
   - _What happens:_ <1 short sentence on user-visible behavior>
   - _Upside:_ <main benefit, or None>
   - _Downside:_ <main cost or risk, or None>
+
 - **Option B: <short option name>**
   - _What happens:_ <1 short sentence on user-visible behavior>
   - _Upside:_ <main benefit, or None>
@@ -39,4 +52,4 @@ Author each round artifact following `human-report` plus these grilling-specific
 > - **Why:** <key reason and cost/risk, without repeating Option A verbatim>
 > - **Based on:** <specific ADR, repo file, tool check, user constraint, or "General practice (not verified in repo)">
 > - **Code refs:** <optional file links; omit when not needed>
-```
+````

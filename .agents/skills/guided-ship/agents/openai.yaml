@@ -1,0 +1,5 @@
+interface:
+  display_name: "Guided Ship"
+  short_description: "Orchestrate implementation, PRs, checks, and pre-merge report"
+policy:
+  allow_implicit_invocation: false

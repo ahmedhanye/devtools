@@ -25,28 +25,28 @@ Repository areas group under five labels: `area:backend` (`api`, `core`, `db`, `
 
 ## GitHub CLI and API reference
 
-Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create` and fails on bare `gh issue view`, use [`issue-helper.sh`](../../scripts/workflow/issue-helper.sh) for inspection, creation (which automatically `PATCH`es native Issue Type), and dependency linking:
+Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create` and fails on bare `gh issue view`, use [`issue-helper.ts`](../../scripts/workflow/issue-helper/issue-helper.ts) via `bun run issue` for inspection, creation (which automatically `PATCH`es native Issue Type), and dependency linking:
 
-| Action                       | Command                                                                                                                                           |
-| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Inspect PR, Issue & links    | `./scripts/workflow/issue-helper.sh inspect <number>`                                                                                             |
-| Create a Spec or Ticket      | `./scripts/workflow/issue-helper.sh create --title "<title>" --type "<Feature\|Task\|Bug>" --label "<label>" [--milestone "<m>"] --body-file <f>` |
-| Link child Ticket to Spec    | `./scripts/workflow/issue-helper.sh link-sub <spec_number> <ticket_number> [--dry-run]`                                                           |
-| Add blocking dependency      | `./scripts/workflow/issue-helper.sh link-blocker <ticket_number> <blocker_number> [--dry-run]`                                                    |
-| List open unassigned tickets | `gh issue list --state open --assignee "" --json number,title,labels`                                                                             |
+| Action                       | Command                                                                                                                      |
+| :--------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| Inspect PR, Issue & links    | `bun run issue inspect <number>`                                                                                             |
+| Create a Spec or Ticket      | `bun run issue create --title "<title>" --type "<Feature\|Task\|Bug>" --label "<label>" [--milestone "<m>"] --body-file <f>` |
+| Link child Ticket to Spec    | `bun run issue link-sub <spec_number> <ticket_number> [--dry-run]`                                                           |
+| Add blocking dependency      | `bun run issue link-blocker <ticket_number> <blocker_number> [--dry-run]`                                                    |
+| List open unassigned tickets | `gh issue list --state open --assignee "" --json number,title,labels`                                                        |
 
 ## Branching, updates, and closing
 
-1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-start.ts`](../../scripts/workflow/ticket-start.ts) (`bun run ticket:start <issue-number-or-url>`) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
+1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-start.ts`](../../scripts/workflow/ticket-start/ticket-start.ts) (`bun run ticket:start <issue-number-or-url>`) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
 2. **Keep requirements stable.** Post technical discoveries, blocker updates, and scope decisions as issue comments rather than rewriting ticket requirements. When criteria pass, toggle `- [ ]` to `- [x]` via `gh issue edit <number> --body "$UPDATED_BODY"`.
 3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description so merging closes the ticket automatically. Leave any parent Spec open until all child tickets finish.
 
 ## Project board status lifecycle
 
-[`project-status.sh`](../../scripts/workflow/project-status.sh) updates **both** GitHub's native issue status (`Todo`, `In progress`, `In review`, and `Done` when already closed) and Project `#8` (`DevTools`) `Status` (`Todo`, `In Progress`, `In Review`, and `Done`):
+[`project-status.ts`](../../scripts/workflow/project-status/project-status.ts) updates **both** GitHub's native issue status (`Todo`, `In progress`, `In review`, and `Done` when already closed) and Project `#8` (`DevTools`) `Status` (`Todo`, `In Progress`, `In Review`, and `Done`):
 
 ```bash
-./scripts/workflow/project-status.sh <number> "<Todo|In Progress|In Review|Done>" [--with-parent] [--dry-run]
+bun run project:status <number> "<Todo|In Progress|In Review|Done>" [--with-parent] [--dry-run]
 ```
 
-The script checks `gh auth status` for `project` scope first (skipping only the Project `#8` update with a notice when absent while still updating native issue status), skips setting native `Done` on open issues so `Closes #<number>` on PR merge controls closing, and leaves `stderr` visible on API errors. `bun run ticket:start` runs this automatically for `In Progress` with `--with-parent` unless `--no-project` is passed, and `bun run pr` runs it for `In Review`; run `project-status.sh` directly for other transitions such as `Done`.
+The module checks `gh auth status` for `project` scope first (skipping only the Project `#8` update with a notice when absent while still updating native issue status), skips setting native `Done` on open issues so `Closes #<number>` on PR merge controls closing, and leaves `stderr` visible on API errors. `bun run ticket:start` calls it directly for `In Progress` with `--with-parent` unless `--no-project` is passed, and `bun run pr` calls it for `In Review`; run `bun run project:status` directly for other transitions such as `Done`.

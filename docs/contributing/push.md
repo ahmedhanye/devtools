@@ -29,15 +29,16 @@ If no pull request exists yet, open one following [Pull requests](pull-request.m
 
 ## Waiting for checks
 
-Use `bun run pr wait` to wait on triggered CI check runs and commit statuses for the active or specified PR:
+Use `bun run pr wait` to wait on all triggered check runs, commit statuses, and post-check review thread updates for the active or specified PR:
 
 ```bash
-bun run pr wait [<pr-number>] [--timeout <sec>] [--interval <sec>] [--settle <sec>]
+bun run pr wait [<pr-number>] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]
 ```
 
-- **Adaptive polling defaults:** Waits `10s` before the first poll (`--settle`), polls every `15s` (`--interval`), and runs a `10s` confirmation poll only when all checks pass. When checks finish with failures, it exits immediately without the confirmation sleep.
-- **Compact plain-text output:** Prints exit status (`0` green, `1` failed, `3` timed out), review decision, merge state, mergeability, check counts, failed check output titles/summaries and top annotations (fetched only on failure), thread counts, and full details (`dbId`, location, `[outdated]`, author, body) for `needs-reply` threads. `awaiting-reviewer` threads are reported as counts only. Skip `pr-comments.sh list` unless you need `awaiting-reviewer` thread bodies or top-level review summaries.
+- **All triggered checks:** Waits for all triggered check runs (GitHub Actions workflows, required checks, and third-party review apps such as CodeRabbit or Greptile) and commit statuses (`--settle` `10s`, `--interval` `15s`, `--timeout` `1800s`), exiting `1` immediately on any failed check and `3` on timeout.
+- **Bounded post-check comment window:** Once all checks pass and a `10s` confirmation poll succeeds, `bun run pr wait` polls up to `--comment-wait` (`120s` default, `0` to disable) whenever any unconfirmed `awaiting-reviewer` thread exists. It exits immediately when a `needs-reply` thread appears or every `awaiting-reviewer` thread is settled (resolved or positively acknowledged with `👍`, `🚀`, `🎉`, or `❤️` by someone other than the PR author; `isOutdated`, `👀`, negative reactions, and self-reactions do not settle it). When checks and threads are already settled, it exits `0` right after the `10s` confirmation poll.
+- **Compact plain-text output:** Prints exit status (`0` green, `1` failed, `3` timed out), review decision, merge state, mergeability, check counts, failed check output titles/summaries and top annotations (fetched only on failure), thread counts, `Warnings:` lines for `awaiting-reviewer` threads still unconfirmed after `--comment-wait`, and full details (`dbId`, location, `[outdated]`, author, body) for `needs-reply` threads. Skip `bun run pr:comments list` unless you need `awaiting-reviewer` thread bodies or top-level review summaries.
 
 ## Post-push review comment replies
 
-When the branch has an open pull request and pushed commits address review comments, reply to each addressed comment right after pushing (never before pushing) using `./scripts/workflow/pr-comments.sh reply` per [Pull request comments](pr-comments.md).
+When the branch has an open pull request and pushed commits address review comments, reply to each addressed comment right after pushing (never before pushing) using `bun run pr:comments reply` per [Pull request comments](pr-comments.md).

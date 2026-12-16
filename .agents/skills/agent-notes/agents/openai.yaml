@@ -1,5 +1,5 @@
 interface:
   display_name: "Agent Notes"
-  short_description: "Format token-dense .scratch/ Markdown notes for agents"
+  short_description: "Format token-dense Markdown working files for agents"
 policy:
   allow_implicit_invocation: false
