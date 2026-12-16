@@ -82,3 +82,15 @@ body {
   border-radius: 2px;
   background-color: var(--color-fd-primary);
 }
+
+/* Keep docs brand mark aligned with landing header (18px inline, 17px icon top) */
+#nd-sidebar > div:first-child {
+  padding-top: 13px;
+  padding-inline-start: 19px;
+  padding-inline-end: 18px;
+}
+
+#nd-subnav {
+  padding-top: 1px;
+  padding-inline: 18px;
+}
