@@ -546,9 +546,6 @@ describe("verify-docs", () => {
       expect(files.some((f) => f === "README.md")).toBe(true);
       expect(files.some((f) => f === "AGENTS.md")).toBe(true);
       expect(files.some((f) => f === "site/README.md")).toBe(true);
-      expect(files.some((f) => f === ".agents/rules/product-docs.md")).toBe(
-        true,
-      );
       expect(files.some((f) => f === "site/content/docs/meta.json")).toBe(true);
       expect(files.some((f) => f === "site/content/docs/index.mdx")).toBe(true);
 

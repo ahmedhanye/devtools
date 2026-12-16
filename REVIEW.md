@@ -30,4 +30,7 @@ Run the checks that match the files you changed:
 
 ## Documentation sync
 
-After code, config, or workflow changes, check affected Engineering Docs (`*.md`, `docs/**`) and update anything that drifted. When user-facing CLI commands, Web Dashboard, HTTP API routes, browser management, runtime config, or installation change, also update affected Product Docs (`site/content/docs/**`) following [site/README.md](site/README.md).
+After code, config, or workflow changes:
+
+- **Engineering Docs:** Check affected docs (`*.md`, `docs/**`) and update anything that drifted.
+- **Product Docs:** Update `site/content/docs/**` whenever end-to-end user features are affected; see [site/README.md](site/README.md).
