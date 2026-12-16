@@ -139,7 +139,7 @@ describe("parsePullRequestArgs & formatUsage", () => {
       command: "wait",
       help: false,
       prNumber: undefined,
-      timeoutSec: 1200,
+      timeoutSec: 1800,
       intervalSec: 15,
       settleSec: 10,
       commentWaitSec: 120,

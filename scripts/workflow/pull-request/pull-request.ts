@@ -191,7 +191,7 @@ export function formatUsage(): string {
     "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]",
     "  stack-ready [pr-or-stack]",
     "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]",
-    "       Exits 0 (green), 1 (failed), or 3 (timed out); default settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.",
+    "       Exits 0 (green), 1 (failed), or 3 (timed out); default timeout 1800s, settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.",
     "",
     "Flags:",
     "  -h, --help   Show this help message",
@@ -416,7 +416,7 @@ function parseWaitArgs(args: readonly string[]): PullRequestCliOptions {
     flagStart = 1;
   }
 
-  let timeoutSec = 1200;
+  let timeoutSec = 1800;
   let intervalSec = 15;
   let settleSec = 10;
   let commentWaitSec = 120;

@@ -66,7 +66,7 @@ function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
  * @param rawOut - Raw `gh api graphql --paginate` stdout.
  * @returns Array of `pullRequest` record objects.
  */
-export function parsePullRequestGraphqlPages(
+function parsePullRequestGraphqlPages(
   rawOut: string,
 ): Record<string, unknown>[] {
   const result: Record<string, unknown>[] = [];

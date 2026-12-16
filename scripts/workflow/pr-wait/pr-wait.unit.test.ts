@@ -6,7 +6,6 @@ import {
   parseCheckRuns,
   parseCommitStatuses,
   parsePrMetadata,
-  parseRequiredCheckNames,
   runPrWait,
   type CheckRunEntry,
 } from "./pr-wait";
@@ -122,46 +121,12 @@ function makeThreadsJson(
     reactions?: Array<{ content: string; userLogin: string | null }>;
   }>,
   prAuthor = "octocat",
-  requiredChecks?: Array<{
-    typename?: "CheckRun" | "StatusContext";
-    name: string;
-    isRequired: boolean;
-  }>,
 ): string {
   return JSON.stringify({
     data: {
       repository: {
         pullRequest: {
           author: prAuthor ? { login: prAuthor } : null,
-          ...(requiredChecks
-            ? {
-                commits: {
-                  nodes: [
-                    {
-                      commit: {
-                        statusCheckRollup: {
-                          contexts: {
-                            nodes: requiredChecks.map((rc) =>
-                              rc.typename === "StatusContext"
-                                ? {
-                                    __typename: "StatusContext",
-                                    context: rc.name,
-                                    isRequired: rc.isRequired,
-                                  }
-                                : {
-                                    __typename: "CheckRun",
-                                    name: rc.name,
-                                    isRequired: rc.isRequired,
-                                  },
-                            ),
-                          },
-                        },
-                      },
-                    },
-                  ],
-                },
-              }
-            : {}),
           reviewThreads: {
             pageInfo: { hasNextPage: false, endCursor: null },
             nodes: threads.map((t, idx) => ({
@@ -463,21 +428,6 @@ describe("pr-wait parsers and evaluation", () => {
     });
   });
 
-  test("parseRequiredCheckNames collects required CheckRun and StatusContext names", () => {
-    const raw = makeThreadsJson([], "octocat", [
-      { name: "Lint & Format", isRequired: true },
-      { name: "CodeRabbit", isRequired: false },
-      { typename: "StatusContext", name: "ci/required", isRequired: true },
-      { typename: "StatusContext", name: "ci/optional", isRequired: false },
-    ]);
-    const required = parseRequiredCheckNames(raw);
-    expect(Array.from(required).toSorted()).toEqual([
-      "Lint & Format",
-      "ci/required",
-    ]);
-    expect(parseRequiredCheckNames("{}")).toEqual(new Set());
-  });
-
   test("classifyReviewThreads acknowledges only positive non-author reactions and ignores outdated", () => {
     const raw = makeThreadsJson(
       [
@@ -546,7 +496,7 @@ describe("pr-wait parsers and evaluation", () => {
     expect(summary.unconfirmedAwaitingDetails[0]?.isOutdated).toBe(true);
   });
 
-  test("evaluateWaitState treats required and github-actions as core checks and third-party non-required as nonRequiredPendingChecks", () => {
+  test("evaluateWaitState treats all incomplete check runs including third-party bots as pendingChecks", () => {
     const evaluation = evaluateWaitState({
       checkRuns: [
         {
@@ -601,15 +551,14 @@ describe("pr-wait parsers and evaluation", () => {
         },
       ],
       commitStatuses: [],
-      requiredCheckNames: new Set(["Lint & Format", "Required External"]),
     });
 
     expect(evaluation.stillRunning).toBe(true);
     expect(evaluation.pendingChecks).toEqual([
       "Actionlint & ShellCheck",
+      "CodeRabbit",
       "Required External",
     ]);
-    expect(evaluation.nonRequiredPendingChecks).toEqual(["CodeRabbit"]);
     expect(evaluation.failedChecks).toHaveLength(1);
     expect(evaluation.failedChecks[0]?.name).toBe("Greptile Review");
   });
@@ -1624,83 +1573,12 @@ describe("runPrWait", () => {
     expect(out[0]).toContain("wait result: timed-out (exit 3");
   });
 
-  test("Entry Phase A: fresh PR waits for slow non-required bot check up to commentWaitSec, catches new comment or warns on expiry", async () => {
-    // (i) CodeRabbit posts a comment mid-window -> exits 0 immediately with Needs-reply threads
+  test("Entry Phase A: fresh PR blocks on all triggered checks including third-party bots until completed or timeoutSec", async () => {
+    // (i) CodeRabbit is in_progress on polls 1-2, completes on poll 3 with a Needs-reply comment -> blocks until completion, runs 10s confirmation, exits 0
     const {
       runtime: commentRuntime,
       stdout: commentOut,
       sleeps: commentSleeps,
-    } = createFakeWaitRuntime({
-      execHandler: (cmd, args, pollIndex) => {
-        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
-          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
-        }
-        if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
-          return {
-            exitCode: 0,
-            stdout: makeCheckRunsJson([
-              {
-                name: "Typecheck",
-                status: "completed",
-                conclusion: "success",
-                appSlug: "github-actions",
-              },
-              {
-                name: "CodeRabbit",
-                status: "in_progress",
-                conclusion: null,
-                appSlug: "coderabbitai",
-              },
-            ]),
-            stderr: "",
-          };
-        }
-        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
-          return {
-            exitCode: 0,
-            stdout: JSON.stringify({ state: "success", statuses: [] }),
-            stderr: "",
-          };
-        }
-        return {
-          exitCode: 0,
-          stdout: makeThreadsJson(
-            pollIndex >= 3
-              ? [
-                  {
-                    isResolved: false,
-                    path: "src/app.ts",
-                    line: 10,
-                    dbId: 7001,
-                    lastAuthor: "coderabbitai",
-                    body: "Please add a guard.",
-                  },
-                ]
-              : [],
-            "octocat",
-            [{ name: "Typecheck", isRequired: true }],
-          ),
-          stderr: "",
-        };
-      },
-    });
-    const commentCode = await runPrWait(commentRuntime, {
-      prNumber: 191,
-      timeoutSec: 600,
-      intervalSec: 15,
-      settleSec: 0,
-      commentWaitSec: 120,
-    });
-    expect(commentCode).toBe(0);
-    expect(commentSleeps).toEqual([10_000, 15_000]);
-    expect(commentOut[0]).toContain("Needs-reply threads:");
-    expect(commentOut[0]).toContain("[dbId=7001]");
-
-    // (ii) CodeRabbit finishes with 0 comments -> exits 0 early without warnings
-    const {
-      runtime: earlyRuntime,
-      stdout: earlyOut,
-      sleeps: earlySleeps,
     } = createFakeWaitRuntime({
       execHandler: (cmd, args, pollIndex) => {
         if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
@@ -1735,30 +1613,43 @@ describe("runPrWait", () => {
         }
         return {
           exitCode: 0,
-          stdout: makeThreadsJson([], "octocat", [
-            { name: "Typecheck", isRequired: true },
-          ]),
+          stdout: makeThreadsJson(
+            pollIndex >= 3
+              ? [
+                  {
+                    isResolved: false,
+                    path: "src/app.ts",
+                    line: 10,
+                    dbId: 7001,
+                    lastAuthor: "coderabbitai",
+                    body: "Please add a guard.",
+                  },
+                ]
+              : [],
+            "octocat",
+          ),
           stderr: "",
         };
       },
     });
-    expect(
-      await runPrWait(earlyRuntime, {
-        prNumber: 191,
-        timeoutSec: 600,
-        intervalSec: 15,
-        settleSec: 0,
-        commentWaitSec: 120,
-      }),
-    ).toBe(0);
-    expect(earlySleeps).toEqual([10_000, 15_000]);
-    expect(earlyOut[0]).not.toContain("Warnings:");
+    const commentCode = await runPrWait(commentRuntime, {
+      prNumber: 191,
+      timeoutSec: 600,
+      intervalSec: 15,
+      settleSec: 0,
+      commentWaitSec: 120,
+    });
+    expect(commentCode).toBe(0);
+    expect(commentSleeps).toEqual([15_000, 15_000, 10_000]);
+    expect(commentOut[0]).toContain("Needs-reply threads:");
+    expect(commentOut[0]).toContain("[dbId=7001]");
+    expect(commentOut[0]).not.toContain("Warnings:");
 
-    // (iii) CodeRabbit stays in_progress past commentWaitSec -> exits 0 with Warnings (not exit 3)
+    // (ii) CodeRabbit stays in_progress past timeoutSec (despite short commentWaitSec) -> exits 3 (timed-out)
     const {
-      runtime: warnRuntime,
-      stdout: warnOut,
-      sleeps: warnSleeps,
+      runtime: timeoutRuntime,
+      stdout: timeoutOut,
+      sleeps: timeoutSleeps,
     } = createFakeWaitRuntime({
       execHandler: (cmd, args) => {
         if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
@@ -1793,27 +1684,23 @@ describe("runPrWait", () => {
         }
         return {
           exitCode: 0,
-          stdout: makeThreadsJson([], "octocat", [
-            { name: "Typecheck", isRequired: true },
-          ]),
+          stdout: makeThreadsJson([], "octocat"),
           stderr: "",
         };
       },
     });
-    const warnCode = await runPrWait(warnRuntime, {
+    const timeoutCode = await runPrWait(timeoutRuntime, {
       prNumber: 191,
-      timeoutSec: 600,
+      timeoutSec: 30,
       intervalSec: 15,
       settleSec: 0,
-      commentWaitSec: 30,
+      commentWaitSec: 10,
     });
-    expect(warnCode).toBe(0);
-    expect(warnSleeps).toEqual([10_000, 15_000, 15_000]);
-    expect(warnOut[0]).toContain("wait result: green (exit 0");
-    expect(warnOut[0]).toContain("Warnings:");
-    expect(warnOut[0]).toContain(
-      "Non-required check(s) still running: CodeRabbit",
-    );
+    expect(timeoutCode).toBe(3);
+    expect(timeoutSleeps).toEqual([15_000, 15_000]);
+    expect(timeoutOut[0]).toContain("wait result: timed-out (exit 3");
+    expect(timeoutOut[0]).toContain("Still pending:");
+    expect(timeoutOut[0]).toContain("CodeRabbit");
   });
 
   test("Entry Phase B: reply-only cycle enters comment window when checks are green and settles on reply, reaction, or expiry", async () => {
