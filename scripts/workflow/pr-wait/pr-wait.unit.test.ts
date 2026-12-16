@@ -2094,7 +2094,8 @@ describe("runPrWait", () => {
           },
         ],
       }),
-      JSON.stringify({ state: "success", statuses: "not-an-array" }),
+      JSON.stringify({ state: "success", statuses: null }),
+      JSON.stringify({ state: "success", statuses: {} }),
     ].join("\n");
 
     expect(parseCommitStatuses(paginatedJsonl)).toEqual([
