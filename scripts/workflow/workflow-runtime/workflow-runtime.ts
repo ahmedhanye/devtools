@@ -50,7 +50,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * @param rawOut - Raw paginated stdout.
  * @returns Parsed JSON page objects.
  */
-function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
+export function parseJsonlPages(rawOut: string): Record<string, unknown>[] {
   const pages: Record<string, unknown>[] = [];
   for (const line of rawOut.trim().split("\n")) {
     if (!line.trim()) continue;

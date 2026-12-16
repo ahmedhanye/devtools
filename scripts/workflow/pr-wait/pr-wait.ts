@@ -2,6 +2,7 @@ import {
   execOrThrow,
   isRecord,
   parseCheckRunRecords,
+  parseJsonlPages,
   parseReviewThreadPages,
   WorkflowCommandTimeoutError,
   type WorkflowIoRuntime,
@@ -242,23 +243,23 @@ export function deduplicateCheckRuns(
 }
 
 /**
- * Parses GitHub combined commit status JSON into individual status entries.
+ * Parses paginated GitHub combined commit status JSONL pages into individual status entries.
  *
- * @param rawOut - Raw `gh api repos/{owner}/{repo}/commits/<sha>/status` stdout.
+ * @param rawOut - Raw `gh api --paginate repos/{owner}/{repo}/commits/<sha>/status?per_page=100` stdout.
  * @returns Normalized commit status entries.
  */
 export function parseCommitStatuses(rawOut: string): CommitStatusEntry[] {
-  if (!rawOut.trim()) return [];
-  const parsed: unknown = JSON.parse(rawOut);
-  if (!isRecord(parsed) || !Array.isArray(parsed.statuses)) return [];
   const entries: CommitStatusEntry[] = [];
-  for (const item of parsed.statuses) {
-    if (!isRecord(item)) continue;
-    entries.push({
-      context: asString(item.context),
-      state: asString(item.state),
-      targetUrl: asString(item.target_url),
-    });
+  for (const page of parseJsonlPages(rawOut)) {
+    if (!Array.isArray(page.statuses)) continue;
+    for (const item of page.statuses) {
+      if (!isRecord(item)) continue;
+      entries.push({
+        context: asString(item.context),
+        state: asString(item.state),
+        targetUrl: asString(item.target_url),
+      });
+    }
   }
   return entries;
 }
@@ -947,7 +948,11 @@ export async function runPrWait(
         execOrThrow(
           runtime,
           "gh",
-          ["api", `repos/{owner}/{repo}/commits/${metadata.headRefOid}/status`],
+          [
+            "api",
+            "--paginate",
+            `repos/{owner}/{repo}/commits/${metadata.headRefOid}/status?per_page=100`,
+          ],
           `Query commit status for PR #${prNumber}`,
           { timeoutMs: apiRemainingMs },
         ),

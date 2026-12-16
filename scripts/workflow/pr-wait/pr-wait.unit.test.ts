@@ -2068,4 +2068,93 @@ describe("runPrWait", () => {
     expect(firstPollOut[0]).toContain("wait result: green (exit 0");
     expect(firstPollOut[0]).toContain("Warnings:");
   });
+
+  test("paginates combined commit statuses with --paginate and per_page=100 and detects page 2 failures", async () => {
+    const paginatedJsonl = [
+      JSON.stringify({
+        state: "failure",
+        total_count: 2,
+        statuses: [
+          {
+            context: "ci/page-1",
+            state: "success",
+            target_url: "https://example.com/1",
+          },
+        ],
+      }),
+      JSON.stringify({
+        state: "failure",
+        total_count: 2,
+        statuses: [
+          "ignored-non-record",
+          {
+            context: "ci/page-2",
+            state: "failure",
+            target_url: "https://example.com/2",
+          },
+        ],
+      }),
+      JSON.stringify({ state: "success", statuses: "not-an-array" }),
+    ].join("\n");
+
+    expect(parseCommitStatuses(paginatedJsonl)).toEqual([
+      {
+        context: "ci/page-1",
+        state: "success",
+        targetUrl: "https://example.com/1",
+      },
+      {
+        context: "ci/page-2",
+        state: "failure",
+        targetUrl: "https://example.com/2",
+      },
+    ]);
+
+    const statusCalls: Array<readonly string[]> = [];
+    const { runtime, stdout } = createFakeWaitRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return { exitCode: 0, stdout: makePrMetaJson(), stderr: "" };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("check-runs"))) {
+          return {
+            exitCode: 0,
+            stdout: makeCheckRunsJson([
+              {
+                name: "Typecheck",
+                conclusion: "success",
+                appSlug: "github-actions",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args.some((a) => a.includes("/status"))) {
+          statusCalls.push(args);
+          return {
+            exitCode: 0,
+            stdout: paginatedJsonl,
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: makeThreadsJson([]), stderr: "" };
+      },
+    });
+
+    const exitCode = await runPrWait(runtime, {
+      prNumber: 207,
+      timeoutSec: 30,
+      intervalSec: 5,
+      settleSec: 0,
+    });
+    expect(exitCode).toBe(1);
+    expect(statusCalls).toEqual([
+      [
+        "api",
+        "--paginate",
+        "repos/{owner}/{repo}/commits/aaaa1111bbbb2222/status?per_page=100",
+      ],
+    ]);
+    expect(stdout.join("\n")).toContain("ci/page-2");
+  });
 });
