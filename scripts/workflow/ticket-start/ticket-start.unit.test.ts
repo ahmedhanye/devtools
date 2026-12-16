@@ -777,6 +777,12 @@ describe("runTicketStart execution, reuse, TTY progress, and partial failure", (
       if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
         const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
         if (queryArg.includes("blockedBy(first: 20, after: $after)")) {
+          expect(args).toContain("owner=ahmedhanye");
+          expect(args).toContain("name=devtools");
+          expect(args).toContain("number=200");
+          expect(args).toContain("after=b_cursor_1");
+          expect(queryArg).toContain("pageInfo { hasNextPage endCursor }");
+          expect(queryArg).toContain("nodes { number title state }");
           return {
             exitCode: 0,
             stdout: JSON.stringify({
@@ -801,6 +807,12 @@ describe("runTicketStart execution, reuse, TTY progress, and partial failure", (
           };
         }
         if (queryArg.includes("subIssues(first: 50, after: $after)")) {
+          expect(args).toContain("owner=ahmedhanye");
+          expect(args).toContain("name=devtools");
+          expect(args).toContain("number=200");
+          expect(args).toContain("after=s_cursor_1");
+          expect(queryArg).toContain("pageInfo { hasNextPage endCursor }");
+          expect(queryArg).toContain("nodes { number state }");
           return {
             exitCode: 0,
             stdout: JSON.stringify({
@@ -854,29 +866,58 @@ describe("runTicketStart execution, reuse, TTY progress, and partial failure", (
       },
     });
 
+    const seenCursors: string[] = [];
     const { runtime, stdout } = createMockRuntime((cmd, args) => {
       if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
         const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
         if (queryArg.includes("subIssues(first: 50, after: $after)")) {
-          return {
-            exitCode: 0,
-            stdout: JSON.stringify({
-              data: {
-                repository: {
-                  issue: {
-                    subIssues: {
-                      pageInfo: { hasNextPage: false, endCursor: null },
-                      nodes: [
-                        { number: 206, state: "OPEN" },
-                        { number: 207, state: "CLOSED" },
-                      ],
+          expect(args).toContain("owner=ahmedhanye");
+          expect(args).toContain("name=devtools");
+          expect(args).toContain("number=204");
+          const afterArg = args.find((a) => a.startsWith("after=")) ?? "";
+          seenCursors.push(afterArg);
+          if (afterArg === "after=s_cursor_1") {
+            return {
+              exitCode: 0,
+              stdout: JSON.stringify({
+                data: {
+                  repository: {
+                    issue: {
+                      subIssues: {
+                        pageInfo: {
+                          hasNextPage: true,
+                          endCursor: "s_cursor_2",
+                        },
+                        nodes: [
+                          { number: 206, state: "OPEN" },
+                          { number: 207, state: "CLOSED" },
+                        ],
+                      },
                     },
                   },
                 },
-              },
-            }),
-            stderr: "",
-          };
+              }),
+              stderr: "",
+            };
+          }
+          if (afterArg === "after=s_cursor_2") {
+            return {
+              exitCode: 0,
+              stdout: JSON.stringify({
+                data: {
+                  repository: {
+                    issue: {
+                      subIssues: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [{ number: 208, state: "OPEN" }],
+                      },
+                    },
+                  },
+                },
+              }),
+              stderr: "",
+            };
+          }
         }
       }
       return baseHandler(cmd, args);
@@ -884,7 +925,46 @@ describe("runTicketStart execution, reuse, TTY progress, and partial failure", (
 
     const exitCode = await runTicketStart(["204", "--dry-run"], runtime);
     expect(exitCode).toBe(0);
-    expect(stdout.join("\n")).toContain("Open sub-issues: 2");
+    expect(seenCursors).toEqual(["after=s_cursor_1", "after=s_cursor_2"]);
+    expect(stdout.join("\n")).toContain("Open sub-issues: 3");
+  });
+
+  test("skips subIssues pagination for non-type:spec issues even when hasNextPage is true", async () => {
+    const baseHandler = makeDefaultPreflightHandler({
+      issue: {
+        id: "I_209",
+        number: 209,
+        title: "Feature issue with paginated subIssues",
+        state: "OPEN",
+        url: "https://github.com/AhmedHanye/devtools/issues/209",
+        labels: { nodes: [{ name: "type:feat" }] },
+        assignees: { nodes: [] },
+        linkedBranches: { nodes: [] },
+        blockedBy: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [],
+        },
+        subIssues: {
+          pageInfo: { hasNextPage: true, endCursor: "s_cursor_1" },
+          nodes: [{ number: 210, state: "OPEN" }],
+        },
+        parent: null,
+      },
+    });
+
+    const { runtime, stdout, calls } = createMockRuntime(baseHandler);
+
+    const exitCode = await runTicketStart(["209", "--dry-run"], runtime);
+    expect(exitCode).toBe(0);
+    expect(stdout.join("\n")).not.toContain("Open sub-issues:");
+    const subIssuePageCalls = calls.filter(
+      (c) =>
+        c.cmd === "gh" &&
+        c.args[0] === "api" &&
+        c.args[1] === "graphql" &&
+        c.args.some((a) => a.includes("subIssues(first: 50, after: $after)")),
+    );
+    expect(subIssuePageCalls).toHaveLength(0);
   });
 
   test("refuses when target worktree path already exists outside git worktree list", async () => {

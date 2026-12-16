@@ -745,6 +745,37 @@ describe("classifyCleanupPlan", () => {
       },
     ]);
 
+    const aheadUpstreamMerged = classifyCleanupPlan(
+      makeSnapshot({
+        localBranches: [
+          {
+            name: "191-ahead-upstream",
+            sha: "u1",
+            upstream: "origin/191-ahead-upstream",
+            aheadOfUpstream: 2,
+          },
+        ],
+        recentPrs: [
+          {
+            number: 191,
+            headRefName: "191-ahead-upstream",
+            baseRefName: "main",
+            headRefOid: "u1",
+            state: "MERGED",
+            title: "Ahead of upstream",
+          },
+        ],
+      }),
+    );
+    expect(aheadUpstreamMerged.needsReview.branches).toEqual([
+      {
+        name: "191-ahead-upstream",
+        location: "local",
+        localSha: "u1",
+        reason: "PR #191 merged, local has unmerged commits",
+      },
+    ]);
+
     const detachedActive = classifyCleanupPlan(
       makeSnapshot({
         worktrees: [
@@ -1094,6 +1125,14 @@ describe("collectAuditSnapshot", () => {
                 state: "MERGED",
                 title: "Post-merge",
               },
+              {
+                number: 92,
+                headRefName: "102-post-merge",
+                baseRefName: "main",
+                headRefOid: "old92",
+                state: "CLOSED",
+                title: "Older closed PR for same branch",
+              },
             ],
           },
           recentIssues: {
@@ -1139,6 +1178,7 @@ describe("collectAuditSnapshot", () => {
         };
       }
       if (cmd === "git" && args[0] === "merge-base") {
+        expect(args[1]).toBe("--is-ancestor");
         const [, , tip] = args;
         if (tip === "loc101" || tip === "rem101") {
           return { exitCode: 0, stdout: "", stderr: "" };

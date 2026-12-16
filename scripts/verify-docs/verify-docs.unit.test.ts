@@ -850,6 +850,38 @@ describe("verify-docs", () => {
           tempDir,
         );
         expect(both.findings).toHaveLength(1);
+
+        mkdirSync(
+          join(tempDir, "nested", ".agents", "skills", "ask", "agents"),
+          {
+            recursive: true,
+          },
+        );
+        writeFileSync(
+          join(
+            tempDir,
+            "nested",
+            ".agents",
+            "skills",
+            "ask",
+            "agents",
+            "openai.yaml",
+          ),
+          "interface:\n  display_name: Ask\n",
+        );
+        writeFileSync(
+          join(askDir, "agents", "openai.yaml.bak"),
+          "interface:\n  display_name: Ask\n",
+        );
+        const nonAnchored = verifyDocs(
+          [
+            "nested/.agents/skills/ask/agents/openai.yaml",
+            ".agents/skills/ask/agents/openai.yaml.bak",
+          ],
+          tempDir,
+        );
+        expect(nonAnchored.scannedCount).toBe(0);
+        expect(nonAnchored.findings).toHaveLength(0);
       } finally {
         rmSync(tempDir, { recursive: true, force: true });
       }
