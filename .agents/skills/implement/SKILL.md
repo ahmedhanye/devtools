@@ -23,6 +23,6 @@ disable-model-invocation: true
 ## Notes
 
 - Act as a thin coordinator: delegate all tracked repository file edits, [tdd](../tdd/SKILL.md), and verification to worker subagents while leaving implementation source files unread in coordinator context.
-- **Nested invocation:** Skip the summary artifact and chat recap in step 5, and return the worker handoff, QA report, and grilling summary paths plus any `- [ ]` manual checks to the calling skill.
+- **Nested invocation:** Skip step 5 and return the run outcomes and artifact paths to the calling skill.
 - Never bypass this workflow by dispatching `references/playbook.md` directly without running all coordinator steps, regardless of diff size.
 - Fall back to inline execution of [`references/playbook.md`](references/playbook.md) only when the active platform does not support subagents.

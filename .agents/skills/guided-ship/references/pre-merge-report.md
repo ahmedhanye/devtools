@@ -1,9 +1,12 @@
 # Pre-merge report layout
 
-Write `guided_ship_<slug>.md` following [human-report](../../human-report/SKILL.md) with these single-layer sections:
+Write `guided_ship_<slug>.md` following [human-report](../../human-report/SKILL.md) with these exact sections in order (omit empty optional sections and add no extra sections):
 
-- **Readiness status.** Open with a clear ready-to-merge line when green with zero unaddressed threads (including any PR-loop warnings such as unconfirmed open threads or slow non-required checks), or a warning listing every remaining failure, open thread, and blocker when stopped early.
-- **Outcome.** Two to three plain sentences describing what changed and what works now from a user or workflow viewpoint.
-- **Pull requests.** One compact GFM table with each pull request link, merge order for stacks, base and head branches, CI status, and review thread status.
-- **Human checks needed (optional).** Copy-pasteable `- [ ]` manual checks collected from implementation and PR-loop runs.
-- **Linked artifacts.** Clickable links to the PR plan, worker handoffs, QA reports, and grilling summaries from the run.
+1. **Headline readiness and outcome (under `# <Short title>`).** Open with a clear ready-to-merge verdict when green (or a single `[!WARNING]` alert summarizing every remaining blocker when stopped early), followed by two to three plain sentences explaining what changed and what works now from a user or workflow viewpoint.
+2. **`## Implementation` (optional).** Include when implementation ran or tracked files changed during the PR loop; omit when resuming on already-verified commits with zero code edits. Use the exact four-row `Stage | Status | Details` table (`Verification`, `Documentation`, `QA`, `QA fixes`) from [implement summary](../../implement/references/summary.md), combining implementation and loop fixes.
+3. **`## Decisions settled` (optional).** Include only when grilling ran during implementation or the PR loop. One compact GFM table (`Decision | Choice | Reason`) with one short clause per cell.
+4. **`## Pull requests`.** Use the exact pull request table (`Pull request | Order | Branches | Cycles | CI | Threads`, omitting `Order` for a single pull request) and optional stack `flowchart LR` Mermaid diagram from [PR loop report](../../pr-loop/references/report.md).
+5. **`## Blockers and warnings` (optional).** Include only when stopped before green or when non-blocking warnings remain, using the blocker table (`PR / Layer | Blocker | Owner | Next step`) and warning bullets from the PR loop report.
+6. **`## Human checks needed` (optional).** Deduplicated numbered checklist merged from implementation and PR-loop runs.
+7. **`**Next:**` line.** One concrete reader action (merge order when green, or decision to unblock when halted).
+8. **`<details><summary>Linked artifacts</summary>`.** One collapsed block at the end listing clickable links to the PR plan, investigation reports, worker handoffs, QA reports, and confirmed grilling summaries, plus one-line cycle commit entries when more than one PR-loop cycle ran.

@@ -32,5 +32,5 @@ disable-model-invocation: true
 ## Notes
 
 - Act as a thin coordinator running a read-only review without reading untouched blast-radius files in coordinator context.
-- **Nested invocation:** Skip the report artifact and chat output in step 3, and return the `<out_dir>/<lens>-testing.md` paths alongside deduplicated `Proven issues`, `Worth a second look` hints, and `- [ ]` manual checks to the calling skill.
+- **Nested invocation:** Skip step 3 report delivery and return the `<out_dir>/<lens>-testing.md` paths and deduplicated findings (including any `Proven issues`) to the calling skill.
 - Dispatch at most two subagents and never split **Internal** into multiple subagents.
