@@ -83,6 +83,11 @@ body {
   background-color: var(--color-fd-primary);
 }
 
+/* Stretch docs grid to full viewport width so #nd-sidebar stays pinned at x=18px on wide screens (>1552px) */
+#nd-docs-layout {
+  --fd-layout-width: 100%;
+}
+
 /* Keep docs brand mark aligned with landing header (18px inline, 17px icon top) */
 #nd-sidebar > div:first-child {
   padding-top: 13px;
