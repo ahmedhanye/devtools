@@ -1327,43 +1327,60 @@ interface LightingPreset {
   readonly rightShelf: readonly [number, number];
 }
 
-const DARK_LIGHTING_PRESET: LightingPreset = {
-  floorColor: 0x100e0d,
-  bulbColor: 0xfff5de,
-  shadeInnerColor: 0xffdf9e,
-  fogColor: 0x0b0a08,
-  fogDensity: 0.022,
-  clearColor: 0x0b0a08,
-  toneMappingExposure: 1.08,
-  ambient: [0x2b251e, 1.05],
-  sun: [0xffebd0, 0],
-  bulbKey: [0xffe9c7, 6.4],
-  crtSoft: 2.0,
-  pcAccent: 0.45,
-  lampPoint: 4.4,
-  rimDir: [0xfff0d6, 0.45],
-  wallFill: [0x8c7d6b, 1.9],
-  rightShelf: [0x9c8669, 1.3],
-};
+const LIGHTING_PRESET_DATA = {
+  dark: {
+    scalars: [
+      0x100e0d, 0xfff5de, 0xffdf9e, 0x0b0a08, 0.022, 0x0b0a08, 1.08, 2.0, 0.45,
+      4.4,
+    ],
+    pairs: [
+      [0x2b251e, 1.05],
+      [0xffebd0, 0],
+      [0xffe9c7, 6.4],
+      [0xfff0d6, 0.45],
+      [0x8c7d6b, 1.9],
+      [0x9c8669, 1.3],
+    ],
+  },
+  light: {
+    scalars: [
+      0x31241a, 0xc8c2b8, 0x3a3734, 0x3e2f21, 0.01, 0x2e2218, 1.24, 1.55, 0.35,
+      0.2,
+    ],
+    pairs: [
+      [0x9c846b, 1.7],
+      [0xfff0d8, 2.6],
+      [0xffe8c7, 5.6],
+      [0xfff6e5, 1.25],
+      [0xf0dac0, 3.5],
+      [0xe6cda9, 2.8],
+    ],
+  },
+} as const;
 
-const LIGHT_LIGHTING_PRESET: LightingPreset = {
-  floorColor: 0x31241a,
-  bulbColor: 0xc8c2b8,
-  shadeInnerColor: 0x3a3734,
-  fogColor: 0x3e2f21,
-  fogDensity: 0.01,
-  clearColor: 0x2e2218,
-  toneMappingExposure: 1.24,
-  ambient: [0x9c846b, 1.7],
-  sun: [0xfff0d8, 2.6],
-  bulbKey: [0xffe8c7, 5.6],
-  crtSoft: 1.55,
-  pcAccent: 0.35,
-  lampPoint: 0.2,
-  rimDir: [0xfff6e5, 1.25],
-  wallFill: [0xf0dac0, 3.5],
-  rightShelf: [0xe6cda9, 2.8],
-};
+function getLightingPreset(isLight: boolean): LightingPreset {
+  const { scalars: s, pairs: p } = isLight
+    ? LIGHTING_PRESET_DATA.light
+    : LIGHTING_PRESET_DATA.dark;
+  return {
+    floorColor: s[0],
+    bulbColor: s[1],
+    shadeInnerColor: s[2],
+    fogColor: s[3],
+    fogDensity: s[4],
+    clearColor: s[5],
+    toneMappingExposure: s[6],
+    ambient: p[0],
+    sun: p[1],
+    bulbKey: p[2],
+    crtSoft: s[7],
+    pcAccent: s[8],
+    lampPoint: s[9],
+    rimDir: p[3],
+    wallFill: p[4],
+    rightShelf: p[5],
+  };
+}
 
 function setLightColorAndIntensity(
   light: THREE.Light,
@@ -1390,7 +1407,7 @@ export function applyRoomLighting(
     uIsLight.value = pal.isLight ? 1.0 : 0.0;
   }
 
-  const preset = isLight ? LIGHT_LIGHTING_PRESET : DARK_LIGHTING_PRESET;
+  const preset = getLightingPreset(isLight);
   rig.pbrFloor.color.setHex(preset.floorColor);
   rig.matBulb.color.setHex(preset.bulbColor);
   rig.matShadeInner.color.setHex(preset.shadeInnerColor);

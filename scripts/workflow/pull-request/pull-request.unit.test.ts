@@ -1032,6 +1032,108 @@ describe("runPullRequestCli subcommands", () => {
     expect(stdout[1]).toContain("APPROVED");
   });
 
+  test("stack-ready accepts current stack number target and ignores non-array stack JSONL chunks", async () => {
+    const viewedPrs: string[] = [];
+    let stacksResponse = JSON.stringify([
+      {
+        number: 192,
+        open: true,
+        pull_requests: [{ number: 190 }, { number: 191 }],
+      },
+    ]);
+
+    const { runtime, stdout } = createFakeRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "gh" && args[0] === "stack" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              branches: [{ pr: { number: 190 } }, { pr: { number: 191 } }],
+            }),
+            stderr: "",
+          };
+        }
+        if (
+          cmd === "gh" &&
+          args[0] === "api" &&
+          args[2] === "repos/{owner}/{repo}/stacks"
+        ) {
+          return {
+            exitCode: 0,
+            stdout: stacksResponse,
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          const prNum = args[2] ?? "";
+          viewedPrs.push(prNum);
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              number: Number(prNum),
+              title: `chore(scripts): pr ${prNum}`,
+              headRefOid: `sha-${prNum}`,
+              reviewDecision: "APPROVED",
+              state: "OPEN",
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  pullRequest: {
+                    reviewThreads: { nodes: [{ isResolved: true }] },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+        if (
+          cmd === "gh" &&
+          args[0] === "api" &&
+          args[2]?.includes("check-runs")
+        ) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              check_runs: [{ status: "completed", conclusion: "success" }],
+            }),
+            stderr: "",
+          };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    // Passing the current stack number (192) checks all PRs in the stack.
+    expect(await runPullRequestCli(["stack-ready", "192"], runtime)).toBe(0);
+    expect(viewedPrs).toEqual(["190", "191"]);
+    expect(stdout[1]).toContain("#190");
+    expect(stdout[2]).toContain("#191");
+
+    // Non-array JSONL chunks in stacks response are ignored and target PR stops at 190.
+    viewedPrs.length = 0;
+    stdout.length = 0;
+    stacksResponse = `${JSON.stringify({ open: true, number: 190 })}\n${JSON.stringify(
+      [
+        {
+          number: 192,
+          open: true,
+          pull_requests: [{ number: 190 }, { number: 191 }],
+        },
+      ],
+    )}`;
+    expect(await runPullRequestCli(["stack-ready", "190"], runtime)).toBe(0);
+    expect(viewedPrs).toEqual(["190"]);
+    expect(stdout[1]).toContain("#190");
+  });
+
   test("covers edge cases, error paths, create UI limits/dry-run/stack abort, and stack-ready failures", async () => {
     // Argument parsing edge cases
     expect(() => parsePullRequestArgs(["create", "--title"])).toThrow(

@@ -39,7 +39,6 @@
     "apps/frontend/src/entities/lighthouse-run/ui/run-detail-tabs.tsx:156-162|site/src/lib/landing/content.ts:525-535",
     "packages/lighthouse/src/application/ports.ts:64-93|site/src/lib/landing/content.ts:65-79",
     "site/src/lib/landing/room-scene.ts:850-859|site/src/lib/landing/room-scene.ts:860-869",
-    "site/src/lib/landing/room-scene.ts:1328-1345|site/src/lib/landing/room-scene.ts:1347-1364",
     "site/src/lib/landing/room-scene.ts:829-841|site/src/lib/landing/room-scene.ts:915-928",
     "packages/lighthouse/src/infra/runtime/virtual-fs.ts:244-255|packages/lighthouse/src/infra/runtime/virtual-fs.ts:270-281",
     "apps/frontend/src/entities/lighthouse-run/ui/run-detail-tabs.tsx:157-163|site/src/lib/landing/content.ts:541-563",
