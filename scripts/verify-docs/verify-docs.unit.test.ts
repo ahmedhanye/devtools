@@ -801,5 +801,58 @@ describe("verify-docs", () => {
         rmSync(tempDir, { recursive: true, force: true });
       }
     });
+
+    it("validates targeted agents/openai.yaml files directly without duplicating SKILL.md findings", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-openai-"));
+      try {
+        const askDir = join(tempDir, ".agents", "skills", "ask");
+        mkdirSync(join(askDir, "agents"), { recursive: true });
+        writeFileSync(
+          join(askDir, "SKILL.md"),
+          [
+            "---",
+            "name: ask",
+            "description: Ask questions cleanly.",
+            "disable-model-invocation: true",
+            "---",
+            "",
+            "# Ask",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(askDir, "agents", "openai.yaml"),
+          [
+            "interface:",
+            '  display_name: "Ask"',
+            '  short_description: "Ask questions"',
+            "policy:",
+            "  allow_implicit_invocation: true",
+            "",
+          ].join("\n"),
+        );
+
+        const yamlOnly = verifyDocs(
+          [".agents/skills/ask/agents/openai.yaml"],
+          tempDir,
+        );
+        expect(yamlOnly.scannedCount).toBe(1);
+        expect(yamlOnly.findings).toHaveLength(1);
+        expect(yamlOnly.findings[0]?.rule).toBe(
+          "skill/openai-manifest-invocation-mismatch",
+        );
+
+        const both = verifyDocs(
+          [
+            ".agents/skills/ask/SKILL.md",
+            ".agents/skills/ask/agents/openai.yaml",
+          ],
+          tempDir,
+        );
+        expect(both.findings).toHaveLength(1);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
   });
 });

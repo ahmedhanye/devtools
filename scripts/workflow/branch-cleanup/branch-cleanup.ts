@@ -310,6 +310,8 @@ export interface AuditSnapshot {
   recentPrs: PullRequestRecord[];
   issueStates: Map<number, string>;
   localAheadOfRemote: Set<string>;
+  localAheadOfMergedPr: Set<string>;
+  remoteAheadOfMergedPr: Set<string>;
   refsTruncated: boolean;
   openPrsTruncated: boolean;
 }
@@ -508,6 +510,23 @@ function classifyBranchCore(
 
   const latestPr = indexes.latestPrByHead.get(branch);
   if (latestPr?.state === "MERGED") {
+    if (side === "local") {
+      const local = localByName.get(branch);
+      if (
+        (local && local.aheadOfUpstream > 0) ||
+        snapshot.localAheadOfMergedPr.has(branch)
+      ) {
+        return {
+          bucket: "needs-review",
+          reason: `PR #${latestPr.number} merged, local has unmerged commits`,
+        };
+      }
+    } else if (snapshot.remoteAheadOfMergedPr.has(branch)) {
+      return {
+        bucket: "needs-review",
+        reason: `PR #${latestPr.number} merged, origin has unmerged commits`,
+      };
+    }
     return { bucket: "safe", reason: `PR #${latestPr.number} merged` };
   }
 
@@ -1002,10 +1021,46 @@ export async function collectAuditSnapshot(
     }),
   );
 
+  const latestPrByHead = new Map<string, PullRequestRecord>();
+  for (const pr of gql.recentPrs) {
+    if (!latestPrByHead.has(pr.headRefName)) {
+      latestPrByHead.set(pr.headRefName, pr);
+    }
+  }
+
+  const isAncestorOf = async (
+    tipSha: string,
+    baseSha: string,
+  ): Promise<boolean> => {
+    const res = await runtime.exec("git", [
+      "merge-base",
+      "--is-ancestor",
+      tipSha,
+      baseSha,
+    ]);
+    return res.exitCode === 0;
+  };
+
+  const checkMergedPrTip = async (
+    name: string,
+    sha: string,
+    targetSet: Set<string>,
+  ): Promise<void> => {
+    const latestPr = latestPrByHead.get(name);
+    if (latestPr?.state === "MERGED" && sha !== latestPr.headRefOid) {
+      if (!(await isAncestorOf(sha, latestPr.headRefOid))) {
+        targetSet.add(name);
+      }
+    }
+  };
+
   const remoteByName = new Map(gql.remoteRefs.map((r) => [r.name, r.sha]));
   const localAheadOfRemote = new Set<string>();
-  await Promise.all(
-    localBranches.map(async (local) => {
+  const localAheadOfMergedPr = new Set<string>();
+  const remoteAheadOfMergedPr = new Set<string>();
+  await Promise.all([
+    ...localBranches.map(async (local) => {
+      await checkMergedPrTip(local.name, local.sha, localAheadOfMergedPr);
       if (!isPreSplitCandidate(local.name)) return;
       const remoteSha = remoteByName.get(local.name);
       if (!remoteSha || remoteSha === local.sha) return;
@@ -1018,7 +1073,10 @@ export async function collectAuditSnapshot(
         localAheadOfRemote.add(local.name);
       }
     }),
-  );
+    ...gql.remoteRefs.map((remote) =>
+      checkMergedPrTip(remote.name, remote.sha, remoteAheadOfMergedPr),
+    ),
+  ]);
 
   return {
     nameWithOwner: gql.nameWithOwner,
@@ -1031,6 +1089,8 @@ export async function collectAuditSnapshot(
     recentPrs: gql.recentPrs,
     issueStates,
     localAheadOfRemote,
+    localAheadOfMergedPr,
+    remoteAheadOfMergedPr,
     refsTruncated: gql.refsTruncated,
     openPrsTruncated: gql.openPrsTruncated,
   };

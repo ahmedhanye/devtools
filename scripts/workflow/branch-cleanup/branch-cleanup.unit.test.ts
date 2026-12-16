@@ -232,6 +232,8 @@ function makeSnapshot(overrides: Partial<AuditSnapshot> = {}): AuditSnapshot {
     recentPrs: [],
     issueStates: new Map(),
     localAheadOfRemote: new Set(),
+    localAheadOfMergedPr: new Set(),
+    remoteAheadOfMergedPr: new Set(),
     refsTruncated: false,
     openPrsTruncated: false,
     ...overrides,
@@ -340,6 +342,35 @@ describe("classifyCleanupPlan", () => {
       "custom-primary",
       "183-active",
       "185-locked",
+    ]);
+  });
+
+  test("marks merged PR origin branches with post-merge commits as needs-review", () => {
+    const plan = classifyCleanupPlan(
+      makeSnapshot({
+        remoteRefs: [{ name: "192-remote-ahead", sha: "r2" }],
+        recentPrs: [
+          {
+            number: 192,
+            headRefName: "192-remote-ahead",
+            baseRefName: "main",
+            headRefOid: "r1",
+            state: "MERGED",
+            title: "Remote ahead",
+          },
+        ],
+        remoteAheadOfMergedPr: new Set(["192-remote-ahead"]),
+      }),
+    );
+
+    expect(plan.safe.branches).toEqual([]);
+    expect(plan.needsReview.branches).toEqual([
+      {
+        name: "192-remote-ahead",
+        location: "origin",
+        remoteSha: "r2",
+        reason: "PR #192 merged, origin has unmerged commits",
+      },
     ]);
   });
 
@@ -628,6 +659,7 @@ describe("classifyCleanupPlan", () => {
             title: "Deps",
           },
         ],
+        localAheadOfMergedPr: new Set(["188-diverged"]),
       }),
     );
 
@@ -658,8 +690,7 @@ describe("classifyCleanupPlan", () => {
       },
       {
         name: "188-diverged",
-        location: "local & origin",
-        localSha: "x1",
+        location: "origin",
         remoteSha: "m2",
         reason: "PR #188 merged",
       },
@@ -670,6 +701,12 @@ describe("classifyCleanupPlan", () => {
         location: "local",
         localSha: "d1",
         reason: "worktree has uncommitted changes",
+      },
+      {
+        name: "188-diverged",
+        location: "local",
+        localSha: "x1",
+        reason: "PR #188 merged, local has unmerged commits",
       },
       {
         name: "189-no-pr",
@@ -1024,6 +1061,98 @@ describe("collectAuditSnapshot", () => {
     });
     const snapshot = await collectAuditSnapshot({ noFetch: true }, runtime);
     expect(snapshot.localAheadOfRemote.has("99-pre")).toBe(true);
+  });
+
+  test("checks merge-base ancestry for merged PR branches whose tip differs from headRefOid", async () => {
+    const gqlPayload = JSON.stringify({
+      data: {
+        repository: {
+          nameWithOwner: "AhmedHanye/devtools",
+          refs: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              { name: "101-behind", target: { oid: "rem101" } },
+              { name: "102-post-merge", target: { oid: "rem102" } },
+            ],
+          },
+          openPRs: { pageInfo: { hasNextPage: false }, nodes: [] },
+          recentPRs: {
+            nodes: [
+              {
+                number: 101,
+                headRefName: "101-behind",
+                baseRefName: "main",
+                headRefOid: "head101",
+                state: "MERGED",
+                title: "Behind",
+              },
+              {
+                number: 102,
+                headRefName: "102-post-merge",
+                baseRefName: "main",
+                headRefOid: "head102",
+                state: "MERGED",
+                title: "Post-merge",
+              },
+            ],
+          },
+          recentIssues: {
+            nodes: [
+              { number: 101, state: "CLOSED" },
+              { number: 102, state: "CLOSED" },
+            ],
+          },
+        },
+      },
+    });
+
+    const { runtime } = createMockRuntime((cmd, args) => {
+      if (cmd === "gh" && args[0] === "api") {
+        return { exitCode: 0, stdout: gqlPayload, stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "rev-parse") {
+        return {
+          exitCode: 0,
+          stdout: "/home/agent/workspace/devtools\n",
+          stderr: "",
+        };
+      }
+      if (cmd === "git" && args[0] === "for-each-ref") {
+        return {
+          exitCode: 0,
+          stdout: ["101-behind\tloc101\t\t", "102-post-merge\tloc102\t\t"].join(
+            "\n",
+          ),
+          stderr: "",
+        };
+      }
+      if (cmd === "git" && args[0] === "worktree") {
+        return {
+          exitCode: 0,
+          stdout: [
+            "worktree /home/agent/workspace/devtools",
+            "HEAD m1",
+            "branch refs/heads/main",
+            "",
+          ].join("\n"),
+          stderr: "",
+        };
+      }
+      if (cmd === "git" && args[0] === "merge-base") {
+        const [, , tip] = args;
+        if (tip === "loc101" || tip === "rem101") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return { exitCode: 1, stdout: "", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
+    const snapshot = await collectAuditSnapshot({ noFetch: true }, runtime);
+    expect(snapshot.localAheadOfMergedPr.has("101-behind")).toBe(false);
+    expect(snapshot.remoteAheadOfMergedPr.has("101-behind")).toBe(false);
+    expect(snapshot.localAheadOfMergedPr.has("102-post-merge")).toBe(true);
+    expect(snapshot.remoteAheadOfMergedPr.has("102-post-merge")).toBe(true);
   });
 
   test("skips fetch when noFetch is true and throws if git fetch or gh graphql fails", async () => {

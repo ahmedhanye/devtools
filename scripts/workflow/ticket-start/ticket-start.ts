@@ -164,23 +164,97 @@ function countOpenSubIssues(issueNode: Record<string, unknown>): number {
 function buildTicketPreflightQuery(includeProjectFields: boolean): string {
   return buildProjectIssueQuery({
     includeProjectItems: includeProjectFields,
-    includeParent: includeProjectFields,
+    includeParent: true,
     includeViewer: true,
     extraIssueFields: `title
       url
       labels(first: 20) { nodes { name } }
       assignees(first: 20) { nodes { login } }
       linkedBranches(first: 10) { nodes { ref { name } } }
-      blockedBy(first: 20) { nodes { number title state } }
-      subIssues(first: 50) { nodes { number state } }`,
+      blockedBy(first: 20) { pageInfo { hasNextPage endCursor } nodes { number title state } }
+      subIssues(first: 50) { pageInfo { hasNextPage endCursor } nodes { number state } }`,
   });
+}
+
+function parseConnectionPageInfo(connection: unknown): {
+  hasNextPage: boolean;
+  endCursor: string | null;
+} {
+  if (!isRecord(connection) || !isRecord(connection.pageInfo)) {
+    return { hasNextPage: false, endCursor: null };
+  }
+  return {
+    hasNextPage: connection.pageInfo.hasNextPage === true,
+    endCursor:
+      typeof connection.pageInfo.endCursor === "string"
+        ? connection.pageInfo.endCursor
+        : null,
+  };
+}
+
+async function paginateIssueConnection(
+  runtime: Pick<TicketStartRuntime, "exec">,
+  options: {
+    owner: string;
+    name: string;
+    issueNumber: number;
+    field: "blockedBy" | "subIssues";
+    pageSize: number;
+    selection: string;
+    initialConnection: unknown;
+    cwd: string;
+    onPage: (issueNode: Record<string, unknown>) => void;
+  },
+): Promise<void> {
+  const fetchNextPage = async (connection: unknown): Promise<void> => {
+    const page = parseConnectionPageInfo(connection);
+    if (!page.hasNextPage || !page.endCursor) return;
+    const query = `query($owner: String!, $name: String!, $number: Int!, $after: String!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      ${options.field}(first: ${options.pageSize}, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${options.selection} }
+      }
+    }
+  }
+}`;
+    const raw = await execOrThrow(
+      runtime,
+      "gh",
+      [
+        "api",
+        "graphql",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${options.owner}`,
+        "-f",
+        `name=${options.name}`,
+        "-F",
+        `number=${options.issueNumber}`,
+        "-f",
+        `after=${page.endCursor}`,
+      ],
+      `gh api graphql ${options.field} page for #${options.issueNumber}`,
+      { cwd: options.cwd },
+    );
+    const data = parseGraphqlData(raw);
+    const repo = data.repository;
+    const issueNode =
+      isRecord(repo) && isRecord(repo.issue) ? repo.issue : null;
+    if (!issueNode) return;
+    options.onPage(issueNode);
+    await fetchNextPage(issueNode[options.field]);
+  };
+  await fetchNextPage(options.initialConnection);
 }
 
 function parseTicketPreflightResponse(
   raw: string,
   issueNumber: number,
   queryHasProjectItems: boolean,
-): TicketPreflightData {
+): { preflight: TicketPreflightData; issueNode: Record<string, unknown> } {
   const data = parseGraphqlData(raw);
   const viewerLogin =
     isRecord(data.viewer) && typeof data.viewer.login === "string"
@@ -213,27 +287,30 @@ function parseTicketPreflightResponse(
     : null;
 
   return {
-    viewerLogin,
-    issue: {
-      id: node.id,
-      number: node.number,
-      title: node.title,
-      state: node.state,
-      url: node.url,
-      labels,
-      assignees: extractNodeNameList(node.assignees, "login"),
-      linkedBranch: parseLinkedBranchName(node),
-      openBlockers: parseOpenBlockers(node),
-      openSubIssueCount: labels.includes("type:spec")
-        ? countOpenSubIssues(node)
-        : null,
+    preflight: {
+      viewerLogin,
+      issue: {
+        id: node.id,
+        number: node.number,
+        title: node.title,
+        state: node.state,
+        url: node.url,
+        labels,
+        assignees: extractNodeNameList(node.assignees, "login"),
+        linkedBranch: parseLinkedBranchName(node),
+        openBlockers: parseOpenBlockers(node),
+        openSubIssueCount: labels.includes("type:spec")
+          ? countOpenSubIssues(node)
+          : null,
+      },
+      projectSnapshot: {
+        planningStatuses: parsePlanningStatuses(repo),
+        issue: issueTarget,
+        parent: parentTarget,
+      },
+      queryHasProjectItems,
     },
-    projectSnapshot: {
-      planningStatuses: parsePlanningStatuses(repo),
-      issue: issueTarget,
-      parent: parentTarget,
-    },
-    queryHasProjectItems,
+    issueNode: node,
   };
 }
 
@@ -257,11 +334,45 @@ async function fetchTicketPreflight(
     cwd: options.cwd,
   });
 
-  return parseTicketPreflightResponse(
+  const { preflight, issueNode } = parseTicketPreflightResponse(
     raw,
     options.issueNumber,
     hasProjectItems,
   );
+
+  await paginateIssueConnection(runtime, {
+    owner,
+    name,
+    issueNumber: options.issueNumber,
+    field: "blockedBy",
+    pageSize: 20,
+    selection: "number title state",
+    initialConnection: issueNode.blockedBy,
+    cwd: options.cwd,
+    onPage: (pageNode) => {
+      preflight.issue.openBlockers.push(...parseOpenBlockers(pageNode));
+    },
+  });
+
+  if (preflight.issue.openSubIssueCount !== null) {
+    await paginateIssueConnection(runtime, {
+      owner,
+      name,
+      issueNumber: options.issueNumber,
+      field: "subIssues",
+      pageSize: 50,
+      selection: "number state",
+      initialConnection: issueNode.subIssues,
+      cwd: options.cwd,
+      onPage: (pageNode) => {
+        preflight.issue.openSubIssueCount =
+          (preflight.issue.openSubIssueCount ?? 0) +
+          countOpenSubIssues(pageNode);
+      },
+    });
+  }
+
+  return preflight;
 }
 
 async function verifyPrimaryClone(

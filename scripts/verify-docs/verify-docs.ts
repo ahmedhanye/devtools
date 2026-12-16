@@ -1601,8 +1601,12 @@ export function discoverDocsFiles(repoRoot: string = process.cwd()): string[] {
   ].toSorted();
 }
 
+const SKILL_OPENAI_MANIFEST_RE =
+  /^\.agents\/skills\/([^/]+)\/agents\/openai\.yaml$/;
+
 function isSupportedDocOrAgentPath(rel: string): boolean {
   if (rel === "site/README.md") return true;
+  if (SKILL_OPENAI_MANIFEST_RE.test(rel)) return true;
   if (
     rel.startsWith("site/content/docs/") &&
     (rel.endsWith(".mdx") ||
@@ -1629,6 +1633,16 @@ function validateSingleFile(
   }
   if (relFile.startsWith(".agents/rules/")) {
     return validateRuleFile(relFile, content, repoRoot);
+  }
+  const manifestMatch = SKILL_OPENAI_MANIFEST_RE.exec(relFile);
+  if (manifestMatch) {
+    const skillDirName = manifestMatch[1] ?? "";
+    if (vendorSkills.has(skillDirName)) return [];
+    const skillMdRel = `.agents/skills/${skillDirName}/SKILL.md`;
+    const skillMdAbs = resolve(repoRoot, skillMdRel);
+    if (!existsSync(skillMdAbs)) return [];
+    const fm = parseFrontmatter(readFileSync(skillMdAbs, "utf8"));
+    return validateSkillOpenAiManifest(skillMdRel, fm.data ?? {}, repoRoot);
   }
   if (relFile.startsWith(".agents/skills/")) {
     const parts = relFile.split("/");
@@ -1677,9 +1691,17 @@ export function verifyDocs(
         .filter(isSupportedDocOrAgentPath);
 
   const findings: Finding[] = [];
+  const fileSet = new Set(filesToScan);
   let scannedCount = 0;
 
   for (const relFile of filesToScan) {
+    const manifestMatch = SKILL_OPENAI_MANIFEST_RE.exec(relFile);
+    if (
+      manifestMatch &&
+      fileSet.has(`.agents/skills/${manifestMatch[1]}/SKILL.md`)
+    ) {
+      continue;
+    }
     const absPath = resolve(repoRoot, relFile);
     if (!existsSync(absPath)) continue;
 

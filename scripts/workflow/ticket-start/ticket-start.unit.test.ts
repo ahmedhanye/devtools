@@ -699,10 +699,15 @@ describe("runTicketStart execution, reuse, TTY progress, and partial failure", (
 
   test("retries preflight without projectItems when GraphQL reports INSUFFICIENT_SCOPES", async () => {
     let gqlCalls = 0;
+    const queries: string[] = [];
     const { runtime, stdout } = createMockRuntime(
       (cmd, args) => {
         if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
           gqlCalls += 1;
+          const queryIdx = args.findIndex((a) => a.startsWith("query="));
+          if (queryIdx !== -1) {
+            queries.push(args[queryIdx] ?? "");
+          }
           if (gqlCalls === 1) {
             return {
               exitCode: 1,
@@ -740,7 +745,146 @@ describe("runTicketStart execution, reuse, TTY progress, and partial failure", (
 
     expect(await runTicketStart(["183"], runtime)).toBe(0);
     expect(gqlCalls).toBe(3);
+    expect(queries[1]).toContain("parent {");
+    expect(queries[1]).not.toContain("projectItems");
     expect(stdout.join("\n")).toContain("lacks 'project' scope");
+  });
+
+  test("paginates blockedBy and subIssues beyond the first GraphQL page", async () => {
+    const baseHandler = makeDefaultPreflightHandler({
+      issue: {
+        id: "I_200",
+        number: 200,
+        title: "Spec with many blockers and sub-issues",
+        state: "OPEN",
+        url: "https://github.com/AhmedHanye/devtools/issues/200",
+        labels: { nodes: [{ name: "type:spec" }] },
+        assignees: { nodes: [] },
+        linkedBranches: { nodes: [] },
+        blockedBy: {
+          pageInfo: { hasNextPage: true, endCursor: "b_cursor_1" },
+          nodes: [{ number: 10, title: "Closed blocker", state: "CLOSED" }],
+        },
+        subIssues: {
+          pageInfo: { hasNextPage: true, endCursor: "s_cursor_1" },
+          nodes: [{ number: 201, state: "OPEN" }],
+        },
+        parent: null,
+      },
+    });
+
+    const { runtime, stdout, stderr } = createMockRuntime((cmd, args) => {
+      if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+        const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
+        if (queryArg.includes("blockedBy(first: 20, after: $after)")) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  issue: {
+                    blockedBy: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        {
+                          number: 11,
+                          title: "Open page-2 blocker",
+                          state: "OPEN",
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+        if (queryArg.includes("subIssues(first: 50, after: $after)")) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  issue: {
+                    subIssues: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        { number: 202, state: "OPEN" },
+                        { number: 203, state: "CLOSED" },
+                      ],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+      }
+      return baseHandler(cmd, args);
+    });
+
+    const exitCode = await runTicketStart(["200", "--dry-run"], runtime);
+    expect(exitCode).toBe(1);
+    expect(stderr.join("\n")).toContain("#11 Open page-2 blocker");
+    expect(stdout.join("\n")).toBe("");
+  });
+
+  test("paginates subIssues beyond the first GraphQL page for type:spec", async () => {
+    const baseHandler = makeDefaultPreflightHandler({
+      issue: {
+        id: "I_204",
+        number: 204,
+        title: "Spec with many sub-issues",
+        state: "OPEN",
+        url: "https://github.com/AhmedHanye/devtools/issues/204",
+        labels: { nodes: [{ name: "type:spec" }] },
+        assignees: { nodes: [] },
+        linkedBranches: { nodes: [] },
+        blockedBy: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [],
+        },
+        subIssues: {
+          pageInfo: { hasNextPage: true, endCursor: "s_cursor_1" },
+          nodes: [{ number: 205, state: "OPEN" }],
+        },
+        parent: null,
+      },
+    });
+
+    const { runtime, stdout } = createMockRuntime((cmd, args) => {
+      if (cmd === "gh" && args[0] === "api" && args[1] === "graphql") {
+        const queryArg = args.find((a) => a.startsWith("query=")) ?? "";
+        if (queryArg.includes("subIssues(first: 50, after: $after)")) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  issue: {
+                    subIssues: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        { number: 206, state: "OPEN" },
+                        { number: 207, state: "CLOSED" },
+                      ],
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: "",
+          };
+        }
+      }
+      return baseHandler(cmd, args);
+    });
+
+    const exitCode = await runTicketStart(["204", "--dry-run"], runtime);
+    expect(exitCode).toBe(0);
+    expect(stdout.join("\n")).toContain("Open sub-issues: 2");
   });
 
   test("refuses when target worktree path already exists outside git worktree list", async () => {
