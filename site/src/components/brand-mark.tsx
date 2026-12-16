@@ -35,7 +35,7 @@ export function DevToolsLogoIcon({ size = 22 }: DevToolsBrandMarkProps) {
  */
 export function DevToolsBrandMark({ size = 22 }: DevToolsBrandMarkProps) {
   return (
-    <span className="inline-flex items-center gap-2 font-semibold tracking-tight">
+    <span className="inline-flex items-center gap-2 text-[0.9375rem] leading-none font-semibold tracking-tight">
       <DevToolsLogoIcon size={size} />
       <span>devtools</span>
     </span>

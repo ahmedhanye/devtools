@@ -7,9 +7,6 @@ body:has(.fd-landing) {
   color: #1c1917;
   line-height: 1.55;
   overflow-x: clip;
-  font-family:
-    var(--font-geist-sans, "Geist"), -apple-system, BlinkMacSystemFont,
-    sans-serif;
 }
 
 html.dark body:has(.fd-landing) {
@@ -20,15 +17,13 @@ html.dark body:has(.fd-landing) {
 .fd-landing {
   --fd-nav-h: 56px;
   --fd-status-h: 38px;
+  --fd-bar-px: 18px;
   --fd-safe-bottom: env(safe-area-inset-bottom, 0px);
   --fd-status-total-h: calc(var(--fd-status-h) + var(--fd-safe-bottom));
   --s5-stage-h: calc(100svh - var(--fd-nav-h) - var(--fd-status-total-h));
   --s5-runway: 2800px;
   min-height: 100dvh;
   line-height: 1.55;
-  font-family:
-    var(--font-geist-sans, "Geist"), -apple-system, BlinkMacSystemFont,
-    sans-serif;
 }
 
 @media (max-width: 900px) {
@@ -204,7 +199,6 @@ html.dark .fd-landing .copy-btn.copied {
 /* Full-width rails */
 .fd-landing .fd-rails {
   max-width: 100%;
-  margin: 0 auto;
   padding-bottom: var(--fd-status-total-h);
 }
 
@@ -225,8 +219,7 @@ html.dark .fd-landing .fd-nav {
 
 .fd-landing .fd-nav-inner {
   max-width: 100%;
-  margin: 0 auto;
-  padding-inline: clamp(24px, 4vw, 64px);
+  padding-inline: var(--fd-bar-px);
   height: var(--fd-nav-h);
   display: flex;
   align-items: center;
@@ -345,10 +338,22 @@ html:not(.dark) .fd-landing #fd-theme-toggle .ico-sun {
 }
 
 @media (max-width: 640px) {
+  .fd-landing .fd-nav-inner {
+    gap: 12px;
+  }
+
+  .fd-landing .fd-nav-left {
+    gap: 14px;
+  }
+
+  .fd-landing .fd-nav-right {
+    gap: 8px;
+  }
+
   .fd-landing .fd-search-pill {
     display: inline-flex;
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     justify-content: center;
     gap: 0;
@@ -361,11 +366,6 @@ html:not(.dark) .fd-landing #fd-theme-toggle .ico-sun {
   .fd-landing .fd-search-label,
   .fd-landing .fd-search-pill .mono {
     display: none;
-  }
-
-  .fd-landing .fd-gh-icon-btn {
-    width: 40px;
-    height: 40px;
   }
 }
 
@@ -1921,7 +1921,7 @@ html.dark .fd-landing .s5-btn-sec:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 18px var(--fd-safe-bottom);
+  padding: 0 var(--fd-bar-px) var(--fd-safe-bottom);
   font-family: var(--font-geist-mono, "Geist Mono"), monospace;
   font-size: 11.5px;
 }
@@ -1936,7 +1936,7 @@ html.dark .fd-landing .fd-statusbar {
 .fd-landing #sec-agent-loop,
 .fd-landing #sec-web-ui,
 .fd-landing #sec-start {
-  scroll-margin-top: 56px;
+  scroll-margin-top: var(--fd-nav-h);
 }
 
 .fd-landing .fd-status-left {
