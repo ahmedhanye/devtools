@@ -130,6 +130,39 @@ describe("resolvePageDetails path confinement (Unit)", () => {
     }
   });
 
+  it("prefers readable data.body markdown content even when data.title is already present", () => {
+    const tempBase = mkdtempSync(
+      path.join(tmpdir(), "devtools-docs-body-title-"),
+    );
+    const docsRoot = path.join(tempBase, "content", "docs");
+    const docPath = path.join(docsRoot, "guide.mdx");
+
+    mkdirSync(docsRoot, { recursive: true });
+    writeFileSync(
+      docPath,
+      "---\ntitle: Frontmatter Title\ndescription: Frontmatter description\n---\nFull markdown body content",
+    );
+
+    try {
+      const pageWithTitleAndBody = {
+        path: "guide.mdx",
+        data: {
+          title: "Fallback Title",
+          description: "Fallback description",
+          body: docPath,
+        },
+      } as unknown as Page;
+
+      expect(resolvePageDetails(pageWithTitleAndBody, { docsRoot })).toEqual({
+        title: "Frontmatter Title",
+        description: "Frontmatter description",
+        content: "Full markdown body content",
+      });
+    } finally {
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  });
+
   it("extracts structuredData from eager functions, async load(), and fallback metadata", async () => {
     const sampleStructuredData = {
       headings: [{ id: "intro", content: "Intro" }],
