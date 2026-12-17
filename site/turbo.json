@@ -2,12 +2,6 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
-    "generate": {
-      "description": "Generate Fumadocs MDX source files",
-      "inputs": ["content/**", "source.config.ts", "package.json"],
-      "outputLogs": "errors-only",
-      "outputs": [".source/**"]
-    },
     "sync:install": {
       "description": "Copy installer script from scripts/install/install.sh into site/public/",
       "inputs": ["../scripts/install/install.sh"],
@@ -15,23 +9,23 @@
       "outputs": ["public/install.sh"]
     },
     "build": {
-      "dependsOn": ["^build", "generate", "sync:install"],
+      "dependsOn": ["^build", "sync:install"],
       "env": ["NEXT_PUBLIC_SITE_URL"]
     },
     "typecheck": {
-      "dependsOn": ["transit", "generate"]
+      "dependsOn": ["transit"]
     },
     "test": {
-      "dependsOn": ["^build", "transit", "generate"]
+      "dependsOn": ["^build", "transit"]
     },
     "test:integration": {
-      "dependsOn": ["transit", "generate"]
+      "dependsOn": ["transit"]
     },
     "test:e2e": {
-      "dependsOn": ["transit", "generate"]
+      "dependsOn": ["transit"]
     },
     "test:coverage": {
-      "dependsOn": ["transit", "generate"],
+      "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "!coverage/**",

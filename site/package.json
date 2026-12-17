@@ -9,17 +9,15 @@
   "scripts": {
     "sync:install": "cp ../scripts/install/install.sh public/install.sh",
     "dev": "bun run sync:install && NEXT_TELEMETRY_DISABLED=1 next dev --port 3001",
-    "generate": "fumadocs-mdx",
-    "ensure-generated": "test -n \"${TURBO_HASH:-}\" && test -f .source/server.ts || bun run generate",
     "build": "bun run sync:install && CI=true NEXT_TELEMETRY_DISABLED=1 next build && bun run postbuild:export",
     "postbuild:export": "bun -e 'const fs = require(\"node:fs\"); if (fs.existsSync(\"out/404/index.html\")) { fs.copyFileSync(\"out/404/index.html\", \"out/404.html\"); } if (!fs.existsSync(\"out/.nojekyll\")) { fs.writeFileSync(\"out/.nojekyll\", \"\"); }'",
     "start": "bun ../scripts/preview-site/preview-site.ts",
-    "typecheck": "bun run ensure-generated && CI=true NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
-    "test": "bun run ensure-generated && bun test --isolate --no-orphans",
+    "typecheck": "CI=true NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "test": "bun test --isolate --no-orphans",
     "test:unit": "bun test --isolate --no-orphans tests/*.unit.test.ts",
-    "test:integration": "bun run ensure-generated && bun test --isolate --no-orphans tests/*.integration.test.ts tests/*.integration.test.tsx",
-    "test:e2e": "bun run ensure-generated && bun test --isolate --no-orphans tests/*.e2e.test.tsx",
-    "test:coverage": "bun run ensure-generated && bun ../scripts/run-with-timeout/run-with-timeout.ts -- bun test --isolate --no-orphans --coverage --coverage-reporter=lcov --coverage-dir=coverage"
+    "test:integration": "bun test --isolate --no-orphans tests/*.integration.test.ts tests/*.integration.test.tsx",
+    "test:e2e": "bun test --isolate --no-orphans tests/*.e2e.test.tsx",
+    "test:coverage": "bun ../scripts/run-with-timeout/run-with-timeout.ts -- bun test --isolate --no-orphans --coverage --coverage-reporter=lcov --coverage-dir=coverage"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -41,7 +39,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
-    "fumadocs-mdx": "^15.6.6",
+    "fumadocs-mdx": "^16.1.4",
     "happy-dom": "^21.0.1",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.3"

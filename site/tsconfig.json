@@ -3,8 +3,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@/.source/*": ["./.source/*"]
+      "@/*": ["./src/*"]
     },
     "jsx": "preserve",
     "plugins": [
@@ -19,7 +18,6 @@
     "source.config.ts",
     "src/**/*",
     "tests/**/*",
-    ".source/**/*",
     ".next/types/**/*.ts"
   ],
   "exclude": ["node_modules", "dist", ".next"]
