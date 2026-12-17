@@ -9,6 +9,7 @@ export const badgeVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
         neutral: "border-border bg-secondary text-secondary-foreground",
+        gold: "border-gold-tint-border bg-gold-tint text-gold-tint-foreground",
         info: "border-info-border bg-info-subtle text-info-subtle-foreground",
         success:
           "border-success-border bg-success-subtle text-success-subtle-foreground",
