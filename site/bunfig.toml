@@ -1,0 +1,4 @@
+[test]
+coverageReporter = ["text", "lcov"]
+preload = ["../scripts/test-preload/test-preload.ts", "./tests/mdx-preload.ts"]
+randomize = true

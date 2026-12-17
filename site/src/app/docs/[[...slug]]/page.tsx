@@ -72,7 +72,8 @@ export default async function Page({ params }: PageProps) {
   }
 
   const { title, description, fallbackText } = resolvePageMetadataText(page);
-  const MdxContent = page.data.body;
+  const loaded = await page.data.load();
+  const MdxContent = loaded.body;
   const processedMarkdown =
     typeof page.data.getText === "function"
       ? await page.data.getText("processed").catch(() => "")
@@ -82,7 +83,7 @@ export default async function Page({ params }: PageProps) {
 
   return (
     <DocsPage
-      toc={page.data.toc}
+      toc={loaded.toc}
       full={page.data.full}
       breadcrumb={BREADCRUMB_CONFIG}
       tableOfContent={TOC_CONFIG}

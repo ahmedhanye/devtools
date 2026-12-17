@@ -1,8 +1,17 @@
-import { docs } from "@/.source/server";
+import { defineDocs } from "fumadocs-mdx/macro";
 import { loader } from "fumadocs-core/source";
 import { statusBadgesPlugin } from "fumadocs-core/source/plugins/status-badges";
 import { createElement } from "react";
 import { icons } from "lucide-react";
+
+const docs = defineDocs({
+  dir: "content/docs",
+  docs: {
+    postprocess: {
+      includeProcessedMarkdown: true,
+    },
+  },
+});
 
 const iconRegistry = new Map(Object.entries(icons));
 

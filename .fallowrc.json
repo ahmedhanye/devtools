@@ -57,6 +57,12 @@
         "thin-wrapper": "off",
         "duplicate-prop-shape": "off"
       }
+    },
+    {
+      "files": ["site/content/docs/**"],
+      "rules": {
+        "unused-file": "off"
+      }
     }
   ],
   "boundaries": {
