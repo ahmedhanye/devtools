@@ -39,5 +39,5 @@ See `packages/browser/src/waterfall.ts` and `packages/db/src/config.ts` for full
   ```ts
   // oxlint-disable-next-line no-await-in-loop -- sequential waterfall probe order required
   ```
-- **Fake test secrets.** Annotate intentional fake credentials strictly with `// trufflehog:ignore` (or `# trufflehog:ignore` in `#`-comment files).
+- **Fake test secrets.** Annotate intentional fake credentials strictly with `// gitleaks:allow` (or `# gitleaks:allow` in `#`-comment files), and include `trufflehog:ignore` if the pattern also triggers CI TruffleHog.
 - **Tracked `TODO` / `FIXME`.** Scope every marker to a tracking issue (`// TODO(#123): ...`). When a workaround or hack cannot be fixed in scope, open a tracking issue and replace any excuse comment with a tracked `TODO(#issue)` marker.
