@@ -624,7 +624,7 @@ function ExpiredJobNotice({ jobId }: { jobId: string }) {
         action={
           <Link
             href={buildHistoryUrl()}
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             Return to Audit History
           </Link>
@@ -790,7 +790,7 @@ function MissingRunSelectionEmptyState() {
       action={
         <Link
           href={buildHistoryUrl()}
-          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
         >
           Go to Audit History
         </Link>

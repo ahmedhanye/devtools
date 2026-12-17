@@ -1284,7 +1284,7 @@ function AddRunPopover({
  */
 function CompareBuilderSidebar({ builder }: { builder: CompareBuilderModel }) {
   return (
-    <aside className="w-full shrink-0 xl:sticky xl:top-4 xl:w-88">
+    <aside className="w-full shrink-0 xl:sticky xl:top-16 xl:w-88">
       <Card>
         <CardHeader>
           <CardTitle>Compare Builder</CardTitle>
@@ -2400,7 +2400,7 @@ export function ComparePage() {
         action={
           <Link
             href={buildHistoryUrl()}
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             Go to Audit History
           </Link>

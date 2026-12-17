@@ -536,4 +536,55 @@ describe("theme store", () => {
 
     unmount();
   });
+
+  it("discards stale deferred startViewTransition callbacks when superseded by newer theme changes", () => {
+    const { result, unmount } = renderHook(() => useTheme());
+    const queuedCallbacks: Array<() => void> = [];
+    const deferredDoc = {
+      documentElement: document.documentElement,
+      startViewTransition: vi.fn((cb: () => void) => {
+        queuedCallbacks.push(cb);
+      }),
+    } as unknown as Document;
+    const matchMedia = () => createMockMediaQueryList(false).mql;
+    const env = {
+      window,
+      document: deferredDoc,
+      storage: window.localStorage,
+      matchMedia,
+    };
+
+    // Rapid toggle: light -> dark (queued) -> light (synchronous fast path)
+    act(() => {
+      transitionThemeMode("dark", env);
+      transitionThemeMode("light", env);
+    });
+
+    expect(queuedCallbacks).toHaveLength(1);
+    expect(result.current).toEqual({ mode: "light", resolved: "light" });
+
+    // Firing the stale deferred callback must not revert to dark
+    act(() => {
+      queuedCallbacks[0]?.();
+    });
+
+    expect(result.current).toEqual({ mode: "light", resolved: "light" });
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    // Direct setThemeMode between scheduling and execution also invalidates stale callback
+    act(() => {
+      transitionThemeMode("dark", env);
+      setThemeMode("light", env);
+    });
+
+    expect(queuedCallbacks).toHaveLength(2);
+    act(() => {
+      queuedCallbacks[1]?.();
+    });
+
+    expect(result.current).toEqual({ mode: "light", resolved: "light" });
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    unmount();
+  });
 });

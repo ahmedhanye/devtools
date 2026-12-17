@@ -14,6 +14,7 @@
     --surface-recessed: #f5f1e9;
     --surface-tile: #f3efe7;
     --primary: #8f5b10;
+    --primary-hover: #784b0c;
     --primary-foreground: #faf8f4;
     --secondary: #efeae0;
     --secondary-foreground: #1c1917;
@@ -79,6 +80,7 @@
     --surface-recessed: #151412;
     --surface-tile: #1a1815;
     --primary: #e2b86b;
+    --primary-hover: #d4a857;
     --primary-foreground: #14110b;
     --secondary: #1a1815;
     --secondary-foreground: #ededeb;
@@ -134,9 +136,10 @@
 
 @theme inline {
   --font-sans:
-    var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+    var(--font-geist-sans, -apple-system), BlinkMacSystemFont, sans-serif;
   --font-mono:
-    var(--font-geist-mono), var(--font-jetbrains-mono), ui-monospace, monospace;
+    var(--font-geist-mono, var(--font-jetbrains-mono, ui-monospace)),
+    ui-monospace, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -146,6 +149,7 @@
   --color-surface-recessed: var(--surface-recessed);
   --color-surface-tile: var(--surface-tile);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);

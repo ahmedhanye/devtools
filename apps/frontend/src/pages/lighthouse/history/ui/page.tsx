@@ -169,7 +169,7 @@ function HistorySelectionBar({
         </Button>
         <Link
           href={compareHref}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
         >
           <GitCompare className="size-3.5" />
           <span>Compare Selected ({selectedCount} Runs)</span>

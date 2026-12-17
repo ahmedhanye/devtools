@@ -14,6 +14,7 @@ import {
   CardTitle,
   DevToolsLogoIcon,
 } from "@/shared/ui";
+import { useDaemonHealth } from "../model/use-daemon-health";
 
 const LINK_LAUNCHERS = [
   {
@@ -41,6 +42,7 @@ const LINK_LAUNCHERS = [
  */
 export function DashboardPage() {
   const [triggerOpen, setTriggerOpen] = useState(false);
+  const daemonHealth = useDaemonHealth();
 
   const handleOpenTrigger = useCallback(() => {
     setTriggerOpen(true);
@@ -60,7 +62,9 @@ export function DashboardPage() {
                   <h1 className="text-xl font-semibold tracking-tight text-foreground">
                     Welcome to DevTools
                   </h1>
-                  <Badge variant="success">Loopback Daemon Online</Badge>
+                  <Badge variant={daemonHealth.variant}>
+                    {daemonHealth.label}
+                  </Badge>
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Local-first Lighthouse auditing, Core Web Vitals diagnostics,

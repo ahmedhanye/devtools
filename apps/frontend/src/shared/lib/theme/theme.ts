@@ -177,6 +177,8 @@ export function getThemeSnapshot(env?: ThemeEnvironment): ThemeSnapshot {
   return cachedSnapshot;
 }
 
+let latestThemeRequestId = 0;
+
 /**
  * Persists the selected theme mode, applies `.dark` and `color-scheme` to
  * `document.documentElement`, and notifies subscribed components.
@@ -185,6 +187,7 @@ export function getThemeSnapshot(env?: ThemeEnvironment): ThemeSnapshot {
  * @param env - Optional browser environment seam for testing.
  */
 export function setThemeMode(mode: ThemeMode, env?: ThemeEnvironment): void {
+  latestThemeRequestId += 1;
   themeModeStore.setValue(mode, env);
   const resolved = resolveTheme(mode, env);
   applyThemeToDocument(resolved, env);
@@ -221,6 +224,8 @@ export function transitionThemeMode(
       (nextResolved === "dark")
     : false;
 
+  const requestId = ++latestThemeRequestId;
+
   if (
     !isVisualChange ||
     !doc ||
@@ -234,6 +239,9 @@ export function transitionThemeMode(
   }
 
   doc.startViewTransition(() => {
+    if (requestId !== latestThemeRequestId) {
+      return;
+    }
     flushSync(() => {
       setThemeMode(mode, env);
     });
