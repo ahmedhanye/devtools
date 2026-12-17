@@ -26,5 +26,6 @@ export function daemonHealthQueryOptions() {
     queryFn: ({ signal }) => getDaemonHealth(signal),
     retry: false,
     staleTime: 10_000,
+    refetchInterval: 10_000,
   });
 }

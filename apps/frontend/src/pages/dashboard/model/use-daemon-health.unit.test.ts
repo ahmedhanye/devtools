@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDaemonHealth } from "./use-daemon-health";
 
@@ -17,6 +17,7 @@ function createQueryWrapper() {
 
 describe("useDaemonHealth", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -129,6 +130,46 @@ describe("useDaemonHealth", () => {
       expect(result.current.status).toBe("offline");
     });
 
+    expect(result.current).toEqual({
+      status: "offline",
+      label: "Loopback Daemon Offline",
+      variant: "destructive",
+    });
+    unmount();
+  });
+
+  it("transitions from online to offline when a subsequent periodic poll fails with prior cached data", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "ok",
+          timestamp: "2026-04-01T12:00:00.000Z",
+          uptime: 42.5,
+          version: "0.1.0",
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result, unmount } = renderHook(() => useDaemonHealth(), {
+      wrapper: createQueryWrapper(),
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("online");
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("offline");
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(result.current).toEqual({
       status: "offline",
       label: "Loopback Daemon Offline",
