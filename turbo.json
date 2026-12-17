@@ -223,7 +223,7 @@
       "outputs": []
     },
     "//#format:check": {
-      "description": "Check formatting across repository files with oxfmt",
+      "description": "Check formatting across repository files with bun fmt",
       "inputs": [
         "apps/**",
         "packages/**",

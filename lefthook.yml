@@ -12,15 +12,15 @@ pre-commit:
             glob: "*.{js,jsx,ts,tsx,mjs,cjs}"
             run: bunx oxlint --deny-warnings --report-unused-disable-directives --fix {staged_files}
             stage_fixed: true
-          - name: oxfmt-fix
-            run: bunx oxfmt --no-error-on-unmatched-pattern --write {staged_files}
+          - name: bun-fmt-fix
+            run: bun fmt --no-error-on-unmatched-pattern --write {staged_files}
             stage_fixed: true
     - name: staged-checks
       group:
         parallel: true
         jobs:
           - name: staged-secrets
-            run: bun scripts/verify-staged-secrets/verify-staged-secrets.ts {staged_files}
+            run: sh -c 'command -v gitleaks >/dev/null 2>&1 || { echo "gitleaks is required on PATH for secret scanning. See CONTRIBUTING.md." >&2; exit 1; }; gitleaks git --staged --no-banner --redact'
           - name: lint-docs
             glob: "{*.md,docs/**/*.md,.agents/**/*.md,.agents/skills/*/agents/openai.yaml,site/README.md,site/content/docs/**}"
             run: bun run lint:docs {staged_files}
@@ -46,7 +46,6 @@ pre-push:
         piped: true
         jobs:
           - name: verify-push-secrets
-            use_stdin: true
             run: bun run verify:push-secrets
           - name: verify-full
             run: bun run verify:check
