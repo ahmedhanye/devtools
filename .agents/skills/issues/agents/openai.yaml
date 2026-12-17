@@ -1,0 +1,3 @@
+interface:
+  display_name: "Issues"
+  short_description: "Draft, update, split, and publish Specs, Tickets, and issues"

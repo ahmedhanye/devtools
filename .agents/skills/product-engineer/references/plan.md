@@ -1,6 +1,6 @@
 # Output selection and plan layout
 
-Format outputs following [human-report](../../human-report/SKILL.md) using only `product_engineer_plan_<slug>.md` and `product_engineer_preview_<slug>.md`. Read [issues.md](issues.md) whenever writing a preview or publishing.
+Format outputs following [human-report](../../human-report/SKILL.md) using only `product_engineer_plan_<slug>.md` and `product_engineer_preview_<slug>.md`. Follow [issues](../../issues/SKILL.md) whenever writing a preview or publishing.
 
 ## What to emit
 
