@@ -262,3 +262,10 @@
     color: var(--foreground);
   }
 }
+
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}

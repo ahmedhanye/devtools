@@ -8,6 +8,7 @@ import {
   subscribeToTheme,
   THEME_INIT_SCRIPT,
   THEME_STORAGE_KEY,
+  transitionThemeMode,
   useTheme,
 } from "./theme";
 
@@ -45,7 +46,7 @@ function createMockMediaQueryList(initialMatches: boolean) {
 describe("theme store", () => {
   beforeEach(() => {
     window.localStorage.removeItem(THEME_STORAGE_KEY);
-    document.documentElement.classList.remove("dark");
+    document.documentElement.classList.remove("dark", "theme-switching");
     document.documentElement.style.colorScheme = "";
     setThemeMode("system");
   });
@@ -310,5 +311,229 @@ describe("theme store", () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+
+  it("suppresses CSS transitions during visual theme changes and clears after double-rAF", () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    const getComputedStyleSpy = vi.fn(
+      () =>
+        ({
+          getPropertyValue: () => "rgb(0, 0, 0)",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    const customWin = {
+      localStorage: window.localStorage,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+      getComputedStyle: getComputedStyleSpy,
+      requestAnimationFrame: (cb: FrameRequestCallback) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      },
+    } as unknown as Window & typeof globalThis;
+
+    const env = { window: customWin, document };
+
+    // No visual change (already light) does not add theme-switching
+    setThemeMode("light", env);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      false,
+    );
+    expect(getComputedStyleSpy).not.toHaveBeenCalled();
+
+    // Switching light -> dark adds theme-switching and flushes style
+    setThemeMode("dark", env);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      true,
+    );
+    expect(getComputedStyleSpy).toHaveBeenCalledWith(document.documentElement);
+    expect(rafQueue).toHaveLength(1);
+
+    // First rAF schedules second rAF; class remains
+    rafQueue.shift()!(0);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      true,
+    );
+    expect(rafQueue).toHaveLength(1);
+
+    // Second rAF removes theme-switching
+    rafQueue.shift()!(0);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      false,
+    );
+
+    // Rapid consecutive switches: stale double-rAF does not clear early
+    setThemeMode("light", env);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      true,
+    );
+    // Advance first switch's first rAF so its second rAF is queued
+    rafQueue.shift()!(0);
+    // Trigger a second visual switch before the first finishes
+    setThemeMode("dark", env);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      true,
+    );
+    // Run the stale second rAF from the first switch
+    rafQueue.shift()!(0);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      true,
+    );
+    // Complete the latest switch's double rAF
+    rafQueue.shift()!(0);
+    rafQueue.shift()!(0);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      false,
+    );
+  });
+
+  it("clears theme-switching immediately when requestAnimationFrame or getComputedStyle is unavailable", () => {
+    const customWin = {
+      localStorage: window.localStorage,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+    } as unknown as Window & typeof globalThis;
+
+    setThemeMode("dark", { window: customWin, document });
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.classList.contains("theme-switching")).toBe(
+      false,
+    );
+  });
+
+  it("transitions theme mode via startViewTransition when supported and motion is allowed", () => {
+    const { result, unmount } = renderHook(() => useTheme());
+    const startViewTransition = vi.fn((cb: () => void) => {
+      cb();
+      return {} as ViewTransition;
+    });
+    const fakeDoc = {
+      documentElement: document.documentElement,
+      startViewTransition,
+    } as unknown as Document;
+
+    const matchMedia = vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+    })) as unknown as (query: string) => MediaQueryList;
+
+    act(() => {
+      transitionThemeMode("dark", {
+        window,
+        document: fakeDoc,
+        storage: window.localStorage,
+        matchMedia,
+      });
+    });
+
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual({ mode: "dark", resolved: "dark" });
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    // No-op visual change (dark -> dark) skips startViewTransition
+    act(() => {
+      transitionThemeMode("dark", {
+        window,
+        document: fakeDoc,
+        storage: window.localStorage,
+        matchMedia,
+      });
+    });
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+
+    // Reduced motion skips startViewTransition
+    const reducedMotionMatchMedia = vi.fn((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+    })) as unknown as (query: string) => MediaQueryList;
+
+    act(() => {
+      transitionThemeMode("light", {
+        window,
+        document: fakeDoc,
+        storage: window.localStorage,
+        matchMedia: reducedMotionMatchMedia,
+      });
+    });
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual({ mode: "light", resolved: "light" });
+
+    // Missing startViewTransition falls back to direct setThemeMode
+    const docWithoutVt = {
+      documentElement: document.documentElement,
+    } as unknown as Document;
+
+    act(() => {
+      transitionThemeMode("dark", {
+        window,
+        document: docWithoutVt,
+        storage: window.localStorage,
+        matchMedia,
+      });
+    });
+    expect(result.current).toEqual({ mode: "dark", resolved: "dark" });
+
+    // Missing document / SSR seam is handled gracefully
+    act(() => {
+      transitionThemeMode("light", {
+        window: undefined,
+        document: undefined,
+      });
+    });
+
+    // Embedded iframe (self !== top) skips startViewTransition
+    const iframeWin = {
+      self: {},
+      top: {},
+      localStorage: window.localStorage,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+    } as unknown as Window & typeof globalThis;
+
+    act(() => {
+      transitionThemeMode("light", {
+        window: iframeWin,
+        document: fakeDoc,
+        storage: window.localStorage,
+        matchMedia,
+      });
+    });
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual({ mode: "light", resolved: "light" });
+
+    // Cross-origin iframe (accessing top throws) skips startViewTransition
+    const crossOriginWin = {
+      self: {},
+      get top() {
+        throw new Error("SecurityError");
+      },
+      localStorage: window.localStorage,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+    } as unknown as Window & typeof globalThis;
+
+    act(() => {
+      transitionThemeMode("dark", {
+        window: crossOriginWin,
+        document: fakeDoc,
+        storage: window.localStorage,
+        matchMedia,
+      });
+    });
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual({ mode: "dark", resolved: "dark" });
+
+    // Missing window with defined document skips startViewTransition
+    act(() => {
+      transitionThemeMode("light", {
+        window: undefined,
+        document: fakeDoc,
+        storage: window.localStorage,
+        matchMedia,
+      });
+    });
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+
+    unmount();
   });
 });
