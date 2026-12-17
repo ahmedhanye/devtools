@@ -156,6 +156,16 @@ export async function withHappyDom(
     MockIntersectionObserver as unknown as typeof IntersectionObserver;
   globalThis.ResizeObserver = MockResizeObserver;
 
+  try {
+    const { gsap } = await import("gsap");
+    const core = gsap.core as unknown as {
+      globals?: () => { ScrollTrigger?: { enable?: () => void } };
+    };
+    core.globals?.().ScrollTrigger?.enable?.();
+  } catch {
+    // ScrollTrigger may not be registered for non-GSAP tests.
+  }
+
   const { createRoot } = await import("react-dom/client");
   const { act } = await import("react");
 
