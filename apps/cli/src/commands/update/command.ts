@@ -128,18 +128,14 @@ async function extractTarGzBinary(
   stageDir: string,
 ): Promise<string> {
   mkdirSync(stageDir, { recursive: true });
-  const proc = Bun.spawn(["tar", "-xzf", archivePath, "-C", stageDir], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [exitCode, stderr] = await Promise.all([
-    proc.exited,
-    new Response(proc.stderr).text(),
-  ]);
-  if (exitCode !== 0) {
-    throw new Error(
-      `Failed to extract release archive (exit ${exitCode}): ${stderr.trim()}`,
-    );
+  try {
+    const archive = new Bun.Archive(await Bun.file(archivePath).bytes());
+    await archive.extract(stageDir);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`Failed to extract release archive: ${message}`, {
+      cause: err,
+    });
   }
   const candidate = join(stageDir, "devtools");
   if (!existsSync(candidate)) {

@@ -16,28 +16,17 @@ import {
   UpdateCommandResultSchema,
 } from "../src/commands/update";
 
-function createTarGzArchive(
+async function createTarGzArchive(
   workDir: string,
   binaryContent: string,
   archiveName: string,
-): { archiveBytes: Uint8Array; sha256: string } {
-  const srcDir = join(workDir, "pkg");
-  const binPath = join(srcDir, "devtools");
+): Promise<{ archiveBytes: Uint8Array; sha256: string }> {
   const outTar = join(workDir, archiveName);
-  Bun.spawnSync(["mkdir", "-p", srcDir]);
-  writeFileSync(binPath, binaryContent, "utf8");
-  chmodSync(binPath, 0o755);
-  const tarRes = Bun.spawnSync([
-    "tar",
-    "-czf",
+  await Bun.Archive.write(
     outTar,
-    "-C",
-    srcDir,
-    "devtools",
-  ]);
-  if (tarRes.exitCode !== 0) {
-    throw new Error(`tar failed: ${tarRes.stderr.toString()}`);
-  }
+    { devtools: binaryContent },
+    { compress: "gzip" },
+  );
   const archiveBytes = new Uint8Array(readFileSync(outTar));
   const sha256 = createHash("sha256").update(archiveBytes).digest("hex");
   return { archiveBytes, sha256 };
@@ -54,7 +43,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     chmodSync(execPath, 0o755);
 
     const newScript = "#!/bin/sh\necho 0.2.0\n";
-    const { archiveBytes, sha256 } = createTarGzArchive(
+    const { archiveBytes, sha256 } = await createTarGzArchive(
       buildDir,
       newScript,
       "devtools-linux-x64.tar.gz",
@@ -167,7 +156,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     writeFileSync(execPath, "original-binary");
     chmodSync(execPath, 0o755);
 
-    const { archiveBytes } = createTarGzArchive(
+    const { archiveBytes } = await createTarGzArchive(
       buildDir,
       "#!/bin/sh\necho 0.2.0\n",
       "devtools-linux-x64.tar.gz",
@@ -235,7 +224,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     writeFileSync(execPath, "#!/bin/sh\necho 0.1.0\n");
     chmodSync(execPath, 0o755);
 
-    const { archiveBytes, sha256 } = createTarGzArchive(
+    const { archiveBytes, sha256 } = await createTarGzArchive(
       buildDir,
       "#!/bin/sh\necho 9.9.9\n",
       "devtools-linux-x64.tar.gz",
@@ -454,7 +443,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       }
 
       // 5. Human-mode updated output with daemonRunning warning
-      const validTar = createTarGzArchive(
+      const validTar = await createTarGzArchive(
         buildDir,
         "#!/bin/sh\necho 0.2.0\n",
         "devtools-linux-x64-human.tar.gz",
@@ -565,16 +554,17 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       }
 
       // 6. Edge errors: followed redirect URL, tar extraction failure, missing binary in tar, smoke exit 1, archive 404
-      const badTar = createTarGzArchive(
+      const badTar = await createTarGzArchive(
         buildDir,
         "#!/bin/sh\nexit 2\n",
         "bad-smoke.tar.gz",
       );
-      const noBinDir = join(tmpDir, "no-bin-pkg");
-      Bun.spawnSync(["mkdir", "-p", noBinDir]);
-      writeFileSync(join(noBinDir, "other.txt"), "hi");
       const noBinTarPath = join(tmpDir, "no-bin.tar.gz");
-      Bun.spawnSync(["tar", "-czf", noBinTarPath, "-C", noBinDir, "other.txt"]);
+      await Bun.Archive.write(
+        noBinTarPath,
+        { "other.txt": "hi" },
+        { compress: "gzip" },
+      );
       const noBinBytes = new Uint8Array(readFileSync(noBinTarPath));
       const noBinSha = createHash("sha256").update(noBinBytes).digest("hex");
       const badBytes = Buffer.from("not-a-tar-gz");
@@ -649,6 +639,10 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
             },
           );
           expect(r.status).toBe("error");
+          if (ver === "0.4.0") {
+            expect(r.message).toMatch(/^Failed to extract release archive: .+/);
+            expect(r.message).not.toContain("Error: ");
+          }
         }
 
         // Mock fetch returning res.ok && res.url for /releases/latest
