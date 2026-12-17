@@ -555,9 +555,9 @@ function LiveJobCard({
   const elapsedLabel = useElapsedSeconds(isCompleting);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs">
+    <section className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-card">
       <div className="flex flex-col items-stretch md:flex-row">
-        <aside className="flex flex-col justify-between border-b border-border bg-muted/30 text-center md:w-72 md:shrink-0 md:border-r md:border-b-0">
+        <aside className="flex flex-col justify-between border-b border-border bg-surface-recessed text-center md:w-72 md:shrink-0 md:border-r md:border-b-0">
           <div className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-7">
             <RadialTelemetryDial pct={pct} />
             <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1 text-sm font-semibold text-foreground tabular-nums">
@@ -624,7 +624,7 @@ function ExpiredJobNotice({ jobId }: { jobId: string }) {
         action={
           <Link
             href={buildHistoryUrl()}
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             Return to Audit History
           </Link>
@@ -790,7 +790,7 @@ function MissingRunSelectionEmptyState() {
       action={
         <Link
           href={buildHistoryUrl()}
-          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
         >
           Go to Audit History
         </Link>

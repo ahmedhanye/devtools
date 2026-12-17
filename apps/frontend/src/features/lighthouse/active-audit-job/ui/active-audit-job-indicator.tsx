@@ -32,8 +32,11 @@ export function ActiveAuditJobIndicator() {
             />
           }
         >
-          <Badge variant="info" size="md">
-            <span className="size-2 rounded-full bg-info" aria-hidden="true" />
+          <Badge variant="gold" size="md">
+            <span
+              className="size-2 rounded-full bg-primary"
+              aria-hidden="true"
+            />
             <span>Running · {pct}%</span>
           </Badge>
         </TooltipTrigger>

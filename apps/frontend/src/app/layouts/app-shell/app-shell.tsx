@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Gauge, LayoutDashboard, SquareTerminal } from "lucide-react";
+import { Gauge, LayoutDashboard } from "lucide-react";
 import { ActiveAuditJobIndicator } from "@/features/lighthouse/active-audit-job";
 import { ThemeSwitcher } from "@/features/theme-switcher";
 import {
@@ -13,6 +13,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
+  DevToolsLogoIcon,
   Separator,
   Sidebar,
   SidebarContent,
@@ -139,12 +140,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-md p-2 text-start text-sm group-data-[collapsible=icon]:p-0!">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <SquareTerminal className="size-4" />
+              <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-md p-2 text-start text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!">
+                <div className="flex shrink-0 items-center justify-center">
+                  <DevToolsLogoIcon size={22} />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                  <span className="truncate font-semibold">DevTools</span>
+                  <span className="truncate font-semibold tracking-tight">
+                    devtools
+                  </span>
                 </div>
               </div>
             </SidebarMenuItem>
@@ -176,7 +179,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </SidebarContent>
       </Sidebar>
       <SidebarInset>
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
+        <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-background/90 px-4 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger className="-ms-1" />
             <Separator orientation="vertical" className="me-1 h-4" />

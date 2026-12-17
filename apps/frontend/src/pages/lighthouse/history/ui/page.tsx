@@ -95,7 +95,7 @@ function HistoryLatestStrip({
   }
 
   return (
-    <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 lg:flex-row lg:items-center">
+    <div className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-4 shadow-card lg:flex-row lg:items-center">
       <div className="flex min-w-0 items-start gap-3">
         <Badge variant="info" size="md">
           Latest Audit
@@ -159,7 +159,7 @@ function HistorySelectionBar({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-info-border bg-info-subtle px-4 py-2.5 text-info-subtle-foreground">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gold-tint-border bg-gold-tint px-4 py-2.5 text-gold-tint-foreground">
       <span className="text-sm">
         <strong>{selectedCount} runs selected</strong> for comparison
       </span>
@@ -169,7 +169,7 @@ function HistorySelectionBar({
         </Button>
         <Link
           href={compareHref}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
         >
           <GitCompare className="size-3.5" />
           <span>Compare Selected ({selectedCount} Runs)</span>

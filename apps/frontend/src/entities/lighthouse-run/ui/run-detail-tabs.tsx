@@ -131,7 +131,7 @@ function CategoryScoresCard({ run }: { run: LighthouseRunDetail }) {
           {categoryEntries.map((entry) => (
             <div
               key={entry.label}
-              className="flex items-center justify-center rounded-lg border border-border bg-card py-4"
+              className="flex items-center justify-center rounded-lg border border-border bg-surface-tile py-4"
             >
               <RadialGauge
                 value={entry.score}
@@ -201,7 +201,7 @@ function CoreWebVitalsGrid({ run }: { run: LighthouseRunListItem }) {
         return (
           <div
             key={spec.key}
-            className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-card-foreground"
+            className="flex flex-col gap-2 rounded-lg border border-border bg-surface-tile p-3 text-card-foreground"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-xs font-medium text-muted-foreground">
@@ -233,7 +233,7 @@ function CoreWebVitalsGrid({ run }: { run: LighthouseRunListItem }) {
                     strokeWidth={12}
                     strokeLinecap="round"
                     vectorEffect="non-scaling-stroke"
-                    className="stroke-card"
+                    className="stroke-surface-tile"
                   />
                   <line
                     x1={markerX}
@@ -331,7 +331,7 @@ function buildPhaseSegments(phases: LcpPhaseBreakdown): {
 
 function AttributedLcpElementBox({ element }: { element: AttributedElement }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3 text-xs">
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-tile p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong className="text-foreground">Attributed LCP DOM Element</strong>
         {element.boundingRect ? (
@@ -417,7 +417,7 @@ function LcpBreakdownCard({
                   return (
                     <div
                       key={item.key}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-lg bg-surface-tile px-3 py-2 text-xs"
                     >
                       <div className="flex items-center gap-2">
                         <span
@@ -485,7 +485,7 @@ function InsightsListCard({
               return (
                 <div
                   key={insight.id}
-                  className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3"
+                  className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-tile p-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -586,7 +586,7 @@ function DiagnosticsGrid({
         {clsCulprits.map((culprit) => (
           <div
             key={`${culprit.element.selector}-${culprit.score}`}
-            className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3 text-xs"
+            className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-tile p-3 text-xs"
           >
             <div className="flex items-center justify-between gap-2">
               <code className="font-mono font-semibold">
@@ -620,7 +620,7 @@ function DiagnosticsGrid({
         {failedAudits.map((audit) => (
           <div
             key={audit.id}
-            className="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 p-3"
+            className="flex flex-col gap-1 rounded-lg border border-border bg-surface-tile p-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="text-xs">{audit.title}</strong>
@@ -801,8 +801,8 @@ function HtmlReportViewer({
   const reportUrl = getLighthouseReportUrl(runId);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2.5">
+    <div className="overflow-hidden rounded-lg border border-border bg-card shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-tile px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="success">Lighthouse v13 Standalone Report</Badge>
           <span className="text-xs text-muted-foreground">

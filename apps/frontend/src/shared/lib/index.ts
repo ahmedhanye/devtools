@@ -20,6 +20,7 @@ export {
   setThemeMode,
   THEME_INIT_SCRIPT,
   THEME_STORAGE_KEY,
+  transitionThemeMode,
   useTheme,
   // fallow-ignore-next-line unused-type -- public theme store types exported for upcoming consumers
   type ResolvedTheme,

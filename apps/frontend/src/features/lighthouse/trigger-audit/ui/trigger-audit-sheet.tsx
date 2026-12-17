@@ -110,7 +110,7 @@ function DeviceProfileCard({
       onClick={handleClick}
       className={cn(
         "flex items-start gap-2.5 rounded-lg border border-border bg-card p-3 text-start transition-colors hover:bg-accent/50",
-        selected ? "border-primary bg-accent/40 ring-2 ring-primary/20" : "",
+        selected ? "border-foreground bg-card ring-1 ring-foreground/20" : "",
       )}
     >
       <Icon className="mt-0.5 size-4 shrink-0 text-foreground" />
@@ -141,7 +141,7 @@ function CategoryCheckboxCard({
     <label
       className={cn(
         "flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-start transition-colors hover:bg-accent/50",
-        checked ? "border-primary/50 bg-accent/30" : "",
+        checked ? "border-foreground bg-card" : "",
       )}
     >
       <Checkbox checked={checked} onCheckedChange={handleCheckedChange} />

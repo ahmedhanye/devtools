@@ -1,3 +1,4 @@
+export { DevToolsLogoIcon } from "./blocks/brand-mark";
 export {
   MultiSelectCombobox,
   type MultiSelectOption,

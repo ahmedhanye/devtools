@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import {
   createLocalStorageStore,
   resolveBrowserWindow,
@@ -22,6 +23,8 @@ export interface ThemeEnvironment extends LocalStorageEnvironment {
 
 export const THEME_STORAGE_KEY = "devtools-theme";
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const THEME_SWITCHING_CLASS = "theme-switching";
 
 /**
  * Synchronous inline boot script injected into `<head>` so static-export pages
@@ -36,6 +39,7 @@ const SERVER_SNAPSHOT: ThemeSnapshot = {
 };
 
 let cachedSnapshot: ThemeSnapshot = SERVER_SNAPSHOT;
+let switchingGeneration = 0;
 const listeners = new Set<() => void>();
 
 function parseThemeMode(raw: string | null): ThemeMode {
@@ -59,15 +63,24 @@ function resolveDocument(env?: ThemeEnvironment): Document | undefined {
   return typeof document !== "undefined" ? document : undefined;
 }
 
-function resolvePrefersDark(env?: ThemeEnvironment): boolean {
-  const matchMediaFn =
-    env && "matchMedia" in env
-      ? env.matchMedia
-      : resolveBrowserWindow(env)?.matchMedia?.bind(resolveBrowserWindow(env));
-  if (!matchMediaFn) {
-    return false;
+function resolveMatchMedia(
+  env?: ThemeEnvironment,
+): ((query: string) => MediaQueryList) | undefined {
+  if (env && "matchMedia" in env) {
+    return env.matchMedia;
   }
-  return matchMediaFn(DARK_MEDIA_QUERY).matches;
+  const win = resolveBrowserWindow(env);
+  return win?.matchMedia?.bind(win);
+}
+
+function resolvePrefersDark(env?: ThemeEnvironment): boolean {
+  const matchMediaFn = resolveMatchMedia(env);
+  return matchMediaFn ? matchMediaFn(DARK_MEDIA_QUERY).matches : false;
+}
+
+function resolvePrefersReducedMotion(env?: ThemeEnvironment): boolean {
+  const matchMediaFn = resolveMatchMedia(env);
+  return matchMediaFn ? matchMediaFn(REDUCED_MOTION_QUERY).matches : false;
 }
 
 function resolveTheme(mode: ThemeMode, env?: ThemeEnvironment): ResolvedTheme {
@@ -106,8 +119,37 @@ function applyThemeToDocument(
   if (!doc) {
     return;
   }
-  doc.documentElement.classList.toggle("dark", resolved === "dark");
-  doc.documentElement.style.colorScheme = resolved;
+  const root = doc.documentElement;
+  const shouldBeDark = resolved === "dark";
+  const isCurrentlyDark = root.classList.contains("dark");
+  if (isCurrentlyDark === shouldBeDark) {
+    root.style.colorScheme = resolved;
+    return;
+  }
+
+  root.classList.add(THEME_SWITCHING_CLASS);
+  root.classList.toggle("dark", shouldBeDark);
+  root.style.colorScheme = resolved;
+
+  const win = resolveBrowserWindow(env);
+  if (win && typeof win.getComputedStyle === "function") {
+    void win.getComputedStyle(root).getPropertyValue("color");
+  }
+
+  const generation = ++switchingGeneration;
+  const clearSwitching = () => {
+    if (switchingGeneration === generation) {
+      root.classList.remove(THEME_SWITCHING_CLASS);
+    }
+  };
+
+  if (win && typeof win.requestAnimationFrame === "function") {
+    win.requestAnimationFrame(() => {
+      win.requestAnimationFrame(clearSwitching);
+    });
+  } else {
+    clearSwitching();
+  }
 }
 
 function notifyListeners(): void {
@@ -135,6 +177,8 @@ export function getThemeSnapshot(env?: ThemeEnvironment): ThemeSnapshot {
   return cachedSnapshot;
 }
 
+let latestThemeRequestId = 0;
+
 /**
  * Persists the selected theme mode, applies `.dark` and `color-scheme` to
  * `document.documentElement`, and notifies subscribed components.
@@ -143,12 +187,65 @@ export function getThemeSnapshot(env?: ThemeEnvironment): ThemeSnapshot {
  * @param env - Optional browser environment seam for testing.
  */
 export function setThemeMode(mode: ThemeMode, env?: ThemeEnvironment): void {
+  latestThemeRequestId += 1;
   themeModeStore.setValue(mode, env);
   const resolved = resolveTheme(mode, env);
   applyThemeToDocument(resolved, env);
   if (updateCachedSnapshot({ mode, resolved })) {
     notifyListeners();
   }
+}
+
+function isTopLevelWindow(win: Window & typeof globalThis): boolean {
+  try {
+    return win.self === win.top;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Transitions to the selected theme mode using the browser View Transitions API
+ * when supported and reduced motion is not preferred, keeping CSS transitions
+ * synchronized across the viewport.
+ *
+ * @param mode - Desired appearance mode (`"light"`, `"dark"`, or `"system"`).
+ * @param env - Optional browser environment seam for testing.
+ */
+export function transitionThemeMode(
+  mode: ThemeMode,
+  env?: ThemeEnvironment,
+): void {
+  const doc = resolveDocument(env);
+  const win = resolveBrowserWindow(env);
+  const nextResolved = resolveTheme(mode, env);
+  const isVisualChange = doc
+    ? doc.documentElement.classList.contains("dark") !==
+      (nextResolved === "dark")
+    : false;
+
+  const requestId = ++latestThemeRequestId;
+
+  if (
+    !isVisualChange ||
+    !doc ||
+    !win ||
+    !isTopLevelWindow(win) ||
+    typeof doc.startViewTransition !== "function" ||
+    resolvePrefersReducedMotion(env)
+  ) {
+    setThemeMode(mode, env);
+    return;
+  }
+
+  doc.startViewTransition(() => {
+    if (requestId !== latestThemeRequestId) {
+      return;
+    }
+    flushSync(() => {
+      setThemeMode(mode, env);
+    });
+  });
 }
 
 /**
@@ -182,8 +279,7 @@ export function subscribeToTheme(
 
   const unsubscribeStore = themeModeStore.subscribe(syncFromEnvironment, env);
 
-  const matchMediaFn =
-    env && "matchMedia" in env ? env.matchMedia : win.matchMedia?.bind(win);
+  const matchMediaFn = resolveMatchMedia(env);
   const mediaQuery = matchMediaFn ? matchMediaFn(DARK_MEDIA_QUERY) : undefined;
 
   mediaQuery?.addEventListener("change", syncFromEnvironment);

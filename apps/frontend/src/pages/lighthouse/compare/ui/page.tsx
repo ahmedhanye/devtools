@@ -485,7 +485,7 @@ function CompareTrendTooltip({
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold">{formatTimestamp(run.createdAt)}</span>
         {isBaseline ? (
-          <Badge variant="info" size="sm">
+          <Badge variant="gold" size="sm">
             Baseline
           </Badge>
         ) : null}
@@ -1044,8 +1044,8 @@ function SelectedRunSidebarItem({
       className={cn(
         "flex items-center gap-2 rounded-lg border px-2 py-1.5",
         isBaseline
-          ? "border-info-border bg-info-subtle"
-          : "border-border bg-muted/30",
+          ? "border-gold-tint-border bg-gold-tint"
+          : "border-border bg-surface-tile",
       )}
     >
       <Badge variant={getScoreTone(run.performanceScore)}>
@@ -1061,7 +1061,7 @@ function SelectedRunSidebarItem({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {isBaseline ? (
-          <Badge variant="info">Base</Badge>
+          <Badge variant="gold">Base</Badge>
         ) : (
           <Button
             type="button"
@@ -1284,7 +1284,7 @@ function AddRunPopover({
  */
 function CompareBuilderSidebar({ builder }: { builder: CompareBuilderModel }) {
   return (
-    <aside className="w-full shrink-0 xl:sticky xl:top-4 xl:w-88">
+    <aside className="w-full shrink-0 xl:sticky xl:top-16 xl:w-88">
       <Card>
         <CardHeader>
           <CardTitle>Compare Builder</CardTitle>
@@ -1496,7 +1496,7 @@ function CompareMatrixRow({
     <TableRow>
       <TableCell>
         {isBase ? (
-          <Badge variant="info">
+          <Badge variant="gold">
             <Pin className="size-3" />
             <span>Baseline</span>
           </Badge>
@@ -2277,7 +2277,7 @@ function CompareDiffPanel({
 
   if (!targetRun) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-tile px-4 py-3">
         <span className="text-xs text-muted-foreground">
           Click <strong>Diff Insights</strong> on any row above to compare
           resolved and regressed Insight Audits against Baseline.
@@ -2400,7 +2400,7 @@ export function ComparePage() {
         action={
           <Link
             href={buildHistoryUrl()}
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             Go to Audit History
           </Link>
