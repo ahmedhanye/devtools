@@ -132,17 +132,13 @@ describe("verify-bin script (Unit)", () => {
     try {
       const srcDir = join(tmpDir, "pkg");
       Bun.spawnSync(["mkdir", "-p", srcDir]);
-      createFakeBinary(srcDir);
+      const binPath = createFakeBinary(srcDir);
       const archivePath = join(tmpDir, "devtools-test.tar.gz");
-      const tarRes = Bun.spawnSync([
-        "tar",
-        "-czf",
+      await Bun.Archive.write(
         archivePath,
-        "-C",
-        srcDir,
-        "devtools",
-      ]);
-      expect(tarRes.exitCode).toBe(0);
+        { devtools: await Bun.file(binPath).bytes() },
+        { compress: "gzip" },
+      );
       await verifyStandaloneBinary({
         archivePath,
         withLighthouse: true,

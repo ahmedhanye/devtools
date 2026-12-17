@@ -9,6 +9,7 @@ Setup instructions, development lifecycle, and operational guides for contributi
 - [Bun](https://bun.sh/) (see `packageManager` in [`package.json`](package.json))
 - [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0` or higher (`2.94.0+` adds native `--parent` and `--blocked-by`; guides below include `gh api` fallbacks)
 - Git `2.40.0` or higher
+- [Gitleaks](https://github.com/gitleaks/gitleaks) (required on `PATH` by `pre-commit` and `pre-push` secret-scanning hooks)
 
 ### Local setup
 

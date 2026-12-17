@@ -129,17 +129,11 @@ export async function verifyStandaloneBinary(
         existsSync(resolvedArchive),
         `Release archive not found: ${resolvedArchive}`,
       );
-      const tarRes = Bun.spawnSync([
-        "tar",
-        "-xzf",
-        resolvedArchive,
-        "-C",
-        tmpDir,
-        "devtools",
-      ]);
+      const archive = new Bun.Archive(await Bun.file(resolvedArchive).bytes());
+      await archive.extract(tmpDir, { glob: "devtools" });
       assertCheck(
-        tarRes.exitCode === 0,
-        `tar extraction failed: ${tarRes.stderr.toString()}`,
+        existsSync(targetBin),
+        `Archive extraction failed: "devtools" binary not found in ${resolvedArchive}`,
       );
     } else {
       const resolvedBin = resolve(options.binPath ?? "dist/devtools");
