@@ -7,14 +7,15 @@ disable-model-invocation: true
 ## Workflow
 
 1. **Gate scope.** Require a target session, branch, PR, or time window from the user; if missing, stop and ask before proceeding.
-2. **Dispatch the retro subagent.** Dispatch one fresh, write-capable background subagent with this prompt:
+2. **Dispatch the retro subagent.** Dispatch one fresh, write-capable background subagent with this prompt, passing any user notes as additive leads that never narrow the retrospective scope:
 
    ```text
-   Read .agents/skills/retro/references/playbook.md and run a retrospective for <target sessions, branch, PR, or time window>.
+   Read .agents/skills/retro/references/playbook.md and run a full five-dimension retrospective for <target sessions, branch, PR, or time window>.
+   Additive user notes: <user notes or none>.
    Write the report to .scratch/retro/<timestamp>-<slug>/report.md.
    ```
 
-3. **Run `grill-with-docs`.** Read the returned `report.md` (if the header reports `status: blocked` due to no matching sessions or an extraction error, report that message and stop), then run [`grill-with-docs`](../grill-with-docs/SKILL.md) covering verified repository fixes and linking `report.md` as evidence.
+3. **Run `grill-with-docs`.** Read the returned `report.md` (if the header reports `status: blocked` due to no matching sessions or an extraction error, report that message and stop), then run [`grill-with-docs`](../grill-with-docs/SKILL.md) covering all verified repository fixes and linking `report.md` as evidence.
 
 ## Notes
 
