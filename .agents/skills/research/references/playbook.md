@@ -21,3 +21,4 @@ Read [agent-notes](../../agent-notes/SKILL.md) before writing `.scratch/research
 - Stop searching once every discovery question is corroborated by primary sources or remaining gaps are explicitly bounded.
 - Write sourced findings to `.scratch/research/<topic>.md`, organized by discovery question with direct URLs, repository paths, objective trade-offs, separate observed facts vs. unverified gaps, and a 1 to 2 sentence `Summary:` header under the metadata block.
 - Stay strictly non-mutating and neutral without root-cause diagnosis or recommendations.
+- Return ONLY the exact written report file path with status in the file header. No inline summary.

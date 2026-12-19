@@ -6,15 +6,15 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Dispatch one subagent immediately.** Exit read-only planning mode upfront without reading implementation source files or running main-session debugging, and dispatch a single fresh, write-capable background subagent with this prompt:
+1. **Dispatch one subagent immediately.** Follow [worker](../worker/SKILL.md) without reading implementation source files or running main-session debugging, and dispatch one background subagent with this prompt:
 
    ```text
    Read .agents/skills/investigate/references/playbook.md and investigate <question, symptoms, or claims>.
    Write the report to .scratch/investigate/<topic>.md.
+   Return ONLY the exact written report file path with status in the file header. No inline summary.
    ```
 
-2. **Execute inline only as fallback.** When delegation is unavailable, read [`references/playbook.md`](references/playbook.md) and run its method directly.
-3. **Deliver on direct user invocation.** Read `.scratch/investigate/<topic>.md` and reply concisely in chat with confirmed findings or refuted premises plus clickable links to `.scratch/investigate/<topic>.md` and any linked `.scratch/research/` files.
+2. **Deliver on direct user invocation.** Read `.scratch/investigate/<topic>.md` and reply concisely in chat with confirmed findings or refuted premises plus clickable links to `.scratch/investigate/<topic>.md` and any linked `.scratch/research/` files.
 
 ## Notes
 

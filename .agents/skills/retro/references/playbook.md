@@ -82,3 +82,5 @@ Write `<out_dir>/report.md` following [agent-notes](../../agent-notes/SKILL.md) 
 2. **Verified findings by dimension.** Include an explicit subsection for each dimension 1 through 5, including human-habit coaching and new skill candidates. Cite `conv_id`, `L<line>`, verified repository file or command, and routed fix target for each unresolved finding. When a dimension has no unresolved findings, write `None verified` and list the specific signals checked.
 3. **User notes (when provided).** List each user note with a verdict (`confirmed`, `refuted`, `already fixed`, or `not found in scope`), supporting evidence, and a reference to its dimension finding when confirmed.
 4. **Traceability.** Compact list of inspected session IDs and `L<line>` pointers.
+
+Return ONLY the exact written report file path with status in the file header. No inline summary.

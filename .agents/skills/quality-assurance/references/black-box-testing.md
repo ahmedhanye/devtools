@@ -30,3 +30,4 @@ Write `<out_dir>/black-box-testing.md` using [`report-schema.md`](report-schema.
 
 - **Proven issue categories:** `Defect`, `UX/Docs gap`, `Missing coverage`.
 - **`Where`:** public entrypoint, command, route, or doc page (no internal paths or symbols).
+- **Return value:** Return ONLY the exact written report file path with status in the file header. No inline summary.

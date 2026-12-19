@@ -13,3 +13,4 @@ Read [agent-notes](../../agent-notes/SKILL.md) before writing `.scratch/investig
 
 - Write `.scratch/investigate/<topic>.md` covering verified or refuted claims, confirmed problems and root causes, supporting evidence, linked `.scratch/research/` files (if any), and unverified gaps.
 - Keep tracked repository files untouched and omit fixes, workarounds, or solution proposals.
+- Return ONLY the exact written report file path with status in the file header. No inline summary.

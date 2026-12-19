@@ -1,0 +1,5 @@
+interface:
+  display_name: "Worker"
+  short_description: "Enforce portable coordinator rules for delegating to worker subagents"
+policy:
+  allow_implicit_invocation: false
