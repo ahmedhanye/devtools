@@ -9,7 +9,7 @@ disable-model-invocation: true
 1. **Resolve scope and select lenses.** Identify the review scope and exact in-scope files or entrypoints using read-only commands. Select lenses independently unless the user requested specific lenses:
    - **Internal:** Dispatch when the scope affects runtime code, tests, CI, config, Engineering Docs, or Product Docs.
    - **Black-box:** Dispatch when the scope affects user-facing behavior (CLI commands or flags, UI views or routes, HTTP contracts, packaged binaries) or Product Docs.
-   - If neither matches (such as agent instructions, pure formatting, pure renames, or trivial chores), skip QA and report the reason (in chat on direct invocation, or to the calling skill when nested).
+   - If neither matches (such as agent instructions, pure formatting, pure renames, or trivial chores), skip QA (state the reason in chat on direct user invocation).
    - Create one output directory at `.scratch/qa/<timestamp>-<slug>/` (UTC `YYYY-MM-DDTHH-MM-SSZ`).
 2. **Dispatch selected subagents.** Follow [worker](../worker/SKILL.md). Assign non-overlapping read-only commands (never auto-formatting or file-mutating commands). When both lenses run, **Internal** owns the read-only verification suite exclusively and **Black-box** runs isolated behavioral probes without rebuilding shared outputs. Pass all scope inputs inline without writing context files:
    - **Black-box:** Dispatch with this prompt (excluding internal paths and ADRs):
@@ -34,5 +34,5 @@ disable-model-invocation: true
 ## Notes
 
 - Act as a thin coordinator running a read-only review without reading untouched blast-radius files in coordinator context.
-- **Nested invocation:** Skip step 3 report delivery and return the `<out_dir>/<lens>-testing.md` paths and deduplicated findings (including any `Proven issues`) to the calling skill.
+- **Nested invocation:** Read the written lens reports and deduplicate findings in step 3, then skip `references/direct-report.md` and chat delivery.
 - Dispatch at most two subagents and never split **Internal** into multiple subagents.

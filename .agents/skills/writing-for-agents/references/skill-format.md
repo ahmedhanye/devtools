@@ -35,7 +35,8 @@ Move subagent-only playbooks, conditional branches, nested-skipped templates, an
 
 ## Shared contracts
 
-Link sibling skills and shared contracts (such as [human-report](../../human-report/SKILL.md), [agent-notes](../../agent-notes/SKILL.md), or [worker](../../worker/SKILL.md)) directly without restating what they do; state only the calling skill's target filename or path, unique sections or fields, and any load-bearing override or wiring cue.
+- Link sibling skills and shared contracts (such as [human-report](../../human-report/SKILL.md), [agent-notes](../../agent-notes/SKILL.md), or [worker](../../worker/SKILL.md)) directly without restating what they do; state only the calling skill's target filename or path, unique sections or fields, and any load-bearing override or wiring cue.
+- Reserve "return X" contracts for subagent boundaries (such as path-only returns per `worker`). Inline nested skills run in the same agent context, so `Nested invocation` notes should only state which user-facing prompts or final delivery steps to skip (and any non-delivery work to keep).
 
 ## Bundled scripts in `scripts/`
 
