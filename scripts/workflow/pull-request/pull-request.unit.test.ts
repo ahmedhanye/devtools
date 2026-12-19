@@ -6,13 +6,13 @@ import {
   areAllPathsNonRuntime,
   countCodeRabbitSelectedFiles,
   createDefaultRuntime,
+  detectIssueNumber,
   extractStackPrNumbers,
   formatUsage,
   parseCodeRabbitPathFilters,
   parseNumstat,
   parsePullRequestArgs,
   runPullRequestCli,
-  updateTrackingIssueBody,
   validatePrTitle,
   type CommandResult,
   type PullRequestRuntime,
@@ -72,6 +72,7 @@ describe("parsePullRequestArgs & formatUsage", () => {
     const { runtime, stdout } = createFakeRuntime();
     expect(await runPullRequestCli([], runtime)).toBe(0);
     expect(stdout[0]).toContain("Usage: bun run pr <subcommand>");
+    expect(formatUsage()).toContain("context");
     expect(formatUsage()).toContain("stack-ready");
     expect(formatUsage()).toContain("wait");
     expect(formatUsage()).toContain("0");
@@ -79,10 +80,10 @@ describe("parsePullRequestArgs & formatUsage", () => {
     expect(formatUsage()).toContain("3");
     expect(formatUsage()).toContain("10s");
     expect(formatUsage()).toContain("15s");
-    expect(formatUsage()).not.toContain("--json");
+    expect(formatUsage()).not.toContain("--check-items");
   });
 
-  test("parses create, update, and stack-ready options", () => {
+  test("parses create, update, context, and stack-ready options", () => {
     expect(
       parsePullRequestArgs([
         "create",
@@ -94,8 +95,6 @@ describe("parsePullRequestArgs & formatUsage", () => {
         "183-stack/02-docs|docs: update pr guide|b2.md|area:docs,type:docs",
         "--issue",
         "183",
-        "--check-items",
-        "Add CLI,Update docs",
         "--no-atomic",
         "--dry-run",
       ]),
@@ -103,9 +102,46 @@ describe("parsePullRequestArgs & formatUsage", () => {
       command: "create",
       mode: "stack",
       issue: 183,
-      checkItems: ["Add CLI", "Update docs"],
       noAtomic: true,
       dryRun: true,
+    });
+
+    expect(() =>
+      parsePullRequestArgs([
+        "create",
+        "--mode",
+        "single",
+        "--title",
+        "chore: x",
+        "--body-file",
+        "b.md",
+        "--check-items",
+        "Item",
+      ]),
+    ).toThrow("Unknown create option: --check-items");
+
+    expect(parsePullRequestArgs(["context"])).toEqual({
+      command: "context",
+      help: false,
+      base: "main",
+      issue: undefined,
+      json: false,
+    });
+    expect(
+      parsePullRequestArgs([
+        "context",
+        "--base",
+        "origin/release",
+        "--issue",
+        "217",
+        "--json",
+      ]),
+    ).toEqual({
+      command: "context",
+      help: false,
+      base: "origin/release",
+      issue: 217,
+      json: true,
     });
 
     expect(
@@ -305,51 +341,30 @@ reviews:
   });
 });
 
-describe("updateTrackingIssueBody & extractStackPrNumbers", () => {
-  test("toggles checkboxes and syncs ## Pull Requests for multi-PR issues", () => {
-    const initial = [
-      "## Tasks",
-      "- [ ] Build workflow CLI",
-      "- [ ] Update Engineering Docs",
-      "",
-      "## Notes",
-      "Keep clean.",
-    ].join("\n");
-
-    const updated = updateTrackingIssueBody(initial, {
-      checkItems: ["Build workflow CLI"],
-      pullRequests: [
-        { number: 185, title: "chore(scripts): add pr cli" },
-        { number: 186, title: "docs: update pr guide" },
-      ],
-    });
-
-    expect(updated).toContain("- [x] Build workflow CLI");
-    expect(updated).toContain("- [ ] Update Engineering Docs");
-    expect(updated).toContain(
-      "## Pull Requests\n\n- #185 (chore(scripts): add pr cli)\n- #186 (docs: update pr guide)",
+describe("detectIssueNumber & extractStackPrNumbers", () => {
+  test("detects issue number from explicit override, PR body keywords, or branch prefix", () => {
+    expect(
+      detectIssueNumber({
+        explicitIssue: 99,
+        body: "Closes #42",
+        branch: "10-other",
+      }),
+    ).toBe(99);
+    expect(
+      detectIssueNumber({ body: "Fixes #42\nMore text", branch: "10-other" }),
+    ).toBe(42);
+    expect(detectIssueNumber({ body: "Resolves #77", branch: "main" })).toBe(
+      77,
     );
-
-    const resynced = updateTrackingIssueBody(updated, {
-      pullRequests: [
-        { number: 185, title: "chore(scripts): add pr cli" },
-        { number: 187, title: "docs: finalize guide" },
-      ],
-    });
-    expect(resynced).toContain("- #187 (docs: finalize guide)");
-    expect(resynced).not.toContain("#186");
-
-    const midSection = updateTrackingIssueBody(
-      "## Pull Requests\n\n- #1 (old)\n\n## After\nKeep me.\n",
-      {
-        pullRequests: [
-          { number: 2, title: "a" },
-          { number: 3, title: "b" },
-        ],
-      },
-    );
-    expect(midSection).toContain("## After\nKeep me.");
-    expect(midSection).not.toContain("#1 (old)");
+    expect(
+      detectIssueNumber({ body: "Part of #55", branch: "feature/x" }),
+    ).toBe(55);
+    expect(
+      detectIssueNumber({ body: "No issue ref", branch: "217-refine-docs" }),
+    ).toBe(217);
+    expect(
+      detectIssueNumber({ body: "No issue ref", branch: "chore/cleanup" }),
+    ).toBeUndefined();
   });
 
   test("extracts PR numbers from gh stack view --json shapes", () => {
@@ -396,8 +411,6 @@ describe("runPullRequestCli subcommands", () => {
         "body.md",
         "--issue",
         "183",
-        "--check-items",
-        "Item",
         "--dry-run",
       ],
       runtime,
@@ -495,14 +508,13 @@ describe("runPullRequestCli subcommands", () => {
         "body.md",
         "--labels",
         "area:tooling,type:infra",
-        "--issue",
-        "183",
-        "--check-items",
-        "Add PR CLI",
       ],
       runtime,
     );
     expect(code).toBe(0);
+    expect(calls.some((c) => c.cmd === "gh" && c.args[0] === "issue")).toBe(
+      false,
+    );
     expect(
       calls
         .filter((c) => c.cmd === "bun")
@@ -1302,8 +1314,6 @@ describe("runPullRequestCli subcommands", () => {
           "b.md",
           "--issue",
           "183",
-          "--check-items",
-          "Item",
           "--dry-run",
         ],
         singleDry.runtime,
@@ -1614,5 +1624,274 @@ describe("runPullRequestCli subcommands", () => {
       stderrSpy.mockRestore();
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("runPullRequestCli context", () => {
+  test("returns parallel snapshot with status, branch, commits, diff stats, open PR, stack, issue, and parent", async () => {
+    const { runtime, stdout, calls } = createFakeRuntime({
+      files: {
+        ".coderabbit.yaml": 'reviews:\n  path_filters:\n    - "!.scratch/**"',
+      },
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "status") {
+          return {
+            exitCode: 0,
+            stdout: "M docs/contributing/issues.md\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "217-refine-docs\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "log") {
+          return {
+            exitCode: 0,
+            stdout: "abc1234 docs: update guide\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "diff") {
+          return {
+            exitCode: 0,
+            stdout:
+              "12\t4\tdocs/contributing/issues.md\n3\t0\t.scratch/note.md\n",
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "list") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                number: 220,
+                title: "docs: refine workflow",
+                state: "OPEN",
+                url: "https://github.com/AhmedHanye/devtools/pull/220",
+                headRefName: "217-refine-docs",
+                baseRefName: "main",
+              },
+            ]),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "stack" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ branches: [{ pr: { number: 220 } }] }),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "issue" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              number: 217,
+              title: "Refine docs",
+              state: "OPEN",
+              url: "https://github.com/AhmedHanye/devtools/issues/217",
+              labels: [{ name: "area:docs" }],
+              assignees: [{ login: "ahmedhanye" }],
+              body: "Outcome text",
+              comments: [
+                {
+                  author: { login: "ahmedhanye" },
+                  createdAt: "2026-12-19T10:00:00Z",
+                  body: "Note",
+                },
+              ],
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "api") {
+          const endpoint = args[args.length - 1] ?? "";
+          if (endpoint.endsWith("/parent")) {
+            return {
+              exitCode: 0,
+              stdout: JSON.stringify({ number: 200, title: "Parent Spec" }),
+              stderr: "",
+            };
+          }
+          return { exitCode: 0, stdout: "[]", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    expect(await runPullRequestCli(["context"], runtime)).toBe(0);
+    expect(
+      calls.find((c) => c.cmd === "git" && c.args[0] === "log")?.args,
+    ).toEqual(["log", "--oneline", "origin/main..HEAD"]);
+    expect(
+      calls.find((c) => c.cmd === "gh" && c.args[0] === "stack")?.args,
+    ).toEqual(["stack", "view", "--json"]);
+    expect(
+      calls.find(
+        (c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "list",
+      )?.args,
+    ).toEqual([
+      "pr",
+      "list",
+      "--head",
+      "217-refine-docs",
+      "--state",
+      "open",
+      "--json",
+      "number,title,state,url,headRefName,baseRefName",
+    ]);
+    const out = stdout.join("\n");
+    expect(out).toContain("Branch: 217-refine-docs (base: origin/main)");
+    expect(out).toContain("Status: dirty (1 entry)");
+    expect(out).toContain("Commits (1):");
+    expect(out).toContain("1 CodeRabbit-selected");
+    expect(out).toContain("Open PR: #220 [OPEN] docs: refine workflow");
+    expect(out).toContain("Stack PRs: #220");
+    expect(out).toContain("Issue #217 [OPEN] Refine docs");
+    expect(out).toContain("Parent: #200 Parent Spec");
+    expect(out).toContain("Outcome text");
+
+    stdout.length = 0;
+    expect(await runPullRequestCli(["context", "--json"], runtime)).toBe(0);
+    const json = JSON.parse(stdout[0] ?? "{}");
+    expect(json.branch).toBe("217-refine-docs");
+    expect(json.base).toBe("origin/main");
+    expect(json.clean).toBe(false);
+    expect(json.diff.codeRabbitSelectedFiles).toBe(1);
+    expect(json.openPr.number).toBe(220);
+    expect(json.stackPrNumbers).toEqual([220]);
+    expect(json.issue.number).toBe(217);
+    expect(json.issue.parent).toEqual({ number: 200, title: "Parent Spec" });
+  });
+
+  test("handles clean tree, no open PR, non-stack branch, no issue, and diff failure", async () => {
+    const { runtime, stdout } = createFakeRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "status") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "chore/no-issue\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "log") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "diff") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "list") {
+          return { exitCode: 0, stdout: "[]", stderr: "" };
+        }
+        if (cmd === "gh" && args[0] === "stack") {
+          return { exitCode: 2, stdout: "", stderr: "not in a stack" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    expect(
+      await runPullRequestCli(["context", "--base", "origin/dev"], runtime),
+    ).toBe(0);
+    const out = stdout.join("\n");
+    expect(out).toContain("Status: clean");
+    expect(out).toContain("Commits (0):\n  (none)");
+    expect(out).toContain("Open PR: none");
+    expect(out).toContain("Stack PRs: none");
+    expect(out).toContain("Linked issue: none");
+
+    const { runtime: rFail, stderr } = createFakeRuntime({
+      execHandler: (cmd, args) =>
+        cmd === "git" && args[0] === "diff"
+          ? { exitCode: 128, stdout: "", stderr: "bad ref" }
+          : { exitCode: 0, stdout: "", stderr: "" },
+    });
+    expect(await runPullRequestCli(["context"], rFail)).toBe(1);
+    expect(stderr[0]).toContain("Failed to diff");
+
+    const hugeDiff = Array.from(
+      { length: 305 },
+      (_, i) => `1\t0\tpackages/core/src/f${i}.ts`,
+    ).join("\n");
+    const { runtime: rWarn, stdout: outWarn } = createFakeRuntime({
+      files: {
+        ".coderabbit.yaml": 'reviews:\n  path_filters:\n    - "!.scratch/**"',
+      },
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "main\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "diff") {
+          return { exitCode: 0, stdout: hugeDiff, stderr: "" };
+        }
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "list") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return { exitCode: 2, stdout: "", stderr: "" };
+      },
+    });
+    expect(await runPullRequestCli(["context"], rWarn)).toBe(0);
+    expect(
+      outWarn.some((l) => l.includes("WARNING: CodeRabbit-selected files")),
+    ).toBe(true);
+    expect(
+      outWarn.some((l) => l.includes("WARNING: Diff size (305 files")),
+    ).toBe(true);
+
+    const { runtime: rDetached, stdout: outDetached } = createFakeRuntime({
+      execHandler: (cmd, args) =>
+        cmd === "git" && args[0] === "branch"
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: 0, stdout: "", stderr: "" },
+    });
+    expect(await runPullRequestCli(["context"], rDetached)).toBe(0);
+    expect(outDetached).toContain("Open PR: none");
+  });
+
+  test("returns exit code 1 when fetchIssueSnapshot reports a non-404 failure in text and --json modes", async () => {
+    const { runtime, stdout, stderr } = createFakeRuntime({
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "217-refine-docs\n", stderr: "" };
+        }
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "list") {
+          return { exitCode: 0, stdout: "[]", stderr: "" };
+        }
+        if (cmd === "gh" && args[0] === "stack") {
+          return { exitCode: 2, stdout: "", stderr: "not in a stack" };
+        }
+        if (cmd === "gh" && args[0] === "issue" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              number: 217,
+              title: "Refine docs",
+              state: "OPEN",
+              url: "https://github.com/AhmedHanye/devtools/issues/217",
+              labels: [],
+              assignees: [],
+              body: "Outcome",
+              comments: [],
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "gh" && args[0] === "api") {
+          return { exitCode: 1, stdout: "", stderr: "HTTP 502 Bad Gateway" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    expect(await runPullRequestCli(["context"], runtime)).toBe(1);
+    expect(stdout.join("\n")).toContain("Parent: (unavailable)");
+    expect(stderr.some((l) => l.includes("502 Bad Gateway"))).toBe(true);
+
+    stdout.length = 0;
+    stderr.length = 0;
+    expect(await runPullRequestCli(["context", "--json"], runtime)).toBe(1);
+    const json = JSON.parse(stdout[0] ?? "{}");
+    expect(json.issue.number).toBe(217);
+    expect(json.issue.parentAvailable).toBe(false);
+    expect(stderr.some((l) => l.includes("502 Bad Gateway"))).toBe(true);
   });
 });
