@@ -19,10 +19,10 @@ Keep GitHub native Push Protection, non-provider pattern scanning, and token val
 
 ## Active pull request inspection
 
-Check whether an open pull request already exists for the current branch:
+Inspect branch status, diff stats, any open pull request, stack state, and linked issue in one call:
 
 ```bash
-gh pr list --head $(git branch --show-current) --json number,title,state,url
+bun run pr context [--base <ref>] [--issue <n>] [--json]
 ```
 
 If no pull request exists yet, open one following [Pull requests](pull-request.md).

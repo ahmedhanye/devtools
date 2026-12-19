@@ -25,14 +25,17 @@ Evaluate each open thread along with follow-up replies and commits pushed since 
 
 ## Actions
 
-Use [`pr-comments.ts`](../../scripts/workflow/pr-comments/pr-comments.ts) via `bun run pr:comments` to inspect open review threads and post reply-only responses (refuses to reply while the local PR branch tip differs from the PR's remote head unless `--allow-unpushed` is passed). When [`bun run pr wait`](push.md#waiting-for-checks) runs, it watches open `awaiting-reviewer` threads during its bounded post-check comment window for reviewer replies, positive acknowledgement reactions (`👍`, `🚀`, `🎉`, `❤️`), or resolution (not `isOutdated` alone) and prints `Warnings:` if any remain unconfirmed; its output also includes full details (`dbId`, location, `[outdated]`, author, body) for `needs-reply` threads. Run `bun run pr:comments list` when you need to inspect all open threads (including `awaiting-reviewer` threads) or top-level review summaries; it paginates all inline comments inside every open thread (general PR issue comments stay excluded by default), classifies each thread as `needs-reply` (someone other than the PR author commented last) or `awaiting-reviewer` (the PR author commented last), and appends `[outdated]` to outdated open threads so you verify the fix and reply citing the pushed commit SHA:
+Use [`pr-comments.ts`](../../scripts/workflow/pr-comments/pr-comments.ts) via `bun run pr:comments` to inspect open review threads and post single or `--batch` reply-only responses (refuses to reply while the local PR branch tip differs from the PR's remote head unless `--allow-unpushed` is passed). When [`bun run pr wait`](push.md#waiting-for-checks) runs, it watches open `awaiting-reviewer` threads during its bounded post-check comment window for reviewer replies, positive acknowledgement reactions (`👍`, `🚀`, `🎉`, `❤️`), or resolution (not `isOutdated` alone) and prints `Warnings:` if any remain unconfirmed; its output also includes full details (`dbId`, location, `[outdated]`, author, body) for `needs-reply` threads. Run `bun run pr:comments list` when you need to inspect all open threads (including `awaiting-reviewer` threads) or top-level review summaries; it paginates all inline comments inside every open thread (general PR issue comments stay excluded by default), classifies each thread as `needs-reply` (someone other than the PR author commented last) or `awaiting-reviewer` (the PR author commented last), and appends `[outdated]` to outdated open threads so you verify the fix and reply citing the pushed commit SHA:
 
 ```bash
 # 1. Fetch paginated unresolved inline threads (classified, with numeric databaseId) and review summaries
 bun run pr:comments list [<pr_number>]
 
-# 2. Reply using the comment's numeric databaseId (leaves thread open)
-bun run pr:comments reply <pr_number> <comment_database_id> --body "<reply_body>"
+# 2. Reply to one comment using its numeric databaseId (leaves thread open)
+bun run pr:comments reply <pr_number> <comment_database_id> (--body "<reply_body>" | --body-file <file>) [--allow-unpushed] [--dry-run]
+
+# 3. Batch-reply to multiple comments in one command (JSON array of { commentId, body }, or "-" for stdin)
+bun run pr:comments reply <pr_number> --batch <file.json|-> [--allow-unpushed] [--dry-run]
 ```
 
 - **For fixes:** Cite the pushed commit SHA (`Addressed in <commit_sha>`).
