@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Dispatch one subagent immediately.** Follow [worker](../worker/SKILL.md) without reading implementation source files or running main-session debugging, and dispatch one background subagent with this prompt:
+1. **Dispatch one subagent immediately.** Follow [worker](../worker/SKILL.md) and dispatch one background subagent with this prompt:
 
    ```text
    Read .agents/skills/investigate/references/playbook.md and investigate <question, symptoms, or claims>.

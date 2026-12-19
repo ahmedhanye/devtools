@@ -14,5 +14,9 @@ description: Draft, update, split, and publish outcome-focused Specs, Tickets, a
 - **Fallback structure.** When the repository defines no templates, keep only sections that add value:
   - **Spec.** `Overview and problem`, `Expected outcome and acceptance criteria`, and optional `Scope and boundaries`.
   - **Ticket.** Optional `Problem`, `Expected outcome`, and `Acceptance criteria`.
-- **Preview and confirmation.** Keep the issue tracker read-only until the user explicitly confirms planned creates, edits, links, comments, status updates, or closures, putting closures in a dedicated warning block. For a single issue edit inside another workflow, preview the exact changes inline in that workflow's summary; for multi-issue batches or standalone tracker writes, read [`references/preview.md`](references/preview.md) and write `issues_preview_<slug>.md`, or the caller's preview filename.
-- **Publish and local fallback.** After explicit confirmation, create Specs before child Tickets and blockers before blocked issues using repository templates, live labels, active milestones, and native sub-issue and blocking links, then post the created or updated links. When requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` instead and post their paths.
+- **Preview and confirmation.**
+  - Keep the issue tracker read-only until the user explicitly confirms planned creates, edits, links, comments, status updates, or closures, putting closures in a dedicated warning block.
+  - For a single issue edit inside another workflow, preview the exact changes inline in that workflow's summary; for multi-issue batches or standalone tracker writes, read [`references/preview.md`](references/preview.md) and write `issues_preview_<slug>.md`, or the caller's preview filename.
+- **Publish and local fallback.**
+  - After explicit confirmation, create Specs before child Tickets and blockers before blocked issues using repository templates, live labels, active milestones, and native sub-issue and blocking links, then post the created or updated links.
+  - When requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` instead and post their paths.

@@ -5,7 +5,7 @@ description: Build throwaway HTML prototypes in .scratch/prototypes/ paired with
 
 ## Workflow
 
-1. **Build the round prototype and run `decide`.** Save all self-contained HTML options for the round in `.scratch/prototypes/<topic>/round-<N>.html`, then read and run [decide](../decide/SKILL.md) to verify any codebase or UI unknowns as needed and present the round's questions and options with each option linked directly to its local preview URL (`http://localhost:4173/<topic>/round-<N>.html#q<Q>-<opt>`).
+1. **Build the round prototype and run `decide`.** Save all self-contained HTML options for the round in `.scratch/prototypes/<topic>/round-<N>.html`, then read and run [decide](../decide/SKILL.md) with each option linked directly to its local preview URL (`http://localhost:4173/<topic>/round-<N>.html#q<Q>-<opt>`).
 2. **Iterate until settled.** Update `.scratch/prototypes/<topic>/round-<N>.html` across rounds as decisions evolve, then fold the winning design into the real codebase once approved.
 
 ## Notes

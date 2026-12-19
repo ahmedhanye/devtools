@@ -6,11 +6,5 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Gate scope and load context.** Require an explicit topic, goal, or backlog scope; if missing, stop and ask before proceeding. Read `CONTRIBUTING.md`, and consult `ARCHITECTURE.md` and `GLOSSARY.md` when present.
-2. **Inspect tracker state and settle decisions.** Before asking questions or drafting artifacts, inspect relevant live issue tracker state, then read and run [decide](../decide/SKILL.md) to verify any unverified codebase or issue claims and settle open decisions. Infer whether the user wants GitHub issues or local issue drafts from their prompts, and ask if intent is unclear. Skip `grilling_summary_<topic>.md` inside product-engineer.
-3. **Emit report, confirm once, and publish.** Once discovery and any grilling rounds settle, read [`references/plan.md`](references/plan.md) and follow it.
-
-## Notes
-
-- Keep tracked repository files unmodified.
-- Keep the issue tracker as the single durable source of truth and avoid overwriting earlier topic passes.
+1. **Settle direction with `decide`.** Require a topic, goal, or backlog scope (ask if missing), inspect relevant live issue tracker state, then read and run [decide](../decide/SKILL.md) while skipping `grilling_summary_<topic>.md`.
+2. **Emit the plan and publish.** Read [`references/plan.md`](references/plan.md) and follow it.
