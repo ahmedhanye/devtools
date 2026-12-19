@@ -14,7 +14,7 @@ disable-model-invocation: true
 ## Notes
 
 - Keep tracked repository files unmodified.
-- **Nested invocation:** Skip the standalone report and chat output in step 4, and return synthesized findings with their `.scratch/` report paths to the calling skill.
+- **Nested invocation:** Take the scope directly from the calling workflow and skip the user prompt in step 1 and the standalone report and chat output in step 4.
 - Read any of these references whenever needed:
   - **Code refactoring or quality review:** [`references/code-refactoring.md`](references/code-refactoring.md)
   - **Codebase or module architecture review:** [`references/codebase-architecture.md`](references/codebase-architecture.md)

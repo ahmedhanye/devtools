@@ -16,8 +16,8 @@ disable-model-invocation: true
    Return ONLY the exact written report file path with status in the file header. No inline summary.
    ```
 
-3. **Run `grill-with-docs`.** Read the returned `report.md` (if the header reports `status: blocked` due to no matching sessions or an extraction error, report that message and stop), then run [`grill-with-docs`](../grill-with-docs/SKILL.md) covering all verified repository fixes and linking `report.md` as evidence.
+3. **Decide verified fixes.** Read the returned `report.md` (if the header reports `status: blocked` due to no matching sessions or an extraction error, report that message and stop), then read and run [`decide`](../decide/SKILL.md) covering all verified repository fixes and passing `report.md` as verified evidence (requiring confirmation before any repository edits).
 
 ## Notes
 
-- Keep tracked repository files and git state unmodified until the user approves changes through `grill-with-docs`.
+- Keep tracked repository files and git state unmodified until the user approves changes through `decide`.

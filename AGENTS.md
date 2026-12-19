@@ -11,7 +11,7 @@
 - **Search and log hygiene.** Pass `--max-columns` or exclude `*.map` when searching dependency dirs. Read saved log files instead of re-running commands when output is truncated.
 - **Path portability.** Use repo-relative paths in tracked files, docs, commits, and symbol refs. Reserve absolute machine paths and `file://` URIs for chat, session artifacts, and `.scratch/` notes.
 - **Temp files.** Write to `.scratch/` only when designated. Keep ad-hoc scripts in the session scratch directory or inline without leaving untracked repo files.
-- **Trade-off alignment.** Never use interactive multiple-choice prompt tools whenever asked to use the `grilling` skill directly or indirectly; exit read-only planning mode and write artifact-based grilling rounds instead.
+- **Trade-off alignment.** Never use interactive multiple-choice prompt tools whenever asked to use `grilling` directly or indirectly; exit read-only planning mode and write artifact-based grilling rounds instead.
 - **Secrets.** Never commit credentials. Store runtime secrets in gitignored `.env` files, and use scanner ignore directives per `CODING_STANDARDS.md` on fake test fixtures.
 - **Git and GitHub writes.** Keep `git` and `gh` read-only during ordinary code or doc work. Require an explicit request, an invoked workflow that authorizes them, or confirmation before writes, and ask before destructive or protection-altering actions (`git reset --hard`, `git push --force`, branch deletion, ruleset edits).
 - **Package manager.** Use `bun` and `bunx` for installs and scripts. Run workspace-scoped probes from the target workspace directory and search isolated deps under `node_modules/.bun/`.
