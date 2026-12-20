@@ -9,7 +9,7 @@ Apply this checklist inside [expert-eye](../SKILL.md) when advising on subsystem
 
 ## Exploration criteria
 
-Inspect complete module implementations, callers, and tests inside delegated subagents rather than skimming headers or sorting for tiny files. Look for:
+Inspect complete module implementations, callers, and tests inside delegated workers rather than skimming headers or sorting for tiny files. Look for:
 
 - Domain concepts fragmented across files that force jumping to trace one flow.
 - Shallow modules whose interface approaches their implementation in complexity.

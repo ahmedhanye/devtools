@@ -1,17 +1,16 @@
 ---
 name: implement
-description: Implement requirements in worker subagents with grilling escalations and smart QA.
+description: Implement requirements in workers with grilling escalations and smart QA.
 disable-model-invocation: true
 ---
 
 ## Workflow
 
-1. **Dispatch the implementation worker.** Follow [worker](../worker/SKILL.md) to dispatch one worker subagent with this prompt and read its returned handoff path for exit status and details:
+1. **Dispatch the implementation worker.** Dispatch one worker with this prompt and read its returned handoff path for exit status and details:
 
    ```text
    Read .agents/skills/implement/references/playbook.md and implement <user request>.
    Context paths (optional, scoped to active PR/layer): <spec, ticket, investigation, grilling summary, or prior handoff paths>.
-   Return ONLY the exact written handoff file path(s) with status in the file header. No inline summary.
    ```
 
 2. **Handle `blocked` exits until completion.** When the worker exits `blocked`, read and run [`decide`](../decide/SKILL.md) with the worker handoff path and any prior confirmed summaries.
@@ -24,6 +23,6 @@ disable-model-invocation: true
 
 ## Notes
 
-- Never edit tracked repository files directly, run code verification in the coordinator, or bypass steps 1 to 5 by dispatching `references/playbook.md` directly, regardless of diff size. Delegate all tracked repository file edits (code, tests, config, and docs), the tdd skill, and verification to worker subagents while leaving implementation source files unread in coordinator context.
+- Never edit tracked repository files directly, run code verification in the coordinator, or bypass steps 1 to 5 by dispatching `references/playbook.md` directly, regardless of diff size. Delegate all tracked repository file edits (code, tests, config, and docs), the tdd skill, and verification to workers while leaving implementation source files unread in coordinator context.
 - Leave verified changes uncommitted in both the coordinator and workers.
 - **Nested invocation:** Skip step 5.

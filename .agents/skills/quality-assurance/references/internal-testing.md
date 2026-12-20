@@ -1,6 +1,6 @@
 # Internal testing playbook
 
-Run a read-only internal review using the coordinator's inline handoff and write `<out_dir>/internal-testing.md` without editing tracked repository files.
+Run a read-only internal review using the coordinator's inline handoff and write `<out_dir>/internal-testing.md`.
 
 **Internal inspection boundary.** Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, and project manifests, following relevant linked guides before acting. Halt if a required root doc is missing. Audit integration seams and contracts, blast-radius dependencies, failure modes, internal branches, test and comment quality, mutation gaps, Engineering Docs, and factual Product Docs accuracy against live code. Leave outside-in user journeys and Product Docs usability to Black-box.
 
@@ -33,10 +33,9 @@ Run this step only when runtime code or tests are in scope. Discover any configu
 
 Run a zero-execution plan first from the repository root using positional target paths (and any dirty-worktree flag when testing uncommitted changes, such as `--allow-dirty` in Fallow) to inspect scope and test mapping. When a non-exempt production file maps only to slow subprocess E2E suites or has no fast unit or integration coverage, skip running mutations on it and record a `Test gap` under `Proven issues`. On large multi-file diffs, focus mutation testing on the highest-risk changed logic files (such as core business logic and state transitions) and note skipped low-risk files in the scorecard. Run bounded mutations on selected unit-covered and integration-covered files from the repository root with the same positional paths and dirty-worktree flag, then triage surviving or uncovered mutants as `Test gap`, `Dead code`, `Production defect`, or `Equivalent mutant`, recording non-equivalent gaps under `Proven issues`.
 
-### 5. Write report and return path
+### 5. Write report
 
 Verify observations against specs, docs, ADRs, and targeted `git log` history to rule out false positives. Write `<out_dir>/internal-testing.md` using `report-schema.md` with these lens-specific fields:
 
 - **Proven issue categories:** `Defect`, `Contract/Seam`, `Security`, `Test gap`, `Docs/Config`, `Standards`.
 - **`Where`:** `file:line` or symbol (include mutant IDs inside `What happened` when applicable).
-- **Return value:** Return ONLY the exact written report file path with status in the file header. No inline summary.

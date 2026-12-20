@@ -4,10 +4,10 @@ description: Format human-facing Markdown session artifacts for fast scanning, v
 disable-model-invocation: true
 ---
 
-- **Artifact storage.** Write to the platform's native session artifact directory as snake_case `<skill_snake>_<slug>.md` (with optional kind or round suffix when a skill requires it, or `<topic>.md` when invoked directly). Keep repository files and `.scratch/` working notes out of the artifact body except as links.
+- **Artifact storage.** Write to the platform's native session artifact directory as snake_case `<skill_snake>_<slug>.md` (with optional kind or round suffix when a skill requires it, or `<topic>.md` when invoked directly). Keep repository files and `.scratch/` working notes out of the artifact body except as links. When exiting read-only planning mode to write an artifact, pass a compact structured outline (decisions, options, recommendations, and evidence links) so execution mode drafts and writes the Markdown once.
 - **Scannable Markdown.**
   - Lead with the headline verdict, answer, or decision gate in 2 to 3 plain sentences.
-  - Target <=700 words and <=7 items per table or section (link deeper lists in `.scratch/` or defer overflow).
+  - Target <=7 items per table or section (link deeper lists in `.scratch/` or defer overflow).
   - Use `**Next:** <single reply or command>` for required reader action and `**Recommended:** <choice>` for defaults.
   - Split dense paragraphs or bullets (>400 chars), omit empty optional sections, and state each metadata item once.
   - Use compact GFM tables for comparisons, statuses, and inventories; use GFM alerts sparingly and never nested or stacked.

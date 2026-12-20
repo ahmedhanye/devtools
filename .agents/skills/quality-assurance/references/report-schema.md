@@ -1,6 +1,6 @@
 # QA lens report schema
 
-Shared reporting contract for Black-box and Internal QA subagents. Follow [agent-notes](../../agent-notes/SKILL.md) without raw terminal dumps.
+Shared reporting contract for Black-box and Internal QA workers without raw terminal dumps.
 
 ## Isolated probes
 

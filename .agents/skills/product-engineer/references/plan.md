@@ -2,7 +2,7 @@
 
 Write one artifact per run, `product_engineer_<slug>.md`, following [human-report](../../human-report/SKILL.md), and link it in chat. Follow [issues](../../issues/SKILL.md) whenever tracker writes or local issue drafts are planned, and embed the issue preview below `---` in `product_engineer_<slug>.md` instead of writing a separate preview file. Wait for one explicit confirmation before mutating GitHub or writing local issue drafts.
 
-Keep the summary sections above `---` within the 700-word budget; verbatim issue blocks below it are exempt. Include only sections that add concrete value:
+Include only sections that add concrete value:
 
 - **Headline and scope.** Two to three plain sentences stating the problem, goal, and non-goals; include brief discovery rationale when no grilling ran. Follow with `**Next:**` stating the required confirmation action when tracker writes or local drafts are planned.
 - **Settled decisions (when grilling ran).** Compact table (`Decision | Choice | Rationale`) grounded in verified facts, keeping Rationale to one short clause (<=120 chars) and linking the grilling round for detail.
