@@ -21,20 +21,40 @@ from typing import Any
 sys.dont_write_bytecode = True
 
 STOP_WORDS = frozenset({"about", "and", "for", "from", "how", "into", "the", "using", "why", "with"})
-REQUIRED_SECTIONS = ("problem statement", "core concepts", "interactive retrieval drill")
+REQUIRED_SECTIONS = ("core concepts", "interactive retrieval drill")
+REQUIRED_ROADMAP_SECTIONS = ("goal", "concept map", "curriculum")
+ALLOWED_ROADMAP_STATUSES = ("Planned", "Learning", "Mastered", "Review due")
+ROADMAP_STATUS_MAP = {status.lower(): status for status in ALLOWED_ROADMAP_STATUSES}
 ALLOWED_MERMAID_TYPES = (
     ("flowchart TD", "flowchart"),
     ("flowchart LR", "flowchart"),
+    ("graph TD", "flowchart"),
+    ("graph LR", "flowchart"),
     ("sequenceDiagram", "sequence"),
     ("stateDiagram-v2", "state"),
+    ("stateDiagram", "state"),
     ("classDiagram", "class"),
+    ("erDiagram", "er"),
+    ("xychart-beta", "xychart"),
 )
-MAX_MERMAID_NODES = 8
+ROADMAP_MERMAID_TYPES = (
+    ("flowchart TD", "flowchart"),
+    ("flowchart LR", "flowchart"),
+    ("graph TD", "flowchart"),
+    ("graph LR", "flowchart"),
+    ("stateDiagram-v2", "state"),
+    ("stateDiagram", "state"),
+)
+MAX_MERMAID_BLOCKS = 3
+MAX_MERMAID_NODES = 10
+MAX_ROADMAP_MERMAID_NODES = 12
+MAX_LESSON_IMAGES = 2
 
 LESSON_FILENAME_RE = re.compile(r"^([0-9]{4})-([a-z0-9-]+)\.md$")
 NUMBERED_MD_RE = re.compile(r"^([0-9]{4})-.*\.md$")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 H1_RE = re.compile(r"^# Lesson ([0-9]{4}):\s+(.+)$")
+ROADMAP_H1_RE = re.compile(r"^# Roadmap:\s+(.+)$")
 H2_RE = re.compile(r"^##\s+(.+)$")
 Q_HEADING_RE = re.compile(r"^###\s+question(?:\s|$)", re.IGNORECASE)
 BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
@@ -94,17 +114,26 @@ STATE_KEYWORDS_RE = re.compile(r"^(note|end\s+note|direction|classDef|class|styl
 STATE_COLON_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:")
 CLASS_KEYWORDS_RE = re.compile(r"^(direction|namespace|note|classDef|style|cssClass|click|link|accTitle|accDescr|\})(\s|$)")
 CLASS_REL_RE = re.compile(r"(<\|--|\|\|--|\*--|o--|-->|--|\.\.>|\.\.\|>|<\.\.|\|\.\.)")
+ER_KEYWORDS_RE = re.compile(r"^(direction|accTitle|accDescr|style|classDef|class|\})(\s|$)")
+ER_REL_RE = re.compile(r"(?:\|\||\|o|o\||\}\||\|\{|\}o|o\{)(?:--|\.\.)(?:\|\||\|o|o\||\}\||\|\{|\}o|o\{)")
+XY_AXIS_CATS_RE = re.compile(r'^x-axis\s+(?:"[^"]*"\s+)?\[([^\]]*)\]', re.IGNORECASE)
+BARE_URL_RE = re.compile(r"https?://[^\s)>\"'`\]]+")
+GFM_TABLE_SEP_RE = re.compile(r"^:?-{3,}:?$")
+MERMAID_HEADER_RE = re.compile(
+    r"^(flowchart|graph|sequenceDiagram|stateDiagram-v2|stateDiagram|classDiagram|erDiagram|xychart-beta)(\s|;|$)"
+)
 
 
 HELP_TEXT = """\
 Usage: track.py <command> [args] [options]
 
 Commands:
-  status [topic]                  Inspect tracks.json and workspace files
-  init <topic> [--title <name>]   Create track directory and activate in tracks.json
-  use <topic>                     Set activeTrack to an existing track
-  complete <topic> [--lesson N]   Mark lesson completed and advance currentLesson
-  validate <lesson-path> [--sync] Validate lesson structure, drill, links, and Mermaid
+  status [topic]                      Inspect tracks.json and workspace files
+  init <topic> [--title <name>]       Create track directory and activate in tracks.json
+  use <topic>                         Set activeTrack to an existing track
+  complete <topic> [--lesson N]       Mark lesson completed and advance currentLesson
+  validate <lesson-path> [--sync]     Validate lesson structure, drill, visuals, links, and sources
+  validate-roadmap <topic-or-path>    Validate ROADMAP.md structure, Mermaid map, and statuses
 
 Options:
   --root <dir>   Override workspace root (default: <repo>/.scratch/teach)
@@ -364,6 +393,7 @@ def inspect_track_summary(
     refs = list_md_names(os.path.join(track_dir, "reference"))
 
     mission = inspect_file_state(os.path.join(track_dir, "MISSION.md"))
+    roadmap = inspect_file_state(os.path.join(track_dir, "ROADMAP.md"))
     notes = inspect_file_state(os.path.join(track_dir, "NOTES.md"))
     resources = inspect_file_state(os.path.join(track_dir, "RESOURCES.md"))
     glossary = inspect_file_state(os.path.join(track_dir, "GLOSSARY.md"))
@@ -402,6 +432,7 @@ def inspect_track_summary(
         "pendingLesson": pending,
         "files": {
             "mission": mission,
+            "roadmap": roadmap,
             "notes": notes,
             "resources": resources,
             "glossary": glossary,
@@ -445,6 +476,14 @@ def format_track_details(summary: dict[str, Any]) -> str:
     else:
         mission_state = "empty"
 
+    roadmap = summary["files"]["roadmap"]
+    if not roadmap["exists"]:
+        roadmap_state = "missing"
+    elif roadmap["nonEmpty"]:
+        roadmap_state = "ready"
+    else:
+        roadmap_state = "empty"
+
     existing_files = [
         label
         for key, label in (("notes", "NOTES.md"), ("resources", "RESOURCES.md"), ("glossary", "GLOSSARY.md"))
@@ -456,7 +495,11 @@ def format_track_details(summary: dict[str, Any]) -> str:
         f'progress={",".join(progress_parts)}',
         f'next=lesson:{summary["nextLessonNumber"]},record:{summary["nextRecordNumber"]}',
         f"mission={mission_state}",
+        f"roadmap={roadmap_state}",
     ]
+    if roadmap["exists"]:
+        lines.append(f'roadmap_path={roadmap["path"]}')
+        lines.append(f'roadmap_uri={roadmap["uri"]}')
     if existing_files:
         lines.append(f'files={",".join(existing_files)}')
 
@@ -668,6 +711,7 @@ def contrast_ratio(rgb1: tuple[int, int, int], rgb2: tuple[int, int, int]) -> fl
 def count_mermaid_nodes(diagram_type: str, body_lines: list[tuple[int, str]]) -> int:
     nodes: set[str] = set()
     in_class_body = False
+    in_er_body = False
     seen_header = False
 
     for _, raw_line in body_lines:
@@ -676,7 +720,7 @@ def count_mermaid_nodes(diagram_type: str, body_lines: list[tuple[int, str]]) ->
             continue
         if not seen_header:
             seen_header = True
-            if re.match(r"^(flowchart|sequenceDiagram|stateDiagram-v2|classDiagram)(\s|$)", line):
+            if MERMAID_HEADER_RE.match(line):
                 continue
 
         if diagram_type == "sequence":
@@ -778,9 +822,319 @@ def count_mermaid_nodes(diagram_type: str, body_lines: list[tuple[int, str]]) ->
                     if FULL_IDENT_RE.match(tok):
                         nodes.add(tok)
 
+        elif diagram_type == "er":
+            if in_er_body:
+                if "}" in line:
+                    in_er_body = False
+                continue
+            if ER_KEYWORDS_RE.match(line):
+                continue
+            if ER_REL_RE.search(line):
+                head = re.sub(r'"[^"]*"', " ", line.split(":", 1)[0])
+                head = ER_REL_RE.sub(" ", head)
+                for tok in head.split():
+                    if FULL_IDENT_RE.match(tok):
+                        nodes.add(tok)
+                continue
+            if line.endswith("{") or ("{" in line and "}" not in line):
+                name_part = line.split("{", 1)[0].strip()
+                m = IDENT_RE.match(name_part)
+                if m:
+                    nodes.add(m.group(0))
+                if "}" not in line:
+                    in_er_body = True
+                continue
+            if FULL_IDENT_RE.match(line):
+                nodes.add(line)
+
+        elif diagram_type == "xychart":
+            m = XY_AXIS_CATS_RE.match(line)
+            if m:
+                raw_items = re.findall(r'"[^"]*"|[^,]+', m.group(1))
+                for idx, item in enumerate(raw_items):
+                    cleaned = item.strip().strip('"')
+                    if cleaned:
+                        nodes.add(f"x:{idx}:{cleaned}")
+
     nodes.discard("")
     nodes.discard("[*]")
     return len(nodes)
+
+
+def detect_mermaid_type(header_line: str, allowed_types: tuple[tuple[str, str], ...]) -> str:
+    for prefix, dtype in allowed_types:
+        if header_line == prefix or header_line.startswith((prefix + " ", prefix + "\t", prefix + ";")):
+            return dtype
+    return ""
+
+
+def parse_fences_and_mermaid(
+    lines: list[str],
+) -> tuple[list[bool], list[tuple[int, list[tuple[int, str]]]], int]:
+    total_lines = len(lines)
+    fence_mask = [False] * total_lines
+    mermaid_blocks: list[tuple[int, list[tuple[int, str]]]] = []
+    open_char = ""
+    open_len = 0
+    open_start = 0
+    in_mermaid = False
+
+    for i, line in enumerate(lines):
+        fm = FENCE_RE.match(line)
+        if fm:
+            marker, info = fm.group(1), fm.group(2).strip()
+            if not open_char:
+                open_char = marker[0]
+                open_len = len(marker)
+                open_start = i + 1
+                fence_mask[i] = True
+                lang = info.split()[0].lower() if info else ""
+                if lang == "mermaid":
+                    in_mermaid = True
+                    mermaid_blocks.append((open_start, []))
+                else:
+                    in_mermaid = False
+                continue
+            if len(marker) >= open_len and marker[0] == open_char and not info:
+                fence_mask[i] = True
+                open_char = ""
+                open_len = 0
+                in_mermaid = False
+                continue
+        if open_char:
+            fence_mask[i] = True
+            if in_mermaid:
+                mermaid_blocks[-1][1].append((i + 1, line))
+
+    return fence_mask, mermaid_blocks, (open_start if open_char else 0)
+
+
+def validate_mermaid_blocks(
+    issues: list[ValidationIssue],
+    mermaid_blocks: list[tuple[int, list[tuple[int, str]]]],
+    *,
+    max_blocks: int,
+    max_nodes: int,
+    allowed_types: tuple[tuple[str, str], ...],
+    context_label: str = "lesson",
+) -> None:
+    if len(mermaid_blocks) > max_blocks:
+        noun = "diagram" if max_blocks == 1 else "diagrams"
+        issues.append(
+            ValidationIssue(
+                f"Include at most {max_blocks} Mermaid {noun} per {context_label} (found {len(mermaid_blocks)}).",
+                mermaid_blocks[max_blocks][0],
+            )
+        )
+
+    allowed_list = ", ".join(prefix for prefix, _ in allowed_types)
+    for mb_start, mb_lines in mermaid_blocks:
+        first_content_line = ""
+        first_content_num = 0
+        for mb_line_num, mb_text in mb_lines:
+            trimmed = mb_text.strip()
+            if not first_content_line and trimmed and not trimmed.startswith("%%"):
+                first_content_line = trimmed
+                first_content_num = mb_line_num
+            if trimmed.startswith(("style ", "classDef ")):
+                fill_m = MERMAID_FILL_RE.search(trimmed)
+                if fill_m:
+                    color_m = MERMAID_COLOR_RE.search(trimmed)
+                    if not color_m:
+                        issues.append(
+                            ValidationIssue(
+                                "Custom Mermaid fill styles must also specify an explicit high-contrast 'color:' property.",
+                                mb_line_num,
+                            )
+                        )
+                    else:
+                        fill_val = fill_m.group(1)
+                        color_val = color_m.group(1)
+                        fill_rgb = parse_mermaid_color(fill_val)
+                        color_rgb = parse_mermaid_color(color_val)
+                        if fill_rgb is not None and color_rgb is not None:
+                            ratio = contrast_ratio(fill_rgb, color_rgb)
+                            if ratio < MIN_CONTRAST_RATIO:
+                                issues.append(
+                                    ValidationIssue(
+                                        f"Custom Mermaid style contrast ratio is {ratio:.2f}:1 "
+                                        f"(fill:{fill_val}, color:{color_val}); minimum is {MIN_CONTRAST_RATIO}:1.",
+                                        mb_line_num,
+                                    )
+                                )
+                        elif fill_val.lower() == color_val.lower():
+                            issues.append(
+                                ValidationIssue(
+                                    f"Custom Mermaid style uses identical fill and color ({fill_val}); minimum contrast is {MIN_CONTRAST_RATIO}:1.",
+                                    mb_line_num,
+                                )
+                            )
+
+        if not first_content_line:
+            issues.append(ValidationIssue("Empty Mermaid block.", mb_start))
+            continue
+
+        diagram_type = detect_mermaid_type(first_content_line, allowed_types)
+        if not diagram_type:
+            issues.append(
+                ValidationIssue(
+                    f'Unsupported Mermaid diagram type "{first_content_line}". Use one of: {allowed_list}.',
+                    first_content_num,
+                )
+            )
+            continue
+
+        node_count = count_mermaid_nodes(diagram_type, mb_lines)
+        if node_count > max_nodes:
+            issues.append(
+                ValidationIssue(
+                    f"Mermaid diagram exceeds the {max_nodes}-node cap (found {node_count} nodes). Split or simplify the diagram.",
+                    first_content_num,
+                )
+            )
+
+
+def normalize_source_url(raw_url: str) -> str:
+    cleaned = re.sub(r'\s+["\'].*$', "", raw_url.strip())
+    if cleaned.startswith("<") and cleaned.endswith(">"):
+        cleaned = cleaned[1:-1]
+    parts = urllib.parse.urlsplit(cleaned)
+    scheme = parts.scheme.lower()
+    netloc = parts.netloc.lower()
+    host = netloc.split(":", 1)[0]
+    if host.startswith("www."):
+        host = host[4:]
+
+    video_id = ""
+    if host == "youtu.be":
+        segs = [s for s in parts.path.split("/") if s]
+        if segs:
+            video_id = segs[0]
+    elif host in ("youtube.com", "m.youtube.com"):
+        segs = [s for s in parts.path.split("/") if s]
+        if segs == ["watch"]:
+            qs = urllib.parse.parse_qs(parts.query)
+            if qs.get("v"):
+                video_id = qs["v"][0]
+        elif len(segs) >= 2 and segs[0] in ("live", "shorts"):
+            video_id = segs[1]
+    if video_id:
+        return f"youtube:{video_id}"
+
+    filtered_query = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in ("t", "start")
+    ]
+    path = parts.path.rstrip("/") if parts.path != "/" else "/"
+    return urllib.parse.urlunsplit((scheme, netloc, path, urllib.parse.urlencode(filtered_query), ""))
+
+
+def extract_external_urls(text: str) -> list[str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+    for match in LINK_RE.finditer(text):
+        cleaned = re.sub(r'\s+["\'].*$', "", match.group(1).strip())
+        if cleaned.startswith("<") and cleaned.endswith(">"):
+            cleaned = cleaned[1:-1]
+        if cleaned.startswith(("http://", "https://")) and cleaned not in seen:
+            seen.add(cleaned)
+            urls.append(cleaned)
+    for match in BARE_URL_RE.finditer(text):
+        cleaned = match.group(0).rstrip(".,;:")
+        if cleaned not in seen:
+            seen.add(cleaned)
+            urls.append(cleaned)
+    return urls
+
+
+def validate_images_and_links(
+    issues: list[ValidationIssue],
+    lines: list[str],
+    fence_mask: list[bool],
+    base_dir: str,
+    repo_root: str,
+    *,
+    max_images: int | None = None,
+) -> None:
+    image_count = 0
+    for i, line in enumerate(lines):
+        if fence_mask[i]:
+            continue
+        cleaned = INLINE_CODE_RE.sub("", line)
+        line_num = i + 1
+
+        for img_m in IMG_RE.finditer(cleaned):
+            img_clean = strip_link_title_and_fragment(img_m.group(1))
+            if not img_clean or img_clean.startswith("data:"):
+                continue
+            image_count += 1
+            if img_clean.startswith(("http://", "https://")):
+                issues.append(
+                    ValidationIssue(
+                        f'Remote image URL "{img_clean}" is not allowed. Download verified official figures into "<track>/assets/" with attribution or generate a local image.',
+                        line_num,
+                    )
+                )
+                continue
+            if not img_clean.startswith("/"):
+                issues.append(
+                    ValidationIssue(
+                        f'Image "{img_clean}" uses a relative path. Embed gitignored lesson assets using an absolute filesystem path.',
+                        line_num,
+                    )
+                )
+                continue
+            if not os.path.exists(img_clean):
+                issues.append(
+                    ValidationIssue(
+                        f'Embedded image does not exist on disk: "{img_clean}".',
+                        line_num,
+                    )
+                )
+
+        without_imgs = IMG_RE.sub("", cleaned)
+        for link_m in LINK_RE.finditer(without_imgs):
+            check_link_target(issues, line_num, link_m.group(1), base_dir, repo_root)
+
+    if max_images is not None and image_count > max_images:
+        issues.append(
+            ValidationIssue(
+                f"Include at most {max_images} images per lesson (found {image_count}).",
+            )
+        )
+
+
+def split_gfm_table_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith(r"\|"):
+        stripped = stripped[:-1]
+    cells: list[str] = []
+    buf: list[str] = []
+    in_code = False
+    i = 0
+    while i < len(stripped):
+        ch = stripped[i]
+        if ch == "\\" and i + 1 < len(stripped) and stripped[i + 1] == "|":
+            buf.append("|")
+            i += 2
+            continue
+        if ch == "`":
+            in_code = not in_code
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "|" and not in_code:
+            cells.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    cells.append("".join(buf).strip())
+    return cells
 
 
 def count_sentences(text: str) -> int:
@@ -878,41 +1232,9 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
             lines = [line.rstrip("\r") for line in fh.read().splitlines()]
 
         total_lines = len(lines)
-        fence_mask = [False] * total_lines
-        mermaid_blocks: list[tuple[int, list[tuple[int, str]]]] = []
-        open_char = ""
-        open_len = 0
-        open_start = 0
-        in_mermaid = False
+        fence_mask, mermaid_blocks, open_start = parse_fences_and_mermaid(lines)
 
-        for i, line in enumerate(lines):
-            fm = FENCE_RE.match(line)
-            if fm:
-                marker, info = fm.group(1), fm.group(2).strip()
-                if not open_char:
-                    open_char = marker[0]
-                    open_len = len(marker)
-                    open_start = i + 1
-                    fence_mask[i] = True
-                    lang = info.split()[0].lower() if info else ""
-                    if lang == "mermaid":
-                        in_mermaid = True
-                        mermaid_blocks.append((open_start, []))
-                    else:
-                        in_mermaid = False
-                    continue
-                if len(marker) >= open_len and marker[0] == open_char and not info:
-                    fence_mask[i] = True
-                    open_char = ""
-                    open_len = 0
-                    in_mermaid = False
-                    continue
-            if open_char:
-                fence_mask[i] = True
-                if in_mermaid:
-                    mermaid_blocks[-1][1].append((i + 1, line))
-
-        if open_char:
+        if open_start:
             issues.append(ValidationIssue(f"Unclosed code fence opened at line {open_start}.", open_start))
 
         # H1 title, single-line metadata header, divider, takeaway.
@@ -1085,8 +1407,9 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                     )
                 )
 
-        # Required sections in order.
+        # Required sections in order (optional Problem statement must precede Core concepts when present).
         prev_idx = -1
+        core_idx = -1
         drill_start = -1
         drill_end = total_lines
         for req in REQUIRED_SECTIONS:
@@ -1102,8 +1425,21 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
             if found_idx <= prev_idx:
                 issues.append(ValidationIssue(f'Section "## {req}" is out of order.', found_idx + 1))
             prev_idx = found_idx
+            if req == "core concepts":
+                core_idx = found_idx
             if req == "interactive retrieval drill":
                 drill_start = found_idx
+
+        if core_idx != -1:
+            for h_text, h_idx in h2_headings:
+                if h_text == "problem statement" and h_idx > core_idx:
+                    issues.append(
+                        ValidationIssue(
+                            'Section "## problem statement" is out of order; place it before "## Core concepts" or omit it.',
+                            h_idx + 1,
+                        )
+                    )
+                    break
 
         # Collapsed Primary sources drawer at end.
         sources_open = -1
@@ -1152,6 +1488,72 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                         )
                     )
                     break
+
+        if drill_start != -1:
+            for _, h_idx in h2_headings:
+                if h_idx > drill_start:
+                    drill_end = min(drill_end, h_idx)
+                    break
+
+        # Verify Primary sources links and RESOURCES.md coverage for external URLs.
+        cited_external_urls: list[tuple[int, str]] = []
+        if sources_open != -1 and sources_close != -1:
+            drawer_lines = [
+                (idx + 1, lines[idx])
+                for idx in range(sources_open + 1, sources_close)
+                if not fence_mask[idx]
+            ]
+            drawer_has_link = any(LINK_RE.search(INLINE_CODE_RE.sub("", text)) for _, text in drawer_lines)
+            if not drawer_has_link:
+                issues.append(
+                    ValidationIssue(
+                        'Collapsed "Primary sources" drawer must contain at least one verified Markdown source link.',
+                        sources_open + 1,
+                    )
+                )
+            for ln_num, text in drawer_lines:
+                cleaned = INLINE_CODE_RE.sub("", text)
+                for url in extract_external_urls(cleaned):
+                    cited_external_urls.append((ln_num, url))
+
+        watch_idx = -1
+        for h_text, h_idx in h2_headings:
+            if h_text == "watch next":
+                watch_idx = h_idx
+                break
+        if watch_idx != -1:
+            watch_end = sources_open if sources_open > watch_idx else total_lines
+            for _, h_idx in h2_headings:
+                if h_idx > watch_idx:
+                    watch_end = min(watch_end, h_idx)
+                    break
+            for idx in range(watch_idx + 1, watch_end):
+                if fence_mask[idx]:
+                    continue
+                cleaned = INLINE_CODE_RE.sub("", lines[idx])
+                for url in extract_external_urls(cleaned):
+                    cited_external_urls.append((idx + 1, url))
+
+        if cited_external_urls:
+            resources_path = os.path.join(track_dir, "RESOURCES.md")
+            if not os.path.isfile(resources_path):
+                issues.append(
+                    ValidationIssue(
+                        f'Lesson cites external URLs but "{resources_path}" is missing. Log verified sources in RESOURCES.md first.',
+                        cited_external_urls[0][0],
+                    )
+                )
+            else:
+                with open(resources_path, encoding="utf-8", errors="replace") as rf:
+                    res_urls = {normalize_source_url(u) for u in extract_external_urls(rf.read())}
+                for ln_num, cited_url in cited_external_urls:
+                    if normalize_source_url(cited_url) not in res_urls:
+                        issues.append(
+                            ValidationIssue(
+                                f'External URL "{cited_url}" is not listed in RESOURCES.md. Log verified sources before citing them.',
+                                ln_num,
+                            )
+                        )
 
         # Interactive retrieval drill.
         if drill_start != -1:
@@ -1256,114 +1658,24 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                     )
 
         # Mermaid validation.
-        if len(mermaid_blocks) > 1:
-            issues.append(
-                ValidationIssue(
-                    f"Include at most one Mermaid diagram per lesson (found {len(mermaid_blocks)}).",
-                    mermaid_blocks[1][0],
-                )
-            )
-
-        for mb_start, mb_lines in mermaid_blocks:
-            first_content_line = ""
-            first_content_num = 0
-            for mb_line_num, mb_text in mb_lines:
-                trimmed = mb_text.strip()
-                if not first_content_line and trimmed and not trimmed.startswith("%%"):
-                    first_content_line = trimmed
-                    first_content_num = mb_line_num
-                if trimmed.startswith(("style ", "classDef ")):
-                    fill_m = MERMAID_FILL_RE.search(trimmed)
-                    if fill_m:
-                        color_m = MERMAID_COLOR_RE.search(trimmed)
-                        if not color_m:
-                            issues.append(
-                                ValidationIssue(
-                                    "Custom Mermaid fill styles must also specify an explicit high-contrast 'color:' property.",
-                                    mb_line_num,
-                                )
-                            )
-                        else:
-                            fill_val = fill_m.group(1)
-                            color_val = color_m.group(1)
-                            fill_rgb = parse_mermaid_color(fill_val)
-                            color_rgb = parse_mermaid_color(color_val)
-                            if fill_rgb is not None and color_rgb is not None:
-                                ratio = contrast_ratio(fill_rgb, color_rgb)
-                                if ratio < MIN_CONTRAST_RATIO:
-                                    issues.append(
-                                        ValidationIssue(
-                                            f"Custom Mermaid style contrast ratio is {ratio:.2f}:1 "
-                                            f"(fill:{fill_val}, color:{color_val}); minimum is {MIN_CONTRAST_RATIO}:1.",
-                                            mb_line_num,
-                                        )
-                                    )
-                            elif fill_val.lower() == color_val.lower():
-                                issues.append(
-                                    ValidationIssue(
-                                        f"Custom Mermaid style uses identical fill and color ({fill_val}); minimum contrast is {MIN_CONTRAST_RATIO}:1.",
-                                        mb_line_num,
-                                    )
-                                )
-
-            if not first_content_line:
-                issues.append(ValidationIssue("Empty Mermaid block.", mb_start))
-                continue
-
-            diagram_type = ""
-            for prefix, dtype in ALLOWED_MERMAID_TYPES:
-                if first_content_line.startswith(prefix):
-                    diagram_type = dtype
-                    break
-
-            if not diagram_type:
-                issues.append(
-                    ValidationIssue(
-                        f'Unsupported Mermaid diagram type "{first_content_line}". '
-                        "Use one of: flowchart TD, flowchart LR, sequenceDiagram, stateDiagram-v2, classDiagram.",
-                        first_content_num,
-                    )
-                )
-            else:
-                node_count = count_mermaid_nodes(diagram_type, mb_lines)
-                if node_count > MAX_MERMAID_NODES:
-                    issues.append(
-                        ValidationIssue(
-                            f"Mermaid diagram exceeds the {MAX_MERMAID_NODES}-node cap (found {node_count} nodes). Split or simplify the diagram.",
-                            first_content_num,
-                        )
-                    )
+        validate_mermaid_blocks(
+            issues,
+            mermaid_blocks,
+            max_blocks=MAX_MERMAID_BLOCKS,
+            max_nodes=MAX_MERMAID_NODES,
+            allowed_types=ALLOWED_MERMAID_TYPES,
+            context_label="lesson",
+        )
 
         # Images and links outside code fences.
-        for i, line in enumerate(lines):
-            if fence_mask[i]:
-                continue
-            cleaned = INLINE_CODE_RE.sub("", line)
-            line_num = i + 1
-
-            for img_m in IMG_RE.finditer(cleaned):
-                img_clean = strip_link_title_and_fragment(img_m.group(1))
-                if not img_clean or img_clean.startswith(("http://", "https://", "data:")):
-                    continue
-                if not img_clean.startswith("/"):
-                    issues.append(
-                        ValidationIssue(
-                            f'Image "{img_clean}" uses a relative path. Embed gitignored lesson assets using an absolute filesystem path.',
-                            line_num,
-                        )
-                    )
-                    continue
-                if not os.path.exists(img_clean):
-                    issues.append(
-                        ValidationIssue(
-                            f'Embedded image does not exist on disk: "{img_clean}".',
-                            line_num,
-                        )
-                    )
-
-            without_imgs = IMG_RE.sub("", cleaned)
-            for link_m in LINK_RE.finditer(without_imgs):
-                check_link_target(issues, line_num, link_m.group(1), lessons_dir, repo_root)
+        validate_images_and_links(
+            issues,
+            lines,
+            fence_mask,
+            lessons_dir,
+            repo_root,
+            max_images=MAX_LESSON_IMAGES,
+        )
 
     valid = len(issues) == 0
     if valid and sync_flag and lesson_number is not None:
@@ -1379,6 +1691,227 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
             f"VALID: {workspace_file}\n"
             f"URI: {uri}\n"
             f'track={slug} lesson={lesson_disp} questions={question_count} answers={",".join(answers)}\n'
+        )
+        return True
+
+    sys.stderr.write(f"INVALID: {abs_path}\n")
+    for issue in issues:
+        if issue.line:
+            sys.stderr.write(f"- line {issue.line}: {issue.message}\n")
+        else:
+            sys.stderr.write(f"- {issue.message}\n")
+    return False
+
+
+def cmd_validate_roadmap(target: str, explicit_root: str) -> bool:
+    if target.endswith(".md") or "/" in target or os.path.isfile(target):
+        abs_path = abs_path_of(target)
+        track_dir = os.path.dirname(abs_path)
+        slug = os.path.basename(track_dir)
+        root_dir = abs_path_of(explicit_root) if explicit_root else os.path.dirname(track_dir)
+    else:
+        slug = slugify(target)
+        if not slug:
+            raise TrackError(f'Cannot derive a valid kebab-case slug from "{target}". Provide a topic slug or ROADMAP.md path.')
+        root_dir = resolve_teach_root(explicit_root)
+        track_dir = os.path.join(root_dir, slug)
+        abs_path = os.path.join(track_dir, "ROADMAP.md")
+
+    file_name = os.path.basename(abs_path)
+    repo_root = resolve_repo_root(root_dir)
+    rel_to_repo = relative_to(repo_root, abs_path)
+    workspace_file = rel_to_repo if rel_to_repo != ".." and rel_to_repo else f"{slug}/{file_name}"
+    uri = to_file_uri(abs_path)
+
+    issues: list[ValidationIssue] = []
+    counts = {status: 0 for status in ALLOWED_ROADMAP_STATUSES}
+    total_concepts = 0
+
+    if not os.path.isfile(abs_path):
+        issues.append(ValidationIssue(f'Roadmap file not found: "{abs_path}".'))
+    else:
+        if file_name != "ROADMAP.md":
+            issues.append(ValidationIssue(f'Roadmap filename must be "ROADMAP.md", got "{file_name}".'))
+
+        with open(abs_path, encoding="utf-8", errors="replace") as fh:
+            lines = [line.rstrip("\r") for line in fh.read().splitlines()]
+
+        total_lines = len(lines)
+        fence_mask, mermaid_blocks, open_start = parse_fences_and_mermaid(lines)
+        if open_start:
+            issues.append(ValidationIssue(f"Unclosed code fence opened at line {open_start}.", open_start))
+
+        first_non_empty = 0
+        while first_non_empty < total_lines and not lines[first_non_empty].strip():
+            first_non_empty += 1
+        first_line = lines[first_non_empty] if first_non_empty < total_lines else ""
+        h1_match = ROADMAP_H1_RE.match(first_line)
+        if not (h1_match and h1_match.group(1).strip()):
+            issues.append(
+                ValidationIssue(
+                    'First line must be "# Roadmap: <Topic Title>" with a non-empty title.',
+                    first_non_empty + 1,
+                )
+            )
+
+        h2_headings: list[tuple[str, int]] = []
+        for i, line in enumerate(lines):
+            if fence_mask[i]:
+                continue
+            m = H2_RE.match(line)
+            if m:
+                h2_headings.append((m.group(1).strip().lower(), i))
+
+        section_ranges: dict[str, tuple[int, int]] = {}
+        prev_idx = -1
+        for req in REQUIRED_ROADMAP_SECTIONS:
+            found_idx = -1
+            for h_text, h_idx in h2_headings:
+                if h_text == req:
+                    found_idx = h_idx
+                    break
+            if found_idx == -1:
+                req_label = req[0].upper() + req[1:]
+                issues.append(ValidationIssue(f'Missing required section heading "## {req_label}".'))
+                continue
+            if found_idx <= prev_idx:
+                issues.append(ValidationIssue(f'Section "## {req}" is out of order.', found_idx + 1))
+            prev_idx = found_idx
+            end_idx = total_lines
+            for _, h_idx in h2_headings:
+                if h_idx > found_idx:
+                    end_idx = h_idx
+                    break
+            section_ranges[req] = (found_idx, end_idx)
+
+        if "goal" in section_ranges:
+            g_start, g_end = section_ranges["goal"]
+            has_goal_text = any(
+                not fence_mask[i] and lines[i].strip()
+                for i in range(g_start + 1, g_end)
+            )
+            if not has_goal_text:
+                issues.append(ValidationIssue('Section "## Goal" must describe the overarching goal.', g_start + 1))
+
+        if "concept map" in section_ranges:
+            c_start, c_end = section_ranges["concept map"]
+            concept_blocks = [
+                block for block in mermaid_blocks if c_start < block[0] - 1 < c_end
+            ]
+            if not concept_blocks:
+                issues.append(
+                    ValidationIssue(
+                        'Section "## Concept map" must contain one Mermaid dependency diagram.',
+                        c_start + 1,
+                    )
+                )
+            else:
+                validate_mermaid_blocks(
+                    issues,
+                    concept_blocks,
+                    max_blocks=1,
+                    max_nodes=MAX_ROADMAP_MERMAID_NODES,
+                    allowed_types=ROADMAP_MERMAID_TYPES,
+                    context_label="roadmap concept map",
+                )
+
+        if "curriculum" in section_ranges:
+            cur_start, cur_end = section_ranges["curriculum"]
+            table_start = -1
+            header_cells: list[str] = []
+            for i in range(cur_start + 1, cur_end):
+                if fence_mask[i]:
+                    continue
+                stripped = lines[i].strip()
+                if stripped.startswith("|"):
+                    table_start = i
+                    header_cells = [c.lower() for c in split_gfm_table_row(stripped)]
+                    break
+            if table_start == -1:
+                issues.append(
+                    ValidationIssue(
+                        'Section "## Curriculum" must include a GFM table with Concept, Status, and Lesson columns.',
+                        cur_start + 1,
+                    )
+                )
+            else:
+                req_cols = ("concept", "status", "lesson")
+                col_indices: dict[str, int] = {}
+                for col in req_cols:
+                    if col in header_cells:
+                        col_indices[col] = header_cells.index(col)
+                    else:
+                        issues.append(
+                            ValidationIssue(
+                                f'Curriculum table is missing required column "{col.capitalize()}".',
+                                table_start + 1,
+                            )
+                        )
+
+                sep_idx = table_start + 1
+                if sep_idx >= cur_end or fence_mask[sep_idx] or not lines[sep_idx].strip().startswith("|"):
+                    issues.append(
+                        ValidationIssue(
+                            "Curriculum table is missing its GFM separator row.",
+                            table_start + 1,
+                        )
+                    )
+                else:
+                    sep_cells = split_gfm_table_row(lines[sep_idx])
+                    if not sep_cells or not all(GFM_TABLE_SEP_RE.match(cell) for cell in sep_cells):
+                        issues.append(
+                            ValidationIssue(
+                                "Curriculum table separator row must use valid GFM dashes (e.g., | --- | --- | --- |).",
+                                sep_idx + 1,
+                            )
+                        )
+                    else:
+                        data_rows: list[tuple[int, list[str]]] = []
+                        for i in range(sep_idx + 1, cur_end):
+                            if fence_mask[i]:
+                                continue
+                            stripped = lines[i].strip()
+                            if not stripped.startswith("|"):
+                                if data_rows or not stripped:
+                                    break
+                                continue
+                            data_rows.append((i + 1, split_gfm_table_row(stripped)))
+                        if not data_rows:
+                            issues.append(
+                                ValidationIssue(
+                                    "Curriculum table must list at least one concept row.",
+                                    table_start + 1,
+                                )
+                            )
+                        elif len(col_indices) == len(req_cols):
+                            allowed_desc = ", ".join(ALLOWED_ROADMAP_STATUSES)
+                            for row_ln, cells in data_rows:
+                                concept_val = cells[col_indices["concept"]] if col_indices["concept"] < len(cells) else ""
+                                status_val = cells[col_indices["status"]] if col_indices["status"] < len(cells) else ""
+                                if not concept_val:
+                                    issues.append(ValidationIssue("Curriculum row has an empty Concept cell.", row_ln))
+                                    continue
+                                canonical_status = ROADMAP_STATUS_MAP.get(status_val.strip().lower())
+                                if canonical_status is None:
+                                    issues.append(
+                                        ValidationIssue(
+                                            f'Invalid roadmap status "{status_val}" for concept "{concept_val}". Use one of: {allowed_desc}.',
+                                            row_ln,
+                                        )
+                                    )
+                                    continue
+                                counts[canonical_status] += 1
+                                total_concepts += 1
+
+        validate_images_and_links(issues, lines, fence_mask, track_dir, repo_root, max_images=None)
+
+    if not issues:
+        sys.stdout.write(
+            f"VALID: {workspace_file}\n"
+            f"URI: {uri}\n"
+            f"track={slug} concepts={total_concepts} "
+            f"mastered={counts['Mastered']} learning={counts['Learning']} "
+            f"planned={counts['Planned']} review_due={counts['Review due']}\n"
         )
         return True
 
@@ -1450,7 +1983,7 @@ def main(argv: list[str] | None = None) -> int:
 
     command = positionals[0]
     extra_args = positionals[2:]
-    if command in ("status", "init", "use", "complete", "validate") and extra_args:
+    if command in ("status", "init", "use", "complete", "validate", "validate-roadmap") and extra_args:
         raise TrackError(
             f'Unexpected extra argument(s) for "{command}": {" ".join(extra_args)}. Run with --help for usage.'
         )
@@ -1479,6 +2012,10 @@ def main(argv: list[str] | None = None) -> int:
         if not arg:
             raise TrackError('Missing <lesson-path> for "validate".')
         return 0 if cmd_validate(arg, root_opt, sync_flag) else 1
+    if command == "validate-roadmap":
+        if not arg:
+            raise TrackError('Missing <topic-or-path> for "validate-roadmap".')
+        return 0 if cmd_validate_roadmap(arg, root_opt) else 1
 
     raise TrackError(f'Unknown command "{command}". Run with --help for usage.')
 

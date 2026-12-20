@@ -1,6 +1,6 @@
 # Track workspace files
 
-Store track state under `.scratch/teach/<topic-slug>/`. Write `MISSION.md` when initializing a track, and create `NOTES.md`, `RESOURCES.md`, `GLOSSARY.md`, `learning-records/`, `reference/`, and `assets/` lazily on first write.
+Store track state under `.scratch/teach/<topic-slug>/`. Write `MISSION.md` when initializing a track, draft and confirm `ROADMAP.md` before Lesson 1, and create `NOTES.md`, `RESOURCES.md`, `GLOSSARY.md`, `learning-records/`, `reference/`, and `assets/` lazily on first write.
 
 ## MISSION.md
 
@@ -26,9 +26,41 @@ Capture why the user is learning this topic and anchor every lesson. Keep `MISSI
 - <Adjacent topics excluded to preserve focus>
 ```
 
+## ROADMAP.md
+
+Track the overarching goal, concept dependencies, completed lessons, and upcoming topics in one scannable workspace file. Draft `ROADMAP.md` after settling `MISSION.md` and prior knowledge, confirm it with the user before writing Lesson 1, and update it whenever lessons start, finish, shift goals, or need review.
+
+Allowed status values in `## Curriculum`: `Planned`, `Learning`, `Mastered`, `Review due`. Flag earlier concepts `Review due` after several later lessons pass or when a related check is missed, and adapt upcoming rows when goals change.
+
+````markdown
+# Roadmap: <Topic Title>
+
+## Goal
+
+<One to two sentences summarizing the concrete end goal and current focus.>
+
+## Concept map
+
+```mermaid
+flowchart TD
+  A["Foundations"] --> B["Core mechanism"]
+  B --> C["Applied workflow"]
+```
+
+## Curriculum
+
+| Concept          | Status   | Lesson                                 | Notes                         |
+| ---------------- | -------- | -------------------------------------- | ----------------------------- |
+| Foundations      | Mastered | [0001](lessons/0001-foundations.md)    | Baseline confirmed at kickoff |
+| Core mechanism   | Learning | [0002](lessons/0002-core-mechanism.md) | Active lesson                 |
+| Applied workflow | Planned  | -                                      | Upcoming                      |
+````
+
 ## RESOURCES.md
 
-Curate verified sources: official docs, specifications, peer-reviewed texts, and moderated practitioner communities. Annotate each entry with its scope and when to consult it. List missing coverage under `## Gaps`, remove shallow or inaccurate sources, and note when the user opts out of communities.
+Curate only sources opened this session or verified in the active investigation report: official docs, specifications, peer-reviewed texts, verified videos, and moderated practitioner communities. Annotate each entry with its scope and when to consult it. Preserve genuine expert disagreements instead of flattening conflicting claims, list missing coverage under `## Gaps`, remove shallow or inaccurate sources, and note when the user opts out of communities.
+
+For video entries, note whether takeaways came from verified captions/transcripts or metadata fallback (when captions are unavailable). For downloaded official figures stored in `assets/`, record the saved filename, original source page URL, and license or attribution note next to the resource entry.
 
 ```markdown
 # <Topic> Resources
@@ -36,7 +68,7 @@ Curate verified sources: official docs, specifications, peer-reviewed texts, and
 ## Knowledge
 
 - [<Title>](<URL or repository path>)
-  <Scope covered. Use for: specific concept or decision.>
+  <Scope covered. Use for: specific concept or decision. Note disagreements or transcript/figure attribution.>
 
 ## Wisdom (Communities)
 
@@ -71,7 +103,8 @@ Reserve learning records for these state transitions rather than lesson coverage
 
 Include optional `Status:`, `## Evidence`, or `## Implications` sections only when traceability adds value.
 
-## NOTES.md and reference/
+## NOTES.md, reference/, and assets/
 
 - **`NOTES.md`.** Record pacing preferences, preferred lesson depth, and workspace constraints. Read before planning each lesson and update when preferences change.
-- **`reference/<name>.md`.** Store durable lookup tables, syntax guides, curriculum roadmaps, and algorithms without retrieval drills.
+- **`reference/<name>.md`.** Store durable lookup tables, syntax guides, cheat sheets, and algorithms without retrieval drills. Keep live curriculum sequencing and progress inside `ROADMAP.md`.
+- **`assets/<name>.<ext>`.** Store generated conceptual visuals and locally downloaded official doc figures with attribution recorded in `RESOURCES.md` (no remote image hotlinks).
