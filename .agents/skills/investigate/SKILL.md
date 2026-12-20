@@ -1,6 +1,6 @@
 ---
 name: investigate
-description: Gather sourced facts from external primary sources and the codebase, verify or refute claims, and prove root causes in write-capable, network-enabled background workers. Use when researching packages, docs, APIs, codebase facts, bugs, anomalies, or disputed claims.
+description: Gather evidence from the codebase and external primary sources to verify claims and prove root causes. Use when researching packages, docs, APIs, codebase behavior, bugs, or disputed claims.
 ---
 
 ## Workflow

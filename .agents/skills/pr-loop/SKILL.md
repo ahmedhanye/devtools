@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-description: Loop a single or stacked pull request through checks, review comments, investigation, fixes, and pushes until green.
+description: Drive a single or stacked pull request through CI checks, review comments, and fixes until green.
 disable-model-invocation: true
 ---
 

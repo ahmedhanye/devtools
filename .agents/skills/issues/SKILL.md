@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Draft, update, split, and publish outcome-focused Specs, Tickets, and issues with vertical slicing, backlog hygiene, and preview confirmation. Use when creating, editing, splitting, triaging, or closing Specs, Tickets, or issues.
+description: Draft, split, and publish outcome-focused Specs, Tickets, and issues. Use when creating, editing, splitting, triaging, or closing issues or managing a backlog.
 ---
 
 - **Repository conventions.** Read `CONTRIBUTING.md` before drafting or publishing so issue templates, native types, live labels, milestones, hierarchy links, comment or edit rules, and repository issue tooling match the project.

@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Implement requirements in workers with grounded decision escalations and smart QA.
+description: Implement a task in workers with blocker decision rounds and diff-scoped QA.
 disable-model-invocation: true
 ---
 

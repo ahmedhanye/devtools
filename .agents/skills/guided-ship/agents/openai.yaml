@@ -1,5 +1,5 @@
 interface:
   display_name: "Guided Ship"
-  short_description: "Orchestrate implementation, commits, PRs, and PR loop checks"
+  short_description: "Implement, commit, open PRs, and drive checks to green"
 policy:
   allow_implicit_invocation: false

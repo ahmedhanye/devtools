@@ -1,6 +1,6 @@
 ---
 name: teach
-description: Teach a skill or concept through grounded multi-session lessons organized by topic tracks.
+description: Teach a topic in multi-session tracks with roadmaps, sourced lessons, and drills.
 disable-model-invocation: true
 argument-hint: "Which topic would you like to learn about?"
 ---

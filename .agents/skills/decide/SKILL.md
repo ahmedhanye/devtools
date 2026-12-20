@@ -1,6 +1,6 @@
 ---
 name: decide
-description: Ground open blockers, claims, and trade-offs with expert advice, filter out obvious choices, and run grilling only when human decisions remain.
+description: Verify blockers and trade-offs, drop obvious choices, and interview the user only when human decisions remain.
 disable-model-invocation: true
 ---
 

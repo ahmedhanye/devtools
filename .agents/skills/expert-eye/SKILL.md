@@ -1,6 +1,6 @@
 ---
 name: expert-eye
-description: Get a grounded expert opinion on problems, decisions, trade-offs, or code and architecture.
+description: Give evidence-backed, read-only advice on technical trade-offs, code, or architecture.
 disable-model-invocation: true
 ---
 

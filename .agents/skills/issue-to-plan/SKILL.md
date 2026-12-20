@@ -1,6 +1,6 @@
 ---
 name: issue-to-plan
-description: Challenge an issue through grounded decision rounds to settle an implementation plan, update the issue if needed, and write a handoff.
+description: Challenge an issue in decision rounds to settle an implementation plan, update the issue if needed, and write a handoff.
 argument-hint: "[issue-number-or-url]"
 disable-model-invocation: true
 ---

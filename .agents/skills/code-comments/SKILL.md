@@ -1,6 +1,6 @@
 ---
 name: code-comments
-description: Write helpful code comments and audit inline comments and docblocks against bad patterns.
+description: Write code comments that explain why and prune noisy comments and docblocks.
 disable-model-invocation: true
 ---
 

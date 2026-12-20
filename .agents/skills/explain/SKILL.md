@@ -1,6 +1,6 @@
 ---
 name: explain
-description: Explain a concept, codebase area, or question in a clear, human-first Markdown session artifact.
+description: Explain a concept or codebase area read-only in a Markdown session artifact.
 disable-model-invocation: true
 ---
 

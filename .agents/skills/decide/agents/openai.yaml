@@ -1,5 +1,5 @@
 interface:
   display_name: "Decide"
-  short_description: "Ground blockers and trade-offs with expert advice and grill only real human decisions"
+  short_description: "Verify blockers and trade-offs; ask only on human decisions"
 policy:
   allow_implicit_invocation: false

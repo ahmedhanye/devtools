@@ -1,5 +1,5 @@
 interface:
   display_name: "Expert Eye"
-  short_description: "Grounded expert opinion on problems, decisions, or code"
+  short_description: "Evidence-backed read-only advice on trade-offs or code"
 policy:
   allow_implicit_invocation: false

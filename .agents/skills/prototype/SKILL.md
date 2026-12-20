@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: Build throwaway HTML prototypes in .scratch/prototypes/ paired with grounded decision rounds to settle UI layouts or state models. Use when exploring visual variants, layout trade-offs, or interactive state flows before editing application code.
+description: Build throwaway HTML prototypes to settle UI layouts or state models. Use when comparing visual variants, layout trade-offs, or interactive state flows before editing application code.
 ---
 
 ## Workflow

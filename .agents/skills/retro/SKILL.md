@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Conduct a retrospective on targeted sessions to improve agent speed, cut token waste, refine workflows, spot new skill candidates, and coach human habits.
+description: Analyze agent sessions for speed, token waste, workflow gaps, skill candidates, and user habits.
 disable-model-invocation: true
 ---
 

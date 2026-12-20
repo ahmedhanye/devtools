@@ -1,6 +1,6 @@
 ---
 name: human-report
-description: Format human-facing Markdown session artifacts for fast scanning, visual clarity, and concise chat delivery.
+description: Format scannable human-facing Markdown session artifacts and brief chat links.
 disable-model-invocation: true
 ---
 

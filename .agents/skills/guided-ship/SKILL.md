@@ -1,6 +1,6 @@
 ---
 name: guided-ship
-description: Orchestrate implementation, commits, pull requests, and PR loop checks.
+description: Implement, commit, open or update pull requests, and drive checks and reviews to green.
 disable-model-invocation: true
 ---
 

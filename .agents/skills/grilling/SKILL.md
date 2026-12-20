@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: Interview the user in rounds along a design tree to settle every open decision in a plan, design, or idea. Use when stress-testing thinking, resolving design trade-offs, or asked to grill an idea.
+description: Interview the user in rounds to settle open decisions in a plan, design, or idea. Use when resolving design trade-offs, stress-testing a plan, or asked to grill an idea.
 ---
 
 ## Workflow
