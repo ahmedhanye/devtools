@@ -15,8 +15,8 @@ disable-model-invocation: true
    Write the report to .scratch/retro/<timestamp>-<slug>/report.md.
    ```
 
-3. **Decide verified fixes.** Read the returned `report.md` (if the header reports `status: blocked` due to no matching sessions or an extraction error, report that message and stop), then read and run [`decide`](../decide/SKILL.md) across all verified repository fixes, passing `report.md` as verified evidence, always writing `decide_<topic>.md`, and halting before any repository edits.
+3. **Decide verified fixes.** Read the returned `report.md` (if the header reports `status: blocked` due to no matching sessions or an extraction error, report that message and stop), then read and run [`decide`](../decide/SKILL.md) across all verified repository fixes, passing `report.md` as verified evidence.
 
 ## Notes
 
-- Keep tracked repository files and git state unmodified until the user approves changes after reviewing `decide_<topic>.md`.
+- Keep tracked repository files and git state unmodified until the user approves changes.

@@ -11,6 +11,6 @@ description: Build throwaway HTML prototypes in .scratch/prototypes/ paired with
 ## Notes
 
 - Keep tracked application and source files unmodified until the winning design is approved.
-- On Round 1, include the preview server command (`python3 -m http.server 4173 --bind 127.0.0.1 --directory .scratch/prototypes`) in the Round 1 `grilling` or `decide` artifact context without starting a background server.
+- On Round 1, include the preview server command (`python3 -m http.server 4173 --bind 127.0.0.1 --directory .scratch/prototypes`) in the Round 1 `grilling` artifact context without starting a background server.
 - **"What should this look like?":** [`references/ui.md`](references/ui.md)
 - **"Does this logic or state model feel right?":** [`references/logic.md`](references/logic.md)

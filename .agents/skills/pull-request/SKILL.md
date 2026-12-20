@@ -15,4 +15,4 @@ disable-model-invocation: true
 ## Notes
 
 - Never silently reorder layers or edit source files during pull request execution.
-- If verification, branching, push, or API calls fail, restore the starting branch and leave the workspace clean; resolve scope or blocker trade-offs by reading and running [decide](../decide/SKILL.md) (writing `decide_<topic>.md` and halting for confirmation when grilling ran; skipping and continuing when zero human decisions remain), or read [`references/pr-plan.md`](references/pr-plan.md) to write a replacement plan and wait for user approval.
+- If verification, branching, push, or API calls fail, restore the starting branch and leave the workspace clean; resolve scope or blocker trade-offs by reading and running [decide](../decide/SKILL.md), or read [`references/pr-plan.md`](references/pr-plan.md) to write a replacement plan and wait for user approval.
