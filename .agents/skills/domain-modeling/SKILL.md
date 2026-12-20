@@ -10,7 +10,7 @@ description: Build and sharpen a project's domain model. Use when discussing cod
    - Call out terms conflicting with `GLOSSARY.md` immediately and ask which meaning holds.
    - Propose precise canonical terms when language is vague or overloaded.
    - Invent concrete scenarios to stress-test domain relationships and boundaries, and cross-reference claims against live code.
-3. **Update `GLOSSARY.md` inline (or defer during planning/decision runs).** During implementation or standalone modeling, read [`references/glossary-format.md`](references/glossary-format.md) and add each resolved term under its matching section heading immediately. During read-only planning or decision runs (such as `decide` or `issue-to-plan`), leave `GLOSSARY.md` and ADRs untouched and list updates under `Domain doc follow-ups`.
+3. **Update `GLOSSARY.md` inline (or defer during planning/decision runs).** During implementation or standalone modeling, read [`references/glossary-format.md`](references/glossary-format.md) and add each resolved term under its matching section heading immediately. During read-only planning or decision runs, leave `GLOSSARY.md` and ADRs untouched and list updates under `Domain doc follow-ups`.
 4. **Offer ADRs sparingly.** When a hard-to-reverse decision crystallizes, read [`references/adr-format.md`](references/adr-format.md) before offering an ADR.
 
 ## Notes
