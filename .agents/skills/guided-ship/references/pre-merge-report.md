@@ -9,4 +9,4 @@ Write `guided_ship_<slug>.md` following [human-report](../../human-report/SKILL.
 5. **`## Blockers and warnings` (optional).** Include only when stopped before green or when non-blocking warnings remain, using the blocker table (`PR / Layer | Blocker | Owner | Next step`) and warning bullets from the PR loop report.
 6. **`## Human checks needed` (optional).** Deduplicated numbered checklist merged from implementation and PR-loop runs.
 7. **`**Next:**` line.** One concrete reader action (merge order when green, or decision to unblock when halted).
-8. **`<details><summary>Linked artifacts</summary>`.** One collapsed block at the end listing clickable links to the PR plan, investigation reports, worker handoffs, QA reports, and confirmed grilling summaries, plus one-line cycle commit entries when more than one PR-loop cycle ran.
+8. **`<details><summary>Linked artifacts</summary>`.** One collapsed block at the end listing clickable links to the PR plan, investigation reports, worker handoffs, QA reports, and decision summaries, plus one-line cycle commit entries when more than one PR-loop cycle ran.

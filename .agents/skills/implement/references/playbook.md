@@ -6,7 +6,7 @@ Execute scoped implementation, verification, and documentation updates inside a 
 
 ## Workflow
 
-1. **Resolve requirements and prior context.** Read the assigned requirements from the prompt, spec, ticket, prior grilling summary, QA report, or handoff paths passed by the coordinator. If given a ticket reference, fetch it from the issue tracker and confirm its scope before editing. When resuming after a pause or fixing QA findings, inspect the current working-tree diff first.
+1. **Resolve requirements and prior context.** Read the assigned requirements from the prompt, spec, ticket, prior decision summary, QA report, or handoff paths passed by the coordinator. If given a ticket reference, fetch it from the issue tracker and confirm its scope before editing. When resuming after a pause or fixing QA findings, inspect the current working-tree diff first.
 2. **Apply escalation boundaries.**
    - **Proceed autonomously on single-option work.** Execute requirements that have only one valid option under repository docs, TDD, coverage, linters, or the agreed spec without pausing.
    - **Record non-blocking out-of-scope discoveries.** When you spot unrelated debt or an adjacent issue that does not block the task or branch verification, stay on task and note it in the closing handoff.

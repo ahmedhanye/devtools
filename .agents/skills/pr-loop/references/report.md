@@ -9,4 +9,4 @@ Write `pr_loop_<slug>.md` following [human-report](../../human-report/SKILL.md) 
 5. **`## Blockers and warnings` (optional).** Include only when stopped before green or when non-blocking warnings remain. When halted, add one compact GFM table (`PR / Layer | Blocker | Owner | Next step`). List non-blocking warnings (such as unconfirmed open threads) as short bullets below the table, or alone when green with warnings.
 6. **`## Human checks needed` (optional).** Numbered checklist collected from loop fix runs and reviewer notes.
 7. **`**Next:**` line.** One concrete reader action (merge step when green, or decision to unblock when halted).
-8. **`<details><summary>Linked artifacts</summary>`.** One collapsed block at the end listing clickable links to investigation reports, worker handoffs, QA reports, and confirmed grilling summaries, plus one-line cycle commit entries when more than one cycle ran.
+8. **`<details><summary>Linked artifacts</summary>`.** One collapsed block at the end listing clickable links to investigation reports, worker handoffs, QA reports, and decision summaries, plus one-line cycle commit entries when more than one cycle ran.

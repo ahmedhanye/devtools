@@ -14,3 +14,4 @@ description: Interview the user in rounds along a design tree to settle every op
 
 - Format all session artifacts following [human-report](../human-report/SKILL.md).
 - Keep tracked repository files unmodified.
+- **Nested invocation:** Skip `grilling_summary_<topic>.md` and its confirmation pause in step 4 when the calling workflow writes its own decision or plan artifact.

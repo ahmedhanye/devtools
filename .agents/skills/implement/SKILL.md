@@ -10,15 +10,15 @@ disable-model-invocation: true
 
    ```text
    Read .agents/skills/implement/references/playbook.md and implement <user request>.
-   Context paths (optional, scoped to active PR/layer): <spec, ticket, investigation, grilling summary, or prior handoff paths>.
+   Context paths (optional, scoped to active PR/layer): <spec, ticket, investigation, decision summary, or prior handoff paths>.
    ```
 
-2. **Handle `blocked` exits until completion.** When the worker exits `blocked`, read and run [`decide`](../decide/SKILL.md) with the worker handoff path and any prior confirmed summaries.
-   - Once settled, halt if agreed; otherwise resume implementation (continuing the paused worker when supported, or dispatching a fresh worker with the confirmed summary and prior handoff paths) and repeat until exit status is `completed`.
+2. **Handle `blocked` exits until completion.** When the worker exits `blocked`, read and run [`decide`](../decide/SKILL.md) with the worker handoff path and any prior decision summaries.
+   - Once settled, halt if agreed; otherwise resume implementation (continuing the paused worker when supported, or dispatching a fresh worker with the decision summary and prior handoff paths) and repeat until exit status is `completed`.
 3. **Run smart diff-scoped QA.** Run [`quality-assurance`](../quality-assurance/SKILL.md) in diff-scoped mode across the changed files, passing through any explicit lens override from the user prompt.
 4. **Resolve proven QA issues.** When QA reports `Proven issues`:
-   - If any proven issue has multiple viable fixes or architectural trade-offs, read and run `decide` once across all ambiguous QA findings, passing the QA report paths, prior handoff, and any earlier confirmed summaries.
-   - Dispatch one fresh worker using the step 1 prompt to fix all unambiguous proven issues and settled trade-offs (passing the QA report paths, prior handoff, and confirmed decisions as context). Do not re-run QA automatically after it exits `completed`; if it returns `blocked`, handle it with step 2.
+   - If any proven issue has multiple viable fixes or architectural trade-offs, read and run `decide` once across all ambiguous QA findings, passing the QA report paths, prior handoff, and any earlier decision summaries.
+   - Dispatch one fresh worker using the step 1 prompt to fix all unambiguous proven issues and settled trade-offs (passing the QA report paths, prior handoff, and settled decisions as context). Do not re-run QA automatically after it exits `completed`; if it returns `blocked`, handle it with step 2.
 5. **Write the summary.** Read [`references/summary.md`](references/summary.md) and follow it.
 
 ## Notes
