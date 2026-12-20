@@ -32,5 +32,5 @@ disable-model-invocation: true
 ## Notes
 
 - Act as a thin coordinator running a read-only review without reading untouched blast-radius files in coordinator context.
-- **Nested invocation:** Read the written lens reports and deduplicate findings in step 3, then skip `references/direct-report.md` and chat delivery.
+- **Nested invocation:** Read the written lens reports and deduplicate findings (including any `Proven issues`) in step 3, then skip `references/direct-report.md` and chat delivery.
 - Dispatch at most two workers and never split **Internal** into multiple workers.

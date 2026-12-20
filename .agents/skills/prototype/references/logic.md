@@ -13,7 +13,7 @@ If the question is "what should this look like?", use [ui.md](ui.md).
    - **Current state panel:** Render the full relevant state as readable labeled fields after every action, highlighting what just changed.
    - **Free-play buttons:** One button per action so the user can test any sequence.
    - **Guided scenario tabs:** Ordered step buttons for key flows (happy path, tricky edge cases, and illegal transitions) that reset to a known initial state when selected.
-5. **Support `#q<N>-<opt>` variant hashes.** When comparing multiple state-model or workflow options, include a switcher bar matching `ui.md`.
+5. **Support `#q<Q>-<opt>` variant hashes.** When comparing multiple state-model or workflow options, include a switcher bar matching `ui.md`.
 
 ## Anti-patterns
 

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Inspect state and guard the default branch.** In parallel, inspect working tree state and open pull requests. If checked out on the default branch before editing code, pause, warn the user, propose a feature branch or worktree following `CONTRIBUTING.md`, and wait for confirmation before switching.
+1. **Inspect state and guard the default branch.** Read `CONTRIBUTING.md`. In parallel, inspect working tree state and open pull requests. If checked out on the default branch before editing code, pause, warn the user, propose a feature branch or worktree following `CONTRIBUTING.md`, and wait for confirmation before switching.
 2. **Route entry and implement when needed.**
    - **New task:** Read and run [`implement`](../implement/SKILL.md) with the request and any explicit options. If `implement` halts without completing, stop without committing, opening a pull request, or writing a pre-merge report.
    - **Resume without a new task:** Skip completed stages and start at the earliest unfinished stage from live git and pull request state.

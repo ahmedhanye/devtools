@@ -34,9 +34,11 @@ Run two mining passes in order:
 1. **Unbiased corpus pass.** Inspect `summary.md` (`Top Normalized Error Clusters`, `Top Wasted File Reads`, and top anomaly or slow threads), `prompts.tsv`, and the selected threads across all five dimensions without filtering by user notes.
 2. **User-note pass.** When user notes were provided, check each note after the corpus pass to verify, narrow, refute, or mark it already fixed against transcripts and live repository truth.
 
-Choose the mining mode based on `selected`:
+Choose the mining mode based on `selected` (printed on CLI stdout by `extract_antigravity.py scan`, not inside `summary.md` or `prompts.tsv`):
 
-- **4 or more threads with nested workers available:** Dispatch parallel write-capable workers over each `<out_dir>/batches/batch_NN.md`, omitting user notes from batch prompts so each miner audits all five dimensions blind. Have each worker inspect timeline `[ERR]` lines and header `[SUBAGENT_ERR]` lines and write a compact digest (<=1,200 tokens) to `<out_dir>/digests/batch_NN.md` with one bullet per distinct issue, omitting passing steps and normal red-green test-driven development cycles:
+- **4 or more threads with nested workers available:**
+  - Dispatch parallel workers over each `<out_dir>/batches/batch_NN.md`, omitting user notes from batch prompts so each miner audits all five dimensions blind.
+  - Inspect timeline `[ERR]` and header `[SUBAGENT_ERR]` lines and write a compact digest (`<=1,200` tokens) to `<out_dir>/digests/batch_NN.md` with one bullet per distinct issue, omitting passing steps and normal red-green TDD cycles:
 
   ```markdown
   ### Batch <N> digest

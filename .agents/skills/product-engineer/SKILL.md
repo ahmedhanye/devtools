@@ -1,6 +1,6 @@
 ---
 name: product-engineer
-description: Plan features, code refactors, product direction, and backlogs through grounded discovery, grilling, settled plans, and outcome-based specs and tickets.
+description: Plan features, code refactors, product direction, and backlogs through grounded discovery, decision rounds, settled plans, and outcome-based specs and tickets.
 disable-model-invocation: true
 ---
 
