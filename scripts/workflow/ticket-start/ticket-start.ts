@@ -20,6 +20,7 @@ import {
 import {
   createBaseWorkflowRuntime,
   execOrThrow,
+  extractOpenBlockerSummaries,
   formatErrorMessage,
   isRecord,
   runWorkflowCli,
@@ -141,14 +142,7 @@ function parseLinkedBranchName(
 function parseOpenBlockers(
   issueNode: Record<string, unknown>,
 ): Array<{ number: number; title: string }> {
-  return extractGraphqlNodes(issueNode.blockedBy).flatMap((node) =>
-    typeof node.number === "number" &&
-    typeof node.title === "string" &&
-    typeof node.state === "string" &&
-    node.state.toLowerCase() === "open"
-      ? [{ number: node.number, title: node.title }]
-      : [],
-  );
+  return extractOpenBlockerSummaries(extractGraphqlNodes(issueNode.blockedBy));
 }
 
 function countOpenSubIssues(issueNode: Record<string, unknown>): number {

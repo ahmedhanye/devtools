@@ -1,0 +1,5 @@
+interface:
+  display_name: "Issue to Plan"
+  short_description: "Grill an issue into a plan, update it, and hand off"
+policy:
+  allow_implicit_invocation: false

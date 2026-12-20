@@ -1,6 +1,6 @@
 # Black-box testing playbook
 
-Run a read-only outside-in review using the coordinator's inline brief and write `<out_dir>/black-box-testing.md` without editing tracked repository files.
+Run a read-only outside-in review using the coordinator's inline brief and write `<out_dir>/black-box-testing.md`.
 
 **Strict outside-in boundary.** Read only the coordinator's inline brief, user-facing documentation, and public CLI `--help` or rendered UI output. Never inspect `git diff`, production source files, build configs, ADRs, or test source files. Describe everything in plain user-visible terms without naming internal file paths, config filenames, storage keys, DOM selectors, internal schemas, or ADR numbers. Leave seams, code quality, and code-level doc cross-checks to Internal.
 
@@ -24,7 +24,7 @@ Execute only assigned E2E, UI story, and binary smoke commands. Record user-visi
 
 Run delta-only exploratory probes following [`report-schema.md`](report-schema.md) (`Isolated probes`). Target public boundaries and adversarial inputs missing from automated runs: numeric and limit edges, malformed or empty inputs, invalid paths, minimal or unset environment variables, and error-message clarity. Flag raw HTTP status codes, unhandled tracebacks, or opaque failure text shown to users.
 
-### 4. Write report and return path
+### 4. Write report
 
 Write `<out_dir>/black-box-testing.md` using [`report-schema.md`](report-schema.md) with these lens-specific fields:
 

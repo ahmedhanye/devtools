@@ -69,7 +69,7 @@ reviews:
     - path: "**/*"
       instructions: >-
         Skip formatting, import sorting, style nits, dead code, FSD/monorepo import
-        boundaries, and TypeScript strictness checks—CI enforces them with Oxfmt,
+        boundaries, and TypeScript strictness checks—CI enforces them with bun fmt,
         Oxlint, Steiger, Fallow, React Doctor, and tsc. Focus on correctness, runtime
         bugs, security, concurrency/teardown safety, and contract violations. Mention
         repeated patterns once at summary level.
@@ -95,15 +95,15 @@ reviews:
            `AbortSignal` cancellation for Chromium session cleanup.
 
   # Enable only tools that run here and add signal beyond GitHub Actions CI.
-  # CI already enforces Oxlint, React Doctor, TruffleHog, actionlint, ShellCheck,
+  # CI already enforces Oxlint, React Doctor, Gitleaks, actionlint, ShellCheck,
   # and zizmor; github-checks and all unused default-enabled tools are disabled
-  # so only ast-grep, gitleaks, and skillspector run.
+  # so only ast-grep and skillspector run.
   tools:
     ast-grep:
       enabled: true
       essential_rules: true
     gitleaks:
-      enabled: true
+      enabled: false
     skillspector:
       enabled: true
     actionlint:

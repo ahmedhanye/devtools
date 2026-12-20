@@ -8,6 +8,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { YAML } from "bun";
+import {
+  fetchIssueSnapshot,
+  formatIssueSnapshotLines,
+} from "../issue-helper/issue-helper";
 import { runPrWait } from "../pr-wait/pr-wait";
 import { updateProjectStatus } from "../project-status/project-status";
 import { validatePrTitleHeader } from "../pr-title-validator/pr-title-validator.mjs";
@@ -57,10 +61,16 @@ export type PullRequestCliOptions =
       labels: string[];
       layers: StackLayerSpec[];
       issue?: number;
-      checkItems: string[];
       noProject: boolean;
       noAtomic: boolean;
       dryRun: boolean;
+    }
+  | {
+      command: "context";
+      help: false;
+      base: string;
+      issue?: number;
+      json: boolean;
     }
   | {
       command: "update";
@@ -118,6 +128,8 @@ const NON_RUNTIME_EXACT = new Set([
   "package.json",
   "bun.lock",
   "bunfig.toml",
+  "mise.toml",
+  ".gitleaks.toml",
 ]);
 
 const CODERABBIT_BUILTIN_EXCLUDES = [
@@ -187,8 +199,9 @@ export function formatUsage(): string {
     "",
     "Subcommands:",
     "  create [--mode single|stack] [--base <ref>] [--title <t>] [--body-file <f>] [--labels <csv>]",
-    "         [--layer <branch>|<title>|<body-file>|<labels-csv>]... [--issue <n>] [--check-items <csv>]",
+    "         [--layer <branch>|<title>|<body-file>|<labels-csv>]... [--issue <n>]",
     "         [--no-project] [--no-atomic] [--dry-run]",
+    "  context [--base <ref>] [--issue <n>] [--json]",
     "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]",
     "  stack-ready [pr-or-stack]",
     "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]",
@@ -276,7 +289,6 @@ function parseCreateArgs(args: readonly string[]): PullRequestCliOptions {
   const labels: string[] = [];
   const layers: StackLayerSpec[] = [];
   let issue: number | undefined;
-  const checkItems: string[] = [];
   let noProject = false;
   let noAtomic = false;
   let dryRun = false;
@@ -309,9 +321,6 @@ function parseCreateArgs(args: readonly string[]): PullRequestCliOptions {
       },
       "--issue": (v) => {
         issue = parsePositiveInt(v, "issue number");
-      },
-      "--check-items": (v) => {
-        checkItems.push(...splitCsv(v));
       },
     },
     {
@@ -347,11 +356,36 @@ function parseCreateArgs(args: readonly string[]): PullRequestCliOptions {
     labels,
     layers,
     issue,
-    checkItems,
     noProject,
     noAtomic,
     dryRun,
   };
+}
+
+function parseContextArgs(args: readonly string[]): PullRequestCliOptions {
+  let base = "main";
+  let issue: number | undefined;
+  let json = false;
+
+  parseFlags(
+    args,
+    {
+      "--base": (v) => {
+        base = v;
+      },
+      "--issue": (v) => {
+        issue = parsePositiveInt(v, "issue number");
+      },
+    },
+    {
+      "--json": () => {
+        json = true;
+      },
+    },
+    "context",
+  );
+
+  return { command: "context", help: false, base, issue, json };
 }
 
 function parseUpdateArgs(args: readonly string[]): PullRequestCliOptions {
@@ -470,6 +504,7 @@ export function parsePullRequestArgs(
   const rest = argv.slice(1);
 
   if (subcommand === "create") return parseCreateArgs(rest);
+  if (subcommand === "context") return parseContextArgs(rest);
   if (subcommand === "update") return parseUpdateArgs(rest);
   if (subcommand === "stack-ready") {
     if (rest.length > 1) {
@@ -618,68 +653,31 @@ export function countCodeRabbitSelectedFiles(
   return count;
 }
 
+const ISSUE_REF_KEYWORD_PATTERN =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part\s+of)\s+#([1-9]\d*)\b/i;
+const BRANCH_ISSUE_PREFIX_PATTERN = /^([1-9]\d*)-/;
+
 /**
- * Updates tracking issue markdown: toggles matching checkboxes and syncs `## Pull Requests` for multi-PR work.
+ * Resolves the tracking issue number from an explicit override, PR body keyword, or branch prefix.
  *
- * @param body - Existing tracking issue body.
- * @param options - Checklist items to mark done and PR links to sync when multiple PRs exist.
- * @returns Updated issue body.
+ * @param input - Explicit `--issue` override, PR body text, and current branch name.
+ * @returns Detected positive issue number, or `undefined` when none matches.
  */
-export function updateTrackingIssueBody(
-  body: string,
-  options: {
-    checkItems?: readonly string[];
-    pullRequests?: readonly { number: number; title: string }[];
-  },
-): string {
-  let updated = body;
-
-  for (const item of options.checkItems ?? []) {
-    const needle = item.trim().toLowerCase();
-    if (!needle) continue;
-    updated = updated
-      .split("\n")
-      .map((line) => {
-        if (
-          /^\s*-\s+\[\s\]\s+/.test(line) &&
-          line.toLowerCase().includes(needle)
-        ) {
-          return line.replace(/^(\s*-\s+)\[\s\]/, "$1[x]");
-        }
-        return line;
-      })
-      .join("\n");
-  }
-
-  const prs = options.pullRequests ?? [];
-  if (prs.length > 1) {
-    const sectionLines = [
-      "## Pull Requests",
-      "",
-      ...prs.map((pr) => `- #${pr.number} (${pr.title})`),
-    ];
-    const lines = updated.split("\n");
-    const startIdx = lines.findIndex((line) =>
-      /^## Pull Requests\b/.test(line),
-    );
-    if (startIdx >= 0) {
-      let endIdx = lines.length;
-      for (let i = startIdx + 1; i < lines.length; i++) {
-        if (/^##\s+/.test(lines[i] ?? "")) {
-          endIdx = i;
-          break;
-        }
-      }
-      const replacement =
-        endIdx < lines.length ? [...sectionLines, ""] : sectionLines;
-      lines.splice(startIdx, endIdx - startIdx, ...replacement);
-      updated = lines.join("\n");
-    } else {
-      updated = `${updated.trimEnd()}\n\n${sectionLines.join("\n")}\n`;
-    }
-  }
-
-  return updated;
+export function detectIssueNumber(input: {
+  explicitIssue?: number;
+  body?: string;
+  branch?: string;
+}): number | undefined {
+  if (input.explicitIssue !== undefined) return input.explicitIssue;
+  const bodyMatch = input.body
+    ? ISSUE_REF_KEYWORD_PATTERN.exec(input.body)
+    : null;
+  if (bodyMatch?.[1]) return Number(bodyMatch[1]);
+  const branchMatch = input.branch
+    ? BRANCH_ISSUE_PREFIX_PATTERN.exec(input.branch)
+    : null;
+  if (branchMatch?.[1]) return Number(branchMatch[1]);
+  return undefined;
 }
 
 /**
@@ -713,11 +711,30 @@ export function extractStackPrNumbers(rawJson: string): number[] {
   return numbers;
 }
 
-async function runCreatePreflight(
+function normalizeBaseRef(base: string): {
+  baseBranch: string;
+  baseRef: string;
+} {
+  return {
+    baseBranch: base.replace(/^origin\//, ""),
+    baseRef: base.includes("/") ? base : `origin/${base}`,
+  };
+}
+
+function readCommandLines(res: CommandResult, trimAll: boolean): string[] {
+  if (res.exitCode !== 0) return [];
+  return res.stdout
+    .split("\n")
+    .map((line) => (trimAll ? line.trim() : line.trimEnd()))
+    .filter((line) => line.length > 0);
+}
+
+async function collectGitDiffSummary(
   runtime: PullRequestRuntime,
   baseRef: string,
-  dryRun: boolean,
 ): Promise<{
+  statusLines: string[];
+  cleanWorkingTree: boolean;
   branch: string;
   changedPaths: string[];
   totalFiles: number;
@@ -730,8 +747,7 @@ async function runCreatePreflight(
     runtime.exec("git", ["diff", "--numstat", `${baseRef}...HEAD`]),
   ]);
 
-  const cleanWorkingTree =
-    statusRes.exitCode === 0 && statusRes.stdout.trim() === "";
+  const statusLines = readCommandLines(statusRes, false);
   const branch = branchRes.stdout.trim();
   if (numstatRes.exitCode !== 0) {
     throw new Error(
@@ -754,17 +770,56 @@ async function runCreatePreflight(
     pathFilters,
   );
 
-  if (codeRabbitSelectedFiles > CODERABBIT_MAX_SELECTED_FILES) {
-    runtime.writeStdout(
-      `WARNING: CodeRabbit-selected files (${codeRabbitSelectedFiles}) exceed the ${CODERABBIT_MAX_SELECTED_FILES}-file OSS limit; CodeRabbit may skip automated review.`,
+  return {
+    statusLines,
+    cleanWorkingTree: statusRes.exitCode === 0 && statusLines.length === 0,
+    branch,
+    changedPaths,
+    totalFiles,
+    totalLines,
+    codeRabbitSelectedFiles,
+  };
+}
+
+function collectLimitWarnings(summary: {
+  totalFiles: number;
+  totalLines: number;
+  codeRabbitSelectedFiles: number;
+}): string[] {
+  const warnings: string[] = [];
+  if (summary.codeRabbitSelectedFiles > CODERABBIT_MAX_SELECTED_FILES) {
+    warnings.push(
+      `CodeRabbit-selected files (${summary.codeRabbitSelectedFiles}) exceed the ${CODERABBIT_MAX_SELECTED_FILES}-file OSS limit; CodeRabbit may skip automated review.`,
     );
   }
-  if (totalFiles > GITHUB_UI_MAX_FILES || totalLines > GITHUB_UI_MAX_LINES) {
-    runtime.writeStdout(
-      `WARNING: Diff size (${totalFiles} files, ${totalLines} lines) exceeds GitHub UI limits (${GITHUB_UI_MAX_FILES} files / ${GITHUB_UI_MAX_LINES} lines); diffs may truncate in the browser.`,
+  if (
+    summary.totalFiles > GITHUB_UI_MAX_FILES ||
+    summary.totalLines > GITHUB_UI_MAX_LINES
+  ) {
+    warnings.push(
+      `Diff size (${summary.totalFiles} files, ${summary.totalLines} lines) exceeds GitHub UI limits (${GITHUB_UI_MAX_FILES} files / ${GITHUB_UI_MAX_LINES} lines); diffs may truncate in the browser.`,
     );
   }
-  if (!cleanWorkingTree) {
+  return warnings;
+}
+
+async function runCreatePreflight(
+  runtime: PullRequestRuntime,
+  baseRef: string,
+  dryRun: boolean,
+): Promise<{
+  branch: string;
+  changedPaths: string[];
+  totalFiles: number;
+  totalLines: number;
+  codeRabbitSelectedFiles: number;
+}> {
+  const summary = await collectGitDiffSummary(runtime, baseRef);
+
+  for (const warning of collectLimitWarnings(summary)) {
+    runtime.writeStdout(`WARNING: ${warning}`);
+  }
+  if (!summary.cleanWorkingTree) {
     if (dryRun) {
       runtime.writeStdout("WARNING: Working tree has uncommitted changes.");
     } else {
@@ -774,13 +829,121 @@ async function runCreatePreflight(
     }
   }
 
-  return {
-    branch,
-    changedPaths,
-    totalFiles,
-    totalLines,
-    codeRabbitSelectedFiles,
-  };
+  return summary;
+}
+
+function parseOpenPrList(rawStdout: string): Record<string, unknown> | null {
+  if (!rawStdout.trim()) return null;
+  const parsed: unknown = JSON.parse(rawStdout);
+  if (!Array.isArray(parsed) || parsed.length === 0) return null;
+  return isRecord(parsed[0]) ? parsed[0] : null;
+}
+
+async function runContext(
+  runtime: PullRequestRuntime,
+  options: Extract<PullRequestCliOptions, { command: "context" }>,
+): Promise<number> {
+  const { baseRef } = normalizeBaseRef(options.base);
+  const [summary, logRes, stackRes] = await Promise.all([
+    collectGitDiffSummary(runtime, baseRef),
+    runtime.exec("git", ["log", "--oneline", `${baseRef}..HEAD`]),
+    runtime.exec("gh", ["stack", "view", "--json"]),
+  ]);
+
+  const commits = readCommandLines(logRes, true);
+
+  const prRes = summary.branch
+    ? await runtime.exec("gh", [
+        "pr",
+        "list",
+        "--head",
+        summary.branch,
+        "--state",
+        "open",
+        "--json",
+        "number,title,state,url,headRefName,baseRefName",
+      ])
+    : { exitCode: 1, stdout: "", stderr: "" };
+  const openPr = prRes.exitCode === 0 ? parseOpenPrList(prRes.stdout) : null;
+  const stackPrNumbers =
+    stackRes.exitCode === 0 && stackRes.stdout.trim()
+      ? extractStackPrNumbers(stackRes.stdout)
+      : [];
+
+  const detectedIssue = detectIssueNumber({
+    explicitIssue: options.issue,
+    branch: summary.branch,
+  });
+  const issueResult =
+    detectedIssue !== undefined
+      ? await fetchIssueSnapshot(runtime, detectedIssue)
+      : null;
+
+  const warnings = collectLimitWarnings(summary);
+
+  if (options.json) {
+    runtime.writeStdout(
+      JSON.stringify(
+        {
+          branch: summary.branch,
+          base: baseRef,
+          clean: summary.cleanWorkingTree,
+          statusLines: summary.statusLines,
+          commits,
+          diff: {
+            totalFiles: summary.totalFiles,
+            totalLines: summary.totalLines,
+            codeRabbitSelectedFiles: summary.codeRabbitSelectedFiles,
+            changedPaths: summary.changedPaths,
+            warnings,
+          },
+          openPr,
+          stackPrNumbers,
+          issue: issueResult?.snapshot ?? null,
+        },
+        null,
+        2,
+      ),
+    );
+    return issueResult?.failed ? 1 : 0;
+  }
+
+  runtime.writeStdout(`Branch: ${summary.branch} (base: ${baseRef})`);
+  runtime.writeStdout(
+    summary.cleanWorkingTree
+      ? "Status: clean"
+      : `Status: dirty (${summary.statusLines.length} ${summary.statusLines.length === 1 ? "entry" : "entries"})\n${summary.statusLines.map((l) => `  ${l}`).join("\n")}`,
+  );
+  runtime.writeStdout(
+    `Commits (${commits.length}):\n${commits.map((c) => `  - ${c}`).join("\n") || "  (none)"}`,
+  );
+  runtime.writeStdout(
+    `Diff: ${summary.totalFiles} files, ${summary.totalLines} lines (${summary.codeRabbitSelectedFiles} CodeRabbit-selected)`,
+  );
+  for (const warning of warnings) {
+    runtime.writeStdout(`WARNING: ${warning}`);
+  }
+  runtime.writeStdout(
+    openPr &&
+      typeof openPr.number === "number" &&
+      typeof openPr.state === "string" &&
+      typeof openPr.title === "string"
+      ? `Open PR: #${openPr.number} [${openPr.state}] ${openPr.title} (${typeof openPr.url === "string" ? openPr.url : ""})`
+      : "Open PR: none",
+  );
+  runtime.writeStdout(
+    stackPrNumbers.length > 0
+      ? `Stack PRs: ${stackPrNumbers.map((n) => `#${n}`).join(" -> ")}`
+      : "Stack PRs: none",
+  );
+  if (issueResult) {
+    for (const line of formatIssueSnapshotLines(issueResult.snapshot)) {
+      runtime.writeStdout(line);
+    }
+  } else {
+    runtime.writeStdout("Linked issue: none");
+  }
+  return issueResult?.failed ? 1 : 0;
 }
 
 async function runVerifyStep(
@@ -938,50 +1101,10 @@ async function syncIssueAndProject(
   runtime: PullRequestRuntime,
   options: {
     issue: number;
-    checkItems: readonly string[];
-    pullRequests: readonly { number: number; title: string }[];
     noProject: boolean;
     dryRun: boolean;
   },
 ): Promise<void> {
-  if (options.checkItems.length > 0 || options.pullRequests.length > 1) {
-    if (options.dryRun) {
-      runtime.writeStdout(
-        `[dry-run] Would sync issue #${options.issue} checkboxes/PR links.`,
-      );
-    } else {
-      const currentBody = await execOrThrow(
-        runtime,
-        "gh",
-        [
-          "issue",
-          "view",
-          String(options.issue),
-          "--json",
-          "body",
-          "--jq",
-          ".body",
-        ],
-        `Read issue #${options.issue}`,
-      );
-      const nextBody = updateTrackingIssueBody(currentBody, {
-        checkItems: options.checkItems,
-        pullRequests: options.pullRequests,
-      });
-      if (nextBody !== currentBody) {
-        await runtime.withTempFile("pr-issue-", nextBody, async (filePath) => {
-          await execOrThrow(
-            runtime,
-            "gh",
-            ["issue", "edit", String(options.issue), "--body-file", filePath],
-            `Update issue #${options.issue}`,
-          );
-        });
-        runtime.writeStdout(`Updated tracking issue #${options.issue}`);
-      }
-    }
-  }
-
   if (!options.noProject) {
     const result = await updateProjectStatus(runtime, {
       issueNumber: options.issue,
@@ -999,10 +1122,7 @@ async function runCreate(
   runtime: PullRequestRuntime,
   options: Extract<PullRequestCliOptions, { command: "create" }>,
 ): Promise<number> {
-  const baseBranch = options.base.replace(/^origin\//, "");
-  const baseRef = options.base.includes("/")
-    ? options.base
-    : `origin/${options.base}`;
+  const { baseBranch, baseRef } = normalizeBaseRef(options.base);
   const preflight = await runCreatePreflight(runtime, baseRef, options.dryRun);
 
   if (options.mode === "single") {
@@ -1017,6 +1137,11 @@ async function runCreate(
     if (!runtime.fileExists(bodyFile)) {
       throw new Error(`Unreadable body file: ${bodyFile}`);
     }
+    const resolvedIssue = detectIssueNumber({
+      explicitIssue: options.issue,
+      body: runtime.readText(bodyFile),
+      branch: preflight.branch,
+    });
 
     runtime.writeStdout(
       `Diff: ${preflight.totalFiles} files, ${preflight.totalLines} lines (${preflight.codeRabbitSelectedFiles} CodeRabbit-selected)`,
@@ -1027,11 +1152,9 @@ async function runCreate(
       runtime.writeStdout(
         `[dry-run] gh pr create --base ${baseBranch} --head ${preflight.branch} --title "${title}"`,
       );
-      if (options.issue) {
+      if (resolvedIssue) {
         await syncIssueAndProject(runtime, {
-          issue: options.issue,
-          checkItems: options.checkItems,
-          pullRequests: [{ number: 0, title }],
+          issue: resolvedIssue,
           noProject: options.noProject,
           dryRun: true,
         });
@@ -1047,6 +1170,7 @@ async function runCreate(
       "git",
       ["push", "-u", "origin", preflight.branch],
       "Push branch",
+      { env: { BASE_REF: baseRef } },
     );
     const createArgs = [
       "pr",
@@ -1070,11 +1194,9 @@ async function runCreate(
 
     const numMatch = /\/pull\/(\d+)/.exec(prUrl);
     const prNum = numMatch ? Number(numMatch[1]) : 0;
-    if (options.issue && prNum > 0) {
+    if (resolvedIssue && prNum > 0) {
       await syncIssueAndProject(runtime, {
-        issue: options.issue,
-        checkItems: options.checkItems,
-        pullRequests: [{ number: prNum, title }],
+        issue: resolvedIssue,
         noProject: options.noProject,
         dryRun: false,
       });
@@ -1155,7 +1277,9 @@ async function runCreate(
     "--auto",
     ...(options.noAtomic ? ["--no-atomic"] : []),
   ];
-  await execOrThrow(runtime, "gh", submitBase, "Submit draft stack");
+  await execOrThrow(runtime, "gh", submitBase, "Submit draft stack", {
+    env: { BASE_REF: baseRef },
+  });
 
   const viewJson = await execOrThrow(
     runtime,
@@ -1190,7 +1314,15 @@ async function runCreate(
     ),
   );
 
-  await execOrThrow(runtime, "gh", [...submitBase, "--open"], "Open stack PRs");
+  await execOrThrow(
+    runtime,
+    "gh",
+    [...submitBase, "--open"],
+    "Open stack PRs",
+    {
+      env: { BASE_REF: baseRef },
+    },
+  );
   await execOrThrow(runtime, "git", ["fetch", "origin"], "Fetch origin refs");
   await Promise.all(
     branchNames.map((branch) =>
@@ -1203,11 +1335,15 @@ async function runCreate(
     ),
   );
 
-  if (options.issue) {
+  const topLayerBodyFile = topLayer?.bodyFile;
+  const resolvedStackIssue = detectIssueNumber({
+    explicitIssue: options.issue,
+    body: topLayerBodyFile ? runtime.readText(topLayerBodyFile) : undefined,
+    branch: preflight.branch,
+  });
+  if (resolvedStackIssue) {
     await syncIssueAndProject(runtime, {
-      issue: options.issue,
-      checkItems: options.checkItems,
-      pullRequests: createdPrs.map(({ number, title }) => ({ number, title })),
+      issue: resolvedStackIssue,
       noProject: options.noProject,
       dryRun: false,
     });
@@ -1413,6 +1549,9 @@ export async function runPullRequestCli(
       try {
         if (options.command === "create") {
           return await runCreate(runtime, options);
+        }
+        if (options.command === "context") {
+          return await runContext(runtime, options);
         }
         if (options.command === "update") {
           await patchPullRequestMetadata(runtime, options);

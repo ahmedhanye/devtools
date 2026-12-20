@@ -51,6 +51,7 @@ jobs:
               - 'package.json'
               - 'bun.lock'
               - 'bunfig.toml'
+              - 'mise.toml'
               - 'apps/*/package.json'
               - 'packages/*/package.json'
               - 'site/package.json'
@@ -62,6 +63,8 @@ jobs:
               - 'package.json'
               - 'bun.lock'
               - 'bunfig.toml'
+              - 'mise.toml'
+              - '.gitleaks.toml'
               - 'tsconfig*.json'
               - '.github/workflows/**'
               - '.github/actions/**'
@@ -93,7 +96,7 @@ jobs:
           fail-on-severity: high
 
   secret-scanning:
-    name: Secret Detection (TruffleHog)
+    name: Secret Detection (Gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -105,66 +108,33 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install TruffleHog
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v3.99.2 --repo trufflesecurity/trufflehog --pattern 'trufflehog_3.99.2_linux_amd64.tar.gz'
-          echo "3c7b0d1dc4278294269bfdd7594bca8bb28c78da0a4a06ad202ded37b48deca4  trufflehog_3.99.2_linux_amd64.tar.gz" | sha256sum -c -
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf trufflehog_3.99.2_linux_amd64.tar.gz -C "$HOME/.local/bin" trufflehog
-          rm trufflehog_3.99.2_linux_amd64.tar.gz
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Set up Gitleaks via mise
+        uses: jdx/mise-action@v5.6.2
+        with:
+          install_args: gitleaks
 
-      - name: TruffleHog OSS (Incremental PR Scan)
+      - name: Gitleaks (Incremental PR Scan)
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          trufflehog git file://. \
-            --since-commit "$BASE" \
-            --branch "$HEAD" \
-            --fail \
-            --no-update \
-            --github-actions \
-            --results=verified,unknown \
-            --exclude-paths=.github/trufflehog-exclude.txt
+        run: gitleaks git --no-banner --redact --verbose --log-opts="${BASE}..${HEAD}"
 
-      - name: TruffleHog OSS (Incremental Push Scan)
+      - name: Gitleaks (Incremental Push Scan)
         if: github.event_name == 'push'
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: |
           if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$AFTER" 2>/dev/null; then
-            trufflehog git file://. \
-              --since-commit "$BEFORE" \
-              --branch "$AFTER" \
-              --fail \
-              --no-update \
-              --github-actions \
-              --results=verified,unknown \
-              --exclude-paths=.github/trufflehog-exclude.txt
+            gitleaks git --no-banner --redact --verbose --log-opts="${BEFORE}..${AFTER}"
           else
-            trufflehog git file://. \
-              --branch "$AFTER" \
-              --fail \
-              --no-update \
-              --github-actions \
-              --results=verified,unknown \
-              --exclude-paths=.github/trufflehog-exclude.txt
+            gitleaks git --no-banner --redact --verbose --log-opts="${AFTER}"
           fi
 
-      - name: TruffleHog OSS (Scheduled Full History Scan)
+      - name: Gitleaks (Scheduled Full History Scan)
         if: github.event_name == 'schedule'
-        run: |
-          trufflehog git file://. \
-            --fail \
-            --no-update \
-            --github-actions \
-            --results=verified,unknown \
-            --exclude-paths=.github/trufflehog-exclude.txt
+        run: gitleaks git --no-banner --redact --verbose
 
   codeql:
     name: CodeQL SAST Analysis

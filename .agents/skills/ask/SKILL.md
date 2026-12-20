@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Answer the user's message read-only without edits or side effects.
+description: Answer read-only without file edits or side effects.
 disable-model-invocation: true
 ---
 

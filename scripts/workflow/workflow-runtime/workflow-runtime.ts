@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export interface WorkflowCommandResult {
   exitCode: number;
   stdout: string;
@@ -364,6 +366,65 @@ export async function runWorkflowCliMain<TRuntime>(
   const code = await runner(argv, createRuntime());
   process.exitCode = code;
   return code;
+}
+
+/**
+ * Reads a UTF-8 text file, returning `null` if it cannot be read.
+ *
+ * @param filePath - Path to read.
+ * @returns File contents, or `null` when missing or unreadable.
+ */
+export function readOptionalTextFile(filePath: string): string | null {
+  try {
+    return readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Filters issue/node records to open blockers returning `{ number, title }`.
+ *
+ * @param records - Raw issue or GraphQL node records.
+ * @returns Open blocker summaries.
+ */
+export function extractOpenBlockerSummaries(
+  records: readonly Record<string, unknown>[],
+): Array<{ number: number; title: string }> {
+  return records.flatMap((item) =>
+    typeof item.number === "number" &&
+    typeof item.title === "string" &&
+    typeof item.state === "string" &&
+    item.state.toLowerCase() === "open"
+      ? [{ number: item.number, title: item.title }]
+      : [],
+  );
+}
+
+/**
+ * Validates that exactly one body source (`--body` or `--body-file`) was supplied and inline body is non-empty.
+ *
+ * @param hasBody - Whether `--body` was passed.
+ * @param hasFile - Whether `--body-file` was passed.
+ * @param body - Inline body value when `hasBody` is true.
+ * @param getUsage - Usage string formatter for errors.
+ * @throws When both sources are set, neither is set, or inline body is empty or whitespace-only.
+ */
+export function assertBodyOrBodyFile(
+  hasBody: boolean,
+  hasFile: boolean,
+  body: string,
+  getUsage: () => string,
+): void {
+  if (hasBody && hasFile) {
+    throw new Error("cannot pass both --body and --body-file");
+  }
+  if (!hasBody && !hasFile) {
+    throw new Error(getUsage());
+  }
+  if (hasBody && !body.trim()) {
+    throw new Error("invalid --body: must be non-empty");
+  }
 }
 
 /**

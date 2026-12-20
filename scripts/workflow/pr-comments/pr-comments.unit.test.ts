@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -40,6 +46,7 @@ function createMockRuntime(
     writeStderr: (msg) => stderr.push(msg),
     homeDir: "/home/agent",
     readTextFile: (filePath) => files[filePath] ?? null,
+    readStdin: () => files["-"] ?? "",
   };
   return { runtime, stdout, stderr, calls };
 }
@@ -127,7 +134,31 @@ describe("parsePrCommentsArgs & formatPrCommentsUsage", () => {
     );
     expect(() =>
       parsePrCommentsArgs(["reply", "183", "123", "--body", ""]),
+    ).toThrow("invalid --body: must be non-empty");
+    expect(() =>
+      parsePrCommentsArgs(["reply", "183", "123", "--body", "   "]),
+    ).toThrow("invalid --body: must be non-empty");
+    expect(() =>
+      parsePrCommentsArgs(["reply", "183", "0", "--body", "hi"]),
     ).toThrow(/usage:/);
+    expect(() =>
+      parsePrCommentsArgs(["reply", "183", "123", "--batch", "a.json"]),
+    ).toThrow(/usage:/);
+  });
+
+  test("parses --body '--batch' as single reply instead of entering batch mode", () => {
+    expect(
+      parsePrCommentsArgs(["reply", "42", "12345", "--body", "--batch"]),
+    ).toEqual({
+      command: "reply",
+      prNumber: 42,
+      commentId: 12345,
+      body: "--batch",
+      bodyFile: "",
+      allowUnpushed: false,
+      dryRun: false,
+      help: false,
+    });
   });
 });
 
@@ -449,7 +480,19 @@ describe("runPrCommentsCli reply", () => {
         rEmptyFile,
       ),
     ).toBe(2);
-    expect(errEmpty[0]).toContain("usage:");
+    expect(errEmpty[0]).toContain("invalid --body: must be non-empty");
+
+    const { runtime: rWhitespaceFile, stderr: errWhitespaceFile } =
+      createMockRuntime(() => ({ exitCode: 0, stdout: "", stderr: "" }), {
+        "ws.md": "   \n\t  ",
+      });
+    expect(
+      await runPrCommentsCli(
+        ["reply", "183", "55", "--body-file", "ws.md"],
+        rWhitespaceFile,
+      ),
+    ).toBe(2);
+    expect(errWhitespaceFile[0]).toContain("invalid --body: must be non-empty");
 
     const { runtime: rUnpushedCurrent, stderr: errUnpushedCurrent } =
       createMockRuntime((cmd, args) => {
@@ -533,9 +576,105 @@ describe("runPrCommentsCli reply", () => {
     ).toBe(0);
     expect(dryCalls).toHaveLength(0);
     expect(outDry).toEqual([
+      "[dry-run] unpushed-head guard: bypassed (--allow-unpushed)",
       "[dry-run] POST repos/{owner}/{repo}/pulls/183/comments/55/replies",
       "[dry-run] body: Fixed in abc",
     ]);
+
+    const { runtime: rDryMatched, stdout: outDryMatched } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              headRefName: "183-feat",
+              headRefOid: "aaaaaaa1111111",
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "183-feat\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "rev-parse") {
+          return { exitCode: 0, stdout: "aaaaaaa1111111\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    );
+    expect(
+      await runPrCommentsCli(
+        ["reply", "183", "55", "--body", "Done", "--dry-run"],
+        rDryMatched,
+      ),
+    ).toBe(0);
+    expect(outDryMatched[0]).toBe(
+      "[dry-run] unpushed-head guard: passed (local HEAD aaaaaaa matches PR #183 remote head)",
+    );
+
+    const { runtime: rDryOtherBranch, stdout: outDryOtherBranch } =
+      createMockRuntime((cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              headRefName: "183-feat",
+              headRefOid: "aaaaaaa1111111",
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "main\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "show-ref") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "rev-parse") {
+          return { exitCode: 0, stdout: "aaaaaaa1111111\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+    expect(
+      await runPrCommentsCli(
+        ["reply", "183", "55", "--body", "Done", "--dry-run"],
+        rDryOtherBranch,
+      ),
+    ).toBe(0);
+    expect(outDryOtherBranch[0]).toBe(
+      "[dry-run] unpushed-head guard: passed (local branch 183-feat aaaaaaa matches PR #183 remote head)",
+    );
+
+    const { runtime: rDrySkipped, stdout: outDrySkipped } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr" && args[1] === "view") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              headRefName: "remote-only",
+              headRefOid: "aaaaaaa1111111",
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "main\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "show-ref") {
+          return { exitCode: 1, stdout: "", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    );
+    expect(
+      await runPrCommentsCli(
+        ["reply", "183", "55", "--body", "Done", "--dry-run"],
+        rDrySkipped,
+      ),
+    ).toBe(0);
+    expect(outDrySkipped[0]).toBe(
+      "[dry-run] unpushed-head guard: skipped (branch remote-only not present locally)",
+    );
 
     const { runtime: rLive, stdout: outLive } = createMockRuntime(
       (cmd, args) => {
@@ -577,16 +716,218 @@ describe("runPrCommentsCli reply", () => {
     expect(errBadPrView[0]).toContain("Unexpected JSON shape");
   });
 
-  test("createDefaultRuntime reads text files and returns null when missing", () => {
+  test("createDefaultRuntime reads text files, returns null when missing, and reads stdin", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pr-comments-test-"));
+    const stdinPath = join(dir, "stdin.txt");
+    writeFileSync(stdinPath, "piped-via-fd\n", "utf8");
+    const fd = openSync(stdinPath, "r");
     try {
       const filePath = join(dir, "reply.md");
       writeFileSync(filePath, "hello\n", "utf8");
-      const rt = createDefaultRuntime();
+      const rt = createDefaultRuntime(undefined, { stdinFd: fd });
       expect(rt.readTextFile(filePath)).toBe("hello\n");
       expect(rt.readTextFile(join(dir, "missing.md"))).toBeNull();
+      expect(rt.readStdin()).toBe("piped-via-fd\n");
+
+      const proc = Bun.spawn(
+        [
+          "bun",
+          "-e",
+          `import { createDefaultRuntime } from ${JSON.stringify(join(import.meta.dir, "pr-comments.ts"))}; process.stdout.write(createDefaultRuntime().readStdin());`,
+        ],
+        {
+          stdin: new Blob(["piped-default-stdin\n"]),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const out = await new Response(proc.stdout).text();
+      expect(await proc.exited).toBe(0);
+      expect(out).toBe("piped-default-stdin\n");
     } finally {
+      closeSync(fd);
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("reply --batch parses, validates, guards unpushed HEAD, supports --dry-run and stdin '-'", async () => {
+    expect(
+      parsePrCommentsArgs([
+        "reply",
+        "183",
+        "--batch",
+        "replies.json",
+        "--allow-unpushed",
+        "--dry-run",
+      ]),
+    ).toEqual({
+      command: "reply-batch",
+      prNumber: 183,
+      batchFile: "replies.json",
+      allowUnpushed: true,
+      dryRun: true,
+      help: false,
+    });
+    expect(() =>
+      parsePrCommentsArgs(["reply", "183", "--batch", "a.json", "--body", "x"]),
+    ).toThrow(/usage:/);
+    expect(() => parsePrCommentsArgs(["reply", "183", "--batch"])).toThrow(
+      /usage:/,
+    );
+    expect(() => parsePrCommentsArgs(["reply", "183", "--batch", ""])).toThrow(
+      /usage:/,
+    );
+    expect(() =>
+      parsePrCommentsArgs([
+        "reply",
+        "183",
+        "--batch",
+        "--allow-unpushed",
+        "--dry-run",
+      ]),
+    ).toThrow(/usage:/);
+    expect(
+      parsePrCommentsArgs(["reply", "183", "--batch", "-", "--dry-run"]),
+    ).toEqual({
+      command: "reply-batch",
+      prNumber: 183,
+      batchFile: "-",
+      allowUnpushed: false,
+      dryRun: true,
+      help: false,
+    });
+    expect(() =>
+      parsePrCommentsArgs(["reply", "183", "not-a-num", "--body", "x"]),
+    ).toThrow(/usage:/);
+    expect(() =>
+      parsePrCommentsArgs(["reply", "183", "--batch", "a.json", "--bogus"]),
+    ).toThrow(/usage:/);
+
+    const payload = JSON.stringify([
+      { commentId: 11, body: "Addressed in abc1234" },
+      { commentId: 22, body: "False positive: see docs" },
+    ]);
+
+    const {
+      runtime: rDry,
+      stdout: outDry,
+      calls: dryCalls,
+    } = createMockRuntime(() => ({ exitCode: 0, stdout: "", stderr: "" }), {
+      "replies.json": payload,
+    });
+    expect(
+      await runPrCommentsCli(
+        [
+          "reply",
+          "183",
+          "--batch",
+          "replies.json",
+          "--allow-unpushed",
+          "--dry-run",
+        ],
+        rDry,
+      ),
+    ).toBe(0);
+    expect(dryCalls).toHaveLength(0);
+    expect(outDry).toEqual([
+      "[dry-run] unpushed-head guard: bypassed (--allow-unpushed)",
+      "[dry-run] POST repos/{owner}/{repo}/pulls/183/comments/11/replies",
+      "[dry-run] body: Addressed in abc1234",
+      "[dry-run] POST repos/{owner}/{repo}/pulls/183/comments/22/replies",
+      "[dry-run] body: False positive: see docs",
+    ]);
+
+    const { runtime: rUnpushed, stderr: errUnpushed } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              headRefName: "183-feat",
+              headRefOid: "aaaaaaa1",
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "183-feat\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "bbbbbbb2\n", stderr: "" };
+      },
+      { "-": payload },
+    );
+    expect(
+      await runPrCommentsCli(["reply", "183", "--batch", "-"], rUnpushed),
+    ).toBe(1);
+    expect(errUnpushed[0]).toContain("refusing: local HEAD");
+
+    const {
+      runtime: rLive,
+      stdout: outLive,
+      calls: liveCalls,
+    } = createMockRuntime(
+      (cmd, args) => {
+        if (cmd === "gh" && args[0] === "pr") {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              headRefName: "183-feat",
+              headRefOid: "aaaaaaa1",
+            }),
+            stderr: "",
+          };
+        }
+        if (cmd === "git" && args[0] === "branch") {
+          return { exitCode: 0, stdout: "183-feat\n", stderr: "" };
+        }
+        if (cmd === "git" && args[0] === "rev-parse") {
+          return { exitCode: 0, stdout: "aaaaaaa1\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+      { "-": payload },
+    );
+    expect(
+      await runPrCommentsCli(["reply", "183", "--batch", "-"], rLive),
+    ).toBe(0);
+    expect(outLive).toEqual([
+      "Replied to comment 11 on PR #183 (thread left open)",
+      "Replied to comment 22 on PR #183 (thread left open)",
+    ]);
+    expect(
+      liveCalls.filter((c) => c.cmd === "gh" && c.args[0] === "api"),
+    ).toHaveLength(2);
+
+    const { runtime: rMissing, stderr: errMissing } = createMockRuntime(() => ({
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+    }));
+    expect(
+      await runPrCommentsCli(
+        ["reply", "183", "--batch", "missing.json"],
+        rMissing,
+      ),
+    ).toBe(1);
+    expect(errMissing[0]).toContain("unreadable batch file");
+
+    const badPayloads = [
+      JSON.stringify([]),
+      JSON.stringify([{ commentId: 0, body: "x" }]),
+      JSON.stringify([{ commentId: 5, body: "" }]),
+    ];
+    for (const bad of badPayloads) {
+      const { runtime: rBad, stderr: errBad } = createMockRuntime(
+        () => ({ exitCode: 0, stdout: "", stderr: "" }),
+        { "bad.json": bad },
+      );
+      expect(
+        await runPrCommentsCli(
+          ["reply", "183", "--batch", "bad.json", "--allow-unpushed"],
+          rBad,
+        ),
+      ).toBe(1);
+      expect(errBad[0]).toContain("invalid batch");
     }
   });
 });

@@ -448,6 +448,7 @@ def parse_transcript(
     last_cmd_sig: str | None = None
     consecutive_same_cmd = 0
     final_assistant_text = ""
+    written_chunks: list[str] = []
 
     for line_no, obj in dedup_records:
         rtype = obj.get("type") or ""
@@ -560,6 +561,15 @@ def parse_transcript(
                     if fpath:
                         edited_paths.add(fpath)
                         read_history.pop(fpath, None)
+                    if tname == "write_file":
+                        if targs.get("Content"):
+                            written_chunks.append(str(targs["Content"]))
+                    else:
+                        if targs.get("Replacement"):
+                            written_chunks.append(str(targs["Replacement"]))
+                        for ed in targs.get("Edits") or []:
+                            if isinstance(ed, dict) and ed.get("Replacement"):
+                                written_chunks.append(str(ed["Replacement"]))
                     visible_calls.append(f"{tname}({arg_summary})")
                     continue
 
@@ -599,7 +609,7 @@ def parse_transcript(
             if pending_tools:
                 _, tname, targs = pending_tools.pop(0)
             c_bytes = len(content.encode("utf-8", errors="replace"))
-            exit_m = EXIT_CODE_RE.search(content)
+            exit_m = EXIT_CODE_RE.search(content) if tname == "run_command" else None
             is_err = rtype == "ERROR_MESSAGE" or status == "ERROR" or exit_m is not None
             is_big = c_bytes >= BIG_OUTPUT_BYTES
             if tname in UI_NOISE_TOOLS and not is_err and not is_big:
@@ -641,12 +651,17 @@ def parse_transcript(
 
     # Compute unused reads only for sessions that edited files (read-only sessions naturally read without editing)
     if edited_paths:
+        reference_text = final_assistant_text + "\n" + "\n".join(written_chunks)
         seen_unused: set[str] = set()
         for fp in read_paths_all:
-            if fp in edited_paths or fp in seen_unused:
+            is_instruction_doc = (
+                (fp.startswith(".agents/skills/") or "/.agents/skills/" in fp)
+                and not fp.endswith("/playbook.md")
+            ) or fp.startswith(".agents/rules/") or "/.agents/rules/" in fp
+            if fp in edited_paths or fp in seen_unused or is_instruction_doc:
                 continue
             base = pathlib.Path(fp).name
-            if base and base not in final_assistant_text and fp not in final_assistant_text:
+            if base and base not in reference_text and fp not in reference_text:
                 seen_unused.add(fp)
                 tm.unused_read_paths.append(fp)
     tm.unused_reads = len(tm.unused_read_paths)

@@ -1,5 +1,5 @@
 interface:
   display_name: "Quality Assurance"
-  short_description: "Two-subagent black-box and internal QA review"
+  short_description: "Read-only black-box and internal QA review"
 policy:
   allow_implicit_invocation: false

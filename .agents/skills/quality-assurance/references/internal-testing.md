@@ -1,6 +1,6 @@
 # Internal testing playbook
 
-Run a read-only internal review using the coordinator's inline handoff and write `<out_dir>/internal-testing.md` without editing tracked repository files.
+Run a read-only internal review using the coordinator's inline handoff and write `<out_dir>/internal-testing.md`.
 
 **Internal inspection boundary.** Read `TESTING.md`, `REVIEW.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, and project manifests, following relevant linked guides before acting. Halt if a required root doc is missing. Audit integration seams and contracts, blast-radius dependencies, failure modes, internal branches, test and comment quality, mutation gaps, Engineering Docs, and factual Product Docs accuracy against live code. Leave outside-in user journeys and Product Docs usability to Black-box.
 
@@ -16,9 +16,9 @@ Inspect untouched dependent files whenever the change touches build configs, scr
 
 ### 2. Run owned checks
 
-Run only checks owned by Internal that apply to the in-scope files. Keep diagnostic analyzers whose non-zero exit codes signal findings separated from required test or diff checks. When a shared runner fails due to an unprovisioned external binary or another lens's suite, record the blocker without installing global tools or mutating user caches.
+Run only checks owned by Internal that apply to the in-scope files. Keep diagnostic analyzers whose non-zero exit codes signal findings separated from required test or diff checks. When a shared runner fails due to an unprovisioned external binary, missing local secret-scanning tool (such as `gitleaks`), offline network requirement, or another lens's suite, record it as an environment blocker without installing global tools or mutating user caches.
 
-Discover and run relevant static validators from project manifests for docs, CI, or config changes. When runtime code or tests are in scope, also run assigned typecheck, lint, boundary, unit, integration, migration, coverage, diff-coverage, code-health, and static security checks. Honor test exemptions in `TESTING.md`, `REVIEW.md`, and coverage config before flagging missing tests.
+Discover and run relevant static validators from project manifests for docs, CI, or config changes, plus the repository's dependency vulnerability audit (such as `bun run audit`) when configured so advisories surface before commit and PR creation. When runtime code or tests are in scope, also run assigned typecheck, lint, boundary, unit, integration, migration, coverage, diff-coverage, code-health, and static security checks. Honor test exemptions in `TESTING.md`, `REVIEW.md`, and coverage config before flagging missing tests.
 
 ### 3. Audit seams, failure modes, tests, and docs
 
@@ -29,11 +29,11 @@ Discover and run relevant static validators from project manifests for docs, CI,
 
 ### 4. Run plan-first mutation testing
 
-Run this step only when runtime code or tests are in scope. Detect any configured mutation runner, consulting [the fallow skill](../../fallow/SKILL.md) when Fallow is installed. Never trace mutations mentally. If no mutation runner is configured, record `Skipped (no mutation tool configured)` in the scorecard and proceed to Step 5.
+Run this step only when runtime code or tests are in scope. Discover any configured mutation runner and its relevant repository skill (for example, [the fallow skill](../../fallow/SKILL.md) when Fallow is installed). Never trace mutations mentally. If no mutation runner is configured, record `Skipped (no mutation tool configured)` in the scorecard and proceed to Step 5.
 
-Run a zero-execution plan first to inspect scope and test mapping. When a non-exempt production file maps only to slow subprocess E2E suites or has no fast unit or integration coverage, skip running mutations on it and record a `Test gap` under `Proven issues`. On large multi-file diffs, focus mutation testing on the highest-risk changed logic files (such as core business logic and state transitions) and note skipped low-risk files in the scorecard. Run bounded mutations on selected unit-covered and integration-covered files, then triage surviving or uncovered mutants as `Test gap`, `Dead code`, `Production defect`, or `Equivalent mutant`, recording non-equivalent gaps under `Proven issues`.
+From the repository root, run a zero-execution plan first using positional target paths (and any dirty-worktree flag for uncommitted changes, such as `--allow-dirty` in Fallow) to inspect scope and test mapping. When a non-exempt production file maps only to slow subprocess E2E suites or has no fast unit or integration coverage, skip running mutations on it and record a `Test gap` under `Proven issues`. On large multi-file diffs, focus mutation testing on the highest-risk changed logic files (such as core business logic and state transitions) and note skipped low-risk files in the scorecard. Run bounded mutations with the same paths and flags on selected unit-covered and integration-covered files, then triage surviving or uncovered mutants as `Test gap`, `Dead code`, `Production defect`, or `Equivalent mutant`, recording non-equivalent gaps under `Proven issues`.
 
-### 5. Write report and return path
+### 5. Write report
 
 Verify observations against specs, docs, ADRs, and targeted `git log` history to rule out false positives. Write `<out_dir>/internal-testing.md` using `report-schema.md` with these lens-specific fields:
 

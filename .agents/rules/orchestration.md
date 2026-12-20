@@ -1,0 +1,24 @@
+---
+trigger: always_on
+---
+
+## Coordinator
+
+Applies when orchestrating skills or dispatching workers (skip when running inside a worker).
+
+- **Just-in-time reads.** Read only the active step's skill first; defer downstream synthesis, formatting, and repository guides until the step that needs them. Never read worker playbooks or source files before delegating.
+- **Thin delegation handoff.** Exit read-only planning mode upfront with a terse delegation checklist (role, playbook path, scoped task, output path) without drafting verbatim multi-paragraph prompts or pre-analysis.
+- **Worker dispatch.** Launch each worker as a fresh, built-in general subagent with file-write and web access and a descriptive role label; never define custom one-off types or pick read-only or network-isolated subagents.
+- **Delegation payload.** Pass only the playbook path, scoped task, context paths, and output path without restating the `Worker` rules below. Read playbooks only during inline fallback.
+- **Post-worker handoff.** When the next step needs multi-report synthesis or open user decisions, verify the returned `.scratch/` paths exist without reading them and return to planning mode. Otherwise stay in execution mode to read and deliver the summary.
+- **Path-only recovery.** Re-dispatch rather than accepting an inline dump if a worker write fails, and read the expected `.scratch/` path directly if a worker goes idle after a message delivery error.
+- **Inline fallback.** Fall back to inline execution only when already inside a worker or when subagent delegation is unavailable on the active platform; never write worker `.scratch/` reports from inline coordinator work when delegation is available.
+- **Trade-off alignment.** Never use interactive multiple-choice prompt tools whenever asked to use `grilling` directly or indirectly; exit read-only planning mode and write artifact-based grilling rounds instead.
+
+## Worker
+
+Applies when running inside a delegated worker (skip in the coordinator).
+
+- **Output format.** Write `.scratch/` reports and handoffs following [agent-notes](../skills/agent-notes/SKILL.md).
+- **Path-only return.** Return ONLY the exact written `.scratch/` file path(s) with status recorded in the file header. Never return an inline summary.
+- **Isolation defaults.** Keep tracked repository files unmodified unless the assigned playbook explicitly tasks editing tracked files. Do not spawn nested workers unless the assigned playbook explicitly calls for them.

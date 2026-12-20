@@ -31,8 +31,8 @@ body:
       label: Acceptance criteria
       description: Verifiable checks proving the expected outcome holds.
       value: |
-        - [ ] Identified documentation gaps and workflow conventions are updated with a single source of truth and passing link and format checks
-        - [ ] Any scoped agent skill, tooling, or refactoring refinements pass repository verification gates
-        - [ ] All changes are reviewed and merged cleanly without unrelated feature scope
+        - Identified documentation gaps and workflow conventions are updated with a single source of truth and passing link and format checks
+        - Any scoped agent skill, tooling, or refactoring refinements pass repository verification gates
+        - All changes are reviewed and merged cleanly without unrelated feature scope
     validations:
       required: true

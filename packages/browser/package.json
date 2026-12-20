@@ -9,10 +9,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test --isolate --no-orphans",
-    "test:unit": "bun test --isolate --no-orphans tests/*.unit.test.ts",
-    "test:integration": "bun test --isolate --no-orphans tests/*.integration.test.ts",
-    "test:coverage": "bun ../../scripts/run-with-timeout/run-with-timeout.ts -- bun test --isolate --no-orphans --coverage --coverage-reporter=lcov --coverage-dir=coverage"
+    "test": "bun test --isolate --no-orphans --only-failures",
+    "test:unit": "bun test --isolate --no-orphans --only-failures tests/*.unit.test.ts",
+    "test:integration": "bun test --isolate --no-orphans --only-failures tests/*.integration.test.ts",
+    "test:coverage": "bun ../../scripts/run-with-timeout/run-with-timeout.ts -- bun test --isolate --no-orphans --only-failures --coverage --coverage-reporter=lcov --coverage-dir=coverage"
   },
   "dependencies": {
     "@devtools/core": "workspace:*",

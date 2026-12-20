@@ -1,0 +1,5 @@
+interface:
+  display_name: "Decide"
+  short_description: "Verify blockers and trade-offs; ask only on human decisions"
+policy:
+  allow_implicit_invocation: false

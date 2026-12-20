@@ -16,7 +16,9 @@ Every `.agents/skills/<name>/SKILL.md` must start with a YAML frontmatter block 
 
 Every non-vendor skill uses one of two archetypes:
 
-- **`Workflow`.** Starts directly after frontmatter with `## Workflow` (numbered sequential steps) and optional `## Notes` (cross-cutting guardrails, `Nested invocation` overrides, and conditional references; omit when empty). Do not add an H1 title or opening summary that repeats `description`. Reads required repository guides just in time inside the step, branch, or subagent that needs them. Keep H1 titles in `references/*.md` only.
+- **`Workflow`.** Starts directly after frontmatter with `## Workflow` (numbered sequential steps) and optional `## Notes` (cross-cutting guardrails, `Nested invocation` overrides, conditional references).
+  - Omit H1 titles (keep them in `references/*.md` only) and opening summaries that repeat `description`.
+  - Read required repository guides just in time inside the step, branch, or worker that needs them.
 - **`Directive`.** Starts directly after frontmatter with actionable prose or bullets for single-action commands, standards, or contracts without restating `description` and without forced `## Workflow` or `## Notes` headings (use optional topic `##` headings only when grouping genuinely helps). Keep H1 titles in `references/*.md` only.
 
 ## Invocation modes and `agents/openai.yaml`
@@ -28,14 +30,17 @@ Every non-vendor skill uses one of two archetypes:
 
 ## Supporting files in `references/`
 
-Move subagent-only playbooks, conditional branches, nested-skipped templates, and >5-line report schemas into `references/` (never as root sibling `.md` files). Keep 1 to 3 line deltas inline, and reuse repeated internal steps via intra-file step references.
+Move worker-only playbooks, conditional branches, nested-skipped templates, and >5-line report schemas into `references/` (never as root sibling `.md` files). Keep 1 to 3 line deltas inline, and reuse repeated internal steps via intra-file step references.
 
 - **Conditional references.** State only when to read the file (`<Condition>: references/x.md` or `If doing X, read references/x.md`) without restating its contents.
-- **Subagent playbooks.** Pass via a short (2 to 4 line) ` ```text ` prompt block instructing the subagent to read `.agents/skills/<name>/references/<file>.md` with `<placeholders>`.
+- **Worker playbooks.** Pass via a short (2 to 4 line) ` ```text ` prompt block instructing the worker to read `.agents/skills/<name>/references/<file>.md` with `<placeholders>`.
 
 ## Shared contracts
 
-Link sibling skills and shared contracts (such as [human-report](../../human-report/SKILL.md) or [agent-notes](../../agent-notes/SKILL.md)) directly without restating what they do; state only the calling skill's target filename or path, unique sections or fields, and any load-bearing override or wiring cue.
+- Link sibling skills and shared contracts (such as [human-report](../../human-report/SKILL.md) or [agent-notes](../../agent-notes/SKILL.md)) directly without restating them.
+  - State only the calling skill's target filename or path, unique sections or fields, and any load-bearing override or wiring cue.
+  - Shared coordinator and worker orchestration rules live in `.agents/rules/orchestration.md`; skills do not link or restate them.
+- Reserve "return X" contracts for worker boundaries (such as path-only returns in `.agents/rules/orchestration.md`). Inline nested skills run in the same agent context, so `Nested invocation` notes should only state which user-facing prompts or final delivery steps to skip (and any non-delivery work to keep).
 
 ## Bundled scripts in `scripts/`
 
@@ -54,6 +59,7 @@ Treat skills listed in `skills-lock.json` as read-only until the user asks to mo
 Write skills to work unchanged in any repository using standard root hub docs, `.github/` templates, and `.scratch/`. Keep project-specific paths, workspace names, and toolchain commands in root docs, `AGENTS.md`, or optional scoped rules.
 
 - **Skill boundary.** Keep human-first repository docs as the single source of truth for repository-specific policies. Author workflow skills for portable agent orchestration and methodology skills for general engineering craft.
-- **Allowed direct references.** Link only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/` templates and workflows, `.agents/` configuration, skill-local `references/` and `scripts/`, and `.scratch/`. Leave nested `docs/` subpaths exclusively to `writing-docs` and `writing-for-agents`.
-- **Just-in-time doc reads.** Load strictly required root docs inside the step, conditional branch, or subagent playbook that uses them rather than eagerly at the top of `SKILL.md`.
+- **Allowed direct references.** Link only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/`, `.agents/`, skill-local `references/` and `scripts/`, and `.scratch/`.
+  - Leave nested `docs/` subpaths exclusively to `writing-docs` and `writing-for-agents`.
+- **Just-in-time doc reads.** Load strictly required root docs inside the step, conditional branch, or worker playbook that uses them rather than eagerly at the top of `SKILL.md`.
 - **Runtime discovery over hardcoded layout.** Discover directory layouts, internal package names, concrete artifact filenames, and task script names from root docs, project manifests, and `git` at runtime. Use illustrative prose examples only when every operational step adapts to the active repository.

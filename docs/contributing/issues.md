@@ -14,32 +14,78 @@ Internal issue templates define three issue kinds in [`.github/ISSUE_TEMPLATE/`]
 
 Assign milestones only to user-facing Specs committed to an active `Now` or planned `Next` release. Leave child Tickets, backlog Specs, and internal tooling, DX, or retrospective issues unmilestoned unless they directly block a release. See [Milestones and release cadence](releases.md#milestones-and-release-cadence) for naming and cadence rules.
 
-Repository areas group under five labels: `area:backend` (`api`, `core`, `db`, `browser`, `lighthouse`), `area:cli` (`cli`), `area:frontend` (`frontend`), `area:docs` (`docs` and `site`), and `area:tooling` (`.github`, `scripts`, `.agents`). Check live labels (`gh label list`) and milestones (`gh api --paginate repos/{owner}/{repo}/milestones --jq '.[].title'`) rather than guessing names. Draft multi-slice Specs using [`.github/ISSUE_TEMPLATE/spec.yml`](../../.github/ISSUE_TEMPLATE/spec.yml), and split child Tickets using [`.github/ISSUE_TEMPLATE/ticket.yml`](../../.github/ISSUE_TEMPLATE/ticket.yml) linked via the sub-issue and dependency commands below.
+Repository areas group under five labels: `area:backend` (`api`, `core`, `db`, `browser`, `lighthouse`), `area:cli` (`cli`), `area:frontend` (`frontend`), `area:docs` (`docs` and `site`), and `area:tooling` (`.github`, `scripts`, `.agents`). Check live labels and open milestones with `bun run issue meta` (`--json` supported) rather than guessing names. Draft multi-slice Specs using [`.github/ISSUE_TEMPLATE/spec.yml`](../../.github/ISSUE_TEMPLATE/spec.yml), and split child Tickets using [`.github/ISSUE_TEMPLATE/ticket.yml`](../../.github/ISSUE_TEMPLATE/ticket.yml) linked via the sub-issue and dependency commands below.
 
 ## Issue bodies and titles
 
 - **Clean titles.** Omit bracketed prefixes (`[Spec]:`, `[Ticket]:`, `[Slice]:`, `[Bug]:`) and Conventional Commit prefixes (`feat(...):`, `fix(...):`, `chore(...):`). Track kind, type, and area through GitHub Issue Types and labels.
 - **Matching sections.** Mirror [`spec.yml`](../../.github/ISSUE_TEMPLATE/spec.yml) (`Overview and problem`, `Expected outcome and acceptance criteria`, optional `Scope and boundaries`) or [`ticket.yml`](../../.github/ISSUE_TEMPLATE/ticket.yml) (`Problem`, `Expected outcome`, `Acceptance criteria`).
 - **Problem and outcome only.** Describe the problem and observable expected behavior across public interfaces. Leave out internal file paths, helper names, implementation steps, and standards already documented in [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md) or [`TESTING.md`](../../TESTING.md). Cite a CLI flag, route, or status code only when that external interface is part of the contract.
+- **Plain bullet acceptance criteria.** List observable acceptance criteria as plain Markdown bullets (`- `) rather than task checkboxes (`- [ ]`). Issue state, linked pull requests, and native Sub-Issues track completion without manual checkbox syncing.
 - **Native hierarchy.** Use GitHub Sub-Issues and native `blocked_by` dependencies instead of duplicating parent links, child lists, or `Blocked by: #...` lines in markdown bodies.
 
 ## GitHub CLI and API reference
 
-Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create` and fails on bare `gh issue view`, use [`issue-helper.ts`](../../scripts/workflow/issue-helper/issue-helper.ts) via `bun run issue` for inspection, creation (which automatically `PATCH`es native Issue Type), and dependency linking:
+Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create`, fails on bare `gh issue view`, and rejects `stateReason` in `gh issue list --json`, use [`issue-helper.ts`](../../scripts/workflow/issue-helper/issue-helper.ts) via `bun run issue` for issue reads, writes, batch creation, and dependency linking:
 
-| Action                       | Command                                                                                                                      |
-| :--------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
-| Inspect PR, Issue & links    | `bun run issue inspect <number>`                                                                                             |
-| Create a Spec or Ticket      | `bun run issue create --title "<title>" --type "<Feature\|Task\|Bug>" --label "<label>" [--milestone "<m>"] --body-file <f>` |
-| Link child Ticket to Spec    | `bun run issue link-sub <spec_number> <ticket_number> [--dry-run]`                                                           |
-| Add blocking dependency      | `bun run issue link-blocker <ticket_number> <blocker_number> [--dry-run]`                                                    |
-| List open unassigned tickets | `gh issue list --state open --assignee "" --json number,title,labels`                                                        |
+| Action                       | Command                                                                                                                                      |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inspect PR, Issue & links    | `bun run issue inspect <number>` (includes `body`, `comments`, parent, sub-issues, and open blockers)                                        |
+| List labels & milestones     | `bun run issue meta [--json]`                                                                                                                |
+| Create a Spec or Ticket      | `bun run issue create --title "<title>" --type "<Feature\|Task\|Bug>" --label "<label>" [--milestone "<m>"] --body-file <f> [--dry-run]`     |
+| Edit an existing issue       | `bun run issue edit <number> [--title "<t>"] [--body-file <f>] [--add-label <l>] [--remove-label <l>] [--milestone "<m\|none>"] [--dry-run]` |
+| Post an issue comment        | `bun run issue comment <number> (--body "<text>" \| --body-file <f>) [--dry-run]`                                                            |
+| Close an issue               | `bun run issue close <number> [--reason completed\|not_planned] [--comment "<text>" \| --comment-file <f>] [--dry-run]`                      |
+| Batch create & link issues   | `bun run issue apply <manifest.json> [--dry-run]` (creates Specs before child Tickets and links `sub_issues` and `blocked_by`)               |
+| Link child Ticket to Spec    | `bun run issue link-sub <spec_number> <ticket_number> [--dry-run]`                                                                           |
+| Add blocking dependency      | `bun run issue link-blocker <ticket_number> <blocker_number> [--dry-run]`                                                                    |
+| List open unassigned tickets | `gh issue list --state open --assignee "" --json number,title,labels`                                                                        |
+
+### `apply` manifest JSON schema
+
+Pass a JSON file with a single top-level `issues` array to `bun run issue apply <manifest.json> [--dry-run]`. Unrecognized top-level or entry keys (such as snake_case `blocked_by`) and invalid field types fail validation before creating any issues.
+
+| Field       | Required | Type                           | Notes                                                                    |
+| :---------- | :------- | :----------------------------- | :----------------------------------------------------------------------- |
+| `key`       | No       | `string`                       | Unique local identifier referenced by `parent` or `blockedBy`            |
+| `type`      | Yes      | `"Feature" \| "Task" \| "Bug"` | Native GitHub issue type (`Feature` entries are created before children) |
+| `title`     | Yes      | `string`                       | Clean title without bracketed or Conventional Commit prefixes            |
+| `labels`    | Yes      | `string[]`                     | Non-empty array of non-empty label names                                 |
+| `body`      | One of   | `string`                       | Inline Markdown body (mutually exclusive with `bodyFile`)                |
+| `bodyFile`  | One of   | `string`                       | Path to a readable Markdown body file                                    |
+| `parent`    | No       | `number \| string`             | Existing issue number or manifest `key` linked via `sub_issues`          |
+| `blockedBy` | No       | `Array<number \| string>`      | Existing issue numbers or manifest `key`s linked via `blocked_by`        |
+| `milestone` | No       | `string`                       | Open milestone title, numeric ID, or `none`                              |
+
+```json
+{
+  "issues": [
+    {
+      "key": "spec-1",
+      "type": "Feature",
+      "title": "Parent capability",
+      "labels": ["type:spec"],
+      "milestone": "Image Compression",
+      "bodyFile": "spec.md"
+    },
+    {
+      "key": "ticket-a",
+      "type": "Task",
+      "title": "First slice",
+      "labels": ["area:cli", "type:feat"],
+      "body": "### Expected outcome\nDone.",
+      "parent": "spec-1",
+      "blockedBy": [10]
+    }
+  ]
+}
+```
 
 ## Branching, updates, and closing
 
 1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-start.ts`](../../scripts/workflow/ticket-start/ticket-start.ts) (`bun run ticket:start <issue-number-or-url>`) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
-2. **Keep requirements stable.** Post technical discoveries, blocker updates, and scope decisions as issue comments rather than rewriting ticket requirements. When criteria pass, toggle `- [ ]` to `- [x]` via `gh issue edit <number> --body "$UPDATED_BODY"`.
-3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description so merging closes the ticket automatically. Leave any parent Spec open until all child tickets finish.
+2. **Keep active Tickets lean.** Leave an active single-PR Ticket's body and comments untouched during implementation and record final outcomes and any deviations once in the closing pull request description. Edit parked issues (backlog, upfront planning, or paused handoffs) and parent Specs directly via `bun run issue edit`. Split unrelated or added scope into a new linked issue, and close invalid or wrong-premise issues with `bun run issue close <number> --reason not_planned --comment "<why>"`.
+3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description (or `Part of #<ticket_number>` on intermediate stack layers) so GitHub links the PRs natively in the Development sidebar and timeline and closes the ticket on merge. Leave any parent Spec open until all child tickets finish.
 
 ## Project board status lifecycle
 

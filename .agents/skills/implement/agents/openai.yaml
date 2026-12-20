@@ -1,5 +1,5 @@
 interface:
   display_name: "Implement"
-  short_description: "Implement tasks via workers, grilling, and smart QA"
+  short_description: "Implement tasks via workers, decision rounds, and diff-scoped QA"
 policy:
   allow_implicit_invocation: false

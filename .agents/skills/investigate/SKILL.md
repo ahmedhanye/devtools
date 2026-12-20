@@ -1,22 +1,19 @@
 ---
 name: investigate
-description: Investigate a bug, anomaly, or claim in one subagent and write an evidence-backed root-cause report without proposing solutions.
-disable-model-invocation: true
+description: Gather evidence from the codebase and external primary sources to verify claims and prove root causes. Use when researching packages, docs, APIs, codebase behavior, bugs, or disputed claims.
 ---
 
 ## Workflow
 
-1. **Dispatch one subagent immediately.** Exit read-only planning mode upfront without reading implementation source files or running main-session debugging, and dispatch a single fresh, write-capable background subagent with this prompt:
+1. **Dispatch worker(s) immediately.** Default to one background worker so codebase facts and external primary sources inform each other. Fan out in parallel only across genuinely independent topics or a large scope with clean, non-overlapping slices; never split one coupled question into codebase-only and external-only workers. Use this prompt per worker:
 
    ```text
-   Read .agents/skills/investigate/references/playbook.md and investigate <question, symptoms, or claims>.
+   Read .agents/skills/investigate/references/playbook.md and investigate <scoped topic, symptoms, or claims>.
    Write the report to .scratch/investigate/<topic>.md.
    ```
 
-2. **Execute inline only as fallback.** When delegation is unavailable, read [`references/playbook.md`](references/playbook.md) and run its method directly.
-3. **Deliver on direct user invocation.** Read `.scratch/investigate/<topic>.md` and reply concisely in chat with confirmed findings or refuted premises plus clickable links to `.scratch/investigate/<topic>.md` and any linked `.scratch/research/` files.
+2. **Deliver on direct user invocation.** Read each returned `.scratch/investigate/<topic>.md` file (starting from its top metadata and `Summary:` header) and reply concisely in chat with key facts, confirmed root causes, or refuted premises plus clickable links to the report file(s).
 
 ## Notes
 
-- Prove what is wrong or true with direct evidence without proposing fixes, workarounds, or solutions.
-- Keep tracked repository files and git state unmodified.
+- Report sourced facts, verified or refuted claims, and evidence-backed root causes only, without proposing fixes, workarounds, or recommendations.

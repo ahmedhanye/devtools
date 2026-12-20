@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+  assertBodyOrBodyFile,
   createBaseWorkflowRuntime,
   execGhViewJson,
   execOrThrow,
@@ -7,6 +8,7 @@ import {
   isRecord,
   parseReviewThreadPages,
   parseSubcommandHead,
+  readOptionalTextFile,
   runWorkflowCli,
   runWorkflowCliMain,
   type WorkflowIoRuntime,
@@ -14,6 +16,7 @@ import {
 
 export interface PrCommentsRuntime extends WorkflowIoRuntime {
   readTextFile: (filePath: string) => string | null;
+  readStdin: () => string;
 }
 
 export type PrCommentsCliOptions =
@@ -24,6 +27,14 @@ export type PrCommentsCliOptions =
       commentId: number;
       body: string;
       bodyFile: string;
+      allowUnpushed: boolean;
+      dryRun: boolean;
+      help: boolean;
+    }
+  | {
+      command: "reply-batch";
+      prNumber: number;
+      batchFile: string;
       allowUnpushed: boolean;
       dryRun: boolean;
       help: boolean;
@@ -70,60 +81,115 @@ export function formatPrCommentsUsage(): string {
     "usage:",
     "  bun run pr:comments list [pr-number]",
     "  bun run pr:comments reply <pr-number> <comment-db-id> (--body <text> | --body-file <file>) [--allow-unpushed] [--dry-run]",
+    "  bun run pr:comments reply <pr-number> --batch <file.json|-> [--allow-unpushed] [--dry-run]",
   ].join("\n");
 }
 
-function parseReplyArgs(argv: readonly string[]): PrCommentsCliOptions {
-  const prRaw = argv[0] ?? "";
-  const commentRaw = argv[1] ?? "";
-  if (!isPositiveIntString(prRaw) || !/^[0-9]+$/.test(commentRaw)) {
-    throw new Error(formatPrCommentsUsage());
-  }
-
+function extractReplyFlags(rest: readonly string[]): {
+  batchFile: string;
+  body: string;
+  bodyFile: string;
+  hasBatch: boolean;
+  hasBody: boolean;
+  hasBodyFile: boolean;
+  allowUnpushed: boolean;
+  dryRun: boolean;
+} {
+  let batchFile = "";
   let body = "";
   let bodyFile = "";
+  let hasBatch = false;
   let hasBody = false;
   let hasBodyFile = false;
   let allowUnpushed = false;
   let dryRun = false;
 
-  for (let i = 2; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
-    if (arg === "--body") {
-      if (i + 1 >= argv.length) throw new Error(formatPrCommentsUsage());
-      body = argv[++i] ?? "";
-      hasBody = true;
-    } else if (arg === "--body-file") {
-      if (i + 1 >= argv.length) throw new Error(formatPrCommentsUsage());
-      bodyFile = argv[++i] ?? "";
-      hasBodyFile = true;
-    } else if (arg === "--allow-unpushed") {
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] ?? "";
+    if (arg === "--allow-unpushed") {
       allowUnpushed = true;
     } else if (arg === "--dry-run") {
       dryRun = true;
+    } else if (
+      (arg === "--batch" || arg === "--body" || arg === "--body-file") &&
+      i + 1 < rest.length
+    ) {
+      const value = rest[++i] ?? "";
+      if (arg === "--batch") {
+        if (!value || (value !== "-" && value.startsWith("-"))) {
+          throw new Error(formatPrCommentsUsage());
+        }
+        batchFile = value;
+        hasBatch = true;
+      }
+      if (arg === "--body") {
+        body = value;
+        hasBody = true;
+      }
+      if (arg === "--body-file") {
+        bodyFile = value;
+        hasBodyFile = true;
+      }
     } else {
       throw new Error(formatPrCommentsUsage());
     }
   }
+  return {
+    batchFile,
+    body,
+    bodyFile,
+    hasBatch,
+    hasBody,
+    hasBodyFile,
+    allowUnpushed,
+    dryRun,
+  };
+}
 
-  if (hasBody && hasBodyFile) {
-    throw new Error("cannot pass both --body and --body-file");
-  }
-  if (!hasBody && !hasBodyFile) {
+function parseReplyArgs(argv: readonly string[]): PrCommentsCliOptions {
+  const prRaw = argv[0] ?? "";
+  if (!isPositiveIntString(prRaw)) {
     throw new Error(formatPrCommentsUsage());
   }
-  if (hasBody && !body) {
+  const prNumber = Number(prRaw);
+  const tail = argv.slice(1);
+  const first = tail[0] ?? "";
+  if (first.startsWith("-")) {
+    const flags = extractReplyFlags(tail);
+    if (!flags.hasBatch || flags.hasBody || flags.hasBodyFile) {
+      throw new Error(formatPrCommentsUsage());
+    }
+    return {
+      command: "reply-batch",
+      prNumber,
+      batchFile: flags.batchFile,
+      allowUnpushed: flags.allowUnpushed,
+      dryRun: flags.dryRun,
+      help: false,
+    };
+  }
+  if (!isPositiveIntString(first)) {
     throw new Error(formatPrCommentsUsage());
   }
+  const flags = extractReplyFlags(tail.slice(1));
+  if (flags.hasBatch) {
+    throw new Error(formatPrCommentsUsage());
+  }
+  assertBodyOrBodyFile(
+    flags.hasBody,
+    flags.hasBodyFile,
+    flags.body,
+    formatPrCommentsUsage,
+  );
 
   return {
     command: "reply",
-    prNumber: Number(prRaw),
-    commentId: Number(commentRaw),
-    body,
-    bodyFile,
-    allowUnpushed,
-    dryRun,
+    prNumber,
+    commentId: Number(first),
+    body: flags.body,
+    bodyFile: flags.bodyFile,
+    allowUnpushed: flags.allowUnpushed,
+    dryRun: flags.dryRun,
     help: false,
   };
 }
@@ -395,7 +461,7 @@ async function runList(
 async function verifyRemoteHeadMatches(
   runtime: PrCommentsRuntime,
   prNumber: number,
-): Promise<void> {
+): Promise<string> {
   const parsed = await execGhViewJson(
     runtime,
     "pr",
@@ -421,7 +487,7 @@ async function verifyRemoteHeadMatches(
         `refusing: local HEAD (${localHead.slice(0, 7)}) does not match PR #${prNumber} remote head (${parsed.headRefOid.slice(0, 7)}) on ${parsed.headRefName}; push first or pass --allow-unpushed`,
       );
     }
-    return;
+    return `passed (local HEAD ${localHead.slice(0, 7)} matches PR #${prNumber} remote head)`;
   }
 
   const refName = `refs/heads/${parsed.headRefName}`;
@@ -445,7 +511,84 @@ async function verifyRemoteHeadMatches(
         `refusing: local branch ${parsed.headRefName} (${branchHead.slice(0, 7)}) does not match PR #${prNumber} remote head (${parsed.headRefOid.slice(0, 7)}); push first or pass --allow-unpushed`,
       );
     }
+    return `passed (local branch ${parsed.headRefName} ${branchHead.slice(0, 7)} matches PR #${prNumber} remote head)`;
   }
+  return `skipped (branch ${parsed.headRefName} not present locally)`;
+}
+
+async function runUnpushedHeadGuard(
+  runtime: PrCommentsRuntime,
+  options: { prNumber: number; allowUnpushed: boolean; dryRun: boolean },
+): Promise<void> {
+  if (options.allowUnpushed) {
+    if (options.dryRun) {
+      runtime.writeStdout(
+        "[dry-run] unpushed-head guard: bypassed (--allow-unpushed)",
+      );
+    }
+    return;
+  }
+  const status = await verifyRemoteHeadMatches(runtime, options.prNumber);
+  if (options.dryRun) {
+    runtime.writeStdout(`[dry-run] unpushed-head guard: ${status}`);
+  }
+}
+
+async function postSingleReply(
+  runtime: PrCommentsRuntime,
+  prNumber: number,
+  commentId: number,
+  body: string,
+  dryRun: boolean,
+): Promise<void> {
+  if (dryRun) {
+    runtime.writeStdout(
+      `[dry-run] POST repos/{owner}/{repo}/pulls/${prNumber}/comments/${commentId}/replies`,
+    );
+    runtime.writeStdout(`[dry-run] body: ${body}`);
+    return;
+  }
+
+  await execOrThrow(
+    runtime,
+    "gh",
+    [
+      "api",
+      `repos/{owner}/{repo}/pulls/${prNumber}/comments/${commentId}/replies`,
+      "-f",
+      `body=${body}`,
+    ],
+    `reply to comment ${commentId} on PR #${prNumber}`,
+  );
+  runtime.writeStdout(
+    `Replied to comment ${commentId} on PR #${prNumber} (thread left open)`,
+  );
+}
+
+function parseBatchReplies(
+  rawJson: string,
+): Array<{ commentId: number; body: string }> {
+  const parsed: unknown = JSON.parse(rawJson);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error(
+      "invalid batch: expected non-empty JSON array of { commentId, body }",
+    );
+  }
+  return parsed.map((entry, idx) => {
+    if (
+      !isRecord(entry) ||
+      typeof entry.commentId !== "number" ||
+      !Number.isInteger(entry.commentId) ||
+      entry.commentId < 1 ||
+      typeof entry.body !== "string" ||
+      !entry.body.trim()
+    ) {
+      throw new Error(
+        `invalid batch entry at index ${idx}: expected positive integer commentId and non-empty body`,
+      );
+    }
+    return { commentId: entry.commentId, body: entry.body };
+  });
 }
 
 async function runReply(
@@ -462,36 +605,49 @@ async function runReply(
     body = fileContent;
   }
 
-  if (!body) {
-    runtime.writeStderr(formatPrCommentsUsage());
+  if (!body.trim()) {
+    runtime.writeStderr("invalid --body: must be non-empty");
     return 2;
   }
 
-  if (!options.allowUnpushed) {
-    await verifyRemoteHeadMatches(runtime, options.prNumber);
-  }
+  await runUnpushedHeadGuard(runtime, options);
 
-  if (options.dryRun) {
-    runtime.writeStdout(
-      `[dry-run] POST repos/{owner}/{repo}/pulls/${options.prNumber}/comments/${options.commentId}/replies`,
-    );
-    runtime.writeStdout(`[dry-run] body: ${body}`);
-    return 0;
-  }
-
-  await execOrThrow(
+  await postSingleReply(
     runtime,
-    "gh",
-    [
-      "api",
-      `repos/{owner}/{repo}/pulls/${options.prNumber}/comments/${options.commentId}/replies`,
-      "-f",
-      `body=${body}`,
-    ],
-    `reply to comment ${options.commentId} on PR #${options.prNumber}`,
+    options.prNumber,
+    options.commentId,
+    body,
+    options.dryRun,
   );
-  runtime.writeStdout(
-    `Replied to comment ${options.commentId} on PR #${options.prNumber} (thread left open)`,
+  return 0;
+}
+
+async function runReplyBatch(
+  runtime: PrCommentsRuntime,
+  options: Extract<PrCommentsCliOptions, { command: "reply-batch" }>,
+): Promise<number> {
+  const raw =
+    options.batchFile === "-"
+      ? runtime.readStdin()
+      : runtime.readTextFile(options.batchFile);
+  if (raw === null) {
+    runtime.writeStderr(`unreadable batch file: ${options.batchFile}`);
+    return 1;
+  }
+
+  const entries = parseBatchReplies(raw);
+  await runUnpushedHeadGuard(runtime, options);
+
+  await Promise.all(
+    entries.map((entry) =>
+      postSingleReply(
+        runtime,
+        options.prNumber,
+        entry.commentId,
+        entry.body,
+        options.dryRun,
+      ),
+    ),
   );
   return 0;
 }
@@ -516,32 +672,30 @@ export async function runPrCommentsCli(
       if (options.command === "list") {
         return runList(runtime, options.prNumber);
       }
+      if (options.command === "reply-batch") {
+        return runReplyBatch(runtime, options);
+      }
       return runReply(runtime, options);
     },
     { catchExecutionErrors: true },
   );
 }
 
-function readOptionalTextFile(filePath: string): string | null {
-  try {
-    return readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Builds the default Bun/Node production runtime for `pr-comments.ts`.
  *
  * @param env - Optional environment map override for testing.
+ * @param seam - Optional stdin descriptor override for testing.
  * @returns Production {@link PrCommentsRuntime}.
  */
 export function createDefaultRuntime(
   env: Record<string, string | undefined> = process.env,
+  seam?: { stdinFd?: number },
 ): PrCommentsRuntime {
   return {
     ...createBaseWorkflowRuntime(env),
     readTextFile: readOptionalTextFile,
+    readStdin: () => readFileSync(seam?.stdinFd ?? 0, "utf8"),
   };
 }
 

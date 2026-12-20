@@ -1,21 +1,14 @@
-# Output selection and plan layout
+# Report layout
 
-Format outputs following [human-report](../../human-report/SKILL.md) using only `product_engineer_plan_<slug>.md` and `product_engineer_preview_<slug>.md`. Read [issues.md](issues.md) whenever writing a preview or publishing.
+Write one artifact per run, `product_engineer_<slug>.md`, following [human-report](../../human-report/SKILL.md), and link it in chat. Follow [issues](../../issues/SKILL.md) and [`preview.md`](../../issues/references/preview.md) whenever tracker writes or local issue drafts are planned, embedding the preview below `---` in `product_engineer_<slug>.md` instead of writing a separate preview file. Wait for one explicit confirmation before mutating GitHub or writing local issue drafts.
 
-## What to emit
+Include only sections that add concrete value:
 
-- **Plan and tracker writes:** Write both `product_engineer_plan_<slug>.md` and `product_engineer_preview_<slug>.md` in the same turn, link both in chat, and wait for one explicit confirmation before mutating GitHub.
-- **Direct draft or mechanical triage (zero grilled decisions):** Write only `product_engineer_preview_<slug>.md` with brief discovery rationale at the top, then wait for confirmation.
-- **Plan only or no-action outcome:** Write only `product_engineer_plan_<slug>.md`, omitting **Plan** when no action is needed.
-
-## Plan layout
-
-Include only sections that add concrete value in `product_engineer_plan_<slug>.md`:
-
-- **Headline and scope.** Two to three plain sentences stating the problem, goal, and non-goals, followed by `**Next:**` with the required confirmation action.
-- **Settled decisions.** Compact table (`Decision | Choice | Rationale`) grounded in verified facts, keeping Rationale to one short clause (<=120 chars) and linking the grilling round for detail.
+- **Headline and scope.** State the problem, goal, and non-goals (plus brief discovery rationale when no grilling ran). Follow with `**Next:**` naming the confirmation action when tracker writes or local drafts are planned.
+- **Settled decisions (when `decide` ran).** Compact table (`Decision | Choice | Rationale`) grounded in verified facts, keeping Rationale to one short clause and linking any grilling rounds written.
 - **Plan (when actionable work exists).** Summarize expected outcomes and external contracts in 2 to 3 short bullets without listing exit codes, status codes, or flags (leave exact lists to issue bodies). Then add:
-  - For <=7 slices: an ordered slice table (`# | Slice | Kind | Scope boundary | Depends on`), or a disposition table (`Action | Count | Scope`) for triage.
-  - For >7 slices: a Mermaid dependency diagram plus a compact `# | Slice | Depends on` table (overriding the 7-row cap; keep scope boundaries in the preview).
-- **Constraints and follow-ups (optional).** Short bullets for architecture risks and flagged `GLOSSARY.md` or ADR updates only. Keep internal `file:line` defect checklists and execution notes in `.scratch/investigate/` and link them from Discovery links.
-- **Discovery links.** One collapsed `<details>` block listing `.scratch/research/`, `.scratch/investigate/`, and any paired preview path.
+  - For multi-issue batches or >7 slices: one compact Mermaid `flowchart TD` dependency diagram (solid hierarchy and dashed `blocked_by` edges; group sequential chains when exceeding 10 items).
+  - For <=7 slices: an ordered slice table (`# | Slice | Kind | Scope boundary | Depends on`); for >7 slices (overriding the 7-row cap): `# | Slice | Depends on` (keeping scope boundaries in the issue blocks below). For triage, use a disposition table (`Action | Count | Scope`).
+- **Domain doc follow-ups (optional).** Compact bullets listing needed `GLOSSARY.md` or ADR updates deferred from this planning run.
+- **Issue preview (when tracker writes or local drafts are planned).** Place below `---` using `preview.md` formatting for any closures warning block, large-batch grouping headings, and verbatim issue blocks. Omit the top summary, count table, and Mermaid graph from this section because **Plan** covers them above `---`.
+- **Discovery links (optional).** One collapsed `<details><summary>Discovery links</summary>` block at the end listing clickable links to investigation reports and any grilling rounds.

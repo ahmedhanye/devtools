@@ -20,6 +20,6 @@ body:
       label: Acceptance criteria
       description: Verifiable checks proving the expected outcome holds.
       placeholder: |
-        - [ ] <Observable behavior proving the expected outcome holds>
+        - <Observable behavior proving the expected outcome holds>
     validations:
       required: true

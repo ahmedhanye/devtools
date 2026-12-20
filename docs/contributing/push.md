@@ -4,7 +4,7 @@ Guidelines for verifying branch readiness, pushing commits, inspecting active pu
 
 ## Pre-push quality gate
 
-Before pushing to `origin`, run the verification steps in [Review and verification guide](../../REVIEW.md). `lefthook.yml` runs `verify:push-secrets` and read-only `verify:check` automatically on `git push` (except remote branch-deletion pushes in `bun run branches:clean`, which set `LEFTHOOK=0`).
+Before pushing to `origin`, run the verification steps in [Review and verification guide](../../REVIEW.md). `lefthook.yml` runs `verify:push-secrets` and read-only `verify:check` automatically on `git push` (except remote branch-deletion pushes in `bun run branches:clean`, which set `LEFTHOOK=0`). On stacked branches, pass `BASE_REF=<parent-branch>` before manual `git push` or `gh stack push` so diff coverage and security diff compare against the parent layer (`bun run pr create` forwards `BASE_REF` automatically).
 
 Keep GitHub native Push Protection, non-provider pattern scanning, and token validity checks enabled in repository Code Security settings.
 
@@ -19,10 +19,10 @@ Keep GitHub native Push Protection, non-provider pattern scanning, and token val
 
 ## Active pull request inspection
 
-Check whether an open pull request already exists for the current branch:
+Inspect branch status, diff stats, any open pull request, stack state, and linked issue in one call:
 
 ```bash
-gh pr list --head $(git branch --show-current) --json number,title,state,url
+bun run pr context [--base <ref>] [--issue <n>] [--json]
 ```
 
 If no pull request exists yet, open one following [Pull requests](pull-request.md).

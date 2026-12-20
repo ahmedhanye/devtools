@@ -1,0 +1,12 @@
+title = "DevTools Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Historical fake test fixtures from removed scripts/verify-staged-secrets tests (used trufflehog:ignore before Gitleaks adoption)"
+commits = [
+  "0572b18717eba72c3db8fefc1f0cc035b7737e9f",
+  "990132e0779872e8604672f8dc6d9920f49dbc2f",
+]
+paths = ['''^scripts/verify-staged-secrets''']
