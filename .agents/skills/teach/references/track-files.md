@@ -1,6 +1,6 @@
 # Track workspace files
 
-Store track state under `.scratch/teach/<topic-slug>/`. Write `MISSION.md` when initializing a track, draft and confirm `ROADMAP.md` before Lesson 1, and create `NOTES.md`, `RESOURCES.md`, `GLOSSARY.md`, `learning-records/`, `reference/`, and `assets/` lazily on first write.
+Store all track state under `<track>/` (default `.scratch/teach/<topic-slug>/`). Write `MISSION.md` and `ROADMAP.md` at kickoff (confirming `ROADMAP.md` per `SKILL.md`), and create `NOTES.md`, `RESOURCES.md`, `GLOSSARY.md`, `learning-records/`, `reference/`, and `assets/` lazily on first write (or `learning-records/` at kickoff when prior knowledge is disclosed).
 
 ## MISSION.md
 
@@ -28,9 +28,9 @@ Capture why the user is learning this topic and anchor every lesson. Keep `MISSI
 
 ## ROADMAP.md
 
-Track the overarching goal, concept dependencies, completed lessons, and upcoming topics in one scannable workspace file. Draft `ROADMAP.md` after settling `MISSION.md` and prior knowledge, confirm it with the user before writing Lesson 1, and update it whenever lessons start, finish, shift goals, or need review.
+Track the overarching goal, concept dependencies, completed lessons, and upcoming topics in one scannable workspace file. Draft `ROADMAP.md` after settling `MISSION.md` and prior knowledge, and update it whenever lessons start, finish, shift goals, or need review.
 
-Allowed status values in `## Curriculum`: `Planned`, `Learning`, `Mastered`, `Review due`. Flag earlier concepts `Review due` after several later lessons pass or when a related check is missed, and adapt upcoming rows when goals change.
+Allowed status values in `## Curriculum`: `Planned`, `Learning`, `Mastered`, `Review due`. Adapt upcoming rows when goals change.
 
 ````markdown
 # Roadmap: <Topic Title>
@@ -60,7 +60,7 @@ flowchart TD
 
 Curate only sources opened this session or verified in the active investigation report: official docs, specifications, peer-reviewed texts, verified videos, and moderated practitioner communities. Annotate each entry with its scope and when to consult it. Preserve genuine expert disagreements instead of flattening conflicting claims, list missing coverage under `## Gaps`, remove shallow or inaccurate sources, and note when the user opts out of communities.
 
-For video entries, note whether takeaways came from verified captions/transcripts or metadata fallback (when captions are unavailable). For downloaded official figures stored in `assets/`, record the saved filename, original source page URL, and license or attribution note next to the resource entry.
+For video entries, note whether takeaways came from verified captions/transcripts or metadata fallback (when captions are unavailable). For downloaded official figures stored in `<track>/assets/`, record the saved filename, original source page URL, and license or attribution note next to the resource entry.
 
 ```markdown
 # <Topic> Resources
@@ -107,4 +107,4 @@ Include optional `Status:`, `## Evidence`, or `## Implications` sections only wh
 
 - **`NOTES.md`.** Record pacing preferences, preferred lesson depth, and workspace constraints. Read before planning each lesson and update when preferences change.
 - **`reference/<name>.md`.** Store durable lookup tables, syntax guides, cheat sheets, and algorithms without retrieval drills. Keep live curriculum sequencing and progress inside `ROADMAP.md`.
-- **`assets/<name>.<ext>`.** Store generated conceptual visuals and locally downloaded official doc figures with attribution recorded in `RESOURCES.md` (no remote image hotlinks).
+- **`<track>/assets/<name>.<ext>`.** Store generated conceptual visuals and locally downloaded official doc figures with attribution recorded in `RESOURCES.md`; never hotlink remote image URLs.

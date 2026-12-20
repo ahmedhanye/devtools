@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic workspace CLI for the teach skill.
 
-Manages topic tracks in `.scratch/teach/tracks.json` and validates lesson files.
+Manages topic tracks in `.scratch/teach/tracks.json` and validates lesson and `ROADMAP.md` files.
 """
 
 from __future__ import annotations
@@ -61,33 +61,63 @@ BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 META_SEP_RE = re.compile(r"[·|•]")
 META_LESSON_SEG_RE = re.compile(r"^lesson\s+[0-9]+$")
 META_KEY_RE = re.compile(r"^(?:\*\*([^*:]+):\*\*|\*\*([^*:]+)\*\*:|([a-z][a-z0-9 _-]*):)(?!//)")
-MERMAID_FILL_RE = re.compile(r"(?:^|[\s,])fill\s*:\s*([^,\s;]+)", re.IGNORECASE)
-MERMAID_COLOR_RE = re.compile(r"(?:^|[\s,])color\s*:\s*([^,\s;]+)", re.IGNORECASE)
+MERMAID_FILL_RE = re.compile(r"(?:^|[\s,;])fill\s*:\s*([^,\s;]+)", re.IGNORECASE)
+MERMAID_COLOR_RE = re.compile(r"(?:^|[\s,;])color\s*:\s*([^,\s;]+)", re.IGNORECASE)
 MIN_CONTRAST_RATIO = 4.5
 NAMED_COLORS: dict[str, tuple[int, int, int]] = {
-    "black": (0, 0, 0),
-    "white": (255, 255, 255),
-    "red": (255, 0, 0),
-    "green": (0, 128, 0),
-    "blue": (0, 0, 255),
-    "yellow": (255, 255, 0),
-    "gray": (128, 128, 128),
-    "grey": (128, 128, 128),
-    "cyan": (0, 255, 255),
-    "aqua": (0, 255, 255),
-    "magenta": (255, 0, 255),
-    "fuchsia": (255, 0, 255),
-    "orange": (255, 165, 0),
-    "purple": (128, 0, 128),
-    "silver": (192, 192, 192),
-    "navy": (0, 0, 128),
-    "teal": (0, 128, 128),
-    "lime": (0, 255, 0),
-    "maroon": (128, 0, 0),
-    "olive": (128, 128, 0),
+    "aliceblue": (240, 248, 255), "antiquewhite": (250, 235, 215), "aqua": (0, 255, 255),
+    "aquamarine": (127, 255, 212), "azure": (240, 255, 255), "beige": (245, 245, 220),
+    "bisque": (255, 228, 196), "black": (0, 0, 0), "blanchedalmond": (255, 235, 205),
+    "blue": (0, 0, 255), "blueviolet": (138, 43, 226), "brown": (165, 42, 42),
+    "burlywood": (222, 184, 135), "cadetblue": (95, 158, 160), "chartreuse": (127, 255, 0),
+    "chocolate": (210, 105, 30), "coral": (255, 127, 80), "cornflowerblue": (100, 149, 237),
+    "cornsilk": (255, 248, 220), "crimson": (220, 20, 60), "cyan": (0, 255, 255),
+    "darkblue": (0, 0, 139), "darkcyan": (0, 139, 139), "darkgoldenrod": (184, 134, 11),
+    "darkgray": (169, 169, 169), "darkgreen": (0, 100, 0), "darkgrey": (169, 169, 169),
+    "darkkhaki": (189, 183, 107), "darkmagenta": (139, 0, 139), "darkolivegreen": (85, 107, 47),
+    "darkorange": (255, 140, 0), "darkorchid": (153, 50, 204), "darkred": (139, 0, 0),
+    "darksalmon": (233, 150, 122), "darkseagreen": (143, 188, 143), "darkslateblue": (72, 61, 139),
+    "darkslategray": (47, 79, 79), "darkslategrey": (47, 79, 79), "darkturquoise": (0, 206, 209),
+    "darkviolet": (148, 0, 211), "deeppink": (255, 20, 147), "deepskyblue": (0, 191, 255),
+    "dimgray": (105, 105, 105), "dimgrey": (105, 105, 105), "dodgerblue": (30, 144, 255),
+    "firebrick": (178, 34, 34), "floralwhite": (255, 250, 240), "forestgreen": (34, 139, 34),
+    "fuchsia": (255, 0, 255), "gainsboro": (220, 220, 220), "ghostwhite": (248, 248, 255),
+    "gold": (255, 215, 0), "goldenrod": (218, 165, 32), "gray": (128, 128, 128),
+    "green": (0, 128, 0), "greenyellow": (173, 255, 47), "grey": (128, 128, 128),
+    "honeydew": (240, 255, 240), "hotpink": (255, 105, 180), "indianred": (205, 92, 92),
+    "indigo": (75, 0, 130), "ivory": (255, 255, 240), "khaki": (240, 230, 140),
+    "lavender": (230, 230, 250), "lavenderblush": (255, 240, 245), "lawngreen": (124, 252, 0),
+    "lemonchiffon": (255, 250, 205), "lightblue": (173, 216, 230), "lightcoral": (240, 128, 128),
+    "lightcyan": (224, 255, 255), "lightgoldenrodyellow": (250, 250, 210), "lightgray": (211, 211, 211),
+    "lightgreen": (144, 238, 144), "lightgrey": (211, 211, 211), "lightpink": (255, 182, 193),
+    "lightsalmon": (255, 160, 122), "lightseagreen": (32, 178, 170), "lightskyblue": (135, 206, 250),
+    "lightslategray": (119, 136, 153), "lightslategrey": (119, 136, 153), "lightsteelblue": (176, 196, 222),
+    "lightyellow": (255, 255, 224), "lime": (0, 255, 0), "limegreen": (50, 205, 50),
+    "linen": (250, 240, 230), "magenta": (255, 0, 255), "maroon": (128, 0, 0),
+    "mediumaquamarine": (102, 205, 170), "mediumblue": (0, 0, 205), "mediumorchid": (186, 85, 211),
+    "mediumpurple": (147, 112, 219), "mediumseagreen": (60, 179, 113), "mediumslateblue": (123, 104, 238),
+    "mediumspringgreen": (0, 250, 154), "mediumturquoise": (72, 209, 204), "mediumvioletred": (199, 21, 133),
+    "midnightblue": (25, 25, 112), "mintcream": (245, 255, 250), "mistyrose": (255, 228, 225),
+    "moccasin": (255, 228, 181), "navajowhite": (255, 222, 173), "navy": (0, 0, 128),
+    "oldlace": (253, 245, 230), "olive": (128, 128, 0), "olivedrab": (107, 142, 35),
+    "orange": (255, 165, 0), "orangered": (255, 69, 0), "orchid": (218, 112, 214),
+    "palegoldenrod": (238, 232, 170), "palegreen": (152, 251, 152), "paleturquoise": (175, 238, 238),
+    "palevioletred": (219, 112, 147), "papayawhip": (255, 239, 213), "peachpuff": (255, 218, 185),
+    "peru": (205, 133, 63), "pink": (255, 192, 203), "plum": (221, 160, 221),
+    "powderblue": (176, 224, 230), "purple": (128, 0, 128), "rebeccapurple": (102, 51, 153),
+    "red": (255, 0, 0), "rosybrown": (188, 143, 143), "royalblue": (65, 105, 225),
+    "saddlebrown": (139, 69, 19), "salmon": (250, 128, 114), "sandybrown": (244, 164, 96),
+    "seagreen": (46, 139, 87), "seashell": (255, 245, 238), "sienna": (160, 82, 45),
+    "silver": (192, 192, 192), "skyblue": (135, 206, 235), "slateblue": (106, 90, 205),
+    "slategray": (112, 128, 144), "slategrey": (112, 128, 144), "snow": (255, 250, 250),
+    "springgreen": (0, 255, 127), "steelblue": (70, 130, 180), "tan": (210, 180, 140),
+    "teal": (0, 128, 128), "thistle": (216, 191, 216), "tomato": (255, 99, 71),
+    "turquoise": (64, 224, 208), "violet": (238, 130, 238), "wheat": (245, 222, 179),
+    "white": (255, 255, 255), "whitesmoke": (245, 245, 245), "yellow": (255, 255, 0),
+    "yellowgreen": (154, 205, 50),
 }
 IMAGE_ONLY_RE = re.compile(r"^!\[.*\]\(.*\)$")
-INLINE_CODE_RE = re.compile(r"`[^`]*`")
+INLINE_CODE_RE = re.compile(r"(`+)(?!`)(.*?)(?<!`)\1(?!`)")
 MD_LINK_TEXT_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 IMG_RE = re.compile(r"!\[[^\]]*\]\((<[^>]+>|[^)]+)\)")
 LINK_RE = re.compile(r"\[[^\]]*\]\((<[^>]+>|[^)]+)\)")
@@ -117,7 +147,7 @@ CLASS_REL_RE = re.compile(r"(<\|--|\|\|--|\*--|o--|-->|--|\.\.>|\.\.\|>|<\.\.|\|
 ER_KEYWORDS_RE = re.compile(r"^(direction|accTitle|accDescr|style|classDef|class|\})(\s|$)")
 ER_REL_RE = re.compile(r"(?:\|\||\|o|o\||\}\||\|\{|\}o|o\{)(?:--|\.\.)(?:\|\||\|o|o\||\}\||\|\{|\}o|o\{)")
 XY_AXIS_CATS_RE = re.compile(r'^x-axis\s+(?:"[^"]*"\s+)?\[([^\]]*)\]', re.IGNORECASE)
-BARE_URL_RE = re.compile(r"https?://[^\s)>\"'`\]]+")
+BARE_URL_RE = re.compile(r"https?://[^\s<>\"'`\]]+")
 GFM_TABLE_SEP_RE = re.compile(r"^:?-{3,}:?$")
 MERMAID_HEADER_RE = re.compile(
     r"^(flowchart|graph|sequenceDiagram|stateDiagram-v2|stateDiagram|classDiagram|erDiagram|xychart-beta)(\s|;|$)"
@@ -637,6 +667,187 @@ def cmd_use(root_dir: str, topic: str) -> None:
     sys.stdout.write(format_track_details(summary))
 
 
+def _extract_balanced_dest(text: str, open_paren_idx: int) -> tuple[str, int] | None:
+    """Parse a Markdown link/image destination starting at '(' with balanced nested parens."""
+    n = len(text)
+    if open_paren_idx >= n or text[open_paren_idx] != "(":
+        return None
+    i = open_paren_idx + 1
+    while i < n and text[i].isspace():
+        i += 1
+    if i < n and text[i] == "<":
+        end_angle = text.find(">", i + 1)
+        if end_angle == -1:
+            return None
+        dest_end = text.find(")", end_angle + 1)
+        if dest_end == -1:
+            return None
+        return text[i : end_angle + 1], dest_end + 1
+    depth = 0
+    start = i
+    while i < n:
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                return text[start:i], i + 1
+            depth -= 1
+        i += 1
+    return None
+
+
+def iter_markdown_links(text: str, *, images: bool = False) -> list[tuple[int, int, str]]:
+    """Return (start, end, raw_target) spans for Markdown links (or images when images=True)."""
+    results: list[tuple[int, int, str]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if images:
+            if text[i : i + 2] != "![":
+                i += 1
+                continue
+            start = i
+            bracket_start = i + 1
+        else:
+            if text[i] != "[" or (i > 0 and text[i - 1] == "!"):
+                i += 1
+                continue
+            start = i
+            bracket_start = i
+        close_bracket = text.find("]", bracket_start + 1)
+        if close_bracket == -1 or close_bracket + 1 >= n or text[close_bracket + 1] != "(":
+            i += 1
+            continue
+        parsed = _extract_balanced_dest(text, close_bracket + 1)
+        if parsed is None:
+            i += 1
+            continue
+        raw_target, end_idx = parsed
+        results.append((start, end_idx, raw_target))
+        i = end_idx
+    return results
+
+
+def _strip_spans(text: str, spans: list[tuple[int, int, str]]) -> str:
+    if not spans:
+        return text
+    parts: list[str] = []
+    cursor = 0
+    for start, end, _ in spans:
+        parts.append(text[cursor:start])
+        cursor = end
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _trim_unbalanced_url_tail(url: str) -> str:
+    cleaned = url.rstrip(".,;:")
+    while cleaned.endswith(")") and cleaned.count(")") > cleaned.count("("):
+        cleaned = cleaned[:-1].rstrip(".,;:")
+    return cleaned
+
+
+def mask_html_comments(text: str) -> str:
+    return re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.DOTALL)
+
+
+def strip_comments_and_code_lines(lines: list[str], fence_mask: list[bool]) -> list[str]:
+    no_code = ["" if fence_mask[i] else INLINE_CODE_RE.sub("", line) for i, line in enumerate(lines)]
+    masked = mask_html_comments("\n".join(no_code))
+    return masked.split("\n")
+
+
+def _row_matches_lesson(lesson_cell: str, lesson_num: int) -> bool:
+    padded = pad4(lesson_num)
+    if re.search(rf"(?:^|[^0-9]){re.escape(padded)}(?:[^0-9]|$)", lesson_cell):
+        return True
+    for _, _, raw_target in iter_markdown_links(lesson_cell):
+        base = os.path.basename(strip_link_title_and_fragment(raw_target))
+        m = NUMBERED_MD_RE.match(base)
+        if m and int(m.group(1)) == lesson_num:
+            return True
+    return False
+
+
+def check_roadmap_completion(roadmap_path: str, lesson_num: int) -> None:
+    if not os.path.isfile(roadmap_path):
+        return
+    with open(roadmap_path, encoding="utf-8", errors="replace") as fh:
+        lines = [line.rstrip("\r") for line in fh.read().splitlines()]
+    fence_mask, _, _ = parse_fences_and_mermaid(lines)
+    total_lines = len(lines)
+    cur_start = -1
+    cur_end = total_lines
+    for i, line in enumerate(lines):
+        if fence_mask[i]:
+            continue
+        m = H2_RE.match(line)
+        if m:
+            heading = m.group(1).strip().lower()
+            if cur_start != -1:
+                cur_end = i
+                break
+            if heading == "curriculum":
+                cur_start = i
+
+    padded = pad4(lesson_num)
+    if cur_start == -1:
+        raise TrackError(
+            f'ROADMAP.md is missing a "## Curriculum" section for lesson {padded}. '
+            f'Update ROADMAP.md to mark lesson {padded} as "Mastered" (or "Review due") before running "complete".'
+        )
+
+    table_start = -1
+    header_cells: list[str] = []
+    for i in range(cur_start + 1, cur_end):
+        if fence_mask[i]:
+            continue
+        stripped = lines[i].strip()
+        if stripped.startswith("|"):
+            table_start = i
+            header_cells = [c.lower() for c in split_gfm_table_row(stripped)]
+            break
+    if table_start == -1 or "status" not in header_cells or "lesson" not in header_cells:
+        raise TrackError(
+            f'ROADMAP.md "## Curriculum" table must include "Status" and "Lesson" columns before completing lesson {padded}.'
+        )
+
+    status_col = header_cells.index("status")
+    lesson_col = header_cells.index("lesson")
+    sep_idx = table_start + 1
+    if sep_idx >= cur_end or fence_mask[sep_idx] or not lines[sep_idx].strip().startswith("|"):
+        raise TrackError(f'ROADMAP.md "## Curriculum" table is malformed; update lesson {padded} status before running "complete".')
+
+    matched_statuses: list[str] = []
+    for i in range(sep_idx + 1, cur_end):
+        if fence_mask[i]:
+            continue
+        stripped = lines[i].strip()
+        if not stripped.startswith("|"):
+            if matched_statuses or not stripped:
+                break
+            continue
+        cells = split_gfm_table_row(stripped)
+        lesson_cell = cells[lesson_col] if lesson_col < len(cells) else ""
+        if _row_matches_lesson(lesson_cell, lesson_num):
+            status_raw = cells[status_col].strip() if status_col < len(cells) else ""
+            canonical = ROADMAP_STATUS_MAP.get(status_raw.lower(), status_raw)
+            matched_statuses.append(canonical)
+
+    if not matched_statuses:
+        raise TrackError(
+            f'ROADMAP.md has no curriculum row for lesson {padded}. '
+            f'Update ROADMAP.md to add lesson {padded} as "Mastered" (or "Review due") before running "complete".'
+        )
+    for status in matched_statuses:
+        if status not in ("Mastered", "Review due"):
+            raise TrackError(
+                f'ROADMAP.md still lists lesson {padded} as "{status}". '
+                f'Update ROADMAP.md to "Mastered" (or "Review due") before running "complete".'
+            )
+
+
 def cmd_complete(root_dir: str, topic: str, explicit_lesson: str) -> None:
     slug = slugify(topic)
     if not slug:
@@ -660,6 +871,8 @@ def cmd_complete(root_dir: str, topic: str, explicit_lesson: str) -> None:
         raise TrackError(f'Track "{slug}" has no lesson files in lessons/ yet. Author a lesson or pass --lesson <N>.')
     else:
         lesson_num = min(max(completed + 1, current), highest)
+
+    check_roadmap_completion(os.path.join(root_dir, slug, "ROADMAP.md"), lesson_num)
 
     new_completed = max(completed, lesson_num)
     new_current = max(current, new_completed + 1)
@@ -748,9 +961,9 @@ def count_mermaid_nodes(diagram_type: str, body_lines: list[tuple[int, str]]) ->
             line = re.sub(r'"[^"]*"', "", line)
             line = re.sub(r"\|[^|]*\|", " ", line)
             line = re.sub(r":::[A-Za-z0-9_-]+", "", line)
-            line = re.sub(r"--\s+[^-]+-->", "-->", line)
-            line = re.sub(r"-\.\s+[^.]+\.->", "-.->", line)
-            line = re.sub(r"==\s+[^=]+==>", "==>", line)
+            line = re.sub(r"--\s+.*?-->", "-->", line)
+            line = re.sub(r"-\.\s+.*?\.->", "-.->", line)
+            line = re.sub(r"==\s+.*?==>", "==>", line)
             clean_chars: list[str] = []
             d_sq = d_pa = d_cu = 0
             for ch in line:
@@ -848,13 +1061,8 @@ def count_mermaid_nodes(diagram_type: str, body_lines: list[tuple[int, str]]) ->
                 nodes.add(line)
 
         elif diagram_type == "xychart":
-            m = XY_AXIS_CATS_RE.match(line)
-            if m:
-                raw_items = re.findall(r'"[^"]*"|[^,]+', m.group(1))
-                for idx, item in enumerate(raw_items):
-                    cleaned = item.strip().strip('"')
-                    if cleaned:
-                        nodes.add(f"x:{idx}:{cleaned}")
+            # xychart-beta x-axis category labels are data points, not diagram nodes.
+            continue
 
     nodes.discard("")
     nodes.discard("[*]")
@@ -994,6 +1202,20 @@ def validate_mermaid_blocks(
             )
 
 
+VIDEO_HOSTS = frozenset(
+    {
+        "youtu.be",
+        "youtube.com",
+        "m.youtube.com",
+        "youtube-nocookie.com",
+        "vimeo.com",
+        "player.vimeo.com",
+        "twitch.tv",
+        "dailymotion.com",
+    }
+)
+
+
 def normalize_source_url(raw_url: str) -> str:
     cleaned = re.sub(r'\s+["\'].*$', "", raw_url.strip())
     if cleaned.startswith("<") and cleaned.endswith(">"):
@@ -1010,39 +1232,42 @@ def normalize_source_url(raw_url: str) -> str:
         segs = [s for s in parts.path.split("/") if s]
         if segs:
             video_id = segs[0]
-    elif host in ("youtube.com", "m.youtube.com"):
+    elif host in ("youtube.com", "m.youtube.com", "youtube-nocookie.com"):
         segs = [s for s in parts.path.split("/") if s]
         if segs == ["watch"]:
             qs = urllib.parse.parse_qs(parts.query)
             if qs.get("v"):
                 video_id = qs["v"][0]
-        elif len(segs) >= 2 and segs[0] in ("live", "shorts"):
+        elif len(segs) >= 2 and segs[0] in ("live", "shorts", "embed"):
             video_id = segs[1]
     if video_id:
         return f"youtube:{video_id}"
 
-    filtered_query = [
-        (k, v)
-        for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-        if k.lower() not in ("t", "start")
-    ]
+    query_items = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    if host in VIDEO_HOSTS:
+        query_items = [(k, v) for k, v in query_items if k.lower() not in ("t", "start")]
     path = parts.path.rstrip("/") if parts.path != "/" else "/"
-    return urllib.parse.urlunsplit((scheme, netloc, path, urllib.parse.urlencode(filtered_query), ""))
+    return urllib.parse.urlunsplit((scheme, netloc, path, urllib.parse.urlencode(query_items), ""))
 
 
-def extract_external_urls(text: str) -> list[str]:
+def extract_external_urls(text: str, *, skip_images: bool = False) -> list[str]:
     urls: list[str] = []
     seen: set[str] = set()
-    for match in LINK_RE.finditer(text):
-        cleaned = re.sub(r'\s+["\'].*$', "", match.group(1).strip())
+    working = text
+    if skip_images:
+        working = _strip_spans(working, iter_markdown_links(working, images=True))
+    link_spans = iter_markdown_links(working)
+    for _, _, raw_target in link_spans:
+        cleaned = re.sub(r'\s+["\'].*$', "", raw_target.strip())
         if cleaned.startswith("<") and cleaned.endswith(">"):
             cleaned = cleaned[1:-1]
         if cleaned.startswith(("http://", "https://")) and cleaned not in seen:
             seen.add(cleaned)
             urls.append(cleaned)
-    for match in BARE_URL_RE.finditer(text):
-        cleaned = match.group(0).rstrip(".,;:")
-        if cleaned not in seen:
+    remainder = _strip_spans(working, link_spans)
+    for match in BARE_URL_RE.finditer(remainder):
+        cleaned = _trim_unbalanced_url_tail(match.group(0))
+        if cleaned and cleaned not in seen:
             seen.add(cleaned)
             urls.append(cleaned)
     return urls
@@ -1056,6 +1281,8 @@ def validate_images_and_links(
     repo_root: str,
     *,
     max_images: int | None = None,
+    asset_label: str = "lesson assets",
+    context_label: str = "lesson",
 ) -> None:
     image_count = 0
     for i, line in enumerate(lines):
@@ -1064,11 +1291,20 @@ def validate_images_and_links(
         cleaned = INLINE_CODE_RE.sub("", line)
         line_num = i + 1
 
-        for img_m in IMG_RE.finditer(cleaned):
-            img_clean = strip_link_title_and_fragment(img_m.group(1))
-            if not img_clean or img_clean.startswith("data:"):
+        img_spans = iter_markdown_links(cleaned, images=True)
+        for _, _, raw_target in img_spans:
+            img_clean = strip_link_title_and_fragment(raw_target)
+            if not img_clean:
                 continue
             image_count += 1
+            if img_clean.startswith("data:"):
+                issues.append(
+                    ValidationIssue(
+                        'Inline "data:" image URIs are not allowed. Save visuals in "<track>/assets/" and embed them using an absolute filesystem path.',
+                        line_num,
+                    )
+                )
+                continue
             if img_clean.startswith(("http://", "https://")):
                 issues.append(
                     ValidationIssue(
@@ -1080,7 +1316,7 @@ def validate_images_and_links(
             if not img_clean.startswith("/"):
                 issues.append(
                     ValidationIssue(
-                        f'Image "{img_clean}" uses a relative path. Embed gitignored lesson assets using an absolute filesystem path.',
+                        f'Image "{img_clean}" uses a relative path. Embed gitignored {asset_label} using an absolute filesystem path.',
                         line_num,
                     )
                 )
@@ -1093,14 +1329,14 @@ def validate_images_and_links(
                     )
                 )
 
-        without_imgs = IMG_RE.sub("", cleaned)
-        for link_m in LINK_RE.finditer(without_imgs):
-            check_link_target(issues, line_num, link_m.group(1), base_dir, repo_root)
+        without_imgs = _strip_spans(cleaned, img_spans)
+        for _, _, raw_target in iter_markdown_links(without_imgs):
+            check_link_target(issues, line_num, raw_target, base_dir, repo_root)
 
     if max_images is not None and image_count > max_images:
         issues.append(
             ValidationIssue(
-                f"Include at most {max_images} images per lesson (found {image_count}).",
+                f"Include at most {max_images} images per {context_label} (found {image_count}).",
             )
         )
 
@@ -1435,7 +1671,7 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                 if h_text == "problem statement" and h_idx > core_idx:
                     issues.append(
                         ValidationIssue(
-                            'Section "## problem statement" is out of order; place it before "## Core concepts" or omit it.',
+                            'Section "## Problem statement" is out of order; place it before "## Core concepts" or omit it.',
                             h_idx + 1,
                         )
                     )
@@ -1495,15 +1731,14 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                     drill_end = min(drill_end, h_idx)
                     break
 
-        # Verify Primary sources links and RESOURCES.md coverage for external URLs.
-        cited_external_urls: list[tuple[int, str]] = []
+        # Verify Primary sources links and RESOURCES.md coverage for external URLs across the whole lesson.
         if sources_open != -1 and sources_close != -1:
             drawer_lines = [
                 (idx + 1, lines[idx])
                 for idx in range(sources_open + 1, sources_close)
                 if not fence_mask[idx]
             ]
-            drawer_has_link = any(LINK_RE.search(INLINE_CODE_RE.sub("", text)) for _, text in drawer_lines)
+            drawer_has_link = any(iter_markdown_links(INLINE_CODE_RE.sub("", text)) for _, text in drawer_lines)
             if not drawer_has_link:
                 issues.append(
                     ValidationIssue(
@@ -1511,27 +1746,17 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                         sources_open + 1,
                     )
                 )
-            for ln_num, text in drawer_lines:
-                cleaned = INLINE_CODE_RE.sub("", text)
-                for url in extract_external_urls(cleaned):
-                    cited_external_urls.append((ln_num, url))
 
-        watch_idx = -1
-        for h_text, h_idx in h2_headings:
-            if h_text == "watch next":
-                watch_idx = h_idx
-                break
-        if watch_idx != -1:
-            watch_end = sources_open if sources_open > watch_idx else total_lines
-            for _, h_idx in h2_headings:
-                if h_idx > watch_idx:
-                    watch_end = min(watch_end, h_idx)
-                    break
-            for idx in range(watch_idx + 1, watch_end):
-                if fence_mask[idx]:
-                    continue
-                cleaned = INLINE_CODE_RE.sub("", lines[idx])
-                for url in extract_external_urls(cleaned):
+        cited_external_urls: list[tuple[int, str]] = []
+        seen_norm_cited: set[str] = set()
+        prose_lines = strip_comments_and_code_lines(lines, fence_mask)
+        for idx, cleaned in enumerate(prose_lines):
+            if not cleaned:
+                continue
+            for url in extract_external_urls(cleaned, skip_images=True):
+                norm_url = normalize_source_url(url)
+                if norm_url not in seen_norm_cited:
+                    seen_norm_cited.add(norm_url)
                     cited_external_urls.append((idx + 1, url))
 
         if cited_external_urls:
@@ -1545,7 +1770,10 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
                 )
             else:
                 with open(resources_path, encoding="utf-8", errors="replace") as rf:
-                    res_urls = {normalize_source_url(u) for u in extract_external_urls(rf.read())}
+                    res_lines = [line.rstrip("\r") for line in rf.read().splitlines()]
+                res_fence_mask, _, _ = parse_fences_and_mermaid(res_lines)
+                res_prose = "\n".join(strip_comments_and_code_lines(res_lines, res_fence_mask))
+                res_urls = {normalize_source_url(u) for u in extract_external_urls(res_prose, skip_images=True)}
                 for ln_num, cited_url in cited_external_urls:
                     if normalize_source_url(cited_url) not in res_urls:
                         issues.append(
@@ -1704,11 +1932,22 @@ def cmd_validate(lesson_path: str, explicit_root: str, sync_flag: bool) -> bool:
 
 
 def cmd_validate_roadmap(target: str, explicit_root: str) -> bool:
-    if target.endswith(".md") or "/" in target or os.path.isfile(target):
+    has_sep = "/" in target or os.sep in target
+    if os.path.isdir(target) and (has_sep or not explicit_root):
+        track_dir = abs_path_of(target)
+        slug = os.path.basename(track_dir)
+        root_dir = abs_path_of(explicit_root) if explicit_root else os.path.dirname(track_dir)
+        abs_path = os.path.join(track_dir, "ROADMAP.md")
+    elif target.endswith(".md") or os.path.isfile(target):
         abs_path = abs_path_of(target)
         track_dir = os.path.dirname(abs_path)
         slug = os.path.basename(track_dir)
         root_dir = abs_path_of(explicit_root) if explicit_root else os.path.dirname(track_dir)
+    elif has_sep:
+        track_dir = abs_path_of(target)
+        slug = os.path.basename(track_dir)
+        root_dir = abs_path_of(explicit_root) if explicit_root else os.path.dirname(track_dir)
+        abs_path = os.path.join(track_dir, "ROADMAP.md")
     else:
         slug = slugify(target)
         if not slug:
@@ -1805,15 +2044,16 @@ def cmd_validate_roadmap(target: str, explicit_root: str) -> bool:
                         c_start + 1,
                     )
                 )
-            else:
-                validate_mermaid_blocks(
-                    issues,
-                    concept_blocks,
-                    max_blocks=1,
-                    max_nodes=MAX_ROADMAP_MERMAID_NODES,
-                    allowed_types=ROADMAP_MERMAID_TYPES,
-                    context_label="roadmap concept map",
-                )
+
+        if mermaid_blocks:
+            validate_mermaid_blocks(
+                issues,
+                mermaid_blocks,
+                max_blocks=1,
+                max_nodes=MAX_ROADMAP_MERMAID_NODES,
+                allowed_types=ROADMAP_MERMAID_TYPES,
+                context_label="roadmap",
+            )
 
         if "curriculum" in section_ranges:
             cur_start, cur_end = section_ranges["curriculum"]
@@ -1903,7 +2143,16 @@ def cmd_validate_roadmap(target: str, explicit_root: str) -> bool:
                                 counts[canonical_status] += 1
                                 total_concepts += 1
 
-        validate_images_and_links(issues, lines, fence_mask, track_dir, repo_root, max_images=None)
+        validate_images_and_links(
+            issues,
+            lines,
+            fence_mask,
+            track_dir,
+            repo_root,
+            max_images=None,
+            asset_label="roadmap assets",
+            context_label="roadmap",
+        )
 
     if not issues:
         sys.stdout.write(

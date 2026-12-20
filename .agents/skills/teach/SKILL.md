@@ -15,19 +15,18 @@ argument-hint: "Which topic would you like to learn about?"
 2. **Confirm or update the learning roadmap.**
    - **New track or missing `ROADMAP.md`:** Run a kickoff investigation via [investigate](../investigate/SKILL.md) to map the topic and seed `RESOURCES.md`. Draft `ROADMAP.md` (goal, Mermaid concept map, and initial statuses reflecting prior knowledge), validate it via `track.py`, post its `file://` URI, and end your turn for user confirmation or edits before writing Lesson 1.
    - **Returning turn:** When the user submits drill answers, demonstrates mastery, corrects a misconception, or shifts goals, give direct feedback, update `learning-records/`, track-local `GLOSSARY.md`, and `ROADMAP.md`, and mark completion via `track.py`.
-   - Read `NOTES.md`, `ROADMAP.md`, and `learning-records/` to skip mastered material and pick the single next concept advancing `MISSION.md`. Flag earlier concepts `Review due` after several later lessons or a missed check, and weave one spaced-recall question into the next drill.
+   - **Next-lesson selection (after confirmation or on returning turns):** Read `NOTES.md`, `ROADMAP.md`, and `learning-records/` to skip mastered material and pick the single next concept advancing `MISSION.md`. Flag earlier concepts `Review due` after several later lessons or a missed check, and weave one spaced-recall question into the next drill.
 3. **Ground missing coverage.**
-   - When `RESOURCES.md` lacks verified coverage for the next concept or sources are stale, dispatch a delegated investigation (via the `investigate` skill linked in step 2) to verify primary docs, repository facts, official figures, and relevant video captions or transcripts. Otherwise reuse verified track sources directly.
-   - Log newly verified sources in `RESOURCES.md`, preserve genuine expert disagreements instead of flattening conflicting claims, and cite only URLs or files opened this session or verified in the active investigation report.
-   - For judgment or ecosystem questions, give a grounded take and point to moderated practitioner communities in `RESOURCES.md` unless the user opted out.
+   - When `RESOURCES.md` lacks verified coverage for the next concept or sources are stale, dispatch [investigate](../investigate/SKILL.md) to record verified primary docs, repository facts, official-figure URLs with attribution, and video caption or transcript links in `.scratch/investigate/<topic>.md`. Otherwise reuse verified track sources directly.
+   - Log newly verified sources in `RESOURCES.md` following `references/track-files.md` (including expert disagreements, caption vs. metadata status, and practitioner communities unless opted out).
 4. **Author, validate, and deliver.**
-   - Write the lesson following `references/lesson-template.md` (or durable lookup material under `reference/`), saving any generated conceptual visuals or locally downloaded official doc figures into `<track>/assets/` with attribution instead of hotlinking remote images.
-   - Validate and sync the lesson (and `ROADMAP.md` whenever updated) via `track.py` until each exits `0`.
-   - Post only the workspace `file://` URIs printed by `track.py` (the active lesson, plus `ROADMAP.md` when updated), a brief takeaway, and a prompt asking the user to answer the retrieval drill from memory before expanding answers.
+   - Write the lesson following `references/lesson-template.md` (or durable lookup material under `reference/`). Download verified official doc figures or generate conceptual visuals in `<track>/assets/` directly (do not delegate downloads to `investigate`).
+   - Validate and sync the lesson (and validate `ROADMAP.md` whenever updated) via `track.py` until each exits `0`.
+   - Post the workspace `file://` URIs printed by `track.py` for the active lesson (and `ROADMAP.md` when updated, plus any newly written `reference/` path), a brief takeaway, and a prompt asking the user to answer the retrieval drill from memory before expanding answers.
 
 ## Notes
 
-- Keep all track files (`MISSION.md`, `ROADMAP.md`, `NOTES.md`, `RESOURCES.md`, `GLOSSARY.md`, `lessons/`, `learning-records/`, `reference/`, `assets/`) strictly under `.scratch/teach/<topic-slug>/` (pass `--root <dir>` when a repository uses another scratch directory) without mirroring them into conversation artifact folders.
+- Keep all track files (listed in [`references/track-files.md`](references/track-files.md)) strictly under `<track>/` (default `.scratch/teach/<topic-slug>/`, or pass `--root <dir>`).
 - Read these references whenever needed:
   - **Invoking `.agents/skills/teach/scripts/track.py`:** [`references/track-cli.md`](references/track-cli.md)
   - **Creating or updating track workspace files:** [`references/track-files.md`](references/track-files.md)

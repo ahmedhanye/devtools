@@ -58,8 +58,7 @@ Test your recall from memory before expanding each answer.
 
 - Apply [unslop](../../unslop/SKILL.md) to all lesson prose.
 - Keep the header on one line without `<br>` tags or repeated fields.
-- Keep pure multiple-choice drills: 2 or 3 `### Question` blocks with `A`/`B`/`C` options, matched option lengths, and varied correct answer letters. Weave one spaced-recall question when a `ROADMAP.md` concept is `Review due`.
-- Use up to 3 inline Mermaid diagrams placed where structure or flow beats prose (max 10 nodes each across `flowchart TD`, `flowchart LR`, `graph TD`, `graph LR`, `sequenceDiagram`, `stateDiagram-v2`, `stateDiagram`, `classDiagram`, `erDiagram`, `xychart-beta`). Leave nodes unstyled or pair `fill:` with a `color:` reaching at least `4.5:1` contrast, and add a 1-sentence "how to read this diagram" cue when helpful.
-- Add 1 or 2 local images from `.scratch/teach/<topic-slug>/assets/<name>.<ext>` by absolute path only when visual intuition or an official figure genuinely clarifies the concept. Generate local visuals for conceptual metaphors and download verified official doc figures locally with attribution; never hotlink remote image URLs.
-- Keep `## Watch next` optional and transcript-grounded with clickable timestamped watch links (falling back to verified metadata only when captions are unavailable).
-- Cite only URLs or files opened this session or verified in the active investigation report, and record every external URL cited in `## Watch next` or `Primary sources` inside `RESOURCES.md`.
+- Keep pure multiple-choice drills: 2 or 3 `### Question` blocks with `A`/`B`/`C` options, matched option lengths, and varied correct answer letters (weaving one spaced-recall question for any `Review due` concept).
+- Use inline Mermaid diagrams where structure or flow beats prose, adding a 1-sentence "how to read this diagram" cue when helpful. Diagram caps, allowed types, and contrast rules live in [`track-cli.md`](track-cli.md).
+- Embed 1 or 2 local images from `<track>/assets/<name>.<ext>` using an absolute filesystem path only when visuals genuinely clarify the concept (follow [`track-files.md`](track-files.md) for asset attribution and no-hotlink rules).
+- Keep `## Watch next` optional with clickable timestamped watch links; record all external `http(s)://` URLs cited anywhere in the lesson inside `RESOURCES.md` (source rules live in `track-files.md`).
