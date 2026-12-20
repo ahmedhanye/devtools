@@ -6,7 +6,7 @@ Apply this checklist inside [expert-eye](../SKILL.md) when advising on productio
 
 - Prioritize production runtime code that directly affects behavior. Exclude tests, generated files, and non-production build or helper scripts unless the user explicitly scopes them.
 - Inspect project manifests, linter and static-analysis configs, and debt baselines alongside `CODING_STANDARDS.md` and `REVIEW.md`.
-- Run existing read-only linters and static analyzers (complexity, duplication, dead code, suppressions) inside research or investigation subagents, and read scoped production files, inline comments, docblocks, and suppression comments in full.
+- Run existing read-only linters and static analyzers (complexity, duplication, dead code, suppressions) inside investigation workers, and read scoped production files, inline comments, docblocks, and suppression comments in full.
 
 ## Evaluation lenses
 
