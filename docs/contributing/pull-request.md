@@ -146,9 +146,9 @@ Key `gh-stack` exit codes: `0` (success or non-interactive `Sync aborted`), `2` 
 When modifying a lower layer:
 
 1. Check `git diff <layer>..<upper-layer>` for overlapping files before editing shared files in a lower layer.
-2. Switch via `gh stack checkout <branch>`, commit fixes, and verify with `BASE_REF=<parent-branch> bun run verify && bun run lint:workflows && bun run audit`.
+2. Switch via `gh stack checkout <branch>`, commit fixes, and verify with `BASE_REF=<parent-branch> bun run verify:check && bun run lint:workflows && bun run audit`.
 3. Cascade-rebase upper branches (`gh stack rebase --upstack --no-trunk`; resolve conflicts with `git add` + `gh stack rebase --continue`).
-4. Fetch and push (`git fetch origin && gh stack push`), then reply to comments per [Pull request comments](pr-comments.md). Multi-branch pushes trigger two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run and completes the second.
+4. Fetch and push (`git fetch origin && BASE_REF=<parent-branch> gh stack push`), then reply to comments per [Pull request comments](pr-comments.md). Multi-branch pushes trigger two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run and completes the second.
 
 After lower layers squash-merge, run `gh stack sync --prune` to advance `main`, rebase remaining layers, and prune merged branches. Always confirm `git branch --show-current` after `gh stack sync --prune` before making further edits:
 

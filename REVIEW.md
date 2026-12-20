@@ -13,7 +13,7 @@ Run the checks that match the files you changed:
 | Code, config, or workflows                                                     | `bun run verify`                                                                                             |
 | GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)                    | Also run `bun run lint:workflows` (not included in `bun run verify`)                                         |
 | Dependencies or lockfile (`**/package.json`, `bun.lock`, `bunfig.toml`)        | Run `bun install --frozen-lockfile` before `bun run verify`, then `bun run audit`                            |
-| Before opening or updating any pull request                                    | `bun run verify:check && bun run lint:workflows && bun run audit` (run automatically by `bun run pr create`) |
+| Before opening a pull request                                                  | `bun run verify:check && bun run lint:workflows && bun run audit` (run automatically by `bun run pr create`) |
 
 ## Verification rules
 
@@ -21,6 +21,9 @@ Run the checks that match the files you changed:
 - **Pre-flight formatting:** `bun run verify` runs `bun run format` before executing `bun run verify:check` locally, while `pre-push` and CI run read-only checks directly so unformatted commits fail before push or merge.
 - **Do not substitute scoped checks:** Running a single task (such as `bun run test`, `bun run lint`, or a targeted `turbo` command) is fine for fast local iteration, but code, config, and workflow changes require a full `bun run verify` exiting `0`.
 - **Fix every failure on the branch:** Inside `bun run verify`, `fallow:check` compares against saved health and duplication baselines in `fallow-baselines/`, while `verify:security-diff` and `verify:diff-coverage` evaluate the full diff against `BASE_REF` (default `origin/main`). Resolve every failure on the branch even if an earlier commit introduced it.
+- **No flake retries:** Never re-run a failing test suite hoping for a passing random seed. Reproduce order-dependent failures with `--seed=<value>` and fix the shared state leak or report the failure as blocked.
+- **Capped CI repair loops:** Stop after at most 2 automated CI-fix attempts on the same failing check and report the failure with logs.
+- **Missing toolchain binaries:** Run `mise doctor` or `mise install` when a required CLI binary is missing.
 
 ## Handling `fallow:check` failures
 

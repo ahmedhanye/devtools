@@ -15,4 +15,4 @@
 - **Secrets.** Never commit credentials. Store runtime secrets in gitignored `.env` files, and use scanner ignore directives per `CODING_STANDARDS.md` on fake test fixtures.
 - **Git and GitHub writes.** Keep `git` and `gh` read-only during ordinary code or doc work. Require an explicit request, an invoked workflow that authorizes them, or confirmation before writes, and ask before destructive or protection-altering actions (`git reset --hard`, `git push --force`, branch deletion, ruleset edits).
 - **Package manager.** Use `bun` and `bunx` for installs and scripts. Run workspace-scoped probes from the target workspace directory and search isolated deps under `node_modules/.bun/`.
-- **Verification gate.** Run canonical verification per `REVIEW.md` to exit `0` before reporting any code, config, or workflow change complete. Report any non-zero exit as blocked.
+- **Verification gate.** Run canonical verification per `REVIEW.md` to exit `0` before reporting any code, config, or workflow change complete; report any non-zero exit as blocked.

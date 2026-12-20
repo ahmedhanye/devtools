@@ -6,16 +6,17 @@ Setup instructions, development lifecycle, and operational guides for contributi
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) (see `packageManager` in [`package.json`](package.json))
-- [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0` or higher (`2.94.0+` adds native `--parent` and `--blocked-by`; guides below include `gh api` fallbacks)
+- [Mise](https://mise.jdx.dev/) (recommended; `mise install` installs the pinned Bun, Node, Gitleaks, Actionlint, Zizmor, and ShellCheck versions declared in [`mise.toml`](mise.toml))
+- [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0` or higher with the `gh-actions-lock` extension (`2.94.0+` adds native `--parent` and `--blocked-by`; install `gh-stack` optionally for stacked PRs)
 - Git `2.40.0` or higher
-- [Gitleaks](https://github.com/gitleaks/gitleaks) (required on `PATH` by `pre-commit` and `pre-push` secret-scanning hooks)
+- Playwright Chromium (for `@devtools/frontend` Storybook and accessibility tests)
 
 ### Local setup
 
 ```bash
 git clone https://github.com/AhmedHanye/devtools.git
 cd devtools
+mise install
 bun install
 ```
 
