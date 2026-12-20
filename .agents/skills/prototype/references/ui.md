@@ -6,9 +6,8 @@ If the question is about state transitions or business logic rather than layout 
 
 ## Rules
 
-1. **Stay in `.scratch/prototypes/`.** Follow the path, zero-tracked-edits, and `#q<Q>-<opt>` hash-routing contract in [`SKILL.md`](../SKILL.md).
-2. **Copy project theme tokens.** Extract the project's CSS custom properties (colors, radii, borders, typography) into the prototype's `<style>` block so every variant matches the application's real visual identity without importing frameworks or bundlers.
-3. **Make variants structurally distinct.** Vary layout, information hierarchy, and primary affordances across options, rather than only colors or spacing.
+1. **Copy project theme tokens.** Extract the project's CSS custom properties (colors, radii, borders, typography) into the prototype's `<style>` block so every variant matches the application's real visual identity without importing frameworks or bundlers.
+2. **Make variants structurally distinct.** Vary layout, information hierarchy, and primary affordances across options, rather than only colors or spacing.
 
 ## Round HTML structure
 

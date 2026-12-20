@@ -19,4 +19,4 @@ disable-model-invocation: true
 
 ## Notes
 
-- Keep tracked repository files and git state unmodified until the user approves changes.
+- Keep tracked repository files unmodified until the user approves changes.

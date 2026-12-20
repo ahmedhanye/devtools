@@ -14,5 +14,5 @@ disable-model-invocation: true
 
 ## Notes
 
-- Never silently reorder layers or edit source files during pull request execution.
+- Never silently reorder layers or edit tracked repository files during pull request execution.
 - If verification, branching, push, or API calls fail, restore the starting branch and leave the workspace clean; read [`references/pr-plan.md`](references/pr-plan.md) to write a replacement plan and wait for user approval.

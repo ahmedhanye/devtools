@@ -21,4 +21,4 @@ Applies when running inside a delegated worker (skip in the coordinator).
 
 - **Output format.** Write `.scratch/` reports and handoffs following [agent-notes](../skills/agent-notes/SKILL.md).
 - **Path-only return.** Return ONLY the exact written `.scratch/` file path(s) with status recorded in the file header. Never return an inline summary.
-- **Isolation defaults.** Keep tracked repository files and git state unmodified unless the assigned playbook explicitly tasks editing tracked files. Do not spawn nested workers unless the assigned playbook explicitly calls for them.
+- **Isolation defaults.** Keep tracked repository files unmodified unless the assigned playbook explicitly tasks editing tracked files. Do not spawn nested workers unless the assigned playbook explicitly calls for them.

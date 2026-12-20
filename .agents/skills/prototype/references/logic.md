@@ -19,4 +19,3 @@ If the question is "what should this look like?", use [ui.md](ui.md).
 
 - **No test suites or build tools.** Plain HTML, CSS, and JS only; zero external dependencies or framework dev servers.
 - **No real database wiring.** Use in-memory state by default.
-- **No tracked source edits.** Follow the `.scratch/prototypes/` isolation rule in [`SKILL.md`](../SKILL.md).
