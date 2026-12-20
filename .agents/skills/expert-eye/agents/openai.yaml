@@ -1,5 +1,5 @@
 interface:
   display_name: "Expert Eye"
-  short_description: "Grounded domain-expert advice on a scoped topic"
+  short_description: "Grounded expert opinion on problems, decisions, or code"
 policy:
   allow_implicit_invocation: false
