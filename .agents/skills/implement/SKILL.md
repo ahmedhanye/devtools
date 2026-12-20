@@ -24,4 +24,3 @@ disable-model-invocation: true
 
 - Never edit tracked repository files directly, run code verification in the coordinator, or bypass steps 1 to 5 by dispatching `references/playbook.md` directly, regardless of diff size. Delegate all tracked repository file edits (code, tests, config, and docs), [tdd](../tdd/SKILL.md), and verification to workers while leaving implementation source files unread in coordinator context.
 - Leave verified changes uncommitted in both the coordinator and workers.
-- **Nested invocation:** Skip step 5.

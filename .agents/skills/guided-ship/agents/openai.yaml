@@ -1,5 +1,5 @@
 interface:
   display_name: "Guided Ship"
-  short_description: "Orchestrate implementation, PRs, checks, and pre-merge report"
+  short_description: "Orchestrate implementation, commits, PRs, and PR loop checks"
 policy:
   allow_implicit_invocation: false
