@@ -527,6 +527,9 @@ describe("runPullRequestCli subcommands", () => {
     expect(calls.find((c) => c.cmd === "bun")?.env?.BASE_REF).toBe(
       "origin/release",
     );
+    expect(
+      calls.find((c) => c.cmd === "git" && c.args[0] === "push")?.env?.BASE_REF,
+    ).toBe("origin/release");
     const prCreateCall = calls.find(
       (c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "create",
     );
@@ -746,6 +749,13 @@ describe("runPullRequestCli subcommands", () => {
       runtime,
     );
     expect(code).toBe(0);
+    const submitCalls = calls.filter(
+      (c) => c.cmd === "gh" && c.args[0] === "stack" && c.args[1] === "submit",
+    );
+    expect(submitCalls.length).toBe(2);
+    for (const submitCall of submitCalls) {
+      expect(submitCall.env?.BASE_REF).toBe("origin/main");
+    }
     expect(
       calls.some(
         (c) =>

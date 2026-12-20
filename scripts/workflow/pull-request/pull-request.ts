@@ -128,6 +128,8 @@ const NON_RUNTIME_EXACT = new Set([
   "package.json",
   "bun.lock",
   "bunfig.toml",
+  "mise.toml",
+  ".gitleaks.toml",
 ]);
 
 const CODERABBIT_BUILTIN_EXCLUDES = [
@@ -1168,6 +1170,7 @@ async function runCreate(
       "git",
       ["push", "-u", "origin", preflight.branch],
       "Push branch",
+      { env: { BASE_REF: baseRef } },
     );
     const createArgs = [
       "pr",
@@ -1274,7 +1277,9 @@ async function runCreate(
     "--auto",
     ...(options.noAtomic ? ["--no-atomic"] : []),
   ];
-  await execOrThrow(runtime, "gh", submitBase, "Submit draft stack");
+  await execOrThrow(runtime, "gh", submitBase, "Submit draft stack", {
+    env: { BASE_REF: baseRef },
+  });
 
   const viewJson = await execOrThrow(
     runtime,
@@ -1309,7 +1314,15 @@ async function runCreate(
     ),
   );
 
-  await execOrThrow(runtime, "gh", [...submitBase, "--open"], "Open stack PRs");
+  await execOrThrow(
+    runtime,
+    "gh",
+    [...submitBase, "--open"],
+    "Open stack PRs",
+    {
+      env: { BASE_REF: baseRef },
+    },
+  );
   await execOrThrow(runtime, "git", ["fetch", "origin"], "Fetch origin refs");
   await Promise.all(
     branchNames.map((branch) =>
