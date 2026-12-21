@@ -41,7 +41,7 @@
   "devDependencies": {
     "@feature-sliced/steiger-plugin": "^0.8.2",
     "@shadcn/lint": "^0.2.5",
-    "@storybook/addon-a11y": "^10.6.9",
+    "@storybook/addon-a11y": "^11.0.5",
     "@storybook/addon-docs": "^10.6.9",
     "@storybook/addon-vitest": "^10.6.9",
     "@storybook/nextjs-vite": "^10.6.9",
