@@ -21,10 +21,10 @@
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
-    "fumadocs-core": "^16.20.1",
-    "fumadocs-ui": "^16.20.1",
+    "fumadocs-core": "^16.20.5",
+    "fumadocs-ui": "^16.20.5",
     "gsap": "^3.15.1",
-    "lucide-react": "^1.89.0",
+    "lucide-react": "^1.91.0",
     "mermaid": "^12.4.1",
     "next": "^16.5.1",
     "next-themes": "^0.4.6",
@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
