@@ -32,7 +32,7 @@ jobs:
     steps:
       - name: Run Release Please
         id: release
-        uses: googleapis/release-please-action@v5.0.0
+        uses: googleapis/release-please-action@v5.0.2
 
   build-binaries:
     name: Build Standalone Binary (${{ matrix.target.name }})
