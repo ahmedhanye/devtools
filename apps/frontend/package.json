@@ -43,7 +43,7 @@
     "@shadcn/lint": "^0.2.5",
     "@storybook/addon-a11y": "^10.6.9",
     "@storybook/addon-docs": "^10.6.9",
-    "@storybook/addon-vitest": "^10.6.9",
+    "@storybook/addon-vitest": "^11.0.5",
     "@storybook/nextjs-vite": "^10.6.9",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/react": "^16.3.3",
