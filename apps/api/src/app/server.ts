@@ -2,9 +2,11 @@ import {
   type EnvMap,
   RuntimeConfigError,
   RuntimeConfigSchema,
+  STRICT_DECODE_OPTIONS,
   formatRuntimeConfigError,
   parsePortFromEnv,
 } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   attachHostSignals,
   createConsoleOutput,
@@ -81,13 +83,16 @@ export function resolveServerConfig(options: StartServerOptions = {}): {
   const hostInput = explicitHost ?? currentEnv.HOST;
   const rawPort = options.port ?? parsePortFromEnv(currentEnv.PORT);
 
-  const result = RuntimeConfigSchema.safeParse({
+  const result = Schema.decodeUnknownResult(
+    RuntimeConfigSchema,
+    STRICT_DECODE_OPTIONS,
+  )({
     ...(rawPort !== undefined ? { port: rawPort } : {}),
     ...(hostInput !== undefined ? { host: hostInput } : {}),
   });
 
-  if (!result.success) {
-    throw formatRuntimeConfigError(result.error, {
+  if (result._tag === "Failure") {
+    throw formatRuntimeConfigError(result.failure, {
       portOverride: options.port,
       envPort: currentEnv.PORT,
       hostOverride: explicitHost,
@@ -97,8 +102,8 @@ export function resolveServerConfig(options: StartServerOptions = {}): {
   }
 
   return {
-    host: result.data.host,
-    port: result.data.port,
+    host: result.success.host,
+    port: result.success.port,
   };
 }
 

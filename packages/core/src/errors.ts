@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as Schema from "effect/Schema";
 
 /**
  * Canonical machine-readable error codes returned by the DevTools HTTP API.
@@ -18,7 +18,7 @@ export const API_ERROR_CODES = {
   UNSUPPORTED_MEDIA_TYPE: "UNSUPPORTED_MEDIA_TYPE",
   /** Request conflicts with the current state of the resource (e.g. concurrent audit or ambiguous run ID). */
   CONFLICT: "CONFLICT",
-  /** Request fields or query parameters failed Zod schema validation. */
+  /** Request fields or query parameters failed schema validation. */
   VALIDATION_ERROR: "VALIDATION_ERROR",
   /** An unhandled exception occurred while processing the request. */
   INTERNAL_ERROR: "INTERNAL_ERROR",
@@ -33,28 +33,24 @@ export type ApiErrorCode =
   (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES];
 
 /**
- * Zod schema validating structured HTTP error responses across API boundaries.
+ * Effect Schema validating structured HTTP error responses across API boundaries.
  *
  * @remarks
- * Enforces a top-level `{ error: { code, message, details? } }` envelope with
- * strict key validation so unexpected properties are rejected.
+ * Enforces a top-level `{ error: { code, message, details? } }` envelope.
+ * Decode with `STRICT_DECODE_OPTIONS` to reject unexpected properties.
  */
-export const ApiErrorResponseSchema = z
-  .object({
-    error: z
-      .object({
-        /** Machine-readable error identifier (see {@link API_ERROR_CODES}). */
-        code: z.string().min(1),
-        /** Human-readable diagnostic explanation of the failure. */
-        message: z.string().min(1),
-        /** Optional structured diagnostic context or validation issue details. */
-        details: z.unknown().optional(),
-      })
-      .strict(),
-  })
-  .strict();
+export const ApiErrorResponseSchema = Schema.Struct({
+  error: Schema.Struct({
+    /** Machine-readable error identifier (see {@link API_ERROR_CODES}). */
+    code: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+    /** Human-readable diagnostic explanation of the failure. */
+    message: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+    /** Optional structured diagnostic context or validation issue details. */
+    details: Schema.optionalKey(Schema.Unknown),
+  }),
+});
 
 /**
  * Structured error payload inferred from {@link ApiErrorResponseSchema}.
  */
-export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
+export type ApiErrorResponse = typeof ApiErrorResponseSchema.Type;

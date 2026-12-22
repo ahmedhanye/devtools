@@ -3,7 +3,9 @@ import {
   API_ERROR_CODES,
   ApiErrorResponseSchema,
   HealthResponseSchema,
+  STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { createApp } from "../src/index";
 
 describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
@@ -17,7 +19,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     expect(contentType).toContain("application/json");
 
     const json = await res.json();
-    const parsed = HealthResponseSchema.parse(json);
+    const parsed = Schema.decodeUnknownSync(
+      HealthResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(json);
 
     expect(parsed.status).toBe("ok");
     expect(parsed.uptime).toBeGreaterThanOrEqual(0);
@@ -32,7 +37,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     expect(res.status).toBe(200);
 
     const json = await res.json();
-    const parsed = HealthResponseSchema.parse(json);
+    const parsed = Schema.decodeUnknownSync(
+      HealthResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(json);
     expect(parsed.status).toBe("ok");
   });
 
@@ -91,7 +99,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     expect(res.status).toBe(404);
 
     const json = await res.json();
-    const parsed = ApiErrorResponseSchema.parse(json);
+    const parsed = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(json);
     expect(parsed.error.code).toBe(API_ERROR_CODES.NOT_FOUND);
     expect(parsed.error.message).toBeTruthy();
   });
@@ -114,7 +125,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     expect(res.status).toBe(500);
 
     const json = await res.json();
-    const parsed = ApiErrorResponseSchema.parse(json);
+    const parsed = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(json);
     expect(parsed.error.code).toBe(API_ERROR_CODES.INTERNAL_ERROR);
     expect(parsed.error.message).toBe("Simulated failure");
   });
@@ -181,9 +195,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
       body: JSON.stringify({ test: 1 }),
     });
     expect(crossSiteRes.status).toBe(403);
-    const crossSiteErr = ApiErrorResponseSchema.parse(
-      await crossSiteRes.json(),
-    );
+    const crossSiteErr = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(await crossSiteRes.json());
     expect(crossSiteErr.error.code).toBe(API_ERROR_CODES.FORBIDDEN);
 
     // 2. Rejects non-loopback Origin header
@@ -196,9 +211,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
       body: JSON.stringify({ test: 1 }),
     });
     expect(badOriginRes.status).toBe(403);
-    const badOriginErr = ApiErrorResponseSchema.parse(
-      await badOriginRes.json(),
-    );
+    const badOriginErr = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(await badOriginRes.json());
     expect(badOriginErr.error.code).toBe(API_ERROR_CODES.FORBIDDEN);
 
     // 3. Rejects non-JSON Content-Type when body is present
@@ -212,9 +228,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
       body: "hello=world",
     });
     expect(formContentRes.status).toBe(415);
-    const formContentErr = ApiErrorResponseSchema.parse(
-      await formContentRes.json(),
-    );
+    const formContentErr = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(await formContentRes.json());
     expect(formContentErr.error.code).toBe(
       API_ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
     );
@@ -273,7 +290,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     });
     expect(res.status).toBe(403);
     const json = await res.json();
-    const parsed = ApiErrorResponseSchema.parse(json);
+    const parsed = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(json);
     expect(parsed.error.code).toBe(API_ERROR_CODES.FORBIDDEN);
     expect(parsed.error.message).toBe("Non-loopback Host header is forbidden");
 
@@ -299,7 +319,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     });
     expect(crossSiteGet.status).toBe(403);
     expect(
-      ApiErrorResponseSchema.parse(await crossSiteGet.json()).error.code,
+      Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await crossSiteGet.json()).error.code,
     ).toBe(API_ERROR_CODES.FORBIDDEN);
 
     const uppercaseCrossSite = await app.request("/api/health", {
@@ -332,7 +355,10 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     );
     expect(remoteIpRes.status).toBe(403);
     expect(
-      ApiErrorResponseSchema.parse(await remoteIpRes.json()).error.code,
+      Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await remoteIpRes.json()).error.code,
     ).toBe(API_ERROR_CODES.FORBIDDEN);
 
     const mappedLoopbackRes = await app.fetch(

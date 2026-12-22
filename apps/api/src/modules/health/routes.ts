@@ -2,7 +2,9 @@ import {
   APP_VERSION,
   type HealthResponse,
   HealthResponseSchema,
+  STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { Hono } from "hono";
 
 /**
@@ -18,6 +20,12 @@ export function createHealthRoutes() {
       uptime: process.uptime(),
       version: APP_VERSION,
     };
-    return c.json(HealthResponseSchema.parse(payload), 200);
+    return c.json(
+      Schema.decodeUnknownSync(
+        HealthResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(payload),
+      200,
+    );
   });
 }

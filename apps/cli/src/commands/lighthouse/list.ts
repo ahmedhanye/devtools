@@ -1,4 +1,5 @@
 import { LighthouseFormFactorSchema } from "@devtools/lighthouse/schemas";
+import * as Schema from "effect/Schema";
 import {
   connectRequiredLighthouseStore,
   createLighthouseCliContext,
@@ -15,13 +16,14 @@ function validateListOptions(
   options: LighthouseListCommandOptions,
   ctx: LighthouseCliContext,
 ): boolean {
+  const rawFormFactor: string | undefined = options.formFactor;
   if (
-    options.formFactor !== undefined &&
-    !LighthouseFormFactorSchema.safeParse(options.formFactor).success
+    rawFormFactor !== undefined &&
+    !Schema.is(LighthouseFormFactorSchema)(rawFormFactor)
   ) {
     ctx.error(
       ctx.pc.red(
-        `Invalid form-factor "${options.formFactor}": must be "mobile" or "desktop"`,
+        `Invalid form-factor "${rawFormFactor}": must be "mobile" or "desktop"`,
       ),
     );
     ctx.exit(1);

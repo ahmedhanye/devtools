@@ -1,3 +1,5 @@
+import { STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   type ActiveAuditJobResponse,
   ActiveAuditJobResponseSchema,
@@ -33,15 +35,9 @@ function parseJsonSafe(
   }
 }
 
-interface SseSafeParser<T> {
-  safeParse: (
-    value: unknown,
-  ) => { success: true; data: T } | { success: false };
-}
-
 function parseSseEventPayload<T>(
   event: Event,
-  schema: SseSafeParser<T>,
+  schema: Schema.Decoder<T>,
 ): T | null {
   if (!("data" in event) || typeof event.data !== "string" || !event.data) {
     return null;
@@ -50,8 +46,11 @@ function parseSseEventPayload<T>(
   if (!json.ok) {
     return null;
   }
-  const parsed = schema.safeParse(json.value);
-  return parsed.success ? parsed.data : null;
+  const parsed = Schema.decodeUnknownResult(
+    schema,
+    STRICT_DECODE_OPTIONS,
+  )(json.value);
+  return parsed._tag === "Success" ? parsed.success : null;
 }
 
 /**
@@ -148,7 +147,10 @@ export function getActiveAuditJob(
 export function triggerLighthouseAudit(
   request: TriggerLighthouseAuditRequest,
 ): Promise<TriggerLighthouseAuditResponse> {
-  const validated = TriggerLighthouseAuditRequestSchema.parse(request);
+  const validated = Schema.decodeUnknownSync(
+    TriggerLighthouseAuditRequestSchema,
+    STRICT_DECODE_OPTIONS,
+  )(request);
   return fetchJson(`${LIGHTHOUSE_API_BASE}/audits`, {
     method: "POST",
     body: validated,

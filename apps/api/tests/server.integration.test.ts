@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HealthResponseSchema } from "@devtools/core";
+import { HealthResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { createTeardown } from "@devtools/core/node";
 import { openDb } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
@@ -34,7 +35,10 @@ describe("Standalone Server Lifecycle", () => {
     expect(response.status).toBe(200);
 
     const data = await response.json();
-    const parsed = HealthResponseSchema.parse(data);
+    const parsed = Schema.decodeUnknownSync(
+      HealthResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(data);
     expect(parsed.status).toBe("ok");
   });
 
@@ -78,7 +82,10 @@ describe("Standalone Server Lifecycle", () => {
       );
       expect(runsRes.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await runsRes.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await runsRes.json()).total,
       ).toBe(0);
     } finally {
       if (activeInstance) {
@@ -112,7 +119,10 @@ describe("Standalone Server Lifecycle", () => {
       );
       expect(res1.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await res1.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await res1.json()).total,
       ).toBe(0);
 
       const res2Before = await fetch(
@@ -120,7 +130,10 @@ describe("Standalone Server Lifecycle", () => {
       );
       expect(res2Before.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await res2Before.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await res2Before.json()).total,
       ).toBe(0);
 
       await server1.stop();
@@ -131,7 +144,10 @@ describe("Standalone Server Lifecycle", () => {
       );
       expect(res2After.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await res2After.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await res2After.json()).total,
       ).toBe(0);
 
       await server2.stop();
@@ -220,7 +236,10 @@ describe("Standalone Server Lifecycle", () => {
       const emptyRunsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
       expect(emptyRunsRes.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await emptyRunsRes.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await emptyRunsRes.json()).total,
       ).toBe(0);
 
       const postRes = await fetch(`${baseUrl}/api/lighthouse/audits`, {
@@ -229,9 +248,10 @@ describe("Standalone Server Lifecycle", () => {
         body: JSON.stringify({ url: "https://example.com/" }),
       });
       expect(postRes.status).toBe(202);
-      const { job } = TriggerLighthouseAuditResponseSchema.parse(
-        await postRes.json(),
-      );
+      const { job } = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await postRes.json());
 
       const [healthRes, activeRes] = await Promise.all([
         fetch(`${baseUrl}/api/health`),
@@ -239,7 +259,10 @@ describe("Standalone Server Lifecycle", () => {
       ]);
       expect(healthRes.status).toBe(200);
       expect(
-        ActiveAuditJobResponseSchema.parse(await activeRes.json()).active,
+        Schema.decodeUnknownSync(
+          ActiveAuditJobResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await activeRes.json()).active,
       ).toBe(true);
 
       const sseRes = await fetch(
@@ -250,9 +273,10 @@ describe("Standalone Server Lifecycle", () => {
       const sseText = await sseRes.text();
       expect(sseText).toContain("event: complete");
 
-      const runsAfter = ListLighthouseRunsResponseSchema.parse(
-        await (await fetch(`${baseUrl}/api/lighthouse/runs`)).json(),
-      );
+      const runsAfter = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await (await fetch(`${baseUrl}/api/lighthouse/runs`)).json());
       expect(runsAfter.total).toBe(1);
     } finally {
       rmSync(artifactsDir, { recursive: true, force: true });
@@ -445,9 +469,10 @@ describe("Standalone Server Lifecycle", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: "https://example.com/tcp-abort" }),
       });
-      const { job } = TriggerLighthouseAuditResponseSchema.parse(
-        await postRes.json(),
-      );
+      const { job } = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await postRes.json());
       await started;
 
       const abortController = new AbortController();
@@ -465,9 +490,10 @@ describe("Standalone Server Lifecycle", () => {
       releaseAudit();
       await new Promise((r) => setTimeout(r, 25));
 
-      const runsAfter = ListLighthouseRunsResponseSchema.parse(
-        await (await fetch(`${baseUrl}/api/lighthouse/runs`)).json(),
-      );
+      const runsAfter = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await (await fetch(`${baseUrl}/api/lighthouse/runs`)).json());
       expect(runsAfter.total).toBe(1);
     } finally {
       rmSync(artifactsDir, { recursive: true, force: true });

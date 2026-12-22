@@ -1,9 +1,16 @@
 import { describe, expect, it } from "bun:test";
+import * as Schema from "effect/Schema";
 import {
   API_ERROR_CODES,
   type ApiErrorResponse,
   ApiErrorResponseSchema,
 } from "../src/errors";
+import { STRICT_DECODE_OPTIONS } from "../src/schema";
+
+const decodeErrorResponse = Schema.decodeUnknownSync(
+  ApiErrorResponseSchema,
+  STRICT_DECODE_OPTIONS,
+);
 
 describe("API_ERROR_CODES", () => {
   it("defines standard HTTP/RPC error codes", () => {
@@ -26,11 +33,11 @@ describe("ApiErrorResponseSchema", () => {
         message: "Invalid query parameter",
       },
     };
-    const parsed = ApiErrorResponseSchema.parse(errorPayload);
+    const parsed = decodeErrorResponse(errorPayload);
     expect(parsed).toEqual(errorPayload);
 
     expect(
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: API_ERROR_CODES.CONFLICT,
           message: "Audit job already running",
@@ -40,7 +47,7 @@ describe("ApiErrorResponseSchema", () => {
     ).toBe("CONFLICT");
 
     expect(
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: API_ERROR_CODES.VALIDATION_ERROR,
           message: "Invalid field",
@@ -57,9 +64,7 @@ describe("ApiErrorResponseSchema", () => {
         details: { entity: "task", id: 42 },
       },
     };
-    expect(ApiErrorResponseSchema.parse(withObjectDetails)).toEqual(
-      withObjectDetails,
-    );
+    expect(decodeErrorResponse(withObjectDetails)).toEqual(withObjectDetails);
 
     const withArrayDetails: ApiErrorResponse = {
       error: {
@@ -68,14 +73,12 @@ describe("ApiErrorResponseSchema", () => {
         details: ["field 'port' must be >= 1"],
       },
     };
-    expect(ApiErrorResponseSchema.parse(withArrayDetails)).toEqual(
-      withArrayDetails,
-    );
+    expect(decodeErrorResponse(withArrayDetails)).toEqual(withArrayDetails);
   });
 
   it("rejects empty code or empty message", () => {
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: "",
           message: "Something happened",
@@ -84,7 +87,7 @@ describe("ApiErrorResponseSchema", () => {
     ).toThrow();
 
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: "ERR",
           message: "",
@@ -95,7 +98,7 @@ describe("ApiErrorResponseSchema", () => {
 
   it("rejects missing code or message", () => {
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           message: "No code provided",
         },
@@ -103,7 +106,7 @@ describe("ApiErrorResponseSchema", () => {
     ).toThrow();
 
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: "NO_MESSAGE",
         },
@@ -113,7 +116,7 @@ describe("ApiErrorResponseSchema", () => {
 
   it("rejects payload missing the error wrapper", () => {
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         code: "BAD_REQUEST",
         message: "Missing wrapper",
       }),
@@ -122,7 +125,7 @@ describe("ApiErrorResponseSchema", () => {
 
   it("rejects unexpected extraneous keys at the root level", () => {
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: "ERR",
           message: "Error message",
@@ -134,7 +137,7 @@ describe("ApiErrorResponseSchema", () => {
 
   it("rejects unexpected extraneous keys inside the error object", () => {
     expect(() =>
-      ApiErrorResponseSchema.parse({
+      decodeErrorResponse({
         error: {
           code: "ERR",
           message: "Error message",

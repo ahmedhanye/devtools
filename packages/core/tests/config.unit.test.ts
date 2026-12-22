@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { z } from "zod";
+import * as Schema from "effect/Schema";
+import * as SchemaAST from "effect/SchemaAST";
+import * as SchemaIssue from "effect/SchemaIssue";
 import {
   type RuntimeConfig,
   RuntimeConfigError,
@@ -7,10 +9,20 @@ import {
   formatRuntimeConfigError,
   parsePortFromEnv,
 } from "../src/config";
+import { STRICT_DECODE_OPTIONS } from "../src/schema";
+
+const decodeConfig = Schema.decodeUnknownSync(
+  RuntimeConfigSchema,
+  STRICT_DECODE_OPTIONS,
+);
+const decodeConfigResult = Schema.decodeUnknownResult(
+  RuntimeConfigSchema,
+  STRICT_DECODE_OPTIONS,
+);
 
 describe("RuntimeConfigSchema", () => {
   it("resolves default values when parsed with an empty object", () => {
-    const config = RuntimeConfigSchema.parse({});
+    const config = decodeConfig({});
     expect(config).toEqual({
       host: "127.0.0.1",
       port: 4000,
@@ -26,36 +38,39 @@ describe("RuntimeConfigSchema", () => {
       port: 8080,
       staticDir: "./public",
     };
-    const parsed = RuntimeConfigSchema.parse(customConfig);
+    const parsed = decodeConfig(customConfig);
     expect(parsed).toEqual(customConfig);
   });
 
   it("accepts port boundaries at 0 and 65535", () => {
-    expect(RuntimeConfigSchema.parse({ port: 0 }).port).toBe(0);
-    expect(RuntimeConfigSchema.parse({ port: 65535 }).port).toBe(65535);
+    expect(decodeConfig({ port: 0 }).port).toBe(0);
+    expect(decodeConfig({ port: 65535 }).port).toBe(65535);
   });
 
   it("rejects port numbers outside valid 0-65535 range", () => {
-    expect(() => RuntimeConfigSchema.parse({ port: -1 })).toThrow();
-    expect(() => RuntimeConfigSchema.parse({ port: 65536 })).toThrow();
-    expect(() => RuntimeConfigSchema.parse({ port: 100000 })).toThrow();
+    expect(() => decodeConfig({ port: -1 })).toThrow();
+    expect(() => decodeConfig({ port: 65536 })).toThrow();
+    expect(() => decodeConfig({ port: 100000 })).toThrow();
   });
 
-  it("rejects non-integer ports", () => {
-    expect(() => RuntimeConfigSchema.parse({ port: 3000.5 })).toThrow();
-    expect(() => RuntimeConfigSchema.parse({ port: "4000" })).toThrow();
+  it("rejects non-integer and non-finite ports", () => {
+    expect(() => decodeConfig({ port: 3000.5 })).toThrow();
+    expect(() => decodeConfig({ port: Number.NaN })).toThrow();
+    expect(() => decodeConfig({ port: Number.POSITIVE_INFINITY })).toThrow();
+    expect(() => decodeConfig({ port: "4000" })).toThrow();
   });
 
-  it("rejects empty or whitespace-only host and staticDir strings", () => {
-    expect(() => RuntimeConfigSchema.parse({ host: "" })).toThrow();
-    expect(() => RuntimeConfigSchema.parse({ host: "   " })).toThrow();
-    expect(() => RuntimeConfigSchema.parse({ staticDir: "" })).toThrow();
-    expect(() => RuntimeConfigSchema.parse({ staticDir: "   " })).toThrow();
+  it("rejects empty, whitespace-only, or explicitly undefined optional fields", () => {
+    expect(() => decodeConfig({ host: "" })).toThrow();
+    expect(() => decodeConfig({ host: "   " })).toThrow();
+    expect(() => decodeConfig({ staticDir: "" })).toThrow();
+    expect(() => decodeConfig({ staticDir: "   " })).toThrow();
+    expect(() => decodeConfig({ staticDir: undefined })).toThrow();
   });
 
   it("rejects unexpected extraneous keys due to strict validation", () => {
     expect(() =>
-      RuntimeConfigSchema.parse({
+      decodeConfig({
         host: "127.0.0.1",
         port: 4000,
         extraParam: "forbidden",
@@ -103,10 +118,10 @@ describe("parsePortFromEnv", () => {
 
 describe("formatRuntimeConfigError", () => {
   it("formats port override and PORT env errors clearly", () => {
-    const portRes = RuntimeConfigSchema.safeParse({ port: -1 });
-    expect(portRes.success).toBe(false);
-    if (!portRes.success) {
-      const overrideErr = formatRuntimeConfigError(portRes.error, {
+    const portRes = decodeConfigResult({ port: -1 });
+    expect(portRes._tag).toBe("Failure");
+    if (portRes._tag === "Failure") {
+      const overrideErr = formatRuntimeConfigError(portRes.failure, {
         portOverride: -1,
       });
       expect(overrideErr).toBeInstanceOf(RuntimeConfigError);
@@ -114,9 +129,9 @@ describe("formatRuntimeConfigError", () => {
       expect(overrideErr.message).toBe(
         'Invalid port number "-1": must be an integer between 0 and 65535',
       );
-      expect(overrideErr.cause).toBe(portRes.error);
+      expect(overrideErr.cause).toBe(portRes.failure);
 
-      const envErr = formatRuntimeConfigError(portRes.error, {
+      const envErr = formatRuntimeConfigError(portRes.failure, {
         envPort: "4000abc",
       });
       expect(envErr.message).toBe(
@@ -126,17 +141,17 @@ describe("formatRuntimeConfigError", () => {
   });
 
   it("formats host override and HOST env errors with explicit source labels", () => {
-    const hostRes = RuntimeConfigSchema.safeParse({ host: "" });
-    expect(hostRes.success).toBe(false);
-    if (!hostRes.success) {
-      const defaultHostErr = formatRuntimeConfigError(hostRes.error, {
+    const hostRes = decodeConfigResult({ host: "" });
+    expect(hostRes._tag).toBe("Failure");
+    if (hostRes._tag === "Failure") {
+      const defaultHostErr = formatRuntimeConfigError(hostRes.failure, {
         hostOverride: "",
       });
       expect(defaultHostErr.message).toBe(
         'Invalid host "": must be a non-empty hostname or IP address',
       );
 
-      const cliHostErr = formatRuntimeConfigError(hostRes.error, {
+      const cliHostErr = formatRuntimeConfigError(hostRes.failure, {
         hostOverride: "",
         hostOptionLabel: "--host",
       });
@@ -144,7 +159,7 @@ describe("formatRuntimeConfigError", () => {
         'Invalid --host "": must be a non-empty hostname or IP address',
       );
 
-      const envHostErr = formatRuntimeConfigError(hostRes.error, {
+      const envHostErr = formatRuntimeConfigError(hostRes.failure, {
         envHost: "",
       });
       expect(envHostErr.message).toBe(
@@ -154,15 +169,19 @@ describe("formatRuntimeConfigError", () => {
   });
 
   it("falls back to first issue or fallback message for other schema errors", () => {
-    const strictRes = RuntimeConfigSchema.safeParse({ extra: "nope" });
-    expect(strictRes.success).toBe(false);
-    if (!strictRes.success) {
-      const strictErr = formatRuntimeConfigError(strictRes.error);
+    const strictRes = decodeConfigResult({ extra: "nope" });
+    expect(strictRes._tag).toBe("Failure");
+    if (strictRes._tag === "Failure") {
+      const strictErr = formatRuntimeConfigError(strictRes.failure);
       expect(strictErr).toBeInstanceOf(RuntimeConfigError);
       expect(strictErr.message).toContain("extra");
     }
 
-    const emptyError = new z.ZodError([]);
+    const emptyIssue = new SchemaIssue.Composite(
+      SchemaAST.unknown,
+      [] as unknown as readonly [SchemaIssue.Issue],
+    );
+    const emptyError = new Schema.SchemaError(emptyIssue);
     expect(
       formatRuntimeConfigError(emptyError, {
         fallbackMessage: "Custom fallback",

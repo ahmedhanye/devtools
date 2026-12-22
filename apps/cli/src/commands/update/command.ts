@@ -11,10 +11,12 @@ import {
 import { dirname, join } from "node:path";
 import {
   APP_VERSION,
+  STRICT_DECODE_OPTIONS,
   UpdateCommandResultSchema,
   type EnvMap,
   type UpdateCommandResult,
 } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import type { Command } from "commander";
 import { getColors, isStreamTTY } from "../../shared/terminal";
 import { inspectBinaryOwnership } from "./ownership";
@@ -201,7 +203,16 @@ function emitResult(
   pc: ReturnType<typeof getColors>,
 ): void {
   if (options.json) {
-    log(JSON.stringify(UpdateCommandResultSchema.parse(result), null, 2));
+    log(
+      JSON.stringify(
+        Schema.decodeUnknownSync(
+          UpdateCommandResultSchema,
+          STRICT_DECODE_OPTIONS,
+        )(result),
+        null,
+        2,
+      ),
+    );
     return;
   }
 

@@ -1,5 +1,7 @@
 import pkg from "../package.json";
-import { z } from "zod";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { extractSchemaIssues } from "./schema";
 
 /**
  * Canonical semantic version for the DevTools runtime, API, and CLI derived from the synced `@devtools/core` manifest.
@@ -13,36 +15,43 @@ export const APP_VERSION: string = pkg.version;
 export type EnvMap = Record<string, string | undefined>;
 
 /**
- * Zod schema validating runtime binding and static asset serving configuration
+ * Effect Schema validating runtime binding and static asset serving configuration
  * for the loopback daemon and standalone HTTP server.
  *
  * @remarks
- * Rejects unrecognized keys via `.strict()` and defaults to loopback (`127.0.0.1:4000`).
- * Port `0` is explicitly permitted to request an OS-assigned ephemeral port during testing.
+ * Rejects unrecognized keys when decoded with `STRICT_DECODE_OPTIONS` and
+ * defaults to loopback (`127.0.0.1:4000`). Port `0` is explicitly permitted
+ * to request an OS-assigned ephemeral port during testing.
  */
-export const RuntimeConfigSchema = z
-  .object({
-    /**
-     * Loopback or network hostname to bind the HTTP listener to.
-     * @defaultValue "127.0.0.1"
-     */
-    host: z.string().trim().min(1).default("127.0.0.1"),
-    /**
-     * TCP port number between 0 (ephemeral) and 65535.
-     * @defaultValue 4000
-     */
-    port: z.number().int().min(0).max(65535).default(4000),
-    /**
-     * Optional filesystem path to the pre-rendered frontend static export directory.
-     */
-    staticDir: z.string().trim().min(1).optional(),
-  })
-  .strict();
+export const RuntimeConfigSchema = Schema.Struct({
+  /**
+   * Loopback or network hostname to bind the HTTP listener to.
+   * @defaultValue "127.0.0.1"
+   */
+  host: Schema.Trim.pipe(
+    Schema.check(Schema.isMinLength(1)),
+    Schema.withDecodingDefaultKey(Effect.succeed("127.0.0.1")),
+  ),
+  /**
+   * TCP port number between 0 (ephemeral) and 65535.
+   * @defaultValue 4000
+   */
+  port: Schema.Int.pipe(
+    Schema.check(Schema.isBetween({ minimum: 0, maximum: 65535 })),
+    Schema.withDecodingDefaultKey(Effect.succeed(4000)),
+  ),
+  /**
+   * Optional filesystem path to the pre-rendered frontend static export directory.
+   */
+  staticDir: Schema.optionalKey(
+    Schema.Trim.pipe(Schema.check(Schema.isMinLength(1))),
+  ),
+});
 
 /**
  * Validated runtime configuration inferred from {@link RuntimeConfigSchema}.
  */
-export type RuntimeConfig = z.infer<typeof RuntimeConfigSchema>;
+export type RuntimeConfig = typeof RuntimeConfigSchema.Type;
 
 /**
  * Typed error raised when shared runtime configuration (`HOST`, `PORT`, or explicit overrides)
@@ -75,18 +84,19 @@ export interface RuntimeConfigErrorContext {
 }
 
 /**
- * Formats a Zod validation error from {@link RuntimeConfigSchema} into an actionable
+ * Formats an Effect Schema validation error from {@link RuntimeConfigSchema} into an actionable
  * {@link RuntimeConfigError} naming the offending flag or environment variable.
  *
- * @param error - Zod validation error emitted by {@link RuntimeConfigSchema}.
+ * @param error - Validation error emitted by {@link RuntimeConfigSchema}.
  * @param context - Source metadata distinguishing CLI/programmatic overrides from `PORT`/`HOST` env vars.
  * @returns Actionable {@link RuntimeConfigError} preserving the original error as `cause`.
  */
 export function formatRuntimeConfigError(
-  error: z.ZodError,
+  error: Schema.SchemaError,
   context: RuntimeConfigErrorContext = {},
 ): RuntimeConfigError {
-  const portIssue = error.issues.find((issue) => issue.path.includes("port"));
+  const issues = extractSchemaIssues(error);
+  const portIssue = issues.find((issue) => issue.path.includes("port"));
   if (portIssue) {
     const label =
       context.portOverride !== undefined
@@ -98,7 +108,7 @@ export function formatRuntimeConfigError(
     );
   }
 
-  const hostIssue = error.issues.find((issue) => issue.path.includes("host"));
+  const hostIssue = issues.find((issue) => issue.path.includes("host"));
   if (hostIssue) {
     const hostLabel =
       context.hostOverride !== undefined
@@ -110,7 +120,7 @@ export function formatRuntimeConfigError(
     );
   }
 
-  const firstIssue = error.issues[0];
+  const firstIssue = issues[0];
   return new RuntimeConfigError(
     firstIssue?.message ??
       context.fallbackMessage ??

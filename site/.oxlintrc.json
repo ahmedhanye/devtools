@@ -9,7 +9,6 @@
     "react-doctor/no-aria-hidden-on-body": "error",
     "react-doctor/no-duplicate-static-id-reference": "error",
     "react-doctor/no-array-index-key": "warn",
-    "react-doctor/zod-v4-prefer-top-level-string-formats": "warn",
     "react-doctor/nextjs-no-img-element": "warn",
     "react-doctor/nextjs-no-client-fetch-for-server-data": "warn",
     "react-doctor/jsx-pascal-case": "warn",

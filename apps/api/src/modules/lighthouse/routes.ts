@@ -1,4 +1,11 @@
-import { API_ERROR_CODES, type EnvMap } from "@devtools/core";
+import {
+  API_ERROR_CODES,
+  STRICT_DECODE_OPTIONS,
+  extractSchemaIssues,
+  flattenSchemaError,
+  type EnvMap,
+} from "@devtools/core";
+import * as Schema from "effect/Schema";
 import type {
   AuditJobStreamEvent,
   LighthouseAuditRunner,
@@ -77,17 +84,14 @@ function resolveStoreRead<T>(
 
 function parseQueryParams<T>(
   c: Context<{ Bindings: ApiBindings }>,
-  schema: {
-    safeParse: (
-      input: unknown,
-    ) =>
-      | { success: true; data: T }
-      | { success: false; error: { flatten: () => unknown } };
-  },
+  schema: Schema.Decoder<T>,
   message: string,
 ): { ok: true; data: T } | { ok: false; response: Response } {
-  const parsed = schema.safeParse(c.req.query());
-  if (!parsed.success) {
+  const parsed = Schema.decodeUnknownResult(
+    schema,
+    STRICT_DECODE_OPTIONS,
+  )(c.req.query());
+  if (parsed._tag === "Failure") {
     return {
       ok: false,
       response: jsonApiError(
@@ -95,11 +99,11 @@ function parseQueryParams<T>(
         422,
         API_ERROR_CODES.VALIDATION_ERROR,
         message,
-        parsed.error.flatten(),
+        flattenSchemaError(parsed.failure),
       ),
     };
   }
-  return { ok: true, data: parsed.data };
+  return { ok: true, data: parsed.success };
 }
 
 /**
@@ -164,15 +168,18 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
         );
       }
 
-      const parsed = TriggerLighthouseAuditRequestSchema.safeParse(rawBody);
-      if (!parsed.success) {
-        const firstIssue = parsed.error.issues[0];
+      const parsed = Schema.decodeUnknownResult(
+        TriggerLighthouseAuditRequestSchema,
+        STRICT_DECODE_OPTIONS,
+      )(rawBody);
+      if (parsed._tag === "Failure") {
+        const firstIssue = extractSchemaIssues(parsed.failure)[0];
         return jsonApiError(
           c,
           422,
           API_ERROR_CODES.VALIDATION_ERROR,
           firstIssue?.message ?? "Invalid audit request payload",
-          parsed.error.flatten(),
+          flattenSchemaError(parsed.failure),
         );
       }
 
@@ -181,7 +188,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
         return midBodyShutdown;
       }
 
-      const normalized = normalizeLighthouseAuditRequest(parsed.data);
+      const normalized = normalizeLighthouseAuditRequest(parsed.success);
       const outcome = jobManager.startJob(normalized);
       if (!outcome.started) {
         return jsonApiError(
@@ -194,7 +201,10 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       }
 
       return c.json(
-        TriggerLighthouseAuditResponseSchema.parse({ job: outcome.job }),
+        Schema.decodeUnknownSync(
+          TriggerLighthouseAuditResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )({ job: outcome.job }),
         202,
       );
     })
@@ -203,7 +213,13 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       const payload = activeJob
         ? { active: true as const, job: activeJob }
         : { active: false as const, job: null };
-      return c.json(ActiveAuditJobResponseSchema.parse(payload), 200);
+      return c.json(
+        Schema.decodeUnknownSync(
+          ActiveAuditJobResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(payload),
+        200,
+      );
     })
     .get("/audits/:jobId/stream", (c) => {
       const jobId = c.req.param("jobId");
@@ -325,7 +341,10 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       });
 
       return c.json(
-        ListLighthouseRunsResponseSchema.parse({
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )({
           runs: runs.map((row) =>
             serializeLighthouseRunListItem(
               row,
@@ -343,9 +362,10 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
     .get("/runs/:id", (c) => {
       return withResolvedRun(c, (row, artifactsDir) =>
         c.json(
-          LighthouseRunDetailSchema.parse(
-            serializeLighthouseRunDetail(row, artifactsDir),
-          ),
+          Schema.decodeUnknownSync(
+            LighthouseRunDetailSchema,
+            STRICT_DECODE_OPTIONS,
+          )(serializeLighthouseRunDetail(row, artifactsDir)),
           200,
         ),
       );
@@ -391,7 +411,10 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       const artifactsDir = store.resolveArtifactsDir();
       const canonicalArtifactsDir = resolveCanonicalArtifactsDir(artifactsDir);
       return c.json(
-        LighthouseDiffResponseSchema.parse({
+        Schema.decodeUnknownSync(
+          LighthouseDiffResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )({
           baseline: serializeLighthouseRunDetail(
             diffResult.value.baseline,
             artifactsDir,

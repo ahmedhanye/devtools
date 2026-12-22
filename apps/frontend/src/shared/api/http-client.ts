@@ -1,4 +1,5 @@
-import { ApiErrorResponseSchema } from "@devtools/core";
+import { ApiErrorResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 
 /**
  * Structured HTTP error thrown by {@link fetchJson} on non-2xx responses.
@@ -36,13 +37,18 @@ async function parseErrorResponse(
     rawBody = null;
   }
 
-  const parsed = ApiErrorResponseSchema.safeParse(rawBody);
-  if (parsed.success) {
+  const parsed = Schema.decodeUnknownResult(
+    ApiErrorResponseSchema,
+    STRICT_DECODE_OPTIONS,
+  )(rawBody);
+  if (parsed._tag === "Success") {
     return new ApiRequestError({
       status: response.status,
-      code: parsed.data.error.code,
-      message: parsed.data.error.message,
-      details: parsed.data.error.details,
+      code: parsed.success.error.code,
+      message: parsed.success.error.message,
+      ...(parsed.success.error.details !== undefined
+        ? { details: parsed.success.error.details }
+        : {}),
     });
   }
 
@@ -56,7 +62,7 @@ async function parseErrorResponse(
 
 /**
  * Executes a same-origin JSON HTTP request, surfaces structured {@link ApiRequestError} envelopes
- * on non-2xx responses, and validates 2xx payloads against a Zod or boundary schema.
+ * on non-2xx responses, and validates 2xx payloads against an Effect Schema decoder.
  *
  * @param url - Relative API path such as `/api/lighthouse/runs`.
  * @param options - Request method, body, abort signal, validation schema, and optional `fetchImpl` seam.
@@ -69,7 +75,7 @@ export async function fetchJson<T>(
     method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     signal?: AbortSignal;
-    schema: { parse: (value: unknown) => T };
+    schema: Schema.Decoder<T>;
     fetchImpl?: typeof fetch;
   },
 ): Promise<T> {
@@ -94,5 +100,8 @@ export async function fetchJson<T>(
   }
 
   const payload: unknown = await response.json();
-  return options.schema.parse(payload);
+  return Schema.decodeUnknownSync(
+    options.schema,
+    STRICT_DECODE_OPTIONS,
+  )(payload);
 }

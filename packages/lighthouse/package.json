@@ -25,8 +25,8 @@
     "@devtools/browser": "workspace:*",
     "@devtools/core": "workspace:*",
     "@devtools/db": "workspace:*",
+    "effect": "^4.2.1",
     "lighthouse": "^13.7.0",
-    "lighthouse-logger": "^2.0.2",
-    "zod": "^4.6.7"
+    "lighthouse-logger": "^2.0.2"
   }
 }

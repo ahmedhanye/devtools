@@ -69,7 +69,8 @@
     "promise/catch-or-return": "deny",
     "promise/no-return-wrap": "deny",
     "unicorn/prefer-node-protocol": "deny",
-    "react/react-in-jsx-scope": "off"
+    "react/react-in-jsx-scope": "off",
+    "no-underscore-dangle": ["deny", { "allow": ["_tag"] }]
   },
   "overrides": [
     {

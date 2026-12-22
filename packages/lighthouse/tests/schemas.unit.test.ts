@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   ActiveAuditJobResponseSchema,
   AuditJobSchema,
@@ -16,6 +18,23 @@ import {
   TriggerLighthouseAuditResponseSchema,
   normalizeLighthouseAuditRequest,
 } from "../src/contracts/schemas";
+
+const decode = <T>(schema: Schema.Decoder<T>) =>
+  Schema.decodeUnknownSync(schema, STRICT_DECODE_OPTIONS);
+
+const decodeTargetUrl = decode(AuditTargetUrlSchema);
+const decodeTriggerRequest = decode(TriggerLighthouseAuditRequestSchema);
+const decodeListRunsQuery = decode(ListLighthouseRunsQuerySchema);
+const decodeListRunsResponse = decode(ListLighthouseRunsResponseSchema);
+const decodeRunDetail = decode(LighthouseRunDetailSchema);
+const decodeDiffQuery = decode(LighthouseDiffQuerySchema);
+const decodeDiffResponse = decode(LighthouseDiffResponseSchema);
+const decodeProgressEvent = decode(AuditSseProgressEventSchema);
+const decodeAuditJob = decode(AuditJobSchema);
+const decodeTriggerResponse = decode(TriggerLighthouseAuditResponseSchema);
+const decodeActiveJobResponse = decode(ActiveAuditJobResponseSchema);
+const decodeCompleteEvent = decode(AuditSseCompleteEventSchema);
+const decodeErrorEvent = decode(AuditSseErrorEventSchema);
 
 const sampleSummary = {
   lcpElement: null,
@@ -57,30 +76,28 @@ const sampleRunDetail = {
 describe("@devtools/lighthouse/schemas", () => {
   describe("AuditTargetUrlSchema & TriggerLighthouseAuditRequestSchema", () => {
     it("accepts http:// and https:// URLs including localhost and normalizes via URL parser", () => {
-      expect(AuditTargetUrlSchema.parse("http://localhost:3000")).toBe(
+      expect(decodeTargetUrl("http://localhost:3000")).toBe(
         "http://localhost:3000/",
       );
-      expect(AuditTargetUrlSchema.parse("  https://example.com/path  ")).toBe(
+      expect(decodeTargetUrl("  https://example.com/path  ")).toBe(
         "https://example.com/path",
       );
     });
 
     it("rejects empty strings, whitespace-only strings, malformed URLs, and non-HTTP(S) schemes", () => {
-      expect(() => AuditTargetUrlSchema.parse("")).toThrow(/required/i);
-      expect(() => AuditTargetUrlSchema.parse("   ")).toThrow(/required/i);
-      expect(() => AuditTargetUrlSchema.parse("not-a-url")).toThrow(
-        /Invalid target URL/i,
-      );
-      expect(() => AuditTargetUrlSchema.parse("ftp://example.com")).toThrow(
+      expect(() => decodeTargetUrl("")).toThrow(/required/i);
+      expect(() => decodeTargetUrl("   ")).toThrow(/required/i);
+      expect(() => decodeTargetUrl("not-a-url")).toThrow(/Invalid target URL/i);
+      expect(() => decodeTargetUrl("ftp://example.com")).toThrow(
         /only http: and https:/i,
       );
-      expect(() => AuditTargetUrlSchema.parse("file:///etc/passwd")).toThrow(
+      expect(() => decodeTargetUrl("file:///etc/passwd")).toThrow(
         /only http: and https:/i,
       );
     });
 
     it("validates trigger payload and applies canonical defaults via normalizeLighthouseAuditRequest", () => {
-      const parsed = TriggerLighthouseAuditRequestSchema.parse({
+      const parsed = decodeTriggerRequest({
         url: "https://example.com",
       });
       expect(normalizeLighthouseAuditRequest(parsed)).toEqual({
@@ -91,7 +108,7 @@ describe("@devtools/lighthouse/schemas", () => {
         categories: [...DEFAULT_LIGHTHOUSE_CATEGORIES],
       });
 
-      const minLower = TriggerLighthouseAuditRequestSchema.parse({
+      const minLower = decodeTriggerRequest({
         url: "https://example.com",
         runs: 1,
         categories: ["performance"],
@@ -104,7 +121,7 @@ describe("@devtools/lighthouse/schemas", () => {
         categories: ["performance"],
       });
 
-      const custom = TriggerLighthouseAuditRequestSchema.parse({
+      const custom = decodeTriggerRequest({
         url: "http://127.0.0.1:4000/app",
         formFactor: "desktop",
         throttlingMethod: "provided",
@@ -120,33 +137,39 @@ describe("@devtools/lighthouse/schemas", () => {
       });
     });
 
-    it("rejects unknown fields, invalid runs, empty categories, and unsupported categories", () => {
+    it("rejects unknown fields, invalid runs, explicit undefined, empty categories, and unsupported categories", () => {
       expect(() =>
-        TriggerLighthouseAuditRequestSchema.parse({
+        decodeTriggerRequest({
           url: "https://example.com",
           runs: 0,
         }),
       ).toThrow();
       expect(() =>
-        TriggerLighthouseAuditRequestSchema.parse({
+        decodeTriggerRequest({
           url: "https://example.com",
           runs: 1.5,
         }),
       ).toThrow();
       expect(() =>
-        TriggerLighthouseAuditRequestSchema.parse({
+        decodeTriggerRequest({
+          url: "https://example.com",
+          runs: undefined,
+        }),
+      ).toThrow();
+      expect(() =>
+        decodeTriggerRequest({
           url: "https://example.com",
           categories: [],
         }),
       ).toThrow(/Select at least one audit category/);
       expect(() =>
-        TriggerLighthouseAuditRequestSchema.parse({
+        decodeTriggerRequest({
           url: "https://example.com",
           categories: ["unknown-category"],
         }),
       ).toThrow();
       expect(() =>
-        TriggerLighthouseAuditRequestSchema.parse({
+        decodeTriggerRequest({
           url: "https://example.com",
           extraField: true,
         }),
@@ -156,9 +179,9 @@ describe("@devtools/lighthouse/schemas", () => {
 
   describe("ListLighthouseRunsQuerySchema & ListLighthouseRunsResponseSchema", () => {
     it("parses valid query filters and integer limit/offset bounds", () => {
-      expect(ListLighthouseRunsQuerySchema.parse({})).toEqual({});
+      expect(decodeListRunsQuery({})).toEqual({});
       expect(
-        ListLighthouseRunsQuerySchema.parse({
+        decodeListRunsQuery({
           url: "https://example.com/",
           search: "example",
           formFactor: "desktop",
@@ -174,55 +197,33 @@ describe("@devtools/lighthouse/schemas", () => {
         limit: 25,
         offset: 10,
       });
-      expect(
-        ListLighthouseRunsQuerySchema.parse({ limit: 1, offset: 1 }),
-      ).toEqual({
+      expect(decodeListRunsQuery({ limit: 1, offset: 1 })).toEqual({
         limit: 1,
         offset: 1,
       });
-      expect(
-        ListLighthouseRunsQuerySchema.parse({ limit: 100, offset: 0 }),
-      ).toEqual({
+      expect(decodeListRunsQuery({ limit: 100, offset: 0 })).toEqual({
         limit: 100,
         offset: 0,
       });
     });
 
     it("rejects out-of-range, empty, whitespace, non-integer, or unknown query parameters", () => {
+      expect(() => decodeListRunsQuery({ limit: "0" })).toThrow();
+      expect(() => decodeListRunsQuery({ limit: "101" })).toThrow();
+      expect(() => decodeListRunsQuery({ limit: "" })).toThrow();
+      expect(() => decodeListRunsQuery({ limit: "abc" })).toThrow();
+      expect(() => decodeListRunsQuery({ limit: "12.5" })).toThrow();
+      expect(() => decodeListRunsQuery({ offset: "-1" })).toThrow();
+      expect(() => decodeListRunsQuery({ url: "   " })).toThrow();
+      expect(() => decodeListRunsQuery({ search: "   " })).toThrow();
       expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ limit: "0" }),
+        decodeListRunsQuery({ throttlingMethod: "invalid" }),
       ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ limit: "101" }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ limit: "" }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ limit: "abc" }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ limit: "12.5" }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ offset: "-1" }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ url: "   " }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ search: "   " }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ throttlingMethod: "invalid" }),
-      ).toThrow();
-      expect(() =>
-        ListLighthouseRunsQuerySchema.parse({ unknown: "1" }),
-      ).toThrow();
+      expect(() => decodeListRunsQuery({ unknown: "1" })).toThrow();
     });
 
     it("validates paginated runs response while rejecting leaked disk paths", () => {
-      const valid = ListLighthouseRunsResponseSchema.parse({
+      const valid = decodeListRunsResponse({
         runs: [sampleRunItem],
         total: 1,
         limit: 50,
@@ -231,7 +232,7 @@ describe("@devtools/lighthouse/schemas", () => {
       expect(valid.runs[0]?.hasHtmlReport).toBe(true);
 
       expect(() =>
-        ListLighthouseRunsResponseSchema.parse({
+        decodeListRunsResponse({
           runs: [{ ...sampleRunItem, htmlReportPath: "/tmp/report.html" }],
           total: 1,
           limit: 50,
@@ -243,11 +244,9 @@ describe("@devtools/lighthouse/schemas", () => {
 
   describe("Run Detail, Diff, Job & SSE Event Schemas", () => {
     it("validates run detail and pairwise diff query/response envelopes", () => {
-      expect(LighthouseRunDetailSchema.parse(sampleRunDetail).id).toBe(
-        sampleRunDetail.id,
-      );
+      expect(decodeRunDetail(sampleRunDetail).id).toBe(sampleRunDetail.id);
       expect(
-        LighthouseDiffQuerySchema.parse({
+        decodeDiffQuery({
           baseline: "111111",
           comparison: "222222",
         }),
@@ -255,23 +254,21 @@ describe("@devtools/lighthouse/schemas", () => {
         baseline: "111111",
         comparison: "222222",
       });
+      expect(() => decodeDiffQuery({ baseline: "111111" })).toThrow();
       expect(() =>
-        LighthouseDiffQuerySchema.parse({ baseline: "111111" }),
-      ).toThrow();
-      expect(() =>
-        LighthouseDiffQuerySchema.parse({
+        decodeDiffQuery({
           baseline: "   ",
           comparison: "222222",
         }),
       ).toThrow();
       expect(() =>
-        LighthouseDiffQuerySchema.parse({
+        decodeDiffQuery({
           baseline: "111111",
           comparison: "   ",
         }),
       ).toThrow();
 
-      const diffPayload = LighthouseDiffResponseSchema.parse({
+      const diffPayload = decodeDiffResponse({
         baseline: sampleRunDetail,
         comparison: sampleRunDetail,
         deltas: {
@@ -300,7 +297,7 @@ describe("@devtools/lighthouse/schemas", () => {
     });
 
     it("validates AuditJob, active lookup, and SSE progress/complete/error events", () => {
-      const progressEvent = AuditSseProgressEventSchema.parse({
+      const progressEvent = decodeProgressEvent({
         jobId: "job-1",
         status: "running",
         stage: "navigating",
@@ -310,7 +307,7 @@ describe("@devtools/lighthouse/schemas", () => {
         timestamp: "2026-11-10T20:00:01.000Z",
       });
 
-      const job = AuditJobSchema.parse({
+      const job = decodeAuditJob({
         id: "job-1",
         url: "https://example.com/",
         formFactor: "mobile",
@@ -325,18 +322,17 @@ describe("@devtools/lighthouse/schemas", () => {
         error: null,
       });
 
-      expect(TriggerLighthouseAuditResponseSchema.parse({ job }).job.id).toBe(
-        "job-1",
+      expect(decodeTriggerResponse({ job }).job.id).toBe("job-1");
+      expect(decodeActiveJobResponse({ active: true, job }).active).toBe(true);
+      expect(decodeActiveJobResponse({ active: false, job: null }).job).toBe(
+        null,
       );
-      expect(
-        ActiveAuditJobResponseSchema.parse({ active: true, job }).active,
-      ).toBe(true);
-      expect(
-        ActiveAuditJobResponseSchema.parse({ active: false, job: null }).job,
-      ).toBeNull();
+      expect(() =>
+        decodeActiveJobResponse({ active: true, job: null }),
+      ).toThrow();
 
       expect(
-        AuditSseCompleteEventSchema.parse({
+        decodeCompleteEvent({
           jobId: "job-1",
           status: "completed",
           runId: sampleRunDetail.id,
@@ -345,7 +341,7 @@ describe("@devtools/lighthouse/schemas", () => {
       ).toBe(sampleRunDetail.id);
 
       expect(
-        AuditSseErrorEventSchema.parse({
+        decodeErrorEvent({
           jobId: "job-1",
           status: "failed",
           error: {

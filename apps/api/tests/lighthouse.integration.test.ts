@@ -12,7 +12,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { API_ERROR_CODES, ApiErrorResponseSchema } from "@devtools/core";
+import {
+  API_ERROR_CODES,
+  ApiErrorResponseSchema,
+  STRICT_DECODE_OPTIONS,
+} from "@devtools/core";
+import * as Schema from "effect/Schema";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type {
   LighthouseBatchExecutionResult,
@@ -185,7 +190,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       const inactiveRes = await app.request("/api/lighthouse/audits/active");
       expect(inactiveRes.status).toBe(200);
       expect(
-        ActiveAuditJobResponseSchema.parse(await inactiveRes.json()),
+        Schema.decodeUnknownSync(
+          ActiveAuditJobResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await inactiveRes.json()),
       ).toEqual({ active: false, job: null });
 
       // Trigger first audit
@@ -200,9 +208,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         }),
       });
       expect(triggerRes.status).toBe(202);
-      const triggerJson = TriggerLighthouseAuditResponseSchema.parse(
-        await triggerRes.json(),
-      );
+      const triggerJson = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await triggerRes.json());
       expect(triggerJson.job.status).toBe("running");
       expect(triggerJson.job.url).toBe("http://localhost:3000/");
       expect(triggerJson.job.formFactor).toBe("desktop");
@@ -211,9 +220,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       // Active lookup finds the running job
       const activeRes = await app.request("/api/lighthouse/audits/active");
       expect(activeRes.status).toBe(200);
-      const activeJson = ActiveAuditJobResponseSchema.parse(
-        await activeRes.json(),
-      );
+      const activeJson = Schema.decodeUnknownSync(
+        ActiveAuditJobResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await activeRes.json());
       expect(activeJson.active).toBe(true);
       if (activeJson.active) {
         expect(activeJson.job.id).toBe(triggerJson.job.id);
@@ -226,9 +236,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         body: JSON.stringify({ url: "https://example.com" }),
       });
       expect(conflictRes.status).toBe(409);
-      const conflictErr = ApiErrorResponseSchema.parse(
-        await conflictRes.json(),
-      );
+      const conflictErr = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await conflictRes.json());
       expect(conflictErr.error.code).toBe(API_ERROR_CODES.CONFLICT);
       expect(conflictErr.error.details).toEqual({
         activeJobId: triggerJson.job.id,
@@ -242,11 +253,14 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/audits/active",
       );
       expect(
-        ActiveAuditJobResponseSchema.parse(await afterDoneActive.json()),
+        Schema.decodeUnknownSync(
+          ActiveAuditJobResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await afterDoneActive.json()),
       ).toEqual({ active: false, job: null });
     });
 
-    it("returns 400 on malformed JSON and 422 on invalid target URL or Zod schema failure", async () => {
+    it("returns 400 on malformed JSON and 422 on invalid target URL or Effect Schema validation failure", async () => {
       const app = createApp({
         store,
         artifactsDir,
@@ -260,7 +274,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       });
       expect(malformedRes.status).toBe(400);
       expect(
-        ApiErrorResponseSchema.parse(await malformedRes.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await malformedRes.json()).error.code,
       ).toBe(API_ERROR_CODES.BAD_REQUEST);
 
       const badUrlRes = await app.request("/api/lighthouse/audits", {
@@ -269,9 +286,19 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         body: JSON.stringify({ url: "ftp://example.com/file" }),
       });
       expect(badUrlRes.status).toBe(422);
-      expect(
-        ApiErrorResponseSchema.parse(await badUrlRes.json()).error.code,
-      ).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      const badUrlErr = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await badUrlRes.json());
+      expect(badUrlErr.error.code).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      expect(badUrlErr.error.details).toEqual({
+        formErrors: [],
+        fieldErrors: {
+          url: [
+            'Unsupported URL protocol "ftp:": only http: and https: are supported',
+          ],
+        },
+      });
 
       const badRunsRes = await app.request("/api/lighthouse/audits", {
         method: "POST",
@@ -279,9 +306,17 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         body: JSON.stringify({ url: "https://example.com", runs: 0 }),
       });
       expect(badRunsRes.status).toBe(422);
-      expect(
-        ApiErrorResponseSchema.parse(await badRunsRes.json()).error.code,
-      ).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      const badRunsErr = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await badRunsRes.json());
+      expect(badRunsErr.error.code).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      expect(badRunsErr.error.details).toMatchObject({
+        formErrors: [],
+        fieldErrors: {
+          runs: expect.any(Array),
+        },
+      });
 
       const nonJsonRes = await app.request("/api/lighthouse/audits", {
         method: "POST",
@@ -290,7 +325,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       });
       expect(nonJsonRes.status).toBe(415);
       expect(
-        ApiErrorResponseSchema.parse(await nonJsonRes.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await nonJsonRes.json()).error.code,
       ).toBe(API_ERROR_CODES.UNSUPPORTED_MEDIA_TYPE);
 
       const charsetRes = await app.request("/api/lighthouse/audits", {
@@ -347,7 +385,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       const allRes = await app.request("/api/lighthouse/runs?limit=2&offset=0");
       expect(allRes.status).toBe(200);
       const allRaw = await allRes.json();
-      const allData = ListLighthouseRunsResponseSchema.parse(allRaw);
+      const allData = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(allRaw);
       expect(allData.total).toBe(3);
       expect(allData.limit).toBe(2);
       expect(allData.offset).toBe(0);
@@ -362,9 +403,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/runs?search=EXAMPLE.COM&formFactor=desktop",
       );
       expect(searchRes.status).toBe(200);
-      const searchData = ListLighthouseRunsResponseSchema.parse(
-        await searchRes.json(),
-      );
+      const searchData = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await searchRes.json());
       expect(searchData.total).toBe(1);
       expect(searchData.runs[0]?.id).toBe(
         "aaaaaaaa-1111-4111-8111-111111111111",
@@ -374,9 +416,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/runs?url=https%3A%2F%2Fother.dev%2F",
       );
       expect(exactUrlRes.status).toBe(200);
-      const exactData = ListLighthouseRunsResponseSchema.parse(
-        await exactUrlRes.json(),
-      );
+      const exactData = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await exactUrlRes.json());
       expect(exactData.total).toBe(1);
       expect(exactData.runs[0]?.id).toBe(
         "cccccccc-3333-4333-8333-333333333333",
@@ -386,17 +429,26 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/runs?limit=999",
       );
       expect(invalidQueryRes.status).toBe(422);
-      expect(
-        ApiErrorResponseSchema.parse(await invalidQueryRes.json()).error.code,
-      ).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      const invalidQueryErr = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await invalidQueryRes.json());
+      expect(invalidQueryErr.error.code).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      expect(invalidQueryErr.error.details).toMatchObject({
+        formErrors: [],
+        fieldErrors: {
+          limit: expect.any(Array),
+        },
+      });
 
       const throttlingRes = await app.request(
         "/api/lighthouse/runs?throttlingMethod=provided",
       );
       expect(throttlingRes.status).toBe(200);
-      const throttlingData = ListLighthouseRunsResponseSchema.parse(
-        await throttlingRes.json(),
-      );
+      const throttlingData = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await throttlingRes.json());
       expect(throttlingData.total).toBe(1);
       expect(throttlingData.runs.map((r) => r.id)).toEqual([
         "cccccccc-3333-4333-8333-333333333333",
@@ -407,8 +459,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       );
       expect(invalidThrottlingRes.status).toBe(422);
       expect(
-        ApiErrorResponseSchema.parse(await invalidThrottlingRes.json()).error
-          .code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await invalidThrottlingRes.json()).error.code,
       ).toBe(API_ERROR_CODES.VALIDATION_ERROR);
     });
 
@@ -428,20 +482,29 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
 
       const byPrefix = await app.request("/api/lighthouse/runs/abcdef11");
       expect(byPrefix.status).toBe(200);
-      const detail = LighthouseRunDetailSchema.parse(await byPrefix.json());
+      const detail = Schema.decodeUnknownSync(
+        LighthouseRunDetailSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await byPrefix.json());
       expect(detail.id).toBe("abcdef11-1111-4111-8111-111111111111");
       expect(detail.summary.insights).toEqual([]);
 
       const missing = await app.request("/api/lighthouse/runs/999999");
       expect(missing.status).toBe(404);
       expect(
-        ApiErrorResponseSchema.parse(await missing.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await missing.json()).error.code,
       ).toBe(API_ERROR_CODES.NOT_FOUND);
 
       const ambiguous = await app.request("/api/lighthouse/runs/abcdef");
       expect(ambiguous.status).toBe(409);
       expect(
-        ApiErrorResponseSchema.parse(await ambiguous.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await ambiguous.json()).error.code,
       ).toBe(API_ERROR_CODES.CONFLICT);
 
       using uninitializedDb = openDb({
@@ -458,7 +521,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       );
       expect(internalErrRes.status).toBe(500);
       expect(
-        ApiErrorResponseSchema.parse(await internalErrRes.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await internalErrRes.json()).error.code,
       ).toBe(API_ERROR_CODES.INTERNAL_ERROR);
     });
   });
@@ -541,7 +607,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         );
         expect(missingFileRes.status).toBe(404);
         expect(
-          ApiErrorResponseSchema.parse(await missingFileRes.json()).error.code,
+          Schema.decodeUnknownSync(
+            ApiErrorResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await missingFileRes.json()).error.code,
         ).toBe(API_ERROR_CODES.NOT_FOUND);
 
         const escapedRes = await app.request(
@@ -549,7 +618,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         );
         expect(escapedRes.status).toBe(404);
         expect(
-          ApiErrorResponseSchema.parse(await escapedRes.json()).error.code,
+          Schema.decodeUnknownSync(
+            ApiErrorResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await escapedRes.json()).error.code,
         ).toBe(API_ERROR_CODES.NOT_FOUND);
 
         const unknownRunRes = await app.request(
@@ -557,7 +629,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         );
         expect(unknownRunRes.status).toBe(404);
         expect(
-          ApiErrorResponseSchema.parse(await unknownRunRes.json()).error.code,
+          Schema.decodeUnknownSync(
+            ApiErrorResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await unknownRunRes.json()).error.code,
         ).toBe(API_ERROR_CODES.NOT_FOUND);
       } finally {
         rmSync(outsideDir, { recursive: true, force: true });
@@ -608,7 +683,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/diff?baseline=11111111&comparison=22222222",
       );
       expect(res.status).toBe(200);
-      const parsed = LighthouseDiffResponseSchema.parse(await res.json());
+      const parsed = Schema.decodeUnknownSync(
+        LighthouseDiffResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await res.json());
       expect(parsed.deltas.scores.performanceScore).toBe(25);
       expect(parsed.deltas.metrics.lcpMs).toBe(-1300);
       expect(parsed.deltas.insights.resolved).toEqual([
@@ -730,36 +808,40 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
 
       const listRes = await app.request("/api/lighthouse/runs");
       expect(listRes.status).toBe(200);
-      const listPayload = ListLighthouseRunsResponseSchema.parse(
-        await listRes.json(),
-      );
+      const listPayload = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await listRes.json());
       expect(listPayload.total).toBe(3);
 
       const rawDetailRes = await app.request(
         `/api/lighthouse/runs/${rawCorruptId}`,
       );
       expect(rawDetailRes.status).toBe(200);
-      const rawDetail = LighthouseRunDetailSchema.parse(
-        await rawDetailRes.json(),
-      );
+      const rawDetail = Schema.decodeUnknownSync(
+        LighthouseRunDetailSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await rawDetailRes.json());
       expect(rawDetail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
 
       const malformedDetailRes = await app.request(
         `/api/lighthouse/runs/${malformedId}`,
       );
       expect(malformedDetailRes.status).toBe(200);
-      const malformedDetail = LighthouseRunDetailSchema.parse(
-        await malformedDetailRes.json(),
-      );
+      const malformedDetail = Schema.decodeUnknownSync(
+        LighthouseRunDetailSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await malformedDetailRes.json());
       expect(malformedDetail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
 
       const validToRawRes = await app.request(
         `/api/lighthouse/diff?baseline=${validId}&comparison=${rawCorruptId}`,
       );
       expect(validToRawRes.status).toBe(200);
-      const validToRaw = LighthouseDiffResponseSchema.parse(
-        await validToRawRes.json(),
-      );
+      const validToRaw = Schema.decodeUnknownSync(
+        LighthouseDiffResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await validToRawRes.json());
       expect(validToRaw.baseline.summary).toEqual(validSummary);
       expect(validToRaw.comparison.summary).toEqual(
         EMPTY_LIGHTHOUSE_RUN_SUMMARY,
@@ -776,9 +858,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         `/api/lighthouse/diff?baseline=${rawCorruptId}&comparison=${validId}`,
       );
       expect(rawToValidRes.status).toBe(200);
-      const rawToValid = LighthouseDiffResponseSchema.parse(
-        await rawToValidRes.json(),
-      );
+      const rawToValid = Schema.decodeUnknownSync(
+        LighthouseDiffResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await rawToValidRes.json());
       expect(rawToValid.baseline.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
       expect(rawToValid.comparison.summary).toEqual(validSummary);
       expect(rawToValid.deltas.insights).toEqual({
@@ -806,9 +889,19 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/diff?baseline=abcdef11",
       );
       expect(missingParams.status).toBe(422);
-      expect(
-        ApiErrorResponseSchema.parse(await missingParams.json()).error.code,
-      ).toBe(API_ERROR_CODES.VALIDATION_ERROR);
+      const missingParamsErr = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await missingParams.json());
+      expect(missingParamsErr.error.code).toBe(
+        API_ERROR_CODES.VALIDATION_ERROR,
+      );
+      expect(missingParamsErr.error.details).toMatchObject({
+        formErrors: [],
+        fieldErrors: {
+          comparison: expect.any(Array),
+        },
+      });
 
       const notFound = await app.request(
         "/api/lighthouse/diff?baseline=abcdef11&comparison=999999",
@@ -844,8 +937,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       );
       expect(rejectedDuringShutdown.status).toBe(503);
       expect(
-        ApiErrorResponseSchema.parse(await rejectedDuringShutdown.json()).error
-          .code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await rejectedDuringShutdown.json()).error.code,
       ).toBe(API_ERROR_CODES.SERVICE_UNAVAILABLE);
     });
 
@@ -912,7 +1007,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       ]);
       expect(bodyRaceRes.status).toBe(503);
       expect(
-        ApiErrorResponseSchema.parse(await bodyRaceRes.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await bodyRaceRes.json()).error.code,
       ).toBe(API_ERROR_CODES.SERVICE_UNAVAILABLE);
     });
   });
@@ -957,19 +1055,31 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         const activeARes = await appA.request("/api/lighthouse/audits/active");
         const activeBRes = await appB.request("/api/lighthouse/audits/active");
         expect(
-          ActiveAuditJobResponseSchema.parse(await activeARes.json()).active,
+          Schema.decodeUnknownSync(
+            ActiveAuditJobResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await activeARes.json()).active,
         ).toBe(true);
         expect(
-          ActiveAuditJobResponseSchema.parse(await activeBRes.json()).active,
+          Schema.decodeUnknownSync(
+            ActiveAuditJobResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await activeBRes.json()).active,
         ).toBe(false);
 
         const listARes = await appA.request("/api/lighthouse/runs");
         const listBRes = await appB.request("/api/lighthouse/runs");
         expect(
-          ListLighthouseRunsResponseSchema.parse(await listARes.json()).runs,
+          Schema.decodeUnknownSync(
+            ListLighthouseRunsResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await listARes.json()).runs,
         ).toHaveLength(1);
         expect(
-          ListLighthouseRunsResponseSchema.parse(await listBRes.json()).runs,
+          Schema.decodeUnknownSync(
+            ListLighthouseRunsResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await listBRes.json()).runs,
         ).toHaveLength(0);
 
         // Shutting down appB must not affect appA
@@ -986,8 +1096,10 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         );
         expect(stillActiveARes.status).toBe(200);
         expect(
-          ActiveAuditJobResponseSchema.parse(await stillActiveARes.json())
-            .active,
+          Schema.decodeUnknownSync(
+            ActiveAuditJobResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await stillActiveARes.json()).active,
         ).toBe(true);
 
         deferredA.resolve(makeBatchResult("https://a.example/", 97));
@@ -997,14 +1109,18 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
           "/api/lighthouse/audits/active",
         );
         expect(
-          ActiveAuditJobResponseSchema.parse(await afterDoneActiveARes.json())
-            .active,
+          Schema.decodeUnknownSync(
+            ActiveAuditJobResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await afterDoneActiveARes.json()).active,
         ).toBe(false);
 
         const listAAfterRes = await appA.request("/api/lighthouse/runs");
         expect(
-          ListLighthouseRunsResponseSchema.parse(await listAAfterRes.json())
-            .runs,
+          Schema.decodeUnknownSync(
+            ListLighthouseRunsResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await listAAfterRes.json()).runs,
         ).toHaveLength(2);
         expect(storeB.listRuns()).toHaveLength(0);
 

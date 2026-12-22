@@ -25,4 +25,12 @@ export {
   type HealthStatus,
 } from "./health";
 export { isPidAlive } from "./process";
+export {
+  IsoDateTimeStringSchema,
+  STRICT_DECODE_OPTIONS,
+  extractSchemaIssues,
+  flattenSchemaError,
+  type FlattenedSchemaError,
+  type FormattedSchemaIssue,
+} from "./schema";
 export { UpdateCommandResultSchema, type UpdateCommandResult } from "./update";

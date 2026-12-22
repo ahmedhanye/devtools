@@ -1,4 +1,9 @@
-import { type ApiErrorResponse, ApiErrorResponseSchema } from "@devtools/core";
+import {
+  type ApiErrorResponse,
+  ApiErrorResponseSchema,
+  STRICT_DECODE_OPTIONS,
+} from "@devtools/core";
+import * as Schema from "effect/Schema";
 import type { Context } from "hono";
 
 /**
@@ -19,7 +24,10 @@ export function formatError(
   message: string,
   details?: unknown,
 ): ApiErrorResponse {
-  return ApiErrorResponseSchema.parse({
+  return Schema.decodeUnknownSync(
+    ApiErrorResponseSchema,
+    STRICT_DECODE_OPTIONS,
+  )({
     error: {
       code,
       message,
