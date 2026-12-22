@@ -4,6 +4,15 @@ import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+// @storybook/addon-vitest parses VITEST_STORYBOOK as a boolean (any non-empty
+// value except "0" and case-insensitive "false") and forces every
+// storybookTest() project sharing a configDir to use `storybook:<configDir>`.
+const vitestStorybook = process.env.VITEST_STORYBOOK ?? "";
+const isStorybookUi =
+  Boolean(vitestStorybook) &&
+  vitestStorybook !== "0" &&
+  vitestStorybook.toUpperCase() !== "FALSE";
+
 export default defineConfig({
   test: {
     maxWorkers: 2,
@@ -47,7 +56,7 @@ export default defineConfig({
         plugins: [
           storybookTest({
             configDir: path.join(import.meta.dirname, ".storybook"),
-            storybookScript: "bun run storybook -- --no-open",
+            storybookScript: "bun run storybook",
           }),
         ],
         test: {
@@ -64,25 +73,29 @@ export default defineConfig({
           },
         },
       },
-      {
-        plugins: [
-          storybookTest({
-            configDir: path.join(import.meta.dirname, ".storybook"),
-            storybookScript: "bun run storybook -- --no-open",
-            initialGlobals: { theme: "dark" },
-          }),
-        ],
-        test: {
-          name: "storybook-dark",
-          testTimeout: 30_000,
-          browser: {
-            enabled: true,
-            headless: true,
-            provider: playwright(),
-            instances: [{ browser: "chromium" }],
-          },
-        },
-      },
+      ...(isStorybookUi
+        ? []
+        : [
+            {
+              plugins: [
+                storybookTest({
+                  configDir: path.join(import.meta.dirname, ".storybook"),
+                  storybookScript: "bun run storybook",
+                  initialGlobals: { theme: "dark" },
+                }),
+              ],
+              test: {
+                name: "storybook-dark",
+                testTimeout: 30_000,
+                browser: {
+                  enabled: true,
+                  headless: true,
+                  provider: playwright(),
+                  instances: [{ browser: "chromium" as const }],
+                },
+              },
+            },
+          ]),
     ],
   },
 });

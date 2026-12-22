@@ -147,7 +147,7 @@
         "storybook/no-redundant-story-name": "error",
         "storybook/no-renderer-packages": "error",
         "storybook/prefer-pascal-case": "error",
-        "storybook/meta-inline-properties": "error",
+        "storybook/static-csf-properties": "error",
         "storybook/story-exports": "error",
         "storybook/use-storybook-expect": "error",
         "storybook/use-storybook-testing-library": "error",

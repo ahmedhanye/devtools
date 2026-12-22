@@ -21,7 +21,7 @@
     "fallow:mutation": "fallow mutation --config .fallowrc.json",
     "lint:fsd": "steiger --fail-on-warnings ./src",
     "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
-    "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build"
+    "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build --stats-json"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -41,10 +41,10 @@
   "devDependencies": {
     "@feature-sliced/steiger-plugin": "^0.8.2",
     "@shadcn/lint": "^0.2.5",
-    "@storybook/addon-a11y": "^10.6.9",
-    "@storybook/addon-docs": "^10.6.9",
-    "@storybook/addon-vitest": "^10.6.9",
-    "@storybook/nextjs-vite": "^10.6.9",
+    "@storybook/addon-a11y": "^11.0.8",
+    "@storybook/addon-docs": "^11.0.8",
+    "@storybook/addon-vitest": "^11.0.8",
+    "@storybook/nextjs-vite": "^11.0.8",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
@@ -53,7 +53,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/browser-playwright": "^5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "eslint-plugin-storybook": "^10.6.9",
+    "eslint-plugin-storybook": "^11.0.8",
     "eslint-plugin-testing-library": "^7.16.3",
     "happy-dom": "^21.0.1",
     "playwright": "^1.59.0",
@@ -61,8 +61,8 @@
     "react-doctor": "^0.9.23",
     "shadcn": "^4.24.1",
     "steiger": "^0.10.0",
-    "storybook": "^10.6.9",
-    "storybook-addon-pseudo-states": "^10.6.9",
+    "storybook": "^11.0.8",
+    "storybook-addon-pseudo-states": "^11.0.8",
     "tailwindcss": "^4.3.3",
     "vitest": "^5.1.2"
   }

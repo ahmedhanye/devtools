@@ -1,6 +1,6 @@
 import { Moon, Sun } from "lucide-react";
 import * as React from "react";
-import { IconButton } from "storybook/internal/components";
+import { Button } from "storybook/internal/components";
 import { addons, types, useStorybookApi } from "storybook/manager-api";
 import {
   SHELL_THEME_CHANGE_EVENT,
@@ -51,9 +51,11 @@ function ShellThemeTool() {
       : "Switch Storybook UI to dark theme";
 
   return React.createElement(
-    IconButton,
+    Button,
     {
       key: "devtools-shell-theme",
+      variant: "ghost",
+      padding: "small",
       ariaLabel: label,
       onClick: handleToggle,
     },

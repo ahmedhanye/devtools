@@ -51,6 +51,19 @@ const config: StorybookConfig = {
     sidebarOnboardingChecklist: false,
     menuOnboardingChecklist: false,
   },
+  storySorts: [
+    {
+      method: "alphabetical",
+      order: [
+        "App",
+        "Pages",
+        "Features",
+        "Entities",
+        "Shared",
+        ["Blocks", "Shadcn"],
+      ],
+    },
+  ],
 };
 
 export default config;
