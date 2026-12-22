@@ -64,7 +64,7 @@ In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/
 
 ## HTTP status and error contracts
 
-Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ERROR_CODES`) live in `packages/core/src/errors.ts`; domain DTO and SSE schemas live in `@devtools/lighthouse/schemas` per [ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md) and [ADR 0004](../adr/0004-lighthouse-daemon-api-isolation-and-sse.md).
+Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ERROR_CODES`) and shared helpers (`STRICT_DECODE_OPTIONS`, `IsoDateTimeStringSchema`, `extractSchemaIssues`, `flattenSchemaError`) live in `packages/core/src/`; domain DTO and SSE schemas live in `@devtools/lighthouse/schemas` per [ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md) and [ADR 0004](../adr/0004-lighthouse-daemon-api-isolation-and-sse.md).
 
 | Status | `API_ERROR_CODES`        | When returned                                                                    |
 | :----- | :----------------------- | :------------------------------------------------------------------------------- |
@@ -76,7 +76,7 @@ Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ER
 | `404`  | `NOT_FOUND`              | Unknown route or missing Audit Run / Audit Job.                                  |
 | `409`  | `CONFLICT`               | Single-flight Audit Job already running or ambiguous short-ID prefix.            |
 | `415`  | `UNSUPPORTED_MEDIA_TYPE` | Missing `application/json` `Content-Type` on a mutating request.                 |
-| `422`  | `VALIDATION_ERROR`       | Request body or query parameter failed Zod validation.                           |
+| `422`  | `VALIDATION_ERROR`       | Request body or query parameter failed Effect Schema validation.                 |
 | `500`  | `INTERNAL_ERROR`         | Unhandled server exception.                                                      |
 | `503`  | `SERVICE_UNAVAILABLE`    | Server shutting down (rejects new Audit Jobs) or backing dependency unavailable. |
 

@@ -8,7 +8,7 @@ Direct in-process Lighthouse execution with `AbortSignal` cancellation, Represen
 
 | Subpath                            | Source location                          | Responsibility                                                                                |
 | :--------------------------------- | :--------------------------------------- | :-------------------------------------------------------------------------------------------- |
-| `@devtools/lighthouse/schemas`     | `packages/lighthouse/src/contracts/`     | Browser-safe Zod DTOs and SSE event contracts (`schemas.ts`).                                 |
+| `@devtools/lighthouse/schemas`     | `packages/lighthouse/src/contracts/`     | Browser-safe Effect v4 Schema DTOs and SSE event contracts (`schemas.ts`).                    |
 | `@devtools/lighthouse/contracts`   | `packages/lighthouse/src/contracts/`     | Actionable errors (`AuditCancelledError`, `WorkerExecutionError`) and domain models.          |
 | `@devtools/lighthouse/domain`      | `packages/lighthouse/src/domain/`        | Pure `AbortSignal` guard, pairwise `diff`, Euclidean `median`, and LHR `normalizer`.          |
 | `@devtools/lighthouse/application` | `packages/lighthouse/src/application/`   | Pure multi-run batch orchestration (`execute-batch.ts`) and single-flight `AuditJobManager`.  |

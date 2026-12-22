@@ -4,13 +4,18 @@ Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `
 
 ## 1. Socketless HTTP routes and security middleware (`apps/api`)
 
-Instantiate isolated apps via `createApp()` from `apps/api/src/index.ts` and invoke `app.request()` directly in memory without binding TCP ports. Validate all payloads with Zod (`HealthResponseSchema`, `ApiErrorResponseSchema`, `@devtools/lighthouse/schemas`):
+Instantiate isolated apps via `createApp()` from `apps/api/src/index.ts` and invoke `app.request()` directly in memory without binding TCP ports. Validate all payloads with Effect v4 schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `@devtools/lighthouse/schemas`) and `STRICT_DECODE_OPTIONS`:
 
 ```ts
 const app = createApp();
 const res = await app.request("/api/health");
 expect(res.status).toBe(200);
-expect(HealthResponseSchema.parse(await res.json()).status).toBe("ok");
+expect(
+  Schema.decodeUnknownSync(
+    HealthResponseSchema,
+    STRICT_DECODE_OPTIONS,
+  )(await res.json()).status,
+).toBe("ok");
 ```
 
 - **Raw wire probes:** `app.request()`, `fetch()`, and default `curl` normalize URL paths and restrict headers client-side. Use raw `node:http` sockets or `curl --path-as-is` when probing encoded path traversal (`/%2e%2e/`, `/%252e%252e/`), malformed percent-encoding, or spoofed `Host`/`Origin` headers so the payload reaches the server unmodified.
