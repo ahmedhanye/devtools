@@ -43,7 +43,7 @@ Use explicit `title` strings matching the FSD layer rather than file-path auto-t
 
 ## Interaction tests (`play()`) and accessibility
 
-[`apps/frontend/vitest.config.ts`](../../apps/frontend/vitest.config.ts) runs `unit` (`happy-dom`), `storybook` (Chromium light), and `storybook-dark` (Chromium `html.dark`) projects. Next.js module mocks are provided automatically by `@storybook/nextjs-vite`.
+[`apps/frontend/vitest.config.ts`](../../apps/frontend/vitest.config.ts) runs `unit` (`happy-dom`), `storybook` (Chromium light), and `storybook-dark` (Chromium `html.dark`) projects. When `VITEST_STORYBOOK` is truthy (any non-empty value except `"0"` or case-insensitive `"false"`), matching `@storybook/addon-vitest`'s Storybook UI runner check, `storybook-dark` is omitted so both Storybook projects do not receive the same `storybook:<configDir>` name; CLI runs keep both projects. Next.js module mocks are provided automatically by `@storybook/nextjs-vite`.
 
 - **Query by accessible role.** Use `getByRole()`, `findByRole()`, or `getByLabelText()` via `within(canvasElement)` (never `*ByTestId` or CSS classes). For portaled `@base-ui/react` overlays (`Dialog`, `Sheet`, `Popover`, `Tooltip`, `DropdownMenu`, `Select`), query `within(canvasElement.ownerDocument.body)`.
 - **Await transitions and assert spies.** Await every `userEvent.*` call and assertion, wrapping portal visibility checks in `await waitFor(async () => { ... })`. Pass `fn()` from `storybook/test` in `args` and exercise `{Enter}`, `{Escape}`, and `userEvent.tab()`.
