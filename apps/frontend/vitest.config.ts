@@ -47,7 +47,7 @@ export default defineConfig({
         plugins: [
           storybookTest({
             configDir: path.join(import.meta.dirname, ".storybook"),
-            storybookScript: "bun run storybook -- --no-open",
+            storybookScript: "bun run storybook",
           }),
         ],
         test: {
@@ -68,7 +68,7 @@ export default defineConfig({
         plugins: [
           storybookTest({
             configDir: path.join(import.meta.dirname, ".storybook"),
-            storybookScript: "bun run storybook -- --no-open",
+            storybookScript: "bun run storybook",
             initialGlobals: { theme: "dark" },
           }),
         ],

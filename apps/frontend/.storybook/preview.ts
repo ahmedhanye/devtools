@@ -2,7 +2,6 @@ import type { Preview } from "@storybook/nextjs-vite";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
 import { ShellDocsContainer } from "./docs-container";
 import { withPreviewTheme } from "./preview-theme";
-import "./patches/next-layout-router";
 import "../src/app/globals.css";
 import "./storybook.css";
 
@@ -48,19 +47,6 @@ const preview: Preview = {
     docs: {
       container: ShellDocsContainer,
       toc: true,
-    },
-    options: {
-      storySort: {
-        method: "alphabetical",
-        order: [
-          "App",
-          "Pages",
-          "Features",
-          "Entities",
-          "Shared",
-          ["Blocks", "Shadcn"],
-        ],
-      },
     },
     a11y: {
       test: "error",

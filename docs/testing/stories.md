@@ -25,7 +25,7 @@ Standards for authoring CSF3 stories, writing `play()` interaction tests, runnin
 
 ## CSF3 authoring and FSD hierarchy
 
-Use explicit `title` strings matching the FSD layer rather than file-path auto-titles (sorted by `App`, `Pages`, `Features`, `Entities`, `Shared` in [`apps/frontend/.storybook/preview.ts`](../../apps/frontend/.storybook/preview.ts)):
+Use explicit `title` strings matching the FSD layer rather than file-path auto-titles (sorted by `App`, `Pages`, `Features`, `Entities`, `Shared` via `storySorts` in [`apps/frontend/.storybook/main.ts`](../../apps/frontend/.storybook/main.ts)):
 
 | FSD location                   | Canonical `title` pattern      | `layout` parameter   |
 | :----------------------------- | :----------------------------- | :------------------- |
@@ -52,7 +52,7 @@ Use explicit `title` strings matching the FSD layer rather than file-path auto-t
 
 ## Configuration and lint gates
 
-Storybook configuration, theme sync (`preview-theme.tsx`, `preview-head.html`, `manager.ts`, `shell-theme.ts`, `docs-container.tsx`), and Next.js 16 router patches live under `apps/frontend/.storybook/` (registered in [`apps/frontend/.storybook/main.ts`](../../apps/frontend/.storybook/main.ts)).
+Storybook configuration and theme sync (`preview-theme.tsx`, `preview-head.html`, `manager.ts`, `shell-theme.ts`, `docs-container.tsx`) live under `apps/frontend/.storybook/` (registered in [`apps/frontend/.storybook/main.ts`](../../apps/frontend/.storybook/main.ts)).
 
-- **Static component manifests.** `features.componentsManifest: true` emits `storybook-static/manifests/components.json` during `build-storybook`.
+- **Static component manifests and build stats.** `features.componentsManifest: true` emits `storybook-static/manifests/components.json`, and `build-storybook` passes `--stats-json` to emit `storybook-static/preview-stats.json`.
 - **Static lint and coverage exemptions.** [`apps/frontend/.oxlintrc.json`](../../apps/frontend/.oxlintrc.json) runs `eslint-plugin-storybook` and `eslint-plugin-testing-library`. See [`.fallowrc.json`](../../.fallowrc.json) and [`verify-diff-coverage.ts`](../../scripts/verify-diff-coverage/verify-diff-coverage.ts) for `*.stories.tsx` and `.storybook/**` exemptions (`.storybook/**/*.unit.test.ts` keeps Storybook utilities unit-tested).

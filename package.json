@@ -75,10 +75,10 @@
     "lefthook": "^2.3.2",
     "oxlint": "^1.97.0",
     "oxlint-plugin-react-doctor": "^0.9.23",
-    "oxlint-tsgolint": "^7.0.2009",
+    "oxlint-tsgolint": "^7.1.2000",
     "react-doctor": "^0.9.23",
     "turbo": "^2.11.14",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "vite": "^8.3.7",
