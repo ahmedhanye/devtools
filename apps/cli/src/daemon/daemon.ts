@@ -8,9 +8,12 @@ import {
 import {
   type EnvMap,
   RuntimeConfigSchema,
+  STRICT_DECODE_OPTIONS,
+  extractSchemaIssues,
   formatRuntimeConfigError,
   parsePortFromEnv,
 } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { createTeardown, isStandaloneRuntime } from "@devtools/core/node";
 import {
   removeDaemonInfo,
@@ -102,17 +105,12 @@ export function resolveStaticDir(
   return resolve(cliRoot, "../frontend/out");
 }
 
-type ConfigValidationError = Extract<
-  ReturnType<typeof RuntimeConfigSchema.safeParse>,
-  { success: false }
->["error"];
-
 function formatDaemonValidationError(
-  error: ConfigValidationError,
+  error: Schema.SchemaError,
   options: StartDaemonOptions,
   currentEnv: EnvMap,
 ): Error {
-  const staticDirIssue = error.issues.find((issue) =>
+  const staticDirIssue = extractSchemaIssues(error).find((issue) =>
     issue.path.includes("staticDir"),
   );
   if (staticDirIssue) {
@@ -153,22 +151,27 @@ export function resolveDaemonConfig(options: StartDaemonOptions = {}): {
   const rawHost = options.host ?? currentEnv.HOST;
   const rawStaticDir = options.staticDir ?? currentEnv.DEVTOOLS_STATIC_DIR;
 
-  const result = RuntimeConfigSchema.safeParse({
+  const result = Schema.decodeUnknownResult(
+    RuntimeConfigSchema,
+    STRICT_DECODE_OPTIONS,
+  )({
     ...(rawPort !== undefined ? { port: rawPort } : {}),
     ...(rawHost !== undefined ? { host: rawHost } : {}),
     ...(rawStaticDir !== undefined ? { staticDir: rawStaticDir } : {}),
   });
 
-  if (!result.success) {
-    throw formatDaemonValidationError(result.error, options, currentEnv);
+  if (result._tag === "Failure") {
+    throw formatDaemonValidationError(result.failure, options, currentEnv);
   }
 
-  const validated = result.data;
+  const validated = result.success;
 
   return {
     host: validated.host,
     port: validated.port,
-    staticDir: validated.staticDir,
+    ...(validated.staticDir !== undefined
+      ? { staticDir: validated.staticDir }
+      : {}),
   };
 }
 

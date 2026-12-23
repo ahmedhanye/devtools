@@ -136,7 +136,7 @@ describe("runServerCli", () => {
     expect(output.stderr).toEqual([]);
   });
 
-  test("catches RuntimeConfigError and Zod-shaped config errors, logs single-line diagnostic, and exits 1", () => {
+  test("catches RuntimeConfigError and issue-shaped config errors, logs single-line diagnostic, and exits 1", () => {
     let exitCode: number | undefined;
     const output = createBufferOutput();
 

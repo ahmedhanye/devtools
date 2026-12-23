@@ -28,6 +28,7 @@
     "@devtools/lighthouse": "workspace:*",
     "@inquirer/prompts": "^8.8.1",
     "commander": "^15.1.0",
+    "effect": "^4.2.1",
     "picocolors": "^1.1.1"
   }
 }

@@ -18,4 +18,13 @@ describe("@devtools/core exports", () => {
     expect(Core.ApiErrorResponseSchema).toBeDefined();
     expect(Core.API_ERROR_CODES).toBeDefined();
   });
+
+  it("exports shared Effect Schema helpers", () => {
+    expect(Core.STRICT_DECODE_OPTIONS).toEqual({
+      onExcessProperty: "error",
+      errors: "all",
+    });
+    expect(Core.IsoDateTimeStringSchema).toBeDefined();
+    expect(Core.extractSchemaIssues).toBeDefined();
+  });
 });

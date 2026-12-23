@@ -1,1 +1,5 @@
-export { formatError, jsonApiError } from "./error-envelope";
+export {
+  flattenSchemaError,
+  formatError,
+  jsonApiError,
+} from "./error-envelope";

@@ -214,7 +214,7 @@ export function createAuditJobManagerWithPorts(
               : {}),
             timestamp: new Date().toISOString(),
           };
-          job.snapshot.latestProgress = progressEvent;
+          job.snapshot = { ...job.snapshot, latestProgress: progressEvent };
           for (const subscriber of job.subscribers) {
             subscriber({ type: "progress", data: progressEvent });
           }
@@ -244,9 +244,12 @@ export function createAuditJobManagerWithPorts(
         });
       }
 
-      job.snapshot.status = "completed";
-      job.snapshot.completedAt = new Date().toISOString();
-      job.snapshot.runId = persisted.run.id;
+      job.snapshot = {
+        ...job.snapshot,
+        status: "completed",
+        completedAt: new Date().toISOString(),
+        runId: persisted.run.id,
+      };
 
       finalizeJob(job, {
         type: "complete",
@@ -259,9 +262,12 @@ export function createAuditJobManagerWithPorts(
       });
     } catch (err: unknown) {
       const jobError = ports.serializeError(err);
-      job.snapshot.status = "failed";
-      job.snapshot.completedAt = new Date().toISOString();
-      job.snapshot.error = jobError;
+      job.snapshot = {
+        ...job.snapshot,
+        status: "failed",
+        completedAt: new Date().toISOString(),
+        error: jobError,
+      };
 
       finalizeJob(job, {
         type: "error",

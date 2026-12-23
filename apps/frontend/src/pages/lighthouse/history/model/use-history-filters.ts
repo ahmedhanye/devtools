@@ -3,6 +3,7 @@
 import type * as React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import * as Schema from "effect/Schema";
 import {
   type LighthouseFormFactor,
   LighthouseFormFactorSchema,
@@ -82,9 +83,8 @@ function useHistoryFilterInputs() {
       setOffset(0);
       return;
     }
-    const parsed = LighthouseFormFactorSchema.safeParse(value);
-    if (parsed.success) {
-      setDeviceFilter(parsed.data);
+    if (Schema.is(LighthouseFormFactorSchema)(value)) {
+      setDeviceFilter(value);
       setOffset(0);
     }
   }, []);
@@ -95,9 +95,8 @@ function useHistoryFilterInputs() {
       setOffset(0);
       return;
     }
-    const parsed = LighthouseThrottlingMethodSchema.safeParse(value);
-    if (parsed.success) {
-      setThrottlingFilter(parsed.data);
+    if (Schema.is(LighthouseThrottlingMethodSchema)(value)) {
+      setThrottlingFilter(value);
       setOffset(0);
     }
   }, []);

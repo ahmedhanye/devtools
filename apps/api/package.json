@@ -21,6 +21,7 @@
     "@devtools/core": "workspace:*",
     "@devtools/db": "workspace:*",
     "@devtools/lighthouse": "workspace:*",
+    "effect": "^4.2.1",
     "hono": "^4.13.23"
   }
 }

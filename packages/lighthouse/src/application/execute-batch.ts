@@ -1,3 +1,5 @@
+import { STRICT_DECODE_OPTIONS, extractSchemaIssues } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   InvalidAuditOptionsError,
   normalizeLighthouseAuditRequest,
@@ -41,7 +43,10 @@ function validateAuditOptions(options: ExecuteLighthouseBatchOptions): {
       ? options.categories
       : undefined;
 
-  const parsed = TriggerLighthouseAuditRequestSchema.safeParse(
+  const parsed = Schema.decodeUnknownResult(
+    TriggerLighthouseAuditRequestSchema,
+    STRICT_DECODE_OPTIONS,
+  )(
     compactDefined({
       url: options.url,
       formFactor: options.formFactor,
@@ -51,15 +56,15 @@ function validateAuditOptions(options: ExecuteLighthouseBatchOptions): {
     }),
   );
 
-  if (!parsed.success) {
-    const firstIssue = parsed.error.issues[0];
+  if (parsed._tag === "Failure") {
+    const firstIssue = extractSchemaIssues(parsed.failure)[0];
     throw new InvalidAuditOptionsError(
       firstIssue?.message ?? "Invalid Lighthouse audit options",
-      { cause: parsed.error },
+      { cause: parsed.failure },
     );
   }
 
-  return normalizeLighthouseAuditRequest(parsed.data);
+  return normalizeLighthouseAuditRequest(parsed.success);
 }
 
 /**

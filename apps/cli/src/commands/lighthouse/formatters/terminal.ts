@@ -353,9 +353,15 @@ export function formatTerminalDiff(
   run1: LighthouseRunRecord,
   run2: LighthouseRunRecord,
   insightDiff?: {
-    resolved: Array<{ id: string; title: string }>;
-    regressed: Array<{ id: string; title: string }>;
-    clsCulpritDelta: number | null;
+    readonly resolved: ReadonlyArray<{
+      readonly id: string;
+      readonly title: string;
+    }>;
+    readonly regressed: ReadonlyArray<{
+      readonly id: string;
+      readonly title: string;
+    }>;
+    readonly clsCulpritDelta: number | null;
   },
   options: ColorOptions = {},
 ): string {

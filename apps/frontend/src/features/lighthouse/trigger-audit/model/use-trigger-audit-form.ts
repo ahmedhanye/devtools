@@ -4,6 +4,8 @@ import type * as React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { STRICT_DECODE_OPTIONS, extractSchemaIssues } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   type AuditJob,
   DEFAULT_LIGHTHOUSE_CATEGORIES,
@@ -89,9 +91,8 @@ function useTriggerAuditFields(initialUrl: string, onFieldEdit: () => void) {
   );
 
   const handleThrottlingChange = useCallback((value: string | null) => {
-    const parsed = LighthouseThrottlingMethodSchema.safeParse(value);
-    if (parsed.success) {
-      setThrottlingMethod(parsed.data);
+    if (Schema.is(LighthouseThrottlingMethodSchema)(value)) {
+      setThrottlingMethod(value);
     }
   }, []);
 
@@ -259,7 +260,10 @@ export function useTriggerAuditForm({
       setValidationError(null);
       setConflict(null);
 
-      const parsed = TriggerLighthouseAuditRequestSchema.safeParse({
+      const parsed = Schema.decodeUnknownResult(
+        TriggerLighthouseAuditRequestSchema,
+        STRICT_DECODE_OPTIONS,
+      )({
         url,
         formFactor,
         throttlingMethod,
@@ -267,14 +271,15 @@ export function useTriggerAuditForm({
         categories,
       });
 
-      if (!parsed.success) {
+      if (parsed._tag === "Failure") {
         setValidationError(
-          parsed.error.issues[0]?.message ?? "Invalid audit configuration",
+          extractSchemaIssues(parsed.failure)[0]?.message ??
+            "Invalid audit configuration",
         );
         return;
       }
 
-      mutation.mutate(parsed.data);
+      mutation.mutate(parsed.success);
     },
     [
       categories,

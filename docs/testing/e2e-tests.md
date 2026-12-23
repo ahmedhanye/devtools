@@ -18,7 +18,7 @@ const proc = Bun.spawn(
 try {
   const port = await readDaemonPort(proc.stdout);
   expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
-  // Assert static UI delivery, /api/* Zod contracts, and clean SIGTERM teardown
+  // Assert static UI delivery, /api/* Effect Schema contracts, and clean SIGTERM teardown
   proc.kill("SIGTERM");
   expect(await proc.exited).toBe(0);
 } finally {

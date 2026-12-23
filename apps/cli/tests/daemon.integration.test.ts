@@ -9,7 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiErrorResponseSchema, HealthResponseSchema } from "@devtools/core";
+import {
+  ApiErrorResponseSchema,
+  HealthResponseSchema,
+  STRICT_DECODE_OPTIONS,
+} from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { createTeardown } from "@devtools/core/node";
 import { openDb } from "@devtools/db";
 import { AuditCancelledError } from "@devtools/lighthouse/contracts";
@@ -98,7 +103,10 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       const runsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
       expect(runsRes.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await runsRes.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await runsRes.json()).total,
       ).toBe(0);
       expect(existsSync(lazyDbPath)).toBe(false);
     } finally {
@@ -129,7 +137,10 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       const runsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
       expect(runsRes.status).toBe(409);
       expect(
-        ApiErrorResponseSchema.parse(await runsRes.json()).error.code,
+        Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await runsRes.json()).error.code,
       ).toBe("CONFLICT");
     } finally {
       if (activeDaemon) {
@@ -197,7 +208,10 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
         body: JSON.stringify({ url: "https://example.com/" }),
       });
       expect(triggerRes.status).toBe(202);
-      TriggerLighthouseAuditResponseSchema.parse(await triggerRes.json());
+      Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await triggerRes.json());
       await audit.started;
 
       const daemonToStop = activeDaemon;
@@ -305,8 +319,14 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       ]);
       expect(triggerRes1.status).toBe(202);
       expect(triggerRes2.status).toBe(202);
-      TriggerLighthouseAuditResponseSchema.parse(await triggerRes1.json());
-      TriggerLighthouseAuditResponseSchema.parse(await triggerRes2.json());
+      Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await triggerRes1.json());
+      Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await triggerRes2.json());
       await Promise.all([audit1.started, audit2.started]);
 
       let shutdownResolved = false;
@@ -371,14 +391,20 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     expect(healthRes.status).toBe(200);
     expect(healthRes.headers.get("content-type")).toContain("application/json");
     const healthJson = await healthRes.json();
-    const validatedHealth = HealthResponseSchema.parse(healthJson);
+    const validatedHealth = Schema.decodeUnknownSync(
+      HealthResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(healthJson);
     expect(validatedHealth.status).toBe("ok");
 
     // 3. In-process API 404: GET /api/nonexistent returns validated error response
     const apiNotFoundRes = await fetch(`${baseUrl}/api/nonexistent`);
     expect(apiNotFoundRes.status).toBe(404);
     const apiNotFoundJson = await apiNotFoundRes.json();
-    const validatedError = ApiErrorResponseSchema.parse(apiNotFoundJson);
+    const validatedError = Schema.decodeUnknownSync(
+      ApiErrorResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )(apiNotFoundJson);
     expect(validatedError.error.code).toBe("NOT_FOUND");
   });
 

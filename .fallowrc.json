@@ -1,12 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "entry": ["apps/frontend/steiger.config.js"],
-  "ignoreDependencyOverrides": [
-    {
-      "package": "eslint-plugin-react-hooks/zod-validation-error",
-      "source": "package.json"
-    }
-  ],
   "ignoreUnresolvedImports": [
     "./.next/**",
     "**/.next/**",
@@ -20,11 +14,58 @@
     }
   ],
   "rules": {
-    "policy-violation": "off",
+    "policy-violation": "error",
     "private-type-leaks": "error",
     "prop-drilling": "warn",
     "thin-wrapper": "warn",
     "duplicate-prop-shape": "warn"
+  },
+  "bannedDependencies": {
+    "effect": {
+      "files": ["apps/frontend/**"],
+      "exclude": ["apps/frontend/package.json"],
+      "reason": "apps/frontend may only import stable Effect schema subpaths."
+    },
+    "effect/schema": {
+      "files": ["apps/frontend/**"],
+      "reason": "effect/schema is unstable and forbidden in apps/frontend."
+    },
+    "@effect/*": {
+      "files": ["apps/frontend/**"],
+      "reason": "@effect/* packages are forbidden in apps/frontend."
+    },
+    "effect/Schema": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/SchemaIssue": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/SchemaAST": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/SchemaGetter": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/SchemaTransformation": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/SchemaParser": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/StandardSchema": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    },
+    "effect/JsonSchema": {
+      "files": ["apps/frontend/**"],
+      "severity": "off"
+    }
   },
   "duplicates": {
     "mode": "semantic",
@@ -196,7 +237,7 @@
       },
       {
         "from": "lighthouse-schemas",
-        "allow": []
+        "allow": ["core"]
       },
       {
         "from": "lighthouse-contracts",
@@ -205,16 +246,17 @@
       },
       {
         "from": "lighthouse-domain",
-        "allow": ["lighthouse-schemas", "lighthouse-contracts"]
+        "allow": ["core", "lighthouse-schemas", "lighthouse-contracts"]
       },
       {
         "from": "lighthouse-application",
         "allow": [
+          "core",
           "lighthouse-schemas",
           "lighthouse-contracts",
           "lighthouse-domain"
         ],
-        "allowTypeOnly": ["core", "core-node", "browser"]
+        "allowTypeOnly": ["core-node", "browser"]
       },
       {
         "from": "lighthouse-config",

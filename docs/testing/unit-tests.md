@@ -1,12 +1,12 @@
 # Unit testing
 
-Patterns for authoring white-box unit tests (`*.unit.test.ts` via `test:unit`) across Zod schemas, domain error subclasses, Configuration Seam pairs, property invariants, and custom React hooks. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules, [`README.md`](../../README.md#workspaces) for workspace paths, and [`test-quality.md`](test-quality.md) for anti-patterns.
+Patterns for authoring white-box unit tests (`*.unit.test.ts` via `test:unit`) across Effect v4 schemas, domain error subclasses, Configuration Seam pairs, property invariants, and custom React hooks. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules, [`README.md`](../../README.md#workspaces) for workspace paths, and [`test-quality.md`](test-quality.md) for anti-patterns.
 
 ## Unit test patterns (`bun:test`)
 
-### 1. Zod schema contracts and three-value boundaries
+### 1. Effect v4 Schema contracts and three-value boundaries
 
-Test default resolution, `.strict()` unknown-key rejection, and three-value numeric edges (`min - 1`, `min`, `min + 1`, `max - 1`, `max`, `max + 1`).
+Test default resolution, `STRICT_DECODE_OPTIONS` unknown-key rejection, explicit `undefined` rejection on `Schema.optionalKey`, non-finite number rejection, and three-value numeric edges (`min - 1`, `min`, `min + 1`, `max - 1`, `max`, `max + 1`).
 
 - **Reference suites:** `packages/core/tests/config.unit.test.ts`, `packages/lighthouse/tests/schemas.unit.test.ts`.
 

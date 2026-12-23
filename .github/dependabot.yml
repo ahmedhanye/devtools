@@ -21,6 +21,13 @@ updates:
           - "major"
           - "minor"
           - "patch"
+      effect:
+        patterns:
+          - "effect"
+          - "@effect/*"
+        update-types:
+          - "minor"
+          - "patch"
       dependencies:
         patterns:
           - "*"

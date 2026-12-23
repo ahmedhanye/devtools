@@ -1,21 +1,11 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vitest";
 import { ApiRequestError, fetchJson } from "./http-client";
 
-const SampleSchema = {
-  parse(val: unknown): { ok: boolean; count: number } {
-    if (
-      typeof val !== "object" ||
-      val === null ||
-      !("ok" in val) ||
-      typeof val.ok !== "boolean" ||
-      !("count" in val) ||
-      typeof val.count !== "number"
-    ) {
-      throw new Error("Invalid sample payload");
-    }
-    return { ok: val.ok, count: val.count };
-  },
-};
+const SampleSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  count: Schema.Finite,
+});
 
 describe("fetchJson & ApiRequestError", () => {
   it("fetches JSON and validates payload against the provided schema", async () => {

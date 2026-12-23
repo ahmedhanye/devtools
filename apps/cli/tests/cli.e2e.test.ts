@@ -12,7 +12,9 @@ import {
   APP_VERSION,
   ApiErrorResponseSchema,
   HealthResponseSchema,
+  STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { openDb } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
@@ -98,7 +100,12 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
       const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
       expect(healthRes.status).toBe(200);
       const json = await healthRes.json();
-      expect(HealthResponseSchema.parse(json).status).toBe("ok");
+      expect(
+        Schema.decodeUnknownSync(
+          HealthResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(json).status,
+      ).toBe("ok");
 
       proc.kill("SIGTERM");
       const exitCode = await proc.exited;
@@ -320,7 +327,10 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
       const runsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
       expect(runsRes.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await runsRes.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await runsRes.json()).total,
       ).toBe(0);
 
       const postRes = await fetch(`${baseUrl}/api/lighthouse/audits`, {
@@ -329,9 +339,10 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
         body: JSON.stringify({ url: "https://example.com/" }),
       });
       expect(postRes.status).toBe(202);
-      const { job } = TriggerLighthouseAuditResponseSchema.parse(
-        await postRes.json(),
-      );
+      const { job } = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await postRes.json());
 
       const sseRes = await fetch(
         `${baseUrl}/api/lighthouse/audits/${job.id}/stream`,
@@ -352,16 +363,20 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
       const progressFrame = dataLines.find((f) => f.event === "progress");
       if (progressFrame) {
         expect(
-          AuditSseProgressEventSchema.parse(JSON.parse(progressFrame.data!))
-            .stage,
+          Schema.decodeUnknownSync(
+            AuditSseProgressEventSchema,
+            STRICT_DECODE_OPTIONS,
+          )(JSON.parse(progressFrame.data!)).stage,
         ).toBe("locating_browser");
       }
 
       const errorFrame = dataLines.find((f) => f.event === "error");
       expect(errorFrame).toBeDefined();
       expect(
-        AuditSseErrorEventSchema.parse(JSON.parse(errorFrame!.data!)).error
-          .code,
+        Schema.decodeUnknownSync(
+          AuditSseErrorEventSchema,
+          STRICT_DECODE_OPTIONS,
+        )(JSON.parse(errorFrame!.data!)).error.code,
       ).toBe("INVALID_BROWSER_PATH");
 
       proc.kill("SIGTERM");
@@ -497,8 +512,10 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         "application/json",
       );
       const lhRunsInvalidPayload = await lhRunsInvalidRes.json();
-      const validatedLhError =
-        ApiErrorResponseSchema.parse(lhRunsInvalidPayload);
+      const validatedLhError = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(lhRunsInvalidPayload);
       expect(validatedLhError.error.code).toBe("VALIDATION_ERROR");
 
       const healthRes = await fetch(`${baseUrl}/api/health`);
@@ -508,7 +525,10 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       );
 
       const healthPayload = await healthRes.json();
-      const validatedHealth = HealthResponseSchema.parse(healthPayload);
+      const validatedHealth = Schema.decodeUnknownSync(
+        HealthResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(healthPayload);
       expect(validatedHealth.status).toBe("ok");
       expect(validatedHealth.version).toBe(APP_VERSION);
       expect(validatedHealth.uptime).toBeGreaterThanOrEqual(0);
@@ -521,7 +541,10 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       );
 
       const api404Payload = await api404Res.json();
-      const validatedError = ApiErrorResponseSchema.parse(api404Payload);
+      const validatedError = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(api404Payload);
       expect(validatedError.error.code).toBe("NOT_FOUND");
       expect(validatedError.error.message).toContain("not found");
 
@@ -626,7 +649,10 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       const runsRes = await fetch(`${baseUrl}/api/lighthouse/runs`);
       expect(runsRes.status).toBe(200);
       expect(
-        ListLighthouseRunsResponseSchema.parse(await runsRes.json()).total,
+        Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await runsRes.json()).total,
       ).toBe(0);
       expect(existsSync(dbPath)).toBe(false);
 
@@ -779,9 +805,10 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         }),
       });
       expect(postRes.status).toBe(202);
-      const { job } = TriggerLighthouseAuditResponseSchema.parse(
-        await postRes.json(),
-      );
+      const { job } = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await postRes.json());
 
       const sseRes = await fetch(
         `${baseUrl}/api/lighthouse/audits/${job.id}/stream`,

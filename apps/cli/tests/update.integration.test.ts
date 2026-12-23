@@ -11,6 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   runUpdateCommand,
   UpdateCommandResultSchema,
@@ -96,9 +98,12 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
           exit: () => {},
         },
       );
-      expect(UpdateCommandResultSchema.parse(checkRes).status).toBe(
-        "update_available",
-      );
+      expect(
+        Schema.decodeUnknownSync(
+          UpdateCommandResultSchema,
+          STRICT_DECODE_OPTIONS,
+        )(checkRes).status,
+      ).toBe("update_available");
       expect(readFileSync(execPath, "utf8")).toContain("0.1.0");
 
       // 2. Full update with live daemon warning

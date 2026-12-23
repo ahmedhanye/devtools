@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   LighthouseRunSummaryDataSchema,
   type LighthouseMedianMetadata,
@@ -44,15 +46,17 @@ describe("normalizeLhr (Lighthouse v13.5.0 LHR normalization)", () => {
       siMs: 1450.8,
       ttfbMs: 112.4,
     });
+    const decodeSummaryResult = Schema.decodeUnknownResult(
+      LighthouseRunSummaryDataSchema,
+      STRICT_DECODE_OPTIONS,
+    );
+    expect(decodeSummaryResult(result.summary)._tag).toBe("Success");
     expect(
-      LighthouseRunSummaryDataSchema.safeParse(result.summary).success,
-    ).toBe(true);
-    expect(
-      LighthouseRunSummaryDataSchema.safeParse({
+      decodeSummaryResult({
         ...result.summary,
         unexpectedExtraField: true,
-      }).success,
-    ).toBe(false);
+      })._tag,
+    ).toBe("Failure");
   });
 
   it("resolves TTFB via 3-source fallback chain (server-response-time -> document-latency-insight -> metrics)", () => {

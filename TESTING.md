@@ -18,11 +18,11 @@ Compilers and static analyzers enforce structural invariants (`tsc --noEmit`, `o
 
 Automated tests are partitioned into three non-overlapping levels by visibility and execution cost:
 
-| Test level                    | Target file pattern              | Package script     | Visibility                       | Scope                                                                                        |
-| :---------------------------- | :------------------------------- | :----------------- | :------------------------------- | :------------------------------------------------------------------------------------------- |
-| **White-box (Unit)**          | `*.unit.test.ts`                 | `test:unit`        | Code internals, AST, branches    | Pure functions, Zod schemas, error classes, React hooks (`renderHook`), `scripts/`, coverage |
-| **Gray-box (Integration)**    | `*.integration.test.ts`          | `test:integration` | Module seams, contracts, schemas | Socketless Hono routes, ephemeral Daemons (`port: 0`), `:memory:` SQLite, adapters, loaders  |
-| **Black-box (E2E & Stories)** | `*.e2e.test.ts`, `*.stories.tsx` | `test:e2e`         | External observable behavior     | Subprocess CLI binaries (`Bun.spawn`), portable stories (`play()`), binary smoke checks      |
+| Test level                    | Target file pattern              | Package script     | Visibility                       | Scope                                                                                              |
+| :---------------------------- | :------------------------------- | :----------------- | :------------------------------- | :------------------------------------------------------------------------------------------------- |
+| **White-box (Unit)**          | `*.unit.test.ts`                 | `test:unit`        | Code internals, AST, branches    | Pure functions, Effect v4 schemas, error classes, React hooks (`renderHook`), `scripts/`, coverage |
+| **Gray-box (Integration)**    | `*.integration.test.ts`          | `test:integration` | Module seams, contracts, schemas | Socketless Hono routes, ephemeral Daemons (`port: 0`), `:memory:` SQLite, adapters, loaders        |
+| **Black-box (E2E & Stories)** | `*.e2e.test.ts`, `*.stories.tsx` | `test:e2e`         | External observable behavior     | Subprocess CLI binaries (`Bun.spawn`), portable stories (`play()`), binary smoke checks            |
 
 **Single-level file rule.** Place one test level per file using its matching suffix (`*.unit.test.ts`, `*.integration.test.ts`, `*.e2e.test.ts`, or `*.stories.tsx`). Keep unit, integration, and end-to-end `describe` blocks in separate files.
 

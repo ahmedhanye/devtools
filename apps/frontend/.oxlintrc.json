@@ -20,7 +20,6 @@
     "react-doctor/no-aria-hidden-on-body": "error",
     "react-doctor/no-duplicate-static-id-reference": "error",
     "react-doctor/no-array-index-key": "warn",
-    "react-doctor/zod-v4-prefer-top-level-string-formats": "warn",
     "react-doctor/nextjs-no-img-element": "warn",
     "react-doctor/nextjs-no-client-fetch-for-server-data": "warn",
     "react-doctor/jsx-pascal-case": "warn",
@@ -42,6 +41,23 @@
           {
             "group": ["#storybook/*"],
             "message": "Storybook utilities must live in .storybook/ and only be imported by *.stories.tsx or .storybook/ files."
+          },
+          {
+            "group": [
+              "effect",
+              "effect/**",
+              "@effect/*",
+              "!effect/Schema",
+              "!effect/SchemaIssue",
+              "!effect/SchemaAST",
+              "!effect/SchemaGetter",
+              "!effect/SchemaTransformation",
+              "!effect/SchemaParser",
+              "!effect/StandardSchema",
+              "!effect/JsonSchema"
+            ],
+            "caseSensitive": true,
+            "message": "apps/frontend may only import stable Effect schema subpaths (effect/Schema, effect/SchemaIssue, effect/SchemaAST, effect/SchemaGetter, effect/SchemaTransformation, effect/SchemaParser, effect/StandardSchema, effect/JsonSchema)."
           }
         ]
       }
@@ -66,7 +82,30 @@
       "files": [".storybook/**"],
       "rules": {
         "typescript/no-unsafe-type-assertion": "off",
-        "no-restricted-imports": "off"
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "effect",
+                  "effect/**",
+                  "@effect/*",
+                  "!effect/Schema",
+                  "!effect/SchemaIssue",
+                  "!effect/SchemaAST",
+                  "!effect/SchemaGetter",
+                  "!effect/SchemaTransformation",
+                  "!effect/SchemaParser",
+                  "!effect/StandardSchema",
+                  "!effect/JsonSchema"
+                ],
+                "caseSensitive": true,
+                "message": "apps/frontend may only import stable Effect schema subpaths (effect/Schema, effect/SchemaIssue, effect/SchemaAST, effect/SchemaGetter, effect/SchemaTransformation, effect/SchemaParser, effect/StandardSchema, effect/JsonSchema)."
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -106,6 +145,25 @@
               {
                 "name": "vitest",
                 "message": "Import expect/fn/spyOn from \"storybook/test\". Do not call vi.mock() in stories."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "effect",
+                  "effect/**",
+                  "@effect/*",
+                  "!effect/Schema",
+                  "!effect/SchemaIssue",
+                  "!effect/SchemaAST",
+                  "!effect/SchemaGetter",
+                  "!effect/SchemaTransformation",
+                  "!effect/SchemaParser",
+                  "!effect/StandardSchema",
+                  "!effect/JsonSchema"
+                ],
+                "caseSensitive": true,
+                "message": "apps/frontend may only import stable Effect schema subpaths (effect/Schema, effect/SchemaIssue, effect/SchemaAST, effect/SchemaGetter, effect/SchemaTransformation, effect/SchemaParser, effect/StandardSchema, effect/JsonSchema)."
               }
             ]
           }

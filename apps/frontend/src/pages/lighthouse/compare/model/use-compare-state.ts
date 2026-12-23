@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import * as Schema from "effect/Schema";
 import {
   LighthouseFormFactorSchema,
   type LighthouseRunListItem,
@@ -384,9 +385,8 @@ function useCompareSelectionActions(deps: CompareSelectionActionsDeps) {
         setDeviceRule("all");
         return;
       }
-      const parsed = LighthouseFormFactorSchema.safeParse(value);
-      if (parsed.success) {
-        setDeviceRule(parsed.data);
+      if (Schema.is(LighthouseFormFactorSchema)(value)) {
+        setDeviceRule(value);
       }
     },
     [setDeviceRule],

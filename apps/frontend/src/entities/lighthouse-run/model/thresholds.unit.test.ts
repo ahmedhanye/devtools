@@ -255,16 +255,16 @@ describe("lighthouse-run thresholds and formatting helpers", () => {
     expect(buildActiveJobUrl("job-99")).toBe("/lighthouse/run?job=job-99");
 
     expect(new Set(Object.keys(CATEGORY_LABELS))).toEqual(
-      new Set(LighthouseCategoryIdSchema.options),
+      new Set(LighthouseCategoryIdSchema.literals),
     );
     expect(new Set(Object.keys(FORM_FACTOR_LABELS))).toEqual(
-      new Set(LighthouseFormFactorSchema.options),
+      new Set(LighthouseFormFactorSchema.literals),
     );
     expect(new Set(Object.keys(THROTTLING_METHOD_LABELS))).toEqual(
-      new Set(LighthouseThrottlingMethodSchema.options),
+      new Set(LighthouseThrottlingMethodSchema.literals),
     );
     expect(new Set(PROGRESS_STAGE_ORDER)).toEqual(
-      new Set(LighthouseProgressStageSchema.options),
+      new Set(LighthouseProgressStageSchema.literals),
     );
     expect(new Set(Object.keys(PROGRESS_STAGE_LABELS))).toEqual(
       new Set(PROGRESS_STAGE_ORDER),

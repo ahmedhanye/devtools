@@ -1,3 +1,5 @@
+import { STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   type InsightDiffSummary,
   type LighthouseDiffDeltas,
@@ -63,8 +65,11 @@ export function parseRunSummary(
       return null;
     }
   }
-  const parsed = LighthouseRunSummaryDataSchema.safeParse(candidate);
-  return parsed.success ? parsed.data : null;
+  const parsed = Schema.decodeUnknownResult(
+    LighthouseRunSummaryDataSchema,
+    STRICT_DECODE_OPTIONS,
+  )(candidate);
+  return parsed._tag === "Success" ? parsed.success : null;
 }
 
 function collectFailingInsights(

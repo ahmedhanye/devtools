@@ -1,3 +1,5 @@
+import { STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import {
   LighthouseRunSummaryDataSchema,
   type AttributedElement,
@@ -153,7 +155,12 @@ function extractLcpPhasesFromTable(
   }
   if (rawTable.type !== "table" || !Array.isArray(rawTable.items)) return null;
 
-  const phases: LcpPhaseBreakdown = {
+  const phases: {
+    timeToFirstByteMs: number | null;
+    resourceLoadDelayMs: number | null;
+    resourceLoadDurationMs: number | null;
+    elementRenderDelayMs: number | null;
+  } = {
     timeToFirstByteMs: null,
     resourceLoadDelayMs: null,
     resourceLoadDurationMs: null,
@@ -344,7 +351,7 @@ function computeTotalMetricSavings(savings: Record<string, number>): number {
  */
 function extractInsights(
   audits: Record<string, RawLhrAuditItem | undefined>,
-): LighthouseInsightItem[] {
+): ReadonlyArray<LighthouseInsightItem> {
   const insights: LighthouseInsightItem[] = [];
 
   for (const [key, audit] of Object.entries(audits)) {
@@ -527,7 +534,10 @@ export function normalizeLhr(
         }
       : null;
 
-  const summary = LighthouseRunSummaryDataSchema.parse({
+  const summary = Schema.decodeUnknownSync(
+    LighthouseRunSummaryDataSchema,
+    STRICT_DECODE_OPTIONS,
+  )({
     lcpElement,
     lcpPhases,
     clsCulprits,

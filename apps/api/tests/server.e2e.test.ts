@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { HealthResponseSchema } from "@devtools/core";
+import { HealthResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
+import * as Schema from "effect/Schema";
 import { ActiveAuditJobResponseSchema } from "@devtools/lighthouse/schemas";
 import { startServer } from "../src/app/server";
 
@@ -105,16 +106,22 @@ describe("Standalone Server CLI Subprocess Lifecycle", () => {
 
       const healthRes = await fetch(`http://127.0.0.1:${freePort}/api/health`);
       expect(healthRes.status).toBe(200);
-      expect(HealthResponseSchema.parse(await healthRes.json()).status).toBe(
-        "ok",
-      );
+      expect(
+        Schema.decodeUnknownSync(
+          HealthResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await healthRes.json()).status,
+      ).toBe("ok");
 
       const activeRes = await fetch(
         `http://127.0.0.1:${freePort}/api/lighthouse/audits/active`,
       );
       expect(activeRes.status).toBe(200);
       expect(
-        ActiveAuditJobResponseSchema.parse(await activeRes.json()).active,
+        Schema.decodeUnknownSync(
+          ActiveAuditJobResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await activeRes.json()).active,
       ).toBe(false);
 
       proc.kill("SIGTERM");
@@ -179,9 +186,12 @@ describe("Standalone Server CLI Subprocess Lifecycle", () => {
 
       const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
       expect(healthRes.status).toBe(200);
-      expect(HealthResponseSchema.parse(await healthRes.json()).status).toBe(
-        "ok",
-      );
+      expect(
+        Schema.decodeUnknownSync(
+          HealthResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await healthRes.json()).status,
+      ).toBe("ok");
 
       proc.kill("SIGINT");
       const exitCode = await proc.exited;
