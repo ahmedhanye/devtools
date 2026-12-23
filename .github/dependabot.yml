@@ -31,9 +31,6 @@ updates:
       dependencies:
         patterns:
           - "*"
-        exclude-patterns:
-          - "effect"
-          - "@effect/*"
         update-types:
           - "minor"
           - "patch"
