@@ -13,7 +13,7 @@ disable-model-invocation: true
    - Otherwise, read and run [`decide`](../decide/SKILL.md) across the cycle's failing checks, metadata errors, and unanswered or uncertain comments, treating disagreement with a human reviewer as a human decision.
 3. **Apply fixes, push, and reply.**
    - If `decide` settles on closing, deferring, or not fixing, halt without editing or pushing (posting any agreed reply first).
-   - For any tracked file fix, regardless of diff size, read and run [implement](../implement/SKILL.md), skipping its step 5 summary, and pass any step 2 `.scratch/` report path(s) and `grilling_summary_<topic>.md` when written. If `implement` halts without completing, stop the loop without pushing; otherwise push via [push](../push/SKILL.md).
+   - For any tracked file fix, regardless of diff size, read and run [implement](../implement/SKILL.md), skipping its step 5 summary and confirmation, and pass any step 2 `.scratch/` report path(s) and `grilling_summary_<topic>.md` when written. If `implement` halts without completing, stop the loop without pushing; otherwise push via [push](../push/SKILL.md).
    - Patch clear mechanical PR title or description violations.
    - Reply to verified false positives or declined review threads.
 4. **Repeat or halt.** After pushing changes, return to step 2 (up to 3 fix-and-push cycles per pull request or layer); after a reply-only or metadata-only cycle with checks already green, re-check readiness in step 2. Stop when every pull request in scope is green or after cycle 3 finishes without turning green.

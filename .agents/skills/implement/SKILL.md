@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Implement a task in workers with blocker decision rounds and diff-scoped QA.
+description: Implement a task in workers with blocker decision rounds, diff-scoped QA, review confirmation, and commit.
 disable-model-invocation: true
 ---
 
@@ -18,9 +18,12 @@ disable-model-invocation: true
 4. **Resolve proven QA issues.** When QA reports `Proven issues`:
    - If any proven issue has multiple viable fixes or architectural trade-offs, read and run `decide` once across all ambiguous QA findings, passing the QA report paths, prior handoff, and any earlier `grilling_summary_<topic>.md` artifacts.
    - Dispatch one fresh worker using the step 1 prompt to fix all unambiguous proven issues and settled trade-offs (passing the QA report paths, prior handoff, and settled decisions as context). Do not re-run QA automatically after it exits `completed`; if it returns `blocked`, handle it with step 2.
-5. **Write the summary.** Read [`references/summary.md`](references/summary.md) and follow it.
+5. **Write the summary and confirm.** Read [`references/summary.md`](references/summary.md) and follow it, then pause for user confirmation or feedback.
+   - If the user requests changes or raises issues, read and run `decide` with their feedback, prior handoff, and any earlier `grilling_summary_<topic>.md` artifacts; halt without committing if agreed, otherwise return to step 1 passing the settled decisions and prior handoff as context.
+   - Once confirmed, proceed to step 6.
+6. **Commit verified changes.** When uncommitted changes exist, read and run [`commit`](../commit/SKILL.md).
 
 ## Notes
 
-- Never edit tracked repository files directly, run code verification in the coordinator, or bypass steps 1 to 5 by dispatching `references/playbook.md` directly, regardless of diff size. Delegate all tracked repository file edits (code, tests, config, and docs), [tdd](../tdd/SKILL.md), and verification to workers while leaving implementation source files unread in coordinator context.
-- Leave verified changes uncommitted in both the coordinator and workers.
+- Never edit tracked repository files directly, run code verification in the coordinator, or bypass steps 1 to 6 by dispatching `references/playbook.md` directly, regardless of diff size. Delegate all tracked repository file edits (code, tests, config, and docs), [tdd](../tdd/SKILL.md), and verification to workers while leaving implementation source files unread in coordinator context.
+- Keep workers uncommitted; commit verified changes only in step 6 after confirmation.
