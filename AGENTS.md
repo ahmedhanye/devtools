@@ -2,7 +2,7 @@
 
 - **Documentation.** Read the relevant guide and its linked guides before acting: `TESTING.md` for tests, `CODING_STANDARDS.md` for code and APIs, `REVIEW.md` for verification and diffs, `ARCHITECTURE.md` for system design, and `CONTRIBUTING.md` for git, issue, and PR workflows.
 - **Domain vocabulary and ADRs.** Check `GLOSSARY.md` for canonical naming and `docs/adr/` (indexed in `ARCHITECTURE.md`) for settled architectural decisions.
-- **Effect v4 reference docs.** Installed under `packages/core/node_modules/effect/` and `node_modules/.bun/effect@*/node_modules/effect/` (`AGENTS.md`, `ai-docs/`, `src/`). Because `bunfig.toml` uses `linker = "isolated"`, there is no root `node_modules/effect`. Follow `docs/adr/0010-effect-v4-runtime-baseline-and-bun-composition.md` over upstream advice on top-level `effect` barrel imports, `@effect/vitest`, SQLite node adapters, and Hono `ManagedRuntime`.
+- **Effect v4 docs.** Read the installed package docs under `packages/core/node_modules/effect/` (`AGENTS.md`, `ai-docs/`, `src/`).
 - **Verify premises.** Treat unverified claims and proposed approaches as working hypotheses. Check them against code and docs (or delegate code checks when an active workflow uses workers), call out flawed premises or simpler alternatives directly, and proceed when reasoning holds.
 
 ## Execution boundaries
