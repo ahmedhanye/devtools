@@ -18,7 +18,7 @@ Inspect untouched dependent files whenever the change touches build configs, scr
 
 Run only checks owned by Internal that apply to the in-scope files. Keep diagnostic analyzers whose non-zero exit codes signal findings separated from required test or diff checks. When a shared runner fails due to an unprovisioned external binary, missing local secret-scanning tool (such as `gitleaks`), offline network requirement, or another lens's suite, record it as an environment blocker without installing global tools or mutating user caches.
 
-Discover and run relevant static validators from project manifests for docs, CI, or config changes, plus the repository's dependency vulnerability audit (such as `bun run audit`) when configured so advisories surface before commit and PR creation. When runtime code or tests are in scope, also run assigned typecheck, lint, boundary, unit, integration, migration, coverage, diff-coverage, code-health, and static security checks. Honor test exemptions in `TESTING.md`, `REVIEW.md`, and coverage config before flagging missing tests.
+Discover and run relevant static validators from project manifests for docs, CI, or config changes, plus the repository's dependency vulnerability audit (such as `bun run audit` for a local production dependency check) when configured so advisories surface before commit and PR creation. When runtime code or tests are in scope, also run assigned typecheck, lint, boundary, unit, integration, migration, coverage, diff-coverage, code-health, and static security checks. Honor test exemptions in `TESTING.md`, `REVIEW.md`, and coverage config before flagging missing tests.
 
 ### 3. Audit seams, failure modes, tests, and docs
 
