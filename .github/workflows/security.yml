@@ -69,6 +69,9 @@ jobs:
               - '.github/workflows/**'
               - '.github/actions/**'
 
+  # Intentionally runs only on dependency-changing pull requests. GitHub
+  # Dependabot security alerts and updates cover post-merge advisories on main;
+  # no scheduled bun audit job is configured.
   dependency-audit:
     name: Dependency Audit & Review
     runs-on: ubuntu-latest
