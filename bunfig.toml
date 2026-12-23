@@ -2,6 +2,7 @@ telemetry = false
 
 [install]
 linker = "isolated"
+minimumReleaseAge = 604800
 
 [test]
 # Ignore frontend Vitest tests during root bun test runs

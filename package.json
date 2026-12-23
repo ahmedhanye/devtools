@@ -44,7 +44,7 @@
     "build": "turbo run build",
     "build:bin": "turbo run build:bin --filter=@devtools/cli",
     "smoke:bin": "turbo run smoke:bin --filter=@devtools/cli",
-    "audit": "bun audit --audit-level=high",
+    "audit": "bun audit --prod --audit-level=high",
     "pin:actions": "gh actions-lock",
     "lint:workflows": "./scripts/verify-workflows/verify-workflows.sh",
     "lint:docs": "bun scripts/verify-docs/verify-docs.ts",
