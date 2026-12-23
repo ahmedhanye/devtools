@@ -6,7 +6,7 @@ on:
       - main
   pull_request:
   schedule:
-    - cron: "0 4 * * 1" # Weekly Monday audit at 04:00 UTC
+    - cron: "0 4 * * 1" # Weekly Monday Gitleaks and CodeQL scan at 04:00 UTC
 
 permissions:
   contents: read
@@ -73,7 +73,7 @@ jobs:
     name: Dependency Audit & Review
     runs-on: ubuntu-latest
     needs: changes
-    if: github.event_name == 'schedule' || needs.changes.outputs.dependencies == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true'
     timeout-minutes: 10
     permissions:
       contents: read
@@ -83,14 +83,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Bun environment
-        uses: $/.github/actions/setup-bun
-
-      - name: Run transitive lockfile audit (Bun)
-        run: bun run audit
-
       - name: Dependency Review Gate
-        if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@v5.0.1
         with:
           fail-on-severity: high

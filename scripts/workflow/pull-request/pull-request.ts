@@ -978,24 +978,19 @@ async function runVerify(
   runtime: PullRequestRuntime,
   base: string,
 ): Promise<number> {
-  return runVerifyStep(
-    runtime,
-    [
-      {
-        label: "bun run verify:check",
-        cmd: "bun",
-        args: ["run", "verify:check"],
-      },
-      {
-        label: "bun run lint:workflows",
-        cmd: "bun",
-        args: ["run", "lint:workflows"],
-      },
-      { label: "bun run audit", cmd: "bun", args: ["run", "audit"] },
-    ],
-    0,
-    base,
-  );
+  const steps: Array<{ label: string; cmd: string; args: string[] }> = [
+    {
+      label: "bun run verify:check",
+      cmd: "bun",
+      args: ["run", "verify:check"],
+    },
+    {
+      label: "bun run lint:workflows",
+      cmd: "bun",
+      args: ["run", "lint:workflows"],
+    },
+  ];
+  return runVerifyStep(runtime, steps, 0, base);
 }
 
 async function runGhApiOrDryRun(

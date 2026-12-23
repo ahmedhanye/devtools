@@ -34,7 +34,6 @@ workflows:
         - 'actions/dependency-review-action@v5.0.1'
         - 'dorny/paths-filter@v4.0.3'
         - 'github/codeql-action@v4.39.6'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
         - 'jdx/mise-action@v5.6.2'
     '.github/workflows/workflow-linter.yml':
         - 'actions/checkout@v7.0.1'

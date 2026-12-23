@@ -427,7 +427,7 @@ describe("runPullRequestCli subcommands", () => {
     expect(calls.some((c) => c.cmd === "gh" && c.args[0] === "pr")).toBe(false);
   });
 
-  test("create single mode runs verify, lint:workflows, audit, pushes, creates PR, and syncs issue + project", async () => {
+  test("create single mode runs verify and lint:workflows, pushes, creates PR, and syncs issue + project", async () => {
     const { runtime, calls, stdout } = createFakeRuntime({
       files: { "body.md": "## Summary\n\nCloses #183\n" },
       execHandler: (cmd, args) => {
@@ -519,11 +519,13 @@ describe("runPullRequestCli subcommands", () => {
       calls
         .filter((c) => c.cmd === "bun")
         .map((c) => `${c.cmd} ${c.args.join(" ")}`),
-    ).toEqual([
-      "bun run verify:check",
-      "bun run lint:workflows",
-      "bun run audit",
-    ]);
+    ).toEqual(["bun run verify:check", "bun run lint:workflows"]);
+    expect(stdout).toContain(
+      "Running bun run verify:check (BASE_REF=origin/release)...",
+    );
+    expect(stdout).toContain(
+      "Running bun run lint:workflows (BASE_REF=origin/release)...",
+    );
     expect(calls.find((c) => c.cmd === "bun")?.env?.BASE_REF).toBe(
       "origin/release",
     );
@@ -600,10 +602,15 @@ describe("runPullRequestCli subcommands", () => {
 
     const verifyFail = createFakeRuntime({
       files: { "body.md": "body" },
-      execHandler: (cmd, args) =>
-        cmd === "bun" && args[1] === "audit"
-          ? { exitCode: 1, stdout: "", stderr: "advisory found" }
-          : { exitCode: 0, stdout: "", stderr: "" },
+      execHandler: (cmd, args) => {
+        if (cmd === "git" && args[0] === "diff") {
+          return { exitCode: 0, stdout: "4\t2\tbun.lock\n", stderr: "" };
+        }
+        if (cmd === "bun" && args[1] === "lint:workflows") {
+          return { exitCode: 1, stdout: "", stderr: "workflow lint failed" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
     });
     expect(
       await runPullRequestCli(
@@ -611,6 +618,8 @@ describe("runPullRequestCli subcommands", () => {
           "create",
           "--mode",
           "single",
+          "--base",
+          "origin/release",
           "--title",
           "chore: ok",
           "--body-file",
@@ -619,8 +628,21 @@ describe("runPullRequestCli subcommands", () => {
         verifyFail.runtime,
       ),
     ).toBe(1);
-    expect(verifyFail.stderr.some((l) => l.includes("advisory found"))).toBe(
-      true,
+    expect(
+      verifyFail.calls
+        .filter((c) => c.cmd === "bun")
+        .map((c) => `${c.cmd} ${c.args.join(" ")}`),
+    ).toEqual(["bun run verify:check", "bun run lint:workflows"]);
+    expect(
+      verifyFail.calls.find(
+        (c) => c.cmd === "bun" && c.args[1] === "lint:workflows",
+      )?.env?.BASE_REF,
+    ).toBe("origin/release");
+    expect(
+      verifyFail.stderr.some((l) => l.includes("workflow lint failed")),
+    ).toBe(true);
+    expect(verifyFail.stderr).toContain(
+      "bun run lint:workflows failed with exit code 1.",
     );
     expect(
       verifyFail.calls.some((c) => c.cmd === "git" && c.args[0] === "push"),
