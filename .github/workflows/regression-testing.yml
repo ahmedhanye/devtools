@@ -351,7 +351,7 @@ jobs:
           bunx turbo run test:coverage test:coverage:scripts --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
           if [ "$CODE_CHANGED" = "true" ]; then
             chmod +x dist/devtools
-            bun --cwd apps/cli run test:coverage
+            bun run --cwd apps/cli test:coverage
           fi
           bun scripts/merge-coverage/merge-coverage.ts
 
