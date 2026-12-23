@@ -2,7 +2,6 @@ import {
   API_ERROR_CODES,
   STRICT_DECODE_OPTIONS,
   extractSchemaIssues,
-  flattenSchemaError,
   type EnvMap,
 } from "@devtools/core";
 import * as Schema from "effect/Schema";
@@ -35,7 +34,7 @@ import {
 } from "@devtools/lighthouse/schemas";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { jsonApiError } from "../../shared/http";
+import { flattenSchemaError, jsonApiError } from "../../shared/http";
 import type { ApiBindings } from "../../shared/security";
 import { createHtmlReportResponse } from "./report-reader";
 

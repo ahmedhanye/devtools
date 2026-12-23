@@ -71,14 +71,6 @@ export interface FormattedSchemaIssue {
   readonly path: ReadonlyArray<PropertyKey>;
 }
 
-/**
- * Zod v4 `.flatten()`-compatible error payload returned in HTTP `422` responses.
- */
-export interface FlattenedSchemaError {
-  readonly formErrors: string[];
-  readonly fieldErrors: Record<string, string[]>;
-}
-
 const UNEXPECTED_KEY_MARKER = "\u0000unexpected-key\u0000";
 
 const standardSchemaFormatter = SchemaIssue.makeFormatterStandardSchemaV1({
@@ -115,37 +107,4 @@ export function extractSchemaIssues(
       message: issue.message,
     };
   });
-}
-
-/**
- * Flattens a `SchemaError` into `{ formErrors, fieldErrors }` matching the
- * HTTP `422` `VALIDATION_ERROR` envelope documented for `@devtools/api`.
- *
- * @param error - Validation error emitted by `effect/Schema`.
- * @returns Form-level and top-level field error message lists.
- */
-export function flattenSchemaError(
-  error: Schema.SchemaError,
-): FlattenedSchemaError {
-  const formErrors: string[] = [];
-  const fieldErrors: Record<string, string[]> = {};
-
-  for (const issue of extractSchemaIssues(error)) {
-    const firstSegment = issue.path[0];
-    if (firstSegment === undefined) {
-      formErrors.push(issue.message);
-      continue;
-    }
-    const key = String(firstSegment);
-    const existing = Object.hasOwn(fieldErrors, key)
-      ? fieldErrors[key]
-      : undefined;
-    if (existing) {
-      existing.push(issue.message);
-    } else {
-      fieldErrors[key] = [issue.message];
-    }
-  }
-
-  return { formErrors, fieldErrors };
 }

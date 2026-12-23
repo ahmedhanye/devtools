@@ -4,7 +4,6 @@ import {
   IsoDateTimeStringSchema,
   STRICT_DECODE_OPTIONS,
   extractSchemaIssues,
-  flattenSchemaError,
 } from "../src/schema";
 
 describe("IsoDateTimeStringSchema", () => {
@@ -38,7 +37,7 @@ describe("IsoDateTimeStringSchema", () => {
   });
 });
 
-describe("extractSchemaIssues and flattenSchemaError", () => {
+describe("extractSchemaIssues", () => {
   const SampleSchema = Schema.Struct({
     name: Schema.String.pipe(
       Schema.check(Schema.isMinLength(1, { message: "Name is required" })),
@@ -59,12 +58,6 @@ describe("extractSchemaIssues and flattenSchemaError", () => {
       expect(extractSchemaIssues(excessResult.failure)).toEqual([
         { path: ["extraKey"], message: 'Unexpected key "extraKey"' },
       ]);
-      expect(flattenSchemaError(excessResult.failure)).toEqual({
-        formErrors: [],
-        fieldErrors: {
-          extraKey: ['Unexpected key "extraKey"'],
-        },
-      });
     }
 
     const undefinedResult = Schema.decodeUnknownResult(
@@ -74,16 +67,16 @@ describe("extractSchemaIssues and flattenSchemaError", () => {
     expect(undefinedResult._tag).toBe("Failure");
   });
 
-  it("collects formErrors and groups multiple fieldErrors under the same key", () => {
+  it("preserves root issues and multiple issues on the same field path", () => {
     const rootResult = Schema.decodeUnknownResult(
       SampleSchema,
       STRICT_DECODE_OPTIONS,
     )("not-an-object");
     expect(rootResult._tag).toBe("Failure");
     if (rootResult._tag === "Failure") {
-      const flattened = flattenSchemaError(rootResult.failure);
-      expect(flattened.formErrors.length).toBeGreaterThan(0);
-      expect(flattened.fieldErrors).toEqual({});
+      const issues = extractSchemaIssues(rootResult.failure);
+      expect(issues.length).toBeGreaterThan(0);
+      expect(issues[0]?.path).toEqual([]);
     }
 
     const multiFieldResult = Schema.decodeUnknownResult(
@@ -92,12 +85,10 @@ describe("extractSchemaIssues and flattenSchemaError", () => {
     )({ name: "" });
     expect(multiFieldResult._tag).toBe("Failure");
     if (multiFieldResult._tag === "Failure") {
-      expect(flattenSchemaError(multiFieldResult.failure)).toEqual({
-        formErrors: [],
-        fieldErrors: {
-          name: ["Name is required", "Name must be lowercase"],
-        },
-      });
+      expect(extractSchemaIssues(multiFieldResult.failure)).toEqual([
+        { path: ["name"], message: "Name is required" },
+        { path: ["name"], message: "Name must be lowercase" },
+      ]);
     }
   });
 });

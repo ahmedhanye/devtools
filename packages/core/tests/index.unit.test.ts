@@ -26,6 +26,5 @@ describe("@devtools/core exports", () => {
     });
     expect(Core.IsoDateTimeStringSchema).toBeDefined();
     expect(Core.extractSchemaIssues).toBeDefined();
-    expect(Core.flattenSchemaError).toBeDefined();
   });
 });

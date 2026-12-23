@@ -64,7 +64,7 @@ In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/
 
 ## HTTP status and error contracts
 
-Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ERROR_CODES`) and shared helpers (`STRICT_DECODE_OPTIONS`, `IsoDateTimeStringSchema`, `extractSchemaIssues`, `flattenSchemaError`) live in `packages/core/src/`; domain DTO and SSE schemas live in `@devtools/lighthouse/schemas` per [ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md) and [ADR 0004](../adr/0004-lighthouse-daemon-api-isolation-and-sse.md).
+Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ERROR_CODES`) and shared helpers (`STRICT_DECODE_OPTIONS`, `IsoDateTimeStringSchema`, `extractSchemaIssues`) live in `packages/core/src/`, HTTP validation flattening (`flattenSchemaError`, `FlattenedSchemaError`) lives in `apps/api/src/shared/http/error-envelope.ts`, and domain DTO and SSE schemas live in `@devtools/lighthouse/schemas` per [ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md) and [ADR 0004](../adr/0004-lighthouse-daemon-api-isolation-and-sse.md).
 
 | Status | `API_ERROR_CODES`        | When returned                                                                    |
 | :----- | :----------------------- | :------------------------------------------------------------------------------- |

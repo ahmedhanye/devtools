@@ -22,7 +22,7 @@ Route all `/api/*` endpoints through the loopback guard in `apps/api/src/shared/
 
 ## Validation and error envelopes
 
-- **Schema-first parsing.** Validate params, queries, and bodies before domain logic using Effect v4 schemas from `@devtools/core` or `@devtools/lighthouse/schemas` with `STRICT_DECODE_OPTIONS` and `flattenSchemaError`.
+- **Schema-first parsing.** Validate params, queries, and bodies before domain logic using Effect v4 schemas from `@devtools/core` or `@devtools/lighthouse/schemas` with `STRICT_DECODE_OPTIONS` and `flattenSchemaError` from `apps/api/src/shared/http/error-envelope.ts`.
 - **Standardized error responses.** Emit all non-2xx responses via `apps/api/src/shared/http/error-envelope.ts` conforming to `ApiErrorResponseSchema`:
   ```json
   {
