@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Analyze agent sessions for speed, token waste, workflow gaps, skill candidates, and user habits.
+description: Analyze agent sessions and repository history for escaped defects, guardrails, token waste, steering gaps, skill candidates, and user habits.
 disable-model-invocation: true
 ---
 
