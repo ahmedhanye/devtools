@@ -6,8 +6,8 @@ import json
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ticket_start as ts
@@ -55,6 +55,25 @@ def _preflight_json(
                 "viewer": {"login": "dev"},
                 "repository": {
                     "planningStatuses": {"nodes": [{"id": "S1", "name": "In progress"}]},
+                    "projectsV2": {
+                        "nodes": [
+                            {
+                                "id": "PVT_TEST",
+                                "number": 8,
+                                "title": "DevTools",
+                                "closed": False,
+                                "field": {
+                                    "id": "FIELD_TEST",
+                                    "options": [
+                                        {"id": "OPT_TODO", "name": "Todo"},
+                                        {"id": "OPT_PROG", "name": "In Progress"},
+                                        {"id": "OPT_REV", "name": "In Review"},
+                                        {"id": "OPT_DONE", "name": "Done"},
+                                    ],
+                                },
+                            }
+                        ]
+                    },
                     "issue": {
                         "id": "I_42",
                         "number": 42,
@@ -209,7 +228,7 @@ class TicketStartTests(unittest.TestCase):
             existing_paths={"/wt/42/node_modules"},
         )
         self.assertEqual(ts.run_ticket_start(["42", "--dry-run"], rt_re), 0)
-        self.assertIn("skip bun install", out_re[0])
+        self.assertIn("skip bun install --frozen-lockfile --prefer-offline", out_re[0])
 
         # Full run creating new worktree + project update + self assign.
         rt_ok, out_ok, err_ok, dirs = _make_runtime(
@@ -233,7 +252,7 @@ class TicketStartTests(unittest.TestCase):
             )
         )
         self.assertEqual(ts.run_ticket_start(["42", "--no-project"], rt_r2), 0)
-        self.assertIn("dependencies installed", out_r2[0])
+        self.assertIn("setup completed", out_r2[0])
 
         # Existing worktree with node_modules + project update failure path.
         def proj_fail(cmd: str, args: list[str], o: object = None) -> wr.WorkflowCommandResult:
@@ -246,7 +265,7 @@ class TicketStartTests(unittest.TestCase):
         rt_pf, out_pf, err_pf, _ = _make_runtime(proj_fail, existing_paths={"/wt/42/node_modules"})
         self.assertEqual(ts.run_ticket_start(["42"], rt_pf), 1)
         self.assertIn("update failed (see stderr)", out_pf[0])
-        self.assertIn("Project #8 status update failed", err_pf[0])
+        self.assertIn("Project status update failed", err_pf[0])
 
         # Target path exists outside registered worktrees.
         rt_ext, _, err_ext, _ = _make_runtime(
@@ -296,6 +315,70 @@ class TicketStartTests(unittest.TestCase):
         from unittest.mock import patch
         with patch("os.path.realpath", side_effect=OSError("fail")):
             self.assertEqual(ts.create_default_runtime().canonical_path("/x"), "/x")
+
+    def test_custom_and_empty_post_create_cmd(self) -> None:
+        from unittest.mock import patch
+
+        ctx = {
+            "primaryClone": "/repo",
+            "originNwo": "o/r",
+            "worktrees": [
+                {"path": "/wt/42", "branch": "42-my-ticket"},
+            ],
+        }
+        preflight = {
+            "issue": {
+                "id": "I_42",
+                "number": 42,
+                "title": "Do thing",
+                "state": "OPEN",
+                "url": "https://github.com/o/r/issues/42",
+                "labels": [],
+                "assignees": [],
+                "linkedBranch": "42-my-ticket",
+                "openBlockers": [],
+                "openSubIssueCount": None,
+            }
+        }
+        empty_cfg = wr.WorkflowConfig(
+            project=wr.WorkflowProjectConfig(enabled=False),
+            ticket_start=wr.TicketStartConfig(post_create_cmd=(), post_create_check_path=None),
+        )
+        rt_empty, _, _, _ = _make_runtime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(0, "", "")
+        )
+        dry_empty = ts._build_dry_run_output(preflight, ctx, False, rt_empty, empty_cfg)
+        self.assertIn("no setup command", dry_empty)
+        self.assertIn("disabled in workflow.config.json", dry_empty)
+
+        custom_cfg = wr.WorkflowConfig(
+            project=wr.WorkflowProjectConfig(enabled=False),
+            ticket_start=wr.TicketStartConfig(
+                post_create_cmd=("npm", "ci"),
+                post_create_check_path="vendor",
+            ),
+        )
+        calls: list[tuple[str, list[str]]] = []
+
+        def record_handler(
+            cmd: str, args: list[str], _o: object = None
+        ) -> wr.WorkflowCommandResult:
+            calls.append((cmd, list(args)))
+            return wr.WorkflowCommandResult(0, "", "")
+
+        rt_custom, _, _, _ = _make_runtime(record_handler)
+        dry_custom = ts._build_dry_run_output(preflight, ctx, True, rt_custom, custom_cfg)
+        self.assertIn("run npm ci (vendor missing)", dry_custom)
+        res = ts._prepare_branch_and_worktree(rt_custom, 42, "42-my-ticket", ctx, custom_cfg)
+        self.assertEqual(res["depsAction"], "setup completed")
+        self.assertIn(("npm", ["ci"]), calls)
+
+        with patch.object(wr, "load_workflow_config", return_value=empty_cfg):
+            rt_e2, _, _, _ = _make_runtime(record_handler)
+            res_empty = ts._prepare_branch_and_worktree(
+                rt_e2, 42, "42-my-ticket", ctx, empty_cfg
+            )
+            self.assertEqual(res_empty["depsAction"], "no setup command")
 
 
 if __name__ == "__main__":

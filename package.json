@@ -15,12 +15,6 @@
   ],
   "scripts": {
     "prepare": "lefthook install",
-    "branches:clean": "python3 scripts/workflow/branch-cleanup/branch_cleanup.py",
-    "issue": "python3 scripts/workflow/issue-helper/issue_helper.py",
-    "pr": "python3 scripts/workflow/pull-request/pull_request.py",
-    "pr:comments": "python3 scripts/workflow/pr-comments/pr_comments.py",
-    "project:status": "python3 scripts/workflow/project-status/project_status.py",
-    "ticket:start": "python3 scripts/workflow/ticket-start/ticket_start.py",
     "dev": "turbo run dev --filter=@devtools/frontend --ui=tui",
     "dev:web": "turbo run dev --filter=@devtools/frontend --ui=tui",
     "dev:site": "turbo run dev --filter=@devtools/site --ui=tui",

@@ -5,14 +5,223 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 T = TypeVar("T")
 _POSITIVE_INT_RE = re.compile(r"^[0-9]+$")
+_DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_NATIVE_STATUSES: dict[str, str] = {
+    "Todo": "Todo",
+    "In Progress": "In progress",
+    "In Review": "In review",
+    "Done": "Done",
+}
+DEFAULT_NON_RUNTIME_PREFIXES: tuple[str, ...] = (
+    ".agents/",
+    ".github/",
+    "docs/",
+    "scripts/",
+)
+DEFAULT_NON_RUNTIME_EXACT: frozenset[str] = frozenset(
+    {"README.md", "CONTRIBUTING.md", "LICENSE"}
+)
+
+
+@dataclass(frozen=True)
+class WorkflowProjectConfig:
+    """Repository-specific GitHub Project v2 auto-discovery settings."""
+
+    enabled: bool = True
+    title: str | None = None
+    status_field: str = "Status"
+
+
+@dataclass(frozen=True)
+class TicketStartConfig:
+    """Repository-specific ticket-start post-create hook configuration."""
+
+    post_create_cmd: tuple[str, ...] = ()
+    post_create_check_path: str | None = None
+
+
+@dataclass(frozen=True)
+class PullRequestConfig:
+    """Repository-specific pull-request verification and non-runtime path rules."""
+
+    verify_commands: tuple[tuple[str, ...], ...] = ()
+    non_runtime_prefixes: tuple[str, ...] = DEFAULT_NON_RUNTIME_PREFIXES
+    non_runtime_exact: frozenset[str] = DEFAULT_NON_RUNTIME_EXACT
+
+
+@dataclass(frozen=True)
+class WorkflowConfig:
+    """Parsed repository workflow configuration loaded from workflow.config.json."""
+
+    project: WorkflowProjectConfig = WorkflowProjectConfig()
+    ticket_start: TicketStartConfig = TicketStartConfig()
+    pull_request: PullRequestConfig = PullRequestConfig()
+
+
+def _require_non_empty_str(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeError(f"Invalid workflow config: {label} must be a non-empty string.")
+    return value
+
+
+def _parse_str_tuple(value: Any, label: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise RuntimeError(f"Invalid workflow config: {label} must be a list of strings.")
+    return tuple(value)
+
+
+def _parse_project_config(raw: Any) -> WorkflowProjectConfig:
+    if raw is None or raw is False:
+        return WorkflowProjectConfig(enabled=False)
+    if raw is True:
+        return WorkflowProjectConfig(enabled=True)
+    if not is_record(raw):
+        raise RuntimeError("Invalid workflow config: project must be an object, boolean, or null.")
+    raw_enabled = raw.get("enabled", True)
+    if not isinstance(raw_enabled, bool):
+        raise TypeError("Invalid workflow config: project.enabled must be a boolean.")
+    raw_title = raw.get("title")
+    title = None if raw_title is None else _require_non_empty_str(raw_title, "project.title")
+    raw_field = raw.get("statusField")
+    status_field = (
+        "Status"
+        if raw_field is None
+        else _require_non_empty_str(raw_field, "project.statusField")
+    )
+    return WorkflowProjectConfig(enabled=raw_enabled, title=title, status_field=status_field)
+
+
+def _parse_ticket_start_config(raw: Any) -> TicketStartConfig:
+    if raw is None:
+        return TicketStartConfig()
+    if not is_record(raw):
+        raise RuntimeError("Invalid workflow config: ticketStart must be an object.")
+    cmd = (
+        _parse_str_tuple(raw["postCreateCmd"], "ticketStart.postCreateCmd")
+        if "postCreateCmd" in raw and raw["postCreateCmd"] is not None
+        else ()
+    )
+    if cmd and any(not part.strip() for part in cmd):
+        raise RuntimeError("Invalid workflow config: ticketStart.postCreateCmd entries must be non-empty strings.")
+    raw_check = raw.get("postCreateCheckPath")
+    check_path = None if raw_check is None else _require_non_empty_str(raw_check, "ticketStart.postCreateCheckPath")
+    return TicketStartConfig(post_create_cmd=cmd, post_create_check_path=check_path)
+
+
+def _parse_pull_request_config(raw: Any) -> PullRequestConfig:
+    if raw is None:
+        return PullRequestConfig()
+    if not is_record(raw):
+        raise RuntimeError("Invalid workflow config: pullRequest must be an object.")
+    verify_commands: tuple[tuple[str, ...], ...] = ()
+    if "verifyCommands" in raw and raw["verifyCommands"] is not None:
+        raw_cmds = raw["verifyCommands"]
+        if not isinstance(raw_cmds, list):
+            raise RuntimeError("Invalid workflow config: pullRequest.verifyCommands must be a list.")
+        parsed_cmds: list[tuple[str, ...]] = []
+        for idx, entry in enumerate(raw_cmds):
+            cmd = _parse_str_tuple(entry, f"pullRequest.verifyCommands[{idx}]")
+            if not cmd or any(not part.strip() for part in cmd):
+                raise RuntimeError(f"Invalid workflow config: pullRequest.verifyCommands[{idx}] must be non-empty.")
+            parsed_cmds.append(cmd)
+        verify_commands = tuple(parsed_cmds)
+    prefixes = (
+        _parse_str_tuple(raw["nonRuntimePrefixes"], "pullRequest.nonRuntimePrefixes")
+        if "nonRuntimePrefixes" in raw and raw["nonRuntimePrefixes"] is not None
+        else DEFAULT_NON_RUNTIME_PREFIXES
+    )
+    exact = (
+        frozenset(_parse_str_tuple(raw["nonRuntimeExact"], "pullRequest.nonRuntimeExact"))
+        if "nonRuntimeExact" in raw and raw["nonRuntimeExact"] is not None
+        else DEFAULT_NON_RUNTIME_EXACT
+    )
+    return PullRequestConfig(
+        verify_commands=verify_commands,
+        non_runtime_prefixes=prefixes,
+        non_runtime_exact=exact,
+    )
+
+
+def load_workflow_config(
+    repo_root: Path | str | None = None,
+    *,
+    env: dict[str, str | None] | None = None,
+) -> WorkflowConfig:
+    """Load workflow configuration from WORKFLOW_CONFIG or <repo_root>/workflow.config.json."""
+    resolved_env: dict[str, str | None] = dict(os.environ) if env is None else env
+    explicit_path = resolved_env.get("WORKFLOW_CONFIG")
+    if explicit_path is not None and explicit_path.strip():
+        config_path = Path(explicit_path)
+        is_explicit = True
+    else:
+        root = _DEFAULT_REPO_ROOT if repo_root is None else Path(repo_root)
+        config_path = root / "workflow.config.json"
+        is_explicit = False
+
+    if not config_path.is_file():
+        if is_explicit:
+            raise RuntimeError(f"WORKFLOW_CONFIG file not found: {config_path}")
+        config = WorkflowConfig()
+    else:
+        try:
+            raw_text = config_path.read_text(encoding="utf-8")
+            parsed = json.loads(raw_text)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Failed to load workflow config {config_path}: {exc}") from exc
+        if not is_record(parsed):
+            raise RuntimeError(f"Invalid workflow config {config_path}: root must be an object.")
+        config = WorkflowConfig(
+            project=(
+                _parse_project_config(parsed["project"])
+                if "project" in parsed
+                else WorkflowProjectConfig()
+            ),
+            ticket_start=_parse_ticket_start_config(parsed.get("ticketStart")),
+            pull_request=_parse_pull_request_config(parsed.get("pullRequest")),
+        )
+
+    if "WORKFLOW_PROJECT_TITLE" in resolved_env and resolved_env["WORKFLOW_PROJECT_TITLE"] is not None:
+        raw_title = resolved_env["WORKFLOW_PROJECT_TITLE"].strip()
+        if not raw_title:
+            override_project = WorkflowProjectConfig(
+                enabled=False,
+                title=None,
+                status_field=config.project.status_field,
+            )
+        else:
+            override_project = WorkflowProjectConfig(
+                enabled=True,
+                title=raw_title,
+                status_field=config.project.status_field,
+            )
+        config = WorkflowConfig(
+            project=override_project,
+            ticket_start=config.ticket_start,
+            pull_request=config.pull_request,
+        )
+
+    if "WORKFLOW_POST_CREATE_CMD" in resolved_env and resolved_env["WORKFLOW_POST_CREATE_CMD"] is not None:
+        raw_override = resolved_env["WORKFLOW_POST_CREATE_CMD"].strip()
+        override_cmd = tuple(shlex.split(raw_override)) if raw_override else ()
+        config = WorkflowConfig(
+            project=config.project,
+            ticket_start=TicketStartConfig(
+                post_create_cmd=override_cmd,
+                post_create_check_path=config.ticket_start.post_create_check_path,
+            ),
+            pull_request=config.pull_request,
+        )
+    return config
 
 
 @dataclass
@@ -171,8 +380,7 @@ def _exec_subprocess(
             [cmd, *args],
             cwd=options.cwd if options is not None else None,
             env=merged_env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
             timeout=timeout_sec,
             check=False,
@@ -282,7 +490,7 @@ def run_workflow_cli(
     """Parse CLI args, handle --help, and dispatch workflow execution."""
     try:
         options = parse_args(argv)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - top-level CLI error boundary
         write_stderr(format_error_message(exc))
         return 2
 
@@ -300,7 +508,7 @@ def run_workflow_cli(
 
     try:
         return execute(options)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - top-level CLI error boundary
         write_stderr(format_error_message(exc))
         return 1
 

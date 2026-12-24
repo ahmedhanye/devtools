@@ -6,8 +6,8 @@ import json
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pr_comments as pc
@@ -205,7 +205,7 @@ class PrCommentsTests(unittest.TestCase):
         self.assertEqual(stderr, [])
 
         # Also cover no open PR, empty threads, malformed pagination payload, and non-list reviews.
-        rt_none, out_none, err_none, _ = _make_runtime(
+        rt_none, _out_none, err_none, _ = _make_runtime(
             lambda cmd, _a: wr.WorkflowCommandResult(0, "feat/none\n" if cmd == "git" else "", "")
         )
         self.assertEqual(pc.run_pr_comments_cli(["list"], rt_none), 1)

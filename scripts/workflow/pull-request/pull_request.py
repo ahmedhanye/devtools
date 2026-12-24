@@ -7,11 +7,10 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _WORKFLOW_DIR = Path(__file__).resolve().parent.parent
 for _sub in ("workflow-runtime", "issue-helper", "pr-wait", "project-status"):
@@ -32,25 +31,6 @@ _ISSUE_REF_KEYWORD_RE = re.compile(
 _BRANCH_ISSUE_PREFIX_RE = re.compile(r"^([1-9]\d*)-")
 
 RELEASE_TYPES = frozenset({"feat", "fix", "perf", "revert"})
-NON_RUNTIME_PREFIXES = (".agents/", ".github/", "docs/", "scripts/", "site/")
-NON_RUNTIME_EXACT = frozenset(
-    {
-        "README.md",
-        "ARCHITECTURE.md",
-        "CODING_STANDARDS.md",
-        "CONTRIBUTING.md",
-        "GLOSSARY.md",
-        "REVIEW.md",
-        "SECURITY.md",
-        "TESTING.md",
-        "CODE_OF_CONDUCT.md",
-        "package.json",
-        "bun.lock",
-        "bunfig.toml",
-        "mise.toml",
-        ".gitleaks.toml",
-    }
-)
 CODERABBIT_BUILTIN_EXCLUDES = (
     "*.lock",
     "**/*.lock",
@@ -126,23 +106,21 @@ def create_default_runtime(env: dict[str, str | None] | None = None) -> PullRequ
 
 def format_usage() -> str:
     """Return short CLI usage summary."""
-    return "\n".join(
-        [
-            "Usage: bun run pr <subcommand> [options]",
-            "",
-            "Subcommands:",
-            "  create [--mode single|stack] [--base <ref>] [--title <t>] [--body-file <f>] [--labels <csv>]",
-            "         [--layer <branch>|<title>|<body-file>|<labels-csv>]... [--issue <n>]",
-            "         [--no-project] [--no-atomic] [--dry-run]",
-            "  context [--base <ref>] [--issue <n>] [--json]",
-            "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]",
-            "  stack-ready [pr-or-stack]",
-            "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]",
-            "       Exits 0 (green), 1 (failed), or 3 (timed out); default timeout 1800s, settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.",
-            "",
-            "Flags:",
-            "  -h, --help   Show this help message",
-        ]
+    return (
+        "Usage: just pr <subcommand> [options]\n"
+        "\n"
+        "Subcommands:\n"
+        "  create [--mode single|stack] [--base <ref>] [--title <t>] [--body-file <f>] [--labels <csv>]\n"
+        "         [--layer <branch>|<title>|<body-file>|<labels-csv>]... [--issue <n>]\n"
+        "         [--no-project] [--no-atomic] [--dry-run]\n"
+        "  context [--base <ref>] [--issue <n>] [--json]\n"
+        "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]\n"
+        "  stack-ready [pr-or-stack]\n"
+        "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]\n"
+        "       Exits 0 (green), 1 (failed), or 3 (timed out); default timeout 1800s, settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.\n"
+        "\n"
+        "Flags:\n"
+        "  -h, --help   Show this help message"
     )
 
 
@@ -350,12 +328,18 @@ def parse_args(argv: list[str]) -> dict[str, Any]:
     return _parse_wait_args(rest)
 
 
-def are_all_paths_non_runtime(paths: list[str]) -> bool:
+def are_all_paths_non_runtime(
+    paths: list[str],
+    *,
+    pr_config: wr.PullRequestConfig | None = None,
+) -> bool:
     """Return True when every changed path is non-runtime per release-safety rules."""
     if not paths:
         return False
+    cfg = wr.load_workflow_config().pull_request if pr_config is None else pr_config
     return all(
-        p in NON_RUNTIME_EXACT or any(p.startswith(prefix) for prefix in NON_RUNTIME_PREFIXES)
+        p in cfg.non_runtime_exact
+        or any(p.startswith(prefix) for prefix in cfg.non_runtime_prefixes)
         for p in paths
     )
 
@@ -371,8 +355,7 @@ def _call_shared_title_validators(
     )
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", js, json.dumps(items)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         text=True,
         check=True,
     )
@@ -747,12 +730,19 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     return 1 if issue_failed else 0
 
 
-def _run_verify(runtime: PullRequestRuntime, base: str) -> int:
-    steps = (
-        ("bun run verify:check", "bun", ["run", "verify:check"]),
-        ("bun run lint:workflows", "bun", ["run", "lint:workflows"]),
-    )
-    for label, cmd, args in steps:
+def _run_verify(
+    runtime: PullRequestRuntime,
+    base: str,
+    *,
+    pr_config: wr.PullRequestConfig | None = None,
+) -> int:
+    cfg = wr.load_workflow_config().pull_request if pr_config is None else pr_config
+    if not cfg.verify_commands:
+        runtime.write_stdout("No verify commands configured; skipping verification.")
+        return 0
+    for cmd_parts in cfg.verify_commands:
+        label = " ".join(cmd_parts)
+        cmd, args = cmd_parts[0], list(cmd_parts[1:])
         runtime.write_stdout(f"Running {label} (BASE_REF={base})...")
         res = runtime.exec(cmd, args, wr.WorkflowCommandOptions(env={"BASE_REF": base}))
         if res.stdout.strip():
@@ -1064,7 +1054,7 @@ def run_pull_request_cli(argv: list[str], runtime: PullRequestRuntime | None = N
                     comment_wait_sec=opts["comment_wait_sec"],
                 )
             return _run_stack_ready(rt, opts["target"])
-        except Exception as exc:
+        except (RuntimeError, TypeError, ValueError, OSError) as exc:
             rt.write_stderr(wr.format_error_message(exc))
             return 1
 

@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _WORKFLOW_RUNTIME_DIR = str(Path(__file__).resolve().parent.parent / "workflow-runtime")
 if _WORKFLOW_RUNTIME_DIR not in sys.path:  # pragma: no cover
@@ -73,13 +74,11 @@ class PrCommentsRuntime:
 
 def format_usage() -> str:
     """Return short CLI usage summary."""
-    return "\n".join(
-        [
-            "usage:",
-            "  bun run pr:comments list [pr-number]",
-            "  bun run pr:comments reply <pr-number> <comment-db-id> (--body <text> | --body-file <file>) [--allow-unpushed] [--dry-run]",
-            "  bun run pr:comments reply <pr-number> --batch <file.json|-> [--allow-unpushed] [--dry-run]",
-        ]
+    return (
+        "usage:\n"
+        "  just pr-comments list [pr-number]\n"
+        "  just pr-comments reply <pr-number> <comment-db-id> (--body <text> | --body-file <file>) [--allow-unpushed] [--dry-run]\n"
+        "  just pr-comments reply <pr-number> --batch <file.json|-> [--allow-unpushed] [--dry-run]"
     )
 
 
@@ -375,7 +374,7 @@ def _verify_remote_head_matches(runtime: PrCommentsRuntime, pr_number: int) -> s
     head_ref_name = parsed.get("headRefName")
     head_ref_oid = parsed.get("headRefOid")
     if not isinstance(head_ref_name, str) or not isinstance(head_ref_oid, str):
-        raise RuntimeError("Unexpected JSON shape from gh pr view.")
+        raise TypeError("Unexpected JSON shape from gh pr view.")
 
     branch_res = runtime.exec("git", ["branch", "--show-current"])
     current_branch = branch_res.stdout.strip() if branch_res.exit_code == 0 else ""

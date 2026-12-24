@@ -6,7 +6,7 @@ Setup instructions, development lifecycle, and operational guides for contributi
 
 ### Prerequisites
 
-- [Mise](https://mise.jdx.dev/) (recommended; `mise install` installs the pinned Bun, Node, Gitleaks, Actionlint, Zizmor, and ShellCheck versions declared in [`mise.toml`](mise.toml))
+- [Mise](https://mise.jdx.dev/) (recommended; `mise install` installs the pinned Bun, Just, Node, Gitleaks, Actionlint, Zizmor, and ShellCheck versions declared in [`mise.toml`](mise.toml))
 - [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0` or higher with the `gh-actions-lock` extension (`2.94.0+` adds native `--parent` and `--blocked-by`; install `gh-stack` optionally for stacked PRs)
 - Git `2.40.0` or higher
 - Playwright Chromium (for `@devtools/frontend` Storybook and accessibility tests)

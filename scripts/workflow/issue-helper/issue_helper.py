@@ -6,10 +6,11 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import quote
 
 _RUNTIME_DIR = str(Path(__file__).resolve().parent.parent / "workflow-runtime")
@@ -58,24 +59,22 @@ def _usage_err(message: str) -> RuntimeError:
 
 def format_usage() -> str:
     """Return short CLI usage summary."""
-    return "\n".join(
-        [
-            "usage:",
-            "  bun run issue inspect <number>",
-            "  bun run issue meta [--json]",
-            "  bun run issue create --title <t> --type <Feature|Task|Bug> --label <l> [--label <l> ...] [--milestone <m>] --body-file <f> [--dry-run]",
-            "  bun run issue edit <number> [--title <t>] [--body-file <f>] [--add-label <l> ...] [--remove-label <l> ...] [--milestone <m|none>] [--dry-run]",
-            "  bun run issue comment <number> (--body <text> | --body-file <f>) [--dry-run]",
-            "  bun run issue close <number> [--reason completed|not_planned] [--comment <text> | --comment-file <f>] [--dry-run]",
-            "  bun run issue apply <manifest.json> [--dry-run]",
-            "  bun run issue link-sub <parent> <child> [--dry-run]",
-            "  bun run issue link-blocker <issue> <blocker> [--dry-run]",
-            "",
-            "apply manifest JSON schema:",
-            '  { "issues": [ { key?, type, title, labels, body | bodyFile, parent?, blockedBy?, milestone? } ] }',
-            "  required per entry: type (Feature|Task|Bug), title, labels (non-empty string[]), exactly one of body or bodyFile",
-            "  optional per entry: key (string), parent (number|key), blockedBy ((number|key)[]), milestone (string)",
-        ]
+    return (
+        "usage:\n"
+        "  just issue inspect <number>\n"
+        "  just issue meta [--json]\n"
+        "  just issue create --title <t> --type <Feature|Task|Bug> --label <l> [--label <l> ...] [--milestone <m>] --body-file <f> [--dry-run]\n"
+        "  just issue edit <number> [--title <t>] [--body-file <f>] [--add-label <l> ...] [--remove-label <l> ...] [--milestone <m|none>] [--dry-run]\n"
+        "  just issue comment <number> (--body <text> | --body-file <f>) [--dry-run]\n"
+        "  just issue close <number> [--reason completed|not_planned] [--comment <text> | --comment-file <f>] [--dry-run]\n"
+        "  just issue apply <manifest.json> [--dry-run]\n"
+        "  just issue link-sub <parent> <child> [--dry-run]\n"
+        "  just issue link-blocker <issue> <blocker> [--dry-run]\n"
+        "\n"
+        "apply manifest JSON schema:\n"
+        '  { "issues": [ { key?, type, title, labels, body | bodyFile, parent?, blockedBy?, milestone? } ] }\n'
+        "  required per entry: type (Feature|Task|Bug), title, labels (non-empty string[]), exactly one of body or bodyFile\n"
+        "  optional per entry: key (string), parent (number|key), blockedBy ((number|key)[]), milestone (string)"
     )
 
 
@@ -399,7 +398,7 @@ def fetch_issue_snapshot(
         or not isinstance(issue.get("title"), str)
         or not isinstance(issue.get("url"), str)
     ):
-        raise RuntimeError("Unexpected JSON shape from gh issue view.")
+        raise TypeError("Unexpected JSON shape from gh issue view.")
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_parent = pool.submit(runtime.exec, "gh", ["api", f"repos/{{owner}}/{{repo}}/issues/{issue_number}/parent"])

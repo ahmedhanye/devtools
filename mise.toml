@@ -1,5 +1,6 @@
 [tools]
 bun = "1.4.5"
+just = "1.58.0"
 node = "22.22.1"
 gitleaks = "8.30.1"
 actionlint = "1.7.12"

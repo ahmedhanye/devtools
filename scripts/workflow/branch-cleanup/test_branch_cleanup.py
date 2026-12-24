@@ -6,8 +6,8 @@ import io
 import json
 import sys
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import branch_cleanup as bc
@@ -241,7 +241,7 @@ class BranchCleanupTests(unittest.TestCase):
                 ],
             },
         }
-        rt_exec, out_e, err_e = _make_runtime(handler, is_tty=False)
+        rt_exec, _out_e, _err_e = _make_runtime(handler, is_tty=False)
         self.assertEqual(
             bc.execute_cleanup_plan(safe_plan, {"yes": False, "dry_run": False, "no_fetch": True, "help": False}, "o/r", rt_exec, refs_truncated=True, open_prs_truncated=True),
             1,

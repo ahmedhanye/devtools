@@ -25,13 +25,11 @@ class WorkflowRuntimeTests(unittest.TestCase):
         self.assertEqual(len(wr.parse_jsonl_pages(raw_jsonl)), 2)
         self.assertEqual(wr.parse_check_run_records(raw_jsonl), [{"name": "ci"}])
 
-        graphql = "\n".join(
-            [
-                '{"data":{"repository":{"pullRequest":{"author":{"login":"Octo"},"reviewThreads":{"nodes":[{"isResolved":false},{"isResolved":true},"bad"]}}}}}',
-                '{"data":{"repository":{"pullRequest":{"author":null,"reviewThreads":null}}}}',
-                '{"data":{"repository":{"noPr":true}}}',
-                '{"data":"skip"}',
-            ]
+        graphql = (
+            '{"data":{"repository":{"pullRequest":{"author":{"login":"Octo"},"reviewThreads":{"nodes":[{"isResolved":false},{"isResolved":true},"bad"]}}}}}\n'
+            '{"data":{"repository":{"pullRequest":{"author":null,"reviewThreads":null}}}}\n'
+            '{"data":{"repository":{"noPr":true}}}\n'
+            '{"data":"skip"}'
         )
         pages = wr.parse_review_thread_pages(graphql)
         self.assertEqual(pages[0]["prAuthor"], "octo")
@@ -223,6 +221,117 @@ class WorkflowRuntimeTests(unittest.TestCase):
             0,
         )
         self.assertEqual(exits, [0])
+
+    def test_load_workflow_config(self) -> None:
+        repo_cfg = wr.load_workflow_config(env={})
+        self.assertTrue(repo_cfg.project.enabled)
+        self.assertIsNone(repo_cfg.project.title)
+        self.assertEqual(repo_cfg.project.status_field, "Status")
+        self.assertEqual(
+            repo_cfg.ticket_start.post_create_cmd,
+            ("bun", "install", "--frozen-lockfile", "--prefer-offline"),
+        )
+        self.assertEqual(repo_cfg.ticket_start.post_create_check_path, "node_modules")
+        self.assertEqual(
+            repo_cfg.pull_request.verify_commands,
+            (("bun", "run", "verify:check"), ("bun", "run", "lint:workflows")),
+        )
+        self.assertIn("justfile", repo_cfg.pull_request.non_runtime_exact)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Missing config returns generic defaults (project auto-discovery enabled).
+            default_cfg = wr.load_workflow_config(tmp, env={})
+            self.assertEqual(default_cfg.project, wr.WorkflowProjectConfig())
+            self.assertEqual(default_cfg.ticket_start.post_create_cmd, ())
+            self.assertIsNone(default_cfg.ticket_start.post_create_check_path)
+            self.assertEqual(default_cfg.pull_request.verify_commands, ())
+
+            # Missing explicit WORKFLOW_CONFIG raises RuntimeError.
+            with self.assertRaisesRegex(RuntimeError, "WORKFLOW_CONFIG file not found"):
+                wr.load_workflow_config(
+                    tmp, env={"WORKFLOW_CONFIG": str(Path(tmp) / "missing.json")}
+                )
+
+            # Custom config via WORKFLOW_CONFIG without project + WORKFLOW_POST_CREATE_CMD override.
+            custom_path = Path(tmp) / "custom.json"
+            custom_path.write_text(
+                '{"ticketStart":{"postCreateCmd":["npm","ci"],"postCreateCheckPath":"node_modules"},'
+                '"pullRequest":{"verifyCommands":[["npm","test"]],"nonRuntimePrefixes":["docs/"],"nonRuntimeExact":["README.md"]}}',
+                encoding="utf-8",
+            )
+            custom_cfg = wr.load_workflow_config(
+                tmp, env={"WORKFLOW_CONFIG": str(custom_path)}
+            )
+            self.assertTrue(custom_cfg.project.enabled)
+            self.assertIsNone(custom_cfg.project.title)
+            self.assertEqual(custom_cfg.ticket_start.post_create_cmd, ("npm", "ci"))
+            self.assertEqual(custom_cfg.pull_request.verify_commands, (("npm", "test"),))
+
+            overridden = wr.load_workflow_config(
+                tmp,
+                env={
+                    "WORKFLOW_CONFIG": str(custom_path),
+                    "WORKFLOW_POST_CREATE_CMD": "pnpm install --frozen-lockfile",
+                },
+            )
+            self.assertEqual(
+                overridden.ticket_start.post_create_cmd,
+                ("pnpm", "install", "--frozen-lockfile"),
+            )
+
+            disabled = wr.load_workflow_config(
+                tmp,
+                env={
+                    "WORKFLOW_CONFIG": str(custom_path),
+                    "WORKFLOW_POST_CREATE_CMD": "",
+                },
+            )
+            self.assertEqual(disabled.ticket_start.post_create_cmd, ())
+
+            proj_set = wr.load_workflow_config(
+                tmp,
+                env={
+                    "WORKFLOW_CONFIG": str(custom_path),
+                    "WORKFLOW_PROJECT_TITLE": "DevTools",
+                },
+            )
+            self.assertEqual(
+                proj_set.project,
+                wr.WorkflowProjectConfig(enabled=True, title="DevTools", status_field="Status"),
+            )
+
+            proj_disabled = wr.load_workflow_config(
+                env={"WORKFLOW_PROJECT_TITLE": ""},
+            )
+            self.assertFalse(proj_disabled.project.enabled)
+
+            false_cfg_path = Path(tmp) / "false.json"
+            false_cfg_path.write_text('{"project": false}', encoding="utf-8")
+            self.assertFalse(
+                wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(false_cfg_path)}).project.enabled
+            )
+
+            true_cfg_path = Path(tmp) / "true.json"
+            true_cfg_path.write_text('{"project": true}', encoding="utf-8")
+            self.assertTrue(
+                wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(true_cfg_path)}).project.enabled
+            )
+
+            bad_proj_path = Path(tmp) / "badproj.json"
+            bad_proj_path.write_text('{"project": 8}', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "project must be an object"):
+                wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(bad_proj_path)})
+
+            # Invalid JSON and non-object root raise RuntimeError.
+            bad_json = Path(tmp) / "bad.json"
+            bad_json.write_text("{not-json", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "Failed to load workflow config"):
+                wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(bad_json)})
+
+            list_json = Path(tmp) / "list.json"
+            list_json.write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "root must be an object"):
+                wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(list_json)})
 
 
 if __name__ == "__main__":

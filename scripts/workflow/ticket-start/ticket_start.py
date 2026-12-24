@@ -1,14 +1,15 @@
-"""Validate a GitHub issue, prepare its branch/worktree, install deps, and update Project #8."""
+"""Validate a GitHub issue, prepare its branch/worktree, run setup, and update project status."""
 
 from __future__ import annotations
 
 import os
 import re
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _WORKFLOW_DIR = Path(__file__).resolve().parent.parent
 for _sub in ("workflow-runtime", "branch-cleanup", "project-status"):
@@ -20,12 +21,15 @@ import branch_cleanup as bc
 import project_status as ps
 import workflow_runtime as wr
 
-BUN_INSTALL_ARGS = ["install", "--frozen-lockfile", "--prefer-offline"]
 _NUMERIC_REF_RE = re.compile(r"^#?([0-9]+)$")
 _URL_REF_RE = re.compile(
     r"^https://github\.com/([^/]+/[^/]+)/issues/([0-9]+)/?(?:\?[^#]*)?(?:#.*)?$"
 )
 _DEVELOPED_URL_RE = re.compile(r"https://github\.com/[^/]+/[^/]+/tree/(\S+)")
+
+
+def _project_label(config: wr.WorkflowConfig) -> str:
+    return f'Project "{config.project.title}"' if config.project.title else "Project"
 
 
 @dataclass
@@ -62,19 +66,17 @@ class TicketStartRuntime:
 
 def format_usage() -> str:
     """Return short CLI usage summary."""
-    return "\n".join(
-        [
-            "Usage: bun run ticket:start <issue-number-or-url> [options]",
-            "",
-            "Arguments:",
-            '  <issue-number-or-url>  Issue number (183, "#183") or GitHub issue URL',
-            '                         Quote "#183" or pass 183 directly; shells strip unquoted # as a comment.',
-            "",
-            "Options:",
-            "  --dry-run              Preview preflight checks and planned actions without mutating anything",
-            "  --no-project           Skip updating Project #8 status to In Progress",
-            "  -h, --help             Show this help message",
-        ]
+    return (
+        "Usage: just ticket-start <issue-number-or-url> [options]\n"
+        "\n"
+        "Arguments:\n"
+        '  <issue-number-or-url>  Issue number (183, "#183") or GitHub issue URL\n'
+        '                         Quote "#183" or pass 183 directly; shells strip unquoted # as a comment.\n'
+        "\n"
+        "Options:\n"
+        "  --dry-run              Preview preflight checks and planned actions without mutating anything\n"
+        "  --no-project           Skip updating project board status to In Progress\n"
+        "  -h, --help             Show this help message"
     )
 
 
@@ -141,7 +143,9 @@ def _extract_node_names(value: Any, key: str) -> list[str]:
     return [n[key] for n in ps.extract_graphql_nodes(value) if isinstance(n.get(key), str)]
 
 
-def _parse_project_target(node: dict[str, Any]) -> ps.ProjectStatusIssueTarget | None:
+def _parse_project_target(
+    node: dict[str, Any], *, project_number: int | None = None
+) -> ps.ProjectStatusIssueTarget | None:
     if (
         not isinstance(node.get("id"), str)
         or not isinstance(node.get("number"), int)
@@ -153,7 +157,7 @@ def _parse_project_target(node: dict[str, Any]) -> ps.ProjectStatusIssueTarget |
         id=node["id"],
         number=node["number"],
         state=node["state"],
-        project_item_id=ps.extract_project_item_id(node),
+        project_item_id=ps.extract_project_item_id(node, project_number=project_number),
     )
 
 
@@ -173,11 +177,15 @@ def _count_open_sub_issues(issue_node: dict[str, Any]) -> int:
     )
 
 
-def _build_preflight_query(include_project_fields: bool) -> str:
+def _build_preflight_query(
+    include_project_fields: bool,
+    status_field: str = "Status",
+) -> str:
     return ps.build_project_issue_query(
         include_project_items=include_project_fields,
         include_parent=True,
         include_viewer=True,
+        status_field=status_field,
         extra_issue_fields=(
             "title\n"
             "      url\n"
@@ -255,15 +263,19 @@ def _fetch_preflight(
     issue_number: int,
     include_project_fields: bool,
     cwd: str,
+    project_config: wr.WorkflowProjectConfig | None = None,
 ) -> dict[str, Any]:
     owner, name = origin_nwo.split("/", 1)
+    resolved_proj = project_config if project_config is not None else wr.WorkflowProjectConfig()
     raw, has_items = ps.execute_scoped_issue_graphql(
         runtime,
         owner=owner,
         name=name,
         issue_number=issue_number,
         include_project_items=include_project_fields,
-        build_query=_build_preflight_query,
+        build_query=lambda with_items: _build_preflight_query(
+            with_items, status_field=resolved_proj.status_field
+        ),
         label=f"gh api graphql preflight for #{issue_number}",
         cwd=cwd,
     )
@@ -282,15 +294,25 @@ def _fetch_preflight(
         or not isinstance(node.get("state"), str)
         or not isinstance(node.get("url"), str)
     ):
-        raise RuntimeError("Unexpected GraphQL issue shape from GitHub.")
+        raise TypeError("Unexpected GraphQL issue shape from GitHub.")
     labels = _extract_node_names(node.get("labels"), "name")
+    project_meta = (
+        ps.parse_project_metadata(repo, preferred_title=resolved_proj.title)
+        if has_items and resolved_proj.enabled
+        else None
+    )
+    resolved_number = project_meta.number if project_meta is not None else None
     issue_target = ps.ProjectStatusIssueTarget(
         id=node["id"],
         number=node["number"],
         state=node["state"],
-        project_item_id=ps.extract_project_item_id(node),
+        project_item_id=ps.extract_project_item_id(node, project_number=resolved_number),
     )
-    parent_target = _parse_project_target(node["parent"]) if wr.is_record(node.get("parent")) else None
+    parent_target = (
+        _parse_project_target(node["parent"], project_number=resolved_number)
+        if wr.is_record(node.get("parent"))
+        else None
+    )
     issue_data: dict[str, Any] = {
         "id": node["id"],
         "number": node["number"],
@@ -340,6 +362,7 @@ def _fetch_preflight(
         "issueTarget": issue_target,
         "parentTarget": parent_target,
         "queryHasProjectItems": has_items,
+        "projectMeta": project_meta,
     }
 
 
@@ -353,7 +376,7 @@ def _verify_primary_clone(runtime: TicketStartRuntime, expected_nwo: str | None)
     primary_clone = os.path.dirname(common_dir)
     if runtime.canonical_path(show_toplevel) != runtime.canonical_path(primary_clone):
         raise RuntimeError(
-            f"Refusing: run bun run ticket:start from the primary clone ({primary_clone}), "
+            f"Refusing: run just ticket-start from the primary clone ({primary_clone}), "
             f"not from a linked worktree ({show_toplevel})."
         )
     opts = wr.WorkflowCommandOptions(cwd=primary_clone)
@@ -394,7 +417,11 @@ def _format_issue_header(issue: dict[str, Any], prefix: str = "") -> list[str]:
 
 
 def _build_dry_run_output(
-    preflight: dict[str, Any], context: dict[str, Any], no_project: bool, runtime: TicketStartRuntime
+    preflight: dict[str, Any],
+    context: dict[str, Any],
+    no_project: bool,
+    runtime: TicketStartRuntime,
+    config: wr.WorkflowConfig,
 ) -> str:
     issue = preflight["issue"]
     lines = _format_issue_header(issue, "[dry-run] ")
@@ -411,24 +438,37 @@ def _build_dry_run_output(
         if issue["linkedBranch"]
         else None
     )
+    post_cmd = config.ticket_start.post_create_cmd
+    check_path = config.ticket_start.post_create_check_path
+    cmd_label = " ".join(post_cmd)
     if existing:
-        has_nm = runtime.path_exists(os.path.join(existing["path"], "node_modules"))
-        action = (
-            "skip bun install"
-            if has_nm
-            else "run bun install --frozen-lockfile --prefer-offline (node_modules missing)"
-        )
+        if not post_cmd:
+            action = "no setup command"
+        elif check_path and runtime.path_exists(os.path.join(existing["path"], check_path)):
+            action = f"skip {cmd_label}"
+        elif check_path:
+            action = f"run {cmd_label} ({check_path} missing)"
+        else:
+            action = f"run {cmd_label}"
         lines.append(f"[dry-run] Worktree: reuse worktree {existing['path']} ({action})")
     else:
         repo_name = os.path.basename(context["primaryClone"])
         target = os.path.join(
             runtime.home_dir, "worktrees", repo_name, issue["linkedBranch"] or "<linked-branch>"
         )
-        lines.append(f"[dry-run] Worktree: git worktree add {target} && bun install --frozen-lockfile --prefer-offline")
+        setup_suffix = f" && {cmd_label}" if post_cmd else ""
+        lines.append(f"[dry-run] Worktree: git worktree add {target}{setup_suffix}")
     if no_project:
         lines.append("[dry-run] Project: skipped (--no-project)")
     else:
-        lines.extend(ps.format_dry_run_lines(issue["number"], "In Progress", True))
+        lines.extend(
+            ps.format_dry_run_lines(
+                issue["number"],
+                "In Progress",
+                True,
+                project_config=config.project,
+            )
+        )
     return "\n".join(lines)
 
 
@@ -455,18 +495,27 @@ def _resolve_branch_name(
 
 
 def _prepare_branch_and_worktree(
-    runtime: TicketStartRuntime, issue_number: int, existing_branch: str | None, context: dict[str, Any]
+    runtime: TicketStartRuntime,
+    issue_number: int,
+    existing_branch: str | None,
+    context: dict[str, Any],
+    config: wr.WorkflowConfig,
 ) -> dict[str, str]:
     branch = _resolve_branch_name(runtime, issue_number, existing_branch, context["primaryClone"])
+    post_cmd = config.ticket_start.post_create_cmd
+    check_path = config.ticket_start.post_create_check_path
+    cmd_label = " ".join(post_cmd)
     matched = next((wt for wt in context["worktrees"] if wt["branch"] == branch), None)
     if matched:
         wt_path = matched["path"]
-        if runtime.path_exists(os.path.join(wt_path, "node_modules")):
-            return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "reused", "depsAction": "dependencies present"}
+        if not post_cmd:
+            return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "reused", "depsAction": "no setup command"}
+        if check_path and runtime.path_exists(os.path.join(wt_path, check_path)):
+            return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "reused", "depsAction": "setup already present"}
         wr.exec_or_throw(
-            runtime, "bun", BUN_INSTALL_ARGS, "bun install --frozen-lockfile --prefer-offline", wr.WorkflowCommandOptions(cwd=wt_path)
+            runtime, post_cmd[0], list(post_cmd[1:]), cmd_label, wr.WorkflowCommandOptions(cwd=wt_path)
         )
-        return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "reused", "depsAction": "dependencies installed"}
+        return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "reused", "depsAction": "setup completed"}
     repo_name = os.path.basename(context["primaryClone"])
     wt_path = os.path.join(runtime.home_dir, "worktrees", repo_name, branch)
     if runtime.path_exists(wt_path):
@@ -475,10 +524,14 @@ def _prepare_branch_and_worktree(
     wr.exec_or_throw(runtime, "git", ["fetch", "origin", branch], f"git fetch origin {branch}", clone_opts)
     runtime.mkdir(os.path.dirname(wt_path))
     wr.exec_or_throw(runtime, "git", ["worktree", "add", wt_path, branch], f"git worktree add {wt_path}", clone_opts)
-    wr.exec_or_throw(
-        runtime, "bun", BUN_INSTALL_ARGS, "bun install --frozen-lockfile --prefer-offline", wr.WorkflowCommandOptions(cwd=wt_path)
-    )
-    return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "created", "depsAction": "dependencies installed"}
+    if post_cmd:
+        wr.exec_or_throw(
+            runtime, post_cmd[0], list(post_cmd[1:]), cmd_label, wr.WorkflowCommandOptions(cwd=wt_path)
+        )
+        deps_action = "setup completed"
+    else:
+        deps_action = "no setup command"
+    return {"branch": branch, "worktreePath": wt_path, "worktreeAction": "created", "depsAction": deps_action}
 
 
 def _ensure_self_assigned(
@@ -497,19 +550,43 @@ def _ensure_self_assigned(
 
 
 def _execute_ticket_start(
-    issue_num: int, expected_nwo: str | None, options: dict[str, Any], runtime: TicketStartRuntime
+    issue_num: int,
+    expected_nwo: str | None,
+    options: dict[str, Any],
+    runtime: TicketStartRuntime,
+    *,
+    config: wr.WorkflowConfig | None = None,
 ) -> int:
     try:
+        resolved_config = wr.load_workflow_config() if config is None else config
+        proj_label = _project_label(resolved_config)
         _report_progress(runtime, f"Checking repository and issue #{issue_num}...")
         context = _verify_primary_clone(runtime, expected_nwo)
-        include_project = not options["dry_run"] and not options["no_project"]
+        include_project = (
+            not options["dry_run"]
+            and not options["no_project"]
+            and resolved_config.project.enabled
+        )
         if options["dry_run"]:
-            preflight = _fetch_preflight(runtime, context["originNwo"], issue_num, include_project, context["primaryClone"])
+            preflight = _fetch_preflight(
+                runtime,
+                context["originNwo"],
+                issue_num,
+                include_project,
+                context["primaryClone"],
+                resolved_config.project,
+            )
             auth_has_scope = False
         else:
             with ThreadPoolExecutor(max_workers=3) as pool:
                 f_pre = pool.submit(
-                    _fetch_preflight, runtime, context["originNwo"], issue_num, include_project, context["primaryClone"]
+                    _fetch_preflight,
+                    runtime,
+                    context["originNwo"],
+                    issue_num,
+                    include_project,
+                    context["primaryClone"],
+                    resolved_config.project,
                 )
                 f_fetch = pool.submit(
                     wr.exec_or_throw,
@@ -519,7 +596,11 @@ def _execute_ticket_start(
                     "git fetch origin main",
                     wr.WorkflowCommandOptions(cwd=context["primaryClone"]),
                 )
-                f_scope = None if options["no_project"] else pool.submit(ps.check_project_scope, runtime, context["primaryClone"])
+                f_scope = (
+                    None
+                    if options["no_project"] or not resolved_config.project.enabled
+                    else pool.submit(ps.check_project_scope, runtime, context["primaryClone"])
+                )
                 preflight = f_pre.result()
                 f_fetch.result()
                 auth_has_scope = False if f_scope is None else f_scope.result()
@@ -531,7 +612,9 @@ def _execute_ticket_start(
             blocker_list = "\n".join(f"#{b['number']} {b['title']}" for b in issue["openBlockers"])
             raise RuntimeError(f"Refusing: issue #{issue['number']} has open blockers:\n{blocker_list}")
         if options["dry_run"]:
-            runtime.write_stdout(_build_dry_run_output(preflight, context, options["no_project"], runtime))
+            runtime.write_stdout(
+                _build_dry_run_output(preflight, context, options["no_project"], runtime, resolved_config)
+            )
             return 0
 
         _report_progress(runtime, "Syncing main and resolving branch...")
@@ -542,8 +625,10 @@ def _execute_ticket_start(
             "git pull --ff-only origin main",
             wr.WorkflowCommandOptions(cwd=context["primaryClone"]),
         )
-        _report_progress(runtime, "Preparing worktree, dependencies, and Project #8...")
-        worktree = _prepare_branch_and_worktree(runtime, issue["number"], issue["linkedBranch"], context)
+        _report_progress(runtime, f"Preparing worktree, setup, and {proj_label}...")
+        worktree = _prepare_branch_and_worktree(
+            runtime, issue["number"], issue["linkedBranch"], context, resolved_config
+        )
         _ensure_self_assigned(runtime, issue, preflight["viewerLogin"], context["primaryClone"])
 
         summary_lines = [
@@ -570,23 +655,25 @@ def _execute_ticket_start(
                     planning_statuses=preflight["planningStatuses"],
                     issue=preflight["issueTarget"],
                     parent=preflight["parentTarget"],
+                    project_meta=preflight["projectMeta"],
                 ),
+                project_config=resolved_config.project,
             )
             proj_msg = "; ".join(ln for ln in proj_lines if ln) or "Updated"
             summary_lines.append(f"Project: {proj_msg}")
             summary_lines.append(f"Next: cd {worktree['worktreePath']}")
             runtime.write_stdout("\n".join(summary_lines))
             return 0
-        except Exception as proj_exc:
+        except (RuntimeError, TypeError, ValueError, OSError) as proj_exc:
             summary_lines.append("Project: update failed (see stderr)")
             summary_lines.append(f"Next: cd {worktree['worktreePath']}")
             runtime.write_stdout("\n".join(summary_lines))
             runtime.write_stderr(
-                f"Project #8 status update failed: {proj_exc}. Your worktree is ready; "
-                f"re-run bun run ticket:start {issue['number']} after fixing the issue."
+                f"{proj_label} status update failed: {proj_exc}. Your worktree is ready; "
+                f"re-run just ticket-start {issue['number']} after fixing the issue."
             )
             return 1
-    except Exception as exc:
+    except (RuntimeError, TypeError, ValueError, OSError) as exc:
         runtime.write_stderr(wr.format_error_message(exc))
         return 1
 
@@ -596,7 +683,7 @@ def run_ticket_start(argv: list[str], runtime: TicketStartRuntime) -> int:
     def _dispatch(options: dict[str, Any]) -> int:
         try:
             issue_num, expected_nwo = parse_issue_reference(options["issue_input"])
-        except Exception as exc:
+        except RuntimeError as exc:
             runtime.write_stderr(wr.format_error_message(exc))
             return 2
         return _execute_ticket_start(issue_num, expected_nwo, options, runtime)

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project_status as ps
@@ -153,6 +153,25 @@ class ProjectStatusTests(unittest.TestCase):
                                 {"id": "S_DONE", "name": "Done"},
                             ]
                         },
+                        "projectsV2": {
+                            "nodes": [
+                                {
+                                    "id": "PVT_TEST",
+                                    "number": 8,
+                                    "title": "DevTools",
+                                    "closed": False,
+                                    "field": {
+                                        "id": "FIELD_TEST",
+                                        "options": [
+                                            {"id": "OPT_TODO", "name": "Todo"},
+                                            {"id": "OPT_PROG", "name": "In Progress"},
+                                            {"id": "OPT_REV", "name": "In Review"},
+                                            {"id": "OPT_DONE", "name": "Done"},
+                                        ],
+                                    },
+                                }
+                            ]
+                        },
                         "issue": {
                             "id": "I_10",
                             "number": 10,
@@ -189,7 +208,7 @@ class ProjectStatusTests(unittest.TestCase):
         self.assertEqual(stderr, [])
         joined = "\n".join(stdout)
         self.assertIn("Updated #10 native status -> In progress", joined)
-        self.assertIn("Updated #1 -> In Progress on Project #8", joined)
+        self.assertIn("Updated #1 -> In Progress on Project #8 (DevTools)", joined)
 
         # Done on open issue skips native status; missing native status skips native status; no project scope skips project.
         snap_no_scope = ps.ProjectStatusSnapshot(
@@ -217,7 +236,15 @@ class ProjectStatusTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(RuntimeError, "failed to resolve Project #8 item ID"):
             ps.ensure_project_item_ids(
-                rt_bad_add, [ps.ProjectStatusIssueTarget("I_9", 9, "OPEN", None)]
+                rt_bad_add,
+                [ps.ProjectStatusIssueTarget("I_9", 9, "OPEN", None)],
+                project_meta=ps.ResolvedProjectMetadata(
+                    number=8,
+                    title="DevTools",
+                    id="PVT_TEST",
+                    field_id="FIELD_TEST",
+                    option_ids={"in progress": "OPT_PROG"},
+                ),
             )
 
         # Cover bad origin remote, missing repository, missing issue, invalid issue payload.
@@ -225,8 +252,8 @@ class ProjectStatusTests(unittest.TestCase):
             ("not-a-remote", "Unable to parse GitHub owner/repo"),
         ):
             rt_o, _, err_o, _ = _make_runtime(
-                lambda cmd, _a: wr.WorkflowCommandResult(
-                    0, out_val if cmd == "git" else "Token scopes: 'project'", ""
+                lambda cmd, _a, _out=out_val: wr.WorkflowCommandResult(
+                    0, _out if cmd == "git" else "Token scopes: 'project'", ""
                 )
             )
             self.assertEqual(ps.run_project_status_cli(["10", "Todo"], rt_o), 1)
@@ -238,16 +265,171 @@ class ProjectStatusTests(unittest.TestCase):
             ('{"data":{"repository":{"issue":{"id":"x"}}}}', "Unexpected GraphQL issue payload"),
         ):
             rt_b, _, err_b, _ = _make_runtime(
-                lambda cmd, args: wr.WorkflowCommandResult(
+                lambda cmd, args, _gql=bad_gql: wr.WorkflowCommandResult(
                     0,
                     "https://github.com/a/b.git"
                     if cmd == "git"
-                    else ("Token scopes: 'project'" if args[:2] == ["auth", "status"] else bad_gql),
+                    else ("Token scopes: 'project'" if args[:2] == ["auth", "status"] else _gql),
                     "",
                 )
             )
             self.assertEqual(ps.run_project_status_cli(["10", "Todo"], rt_b), 1)
             self.assertIn(expected, err_b[0])
+
+    def test_no_project_config_skips_project_updates(self) -> None:
+        from unittest.mock import patch
+
+        no_proj_cfg = wr.WorkflowConfig(project=wr.WorkflowProjectConfig(enabled=False))
+        with patch.object(wr, "load_workflow_config", return_value=no_proj_cfg):
+            dry_lines = ps.format_dry_run_lines(12, "In Progress", False)
+            self.assertTrue(
+                any("disabled in workflow.config.json" in ln for ln in dry_lines)
+            )
+            rt, _, _, _ = _make_runtime(
+                lambda _c, _a: wr.WorkflowCommandResult(0, '{"data":{}}', "")
+            )
+            snap = ps.ProjectStatusSnapshot(
+                has_project_scope=False,
+                planning_statuses=[{"id": "S_PROG", "name": "In progress"}],
+                issue=ps.ProjectStatusIssueTarget("I_12", 12, "OPEN", None),
+                parent=None,
+            )
+            lines = ps.update_project_status(
+                rt,
+                issue_number=12,
+                status="In Progress",
+                with_parent=False,
+                dry_run=False,
+                prefetched=snap,
+            )
+            self.assertTrue(
+                any("disabled in workflow.config.json" in ln for ln in lines)
+            )
+            self.assertTrue(any("Updated #12 native status -> In progress" in ln for ln in lines))
+
+    def test_missing_metadata_option_and_forbidden_fallback(self) -> None:
+        self.assertTrue(ps.is_graphql_scope_error("FORBIDDEN"))
+        self.assertTrue(ps.is_graphql_scope_error("Could not resolve to a ProjectV2"))
+        self.assertIsNone(ps.parse_project_metadata({}))
+        self.assertIsNone(ps.parse_project_metadata({"projectsV2": {"nodes": [{"id": "P"}]}}))
+        self.assertIsNone(
+            ps.parse_project_metadata(
+                {"projectsV2": {"nodes": [{"id": "P", "number": 1, "title": "A", "closed": False, "field": {"id": "F", "options": "bad"}}]}}
+            )
+        )
+        self.assertIsNone(
+            ps.parse_project_metadata(
+                {"projectsV2": {"nodes": [{"id": "P", "number": 1, "title": "A", "closed": False, "field": {"id": "F", "options": []}}]}}
+            )
+        )
+
+        two_projects = {
+            "projectsV2": {
+                "nodes": [
+                    {
+                        "id": "P1",
+                        "number": 1,
+                        "title": "Alpha",
+                        "closed": False,
+                        "field": {"id": "F1", "options": [{"id": "O1", "name": "Todo"}]},
+                    },
+                    {
+                        "id": "P2",
+                        "number": 2,
+                        "title": "Beta",
+                        "closed": False,
+                        "field": {"id": "F2", "options": [{"id": "O2", "name": "Todo"}]},
+                    },
+                    {
+                        "id": "P3",
+                        "number": 3,
+                        "title": "ClosedBoard",
+                        "closed": True,
+                        "field": {"id": "F3", "options": [{"id": "O3", "name": "Todo"}]},
+                    },
+                ]
+            }
+        }
+        # Ambiguous when 2 open projects exist and no title is specified.
+        self.assertIsNone(ps.parse_project_metadata(two_projects))
+        # Disambiguates when preferred_title matches.
+        matched = ps.parse_project_metadata(two_projects, preferred_title="beta")
+        self.assertIsNotNone(matched)
+        assert matched is not None
+        self.assertEqual(matched.number, 2)
+        self.assertEqual(matched.title, "Beta")
+        # Returns None when preferred_title does not match.
+        self.assertIsNone(ps.parse_project_metadata(two_projects, preferred_title="gamma"))
+
+        proj_cfg = wr.WorkflowProjectConfig(enabled=True)
+        rt, _, _, _ = _make_runtime(
+            lambda _c, _a: wr.WorkflowCommandResult(0, '{"data":{}}', "")
+        )
+        snap_no_meta = ps.ProjectStatusSnapshot(
+            has_project_scope=True,
+            planning_statuses=[{"id": "S_PROG", "name": "In progress"}],
+            issue=ps.ProjectStatusIssueTarget("I_12", 12, "OPEN", None),
+            parent=None,
+            project_meta=None,
+        )
+        lines_meta = ps.update_project_status(
+            rt,
+            issue_number=12,
+            status="In Progress",
+            with_parent=False,
+            dry_run=False,
+            prefetched=snap_no_meta,
+            project_config=proj_cfg,
+        )
+        self.assertTrue(any("no unique linked open Project" in ln for ln in lines_meta))
+
+        snap_missing_opt = ps.ProjectStatusSnapshot(
+            has_project_scope=True,
+            planning_statuses=[{"id": "S_PROG", "name": "In progress"}],
+            issue=ps.ProjectStatusIssueTarget("I_12", 12, "OPEN", "PI_12"),
+            parent=None,
+            project_meta=ps.ResolvedProjectMetadata(
+                number=8, title="DevTools", id="PVT", field_id="F", option_ids={"todo": "O1"}
+            ),
+        )
+        lines_opt = ps.update_project_status(
+            rt,
+            issue_number=12,
+            status="In Progress",
+            with_parent=False,
+            dry_run=False,
+            prefetched=snap_missing_opt,
+            project_config=proj_cfg,
+        )
+        self.assertTrue(any('status "In Progress" not found on project' in ln for ln in lines_opt))
+
+        rt_forb, _, _, _ = _make_runtime(
+            lambda _c, args: wr.WorkflowCommandResult(
+                1 if any("addProjectV2ItemById" in a for a in args) else 0,
+                '{"data":{}}',
+                "FORBIDDEN: no write access" if any("addProjectV2ItemById" in a for a in args) else "",
+            )
+        )
+        snap_forb = ps.ProjectStatusSnapshot(
+            has_project_scope=True,
+            planning_statuses=[{"id": "S_PROG", "name": "In progress"}],
+            issue=ps.ProjectStatusIssueTarget("I_12", 12, "OPEN", None),
+            parent=None,
+            project_meta=ps.ResolvedProjectMetadata(
+                number=8, title="DevTools", id="PVT", field_id="F", option_ids={"in progress": "OPT_PROG"}
+            ),
+        )
+        lines_forb = ps.update_project_status(
+            rt_forb,
+            issue_number=12,
+            status="In Progress",
+            with_parent=False,
+            dry_run=False,
+            prefetched=snap_forb,
+            project_config=proj_cfg,
+        )
+        self.assertTrue(any("insufficient access to modify project board" in ln for ln in lines_forb))
+        self.assertTrue(any("Updated #12 native status -> In progress" in ln for ln in lines_forb))
 
 
 if __name__ == "__main__":

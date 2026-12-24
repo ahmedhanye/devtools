@@ -1,0 +1,42 @@
+{
+  "ticketStart": {
+    "postCreateCmd": [
+      "bun",
+      "install",
+      "--frozen-lockfile",
+      "--prefer-offline"
+    ],
+    "postCreateCheckPath": "node_modules"
+  },
+  "pullRequest": {
+    "verifyCommands": [
+      ["bun", "run", "verify:check"],
+      ["bun", "run", "lint:workflows"]
+    ],
+    "nonRuntimePrefixes": [
+      ".agents/",
+      ".github/",
+      "docs/",
+      "scripts/",
+      "site/"
+    ],
+    "nonRuntimeExact": [
+      "README.md",
+      "ARCHITECTURE.md",
+      "CODING_STANDARDS.md",
+      "CONTRIBUTING.md",
+      "GLOSSARY.md",
+      "REVIEW.md",
+      "SECURITY.md",
+      "TESTING.md",
+      "CODE_OF_CONDUCT.md",
+      "package.json",
+      "bun.lock",
+      "bunfig.toml",
+      "mise.toml",
+      "justfile",
+      "workflow.config.json",
+      ".gitleaks.toml"
+    ]
+  }
+}

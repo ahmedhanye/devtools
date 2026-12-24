@@ -6,10 +6,11 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import Any, TextIO
 
 _RUNTIME_DIR = str(Path(__file__).resolve().parent.parent / "workflow-runtime")
 if _RUNTIME_DIR not in sys.path:  # pragma: no cover
@@ -75,16 +76,14 @@ class BranchCleanupRuntime:
 
 def format_usage() -> str:
     """Return short CLI usage summary."""
-    return "\n".join(
-        [
-            "Usage: bun run branches:clean [options]",
-            "",
-            "Options:",
-            "  -y, --yes       Delete all Safe to delete items without prompting",
-            "  --dry-run       Print the grouped summary without deleting anything",
-            "  --no-fetch      Skip git fetch --prune before auditing",
-            "  -h, --help      Show this help message",
-        ]
+    return (
+        "Usage: just branches-clean [options]\n"
+        "\n"
+        "Options:\n"
+        "  -y, --yes       Delete all Safe to delete items without prompting\n"
+        "  --dry-run       Print the grouped summary without deleting anything\n"
+        "  --no-fetch      Skip git fetch --prune before auditing\n"
+        "  -h, --help      Show this help message"
     )
 
 
@@ -739,9 +738,8 @@ def execute_cleanup_plan(
     ):
         runtime.write_stdout("Aborted. Nothing was deleted.")
         return 0
-    if any("remoteSha" in b for b in plan["safe"]["branches"]):
-        if not _verify_origin_matches_repo(expected_nwo, runtime):
-            return 1
+    if any("remoteSha" in b for b in plan["safe"]["branches"]) and not _verify_origin_matches_repo(expected_nwo, runtime):
+        return 1
 
     failures = 0
     failed_wt_branches: set[str] = set()

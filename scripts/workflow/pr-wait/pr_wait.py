@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _RUNTIME_DIR = str(Path(__file__).resolve().parent.parent / "workflow-runtime")
 if _RUNTIME_DIR not in sys.path:  # pragma: no cover
@@ -83,7 +84,7 @@ def _parse_ts_ms(raw: str) -> float | None:
     if not raw:
         return None
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp() * 1000.0
+        return datetime.fromisoformat(raw).timestamp() * 1000.0
     except ValueError:
         return None
 
@@ -364,7 +365,7 @@ def _fetch_failed_check_detail(
         if not title and not summary and not annotations:
             return None
         return {"title": title, "summary": summary, "annotations": annotations}
-    except Exception:
+    except (RuntimeError, ValueError, OSError):
         return None
 
 
@@ -448,14 +449,22 @@ def _format_human_report(report: dict[str, Any]) -> str:
     tc = report["threadCounts"]
     fc = report["failedChecks"]
     lines = [
-        f"PR #{report['prNumber']} ({meta['headRefOid'][:7]}) wait result: {report['status']} "
-        f"(exit {report['exitCode']}, {report['elapsedSec']}s)",
-        f"Review: {meta['reviewDecision'] or 'NONE'} | Merge state: {meta['mergeStateStatus'] or 'UNKNOWN'} "
-        f"| Mergeable: {meta['mergeable'] or 'UNKNOWN'}",
-        f"Checks: {ev['passedCount']} passed, {len(fc) + len(ev['failedStatuses'])} failed, "
-        f"{ev['skippedCount']} skipped/neutral, {len(ev['pendingChecks'])} pending (total {ev['totalCheckCount']})",
-        f"Unresolved review threads: {tc['unresolvedThreads']} ({tc['needsReplyThreads']} needs-reply, "
-        f"{tc['awaitingReviewerThreads']} awaiting-reviewer)",
+        (
+            f"PR #{report['prNumber']} ({meta['headRefOid'][:7]}) wait result: {report['status']} "
+            f"(exit {report['exitCode']}, {report['elapsedSec']}s)"
+        ),
+        (
+            f"Review: {meta['reviewDecision'] or 'NONE'} | Merge state: {meta['mergeStateStatus'] or 'UNKNOWN'} "
+            f"| Mergeable: {meta['mergeable'] or 'UNKNOWN'}"
+        ),
+        (
+            f"Checks: {ev['passedCount']} passed, {len(fc) + len(ev['failedStatuses'])} failed, "
+            f"{ev['skippedCount']} skipped/neutral, {len(ev['pendingChecks'])} pending (total {ev['totalCheckCount']})"
+        ),
+        (
+            f"Unresolved review threads: {tc['unresolvedThreads']} ({tc['needsReplyThreads']} needs-reply, "
+            f"{tc['awaitingReviewerThreads']} awaiting-reviewer)"
+        ),
     ]
     if fc:
         lines.append("Failed checks:")

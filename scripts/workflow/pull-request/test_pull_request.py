@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pull_request as pr
@@ -175,7 +174,11 @@ class PullRequestTests(unittest.TestCase):
             if cmd == "gh" and args[:2] == ["api", "user"]:
                 return wr.WorkflowCommandResult(0, "dev\n", "")
             if cmd == "gh" and "graphql" in args:
-                return wr.WorkflowCommandResult(0, '{"data":{"repository":{"planningStatuses":{"nodes":[]},"issue":{"id":"I","number":5,"state":"OPEN","projectItems":{"nodes":[{"id":"PI","project":{"number":8}}]}}}}}', "")
+                return wr.WorkflowCommandResult(
+                    0,
+                    '{"data":{"repository":{"planningStatuses":{"nodes":[]},"projectsV2":{"nodes":[{"id":"PVT","number":8,"title":"DevTools","closed":false,"field":{"id":"F","options":[{"id":"O_REV","name":"In Review"}]}}]},"issue":{"id":"I","number":5,"state":"OPEN","projectItems":{"nodes":[{"id":"PI","project":{"number":8}}]}}}}}',
+                    "",
+                )
             return wr.WorkflowCommandResult(0, "https://github.com/o/r.git\n" if cmd == "git" and args[:2] == ["remote", "get-url"] else "ok", "")
 
         rt_c, out_c, _ = _make_runtime(create_handler, files={"b.md": "Closes #5", "b2.md": "layer2"})
@@ -230,7 +233,7 @@ class PullRequestTests(unittest.TestCase):
                 return wr.WorkflowCommandResult(0, '{"check_runs":[{"status":"completed","conclusion":"success"}]}', "")
             return wr.WorkflowCommandResult(0, "", "")
 
-        rt_sr, out_sr, err_sr = _make_runtime(sr_handler)
+        rt_sr, _out_sr, err_sr = _make_runtime(sr_handler)
         self.assertEqual(pr.run_pull_request_cli(["stack-ready", "11"], rt_sr), 0)
         self.assertEqual(pr.run_pull_request_cli(["stack-ready", "2"], rt_sr), 1)
         self.assertIn("COLLISION WARNING", err_sr[-1])
