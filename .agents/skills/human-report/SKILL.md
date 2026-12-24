@@ -5,18 +5,15 @@ disable-model-invocation: true
 ---
 
 - **Artifact storage.** Write to the platform's native session artifact directory as snake_case `<skill_snake>_<slug>.md` (with an optional kind or round suffix when required, or `<topic>.md` on direct use). Keep repository files and `.scratch/` notes out of the artifact body except as links.
-- **Planning-mode outline.** When exiting read-only planning mode to write an artifact, pass a compact structured outline (decisions, options, recommendations, evidence links) so execution mode drafts and writes the Markdown once.
 - **Scannable Markdown.**
-  - Lead with the headline verdict, answer, or decision gate in 2 to 3 plain sentences.
-  - Target <=7 items per table or section (link deeper lists in `.scratch/` or defer overflow).
-  - Use `**Next:** <single reply or command>` for required reader action and `**Recommended:** <choice>` for defaults.
-  - Split dense paragraphs or bullets (>400 chars), omit empty optional sections, and state each metadata item once.
-  - Use compact GFM tables for comparisons, statuses, and inventories; use GFM alerts sparingly and never nested or stacked.
-  - Use numbered checklists (`1. **Short check.** Action and expected result.`) instead of GFM task lists (`- [ ]`) for manual checks.
-  - Reference issues and pull requests as `[#123 Short title](url)` or `[PR #123 Short title](url)` on first mention per section, then `#123` or `PR #123`; never use bare numbers without titles or links.
-  - Include at most one compact Mermaid diagram (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`) when visual flow beats prose, capped at 10 nodes with quoted 2 to 5 word labels (tracker prefixes like `#123 Short title` are allowed; no flags, paths, code symbols, or HTML tags; never fall back to ASCII boxes).
-  - Keep raw dumps, diffs, traces, payloads, linked artifact lists, and long file lists out of main prose; put linked artifacts and optional proof inside at most one collapsed `<details>` block at the end.
-- **Chat delivery.** Post only a clickable link to the artifact and 1 to 2 plain sentences stating the headline verdict or next action. Never restate tables, bullets, questions, or options from the artifact in chat.
+  - Lead with a concise summary in 1 to 3 plain sentences.
+  - Include only sections that add concrete value for the topic or calling skill; omit empty sections and avoid repeating facts or metadata.
+  - Keep paragraphs and bullets short (split blocks over 400 chars) and keep lists brief by linking or collapsing overflow.
+  - Collapse secondary details (such as raw logs, traces, long file lists, or linked artifact lists) in `<details>` blocks instead of cluttering main prose.
+  - Use GFM alerts sparingly and never nested or stacked.
+  - When referencing issues or pull requests, link them as `[#123 Short title](url)` or `[PR #123 Short title](url)` on first mention per section, then `#123` or `PR #123`.
+  - When a diagram is needed, use compact Mermaid (`flowchart TD`, `flowchart LR`, `sequenceDiagram`, `stateDiagram-v2`, or `classDiagram`), capped at 10 nodes with quoted 2 to 5 word labels, no HTML tags, and no ASCII box diagrams.
+- **Chat delivery.** Post only a clickable link to the artifact and 1 to 2 plain sentences stating the main takeaway or next action; never restate the artifact body in chat.
 
 ## Notes
 

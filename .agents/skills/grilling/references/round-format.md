@@ -5,7 +5,7 @@ Write each round as a non-executable discussion draft (never mark round artifact
 - **One decision per question:** Split multi-part choices into separate numbered questions, committing each option to one concrete behavior (never bundle `"X or Y"` inside one option).
 - **Plain behavior over internals:** Describe user or system behavior in short, jargon-free sentences that state the real-world stake (what breaks, changes, or stays limited). Define any unavoidable term in **Terms used below**, keep file paths, symbol names, and line numbers out of question text, and use neutral option wording.
 - **Big picture:** Use a small `mermaid` diagram (`flowchart TD` or `stateDiagram-v2`, bare `(Q1)` tags) for a connected flow, state machine, or component boundary; use a compact Markdown table (`# | Trigger | Affected area | Decision`) for independent scenarios or edge cases; omit when **Goal** already frames the round.
-- **Option flow diagrams (optional):** When an option changes a flow, execution order, or boundary, place a collapsed `<details><summary>Flow</summary>` block with a compact `mermaid` diagram (<=6 nodes) directly under the option title and above its bullets. This overrides the single-diagram and single-`<details>` caps in [human-report](../../human-report/SKILL.md).
+- **Option flow diagrams (optional):** When an option changes a flow, execution order, or boundary, place a collapsed `<details><summary>Flow</summary>` block with a compact `mermaid` diagram (<=6 nodes) directly under the option title and above its bullets.
 - **Quick reply:** Place one **Quick reply** cue near the top instead of repeating `(reply "yes" to accept)` on every question.
 
 ````markdown
