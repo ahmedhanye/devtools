@@ -177,7 +177,7 @@ class ProjectStatusTests(unittest.TestCase):
                             "number": 10,
                             "state": "OPEN",
                             "projectItems": {
-                                "nodes": [{"id": "PI_10", "project": {"number": 8}}]
+                                "nodes": [{"id": "PI_10", "project": {"id": "PVT_TEST"}}]
                             },
                             "parent": {
                                 "id": "I_1",
@@ -430,6 +430,149 @@ class ProjectStatusTests(unittest.TestCase):
         )
         self.assertTrue(any("insufficient access to modify project board" in ln for ln in lines_forb))
         self.assertTrue(any("Updated #12 native status -> In progress" in ln for ln in lines_forb))
+
+    def test_projects_v2_pagination_and_global_id_matching(self) -> None:
+        # Query must request pageInfo on projectsV2 and global id on projectItems.
+        query = ps.build_project_issue_query(include_project_items=True, include_parent=True)
+        self.assertIn("pageInfo { hasNextPage endCursor }", query)
+        self.assertIn("project { id }", query)
+
+        # Cross-owner number collision: project number matches, global id does not.
+        collision_node = {
+            "projectItems": {
+                "nodes": [
+                    {"id": "PI_WRONG", "project": {"id": "PVT_OTHER", "number": 8}},
+                    {"id": "PI_RIGHT", "project": {"id": "PVT_TARGET", "number": 8}},
+                ]
+            }
+        }
+        self.assertEqual(
+            ps.extract_project_item_id(collision_node, project_id="PVT_TARGET"),
+            "PI_RIGHT",
+        )
+        self.assertIsNone(
+            ps.extract_project_item_id(
+                {"projectItems": {"nodes": [{"id": "PI_WRONG", "project": {"id": "PVT_OTHER", "number": 8}}]}},
+                project_id="PVT_TARGET",
+            )
+        )
+        self.assertIsNone(ps.extract_project_item_id(collision_node, project_id=None))
+
+        # Pagination merges page 2 for preferred_title lookup and detects page-2 ambiguity in auto-discovery.
+        def make_page_node(pid: str, number: int, title: str, *, closed: bool = False) -> dict[str, object]:
+            return {
+                "id": pid,
+                "number": number,
+                "title": title,
+                "closed": closed,
+                "field": {"id": f"F_{pid}", "options": [{"id": f"O_{pid}", "name": "In Progress"}]},
+            }
+
+        page1 = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "planningStatuses": {"nodes": []},
+                        "projectsV2": {
+                            "pageInfo": {"hasNextPage": True, "endCursor": "cur1"},
+                            "nodes": [make_page_node("PVT_1", 1, "Alpha")],
+                        },
+                        "issue": {
+                            "id": "I_10",
+                            "number": 10,
+                            "state": "OPEN",
+                            "projectItems": {"nodes": [{"id": "PI_10", "project": {"id": "PVT_2"}}]},
+                        },
+                    }
+                }
+            }
+        )
+        page2 = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "projectsV2": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [make_page_node("PVT_2", 2, "Beta")],
+                        }
+                    }
+                }
+            }
+        )
+
+        def paginated_handler(cmd: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if cmd == "git":
+                return wr.WorkflowCommandResult(0, "https://github.com/o/r.git\n", "")
+            if cmd == "gh" and args[:2] == ["auth", "status"]:
+                return wr.WorkflowCommandResult(0, "Token scopes: 'repo', 'project'", "")
+            if any("after=cur1" in a for a in args):
+                return wr.WorkflowCommandResult(0, page2, "")
+            return wr.WorkflowCommandResult(0, page1, "")
+
+        rt_pg, _, _, _ = _make_runtime(paginated_handler)
+        # Auto-discovery must treat 1 valid candidate on page 1 + 1 on page 2 as ambiguous (None).
+        snap_auto = ps.fetch_project_status_snapshot(
+            rt_pg,
+            issue_number=10,
+            with_parent=False,
+            project_config=wr.WorkflowProjectConfig(enabled=True, title=None),
+        )
+        self.assertIsNone(snap_auto.project_meta)
+        self.assertIsNone(snap_auto.issue.project_item_id)
+
+        # Configured preferred_title finds page-2 project and matches item ID by global project id.
+        snap_named = ps.fetch_project_status_snapshot(
+            rt_pg,
+            issue_number=10,
+            with_parent=False,
+            project_config=wr.WorkflowProjectConfig(enabled=True, title="Beta"),
+        )
+        self.assertIsNotNone(snap_named.project_meta)
+        assert snap_named.project_meta is not None
+        self.assertEqual(snap_named.project_meta.id, "PVT_2")
+        self.assertEqual(snap_named.issue.project_item_id, "PI_10")
+
+        # Repeated endCursor terminates pagination safely without looping forever.
+        loop_page = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "projectsV2": {
+                            "pageInfo": {"hasNextPage": True, "endCursor": "cur1"},
+                            "nodes": [make_page_node("PVT_LOOP", 3, "Loop")],
+                        }
+                    }
+                }
+            }
+        )
+        loop_calls = {"n": 0}
+
+        def loop_handler(_cmd: str, _args: list[str]) -> wr.WorkflowCommandResult:
+            loop_calls["n"] += 1
+            return wr.WorkflowCommandResult(0, loop_page, "")
+
+        rt_loop, _, _, _ = _make_runtime(loop_handler)
+        merged = ps.paginate_projects_v2(
+            rt_loop,
+            {
+                "projectsV2": {
+                    "pageInfo": {"hasNextPage": True, "endCursor": "cur1"},
+                    "nodes": [make_page_node("PVT_1", 1, "Alpha")],
+                }
+            },
+            owner="o",
+            name="r",
+        )
+        self.assertEqual(loop_calls["n"], 1)
+        self.assertEqual(len(merged["projectsV2"]["nodes"]), 2)
+        self.assertEqual(
+            merged["projectsV2"]["pageInfo"],
+            {"hasNextPage": False, "endCursor": None},
+        )
+        # Re-entering paginate_projects_v2 on the merged result is idempotent (0 extra calls).
+        merged_again = ps.paginate_projects_v2(rt_loop, merged, owner="o", name="r")
+        self.assertEqual(loop_calls["n"], 1)
+        self.assertEqual(len(merged_again["projectsV2"]["nodes"]), 2)
 
 
 if __name__ == "__main__":

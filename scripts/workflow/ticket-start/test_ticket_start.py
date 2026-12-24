@@ -91,8 +91,8 @@ def _preflight_json(
                             "pageInfo": {"hasNextPage": subs_next, "endCursor": "s1" if subs_next else None},
                             "nodes": sub_issues or [],
                         },
-                        "projectItems": {"nodes": [{"id": "PI_42", "project": {"number": 8}}]},
-                        "parent": {"id": "I_1", "number": 1, "state": "OPEN", "projectItems": {"nodes": [{"id": "PI_1", "project": {"number": 8}}]}},
+                        "projectItems": {"nodes": [{"id": "PI_42", "project": {"id": "PVT_TEST"}}]},
+                        "parent": {"id": "I_1", "number": 1, "state": "OPEN", "projectItems": {"nodes": [{"id": "PI_1", "project": {"id": "PVT_TEST"}}]}},
                     },
                 },
             }
@@ -379,6 +379,93 @@ class TicketStartTests(unittest.TestCase):
                 rt_e2, 42, "42-my-ticket", ctx, empty_cfg
             )
             self.assertEqual(res_empty["depsAction"], "no setup command")
+
+    def test_preflight_paginates_projects_v2_and_matches_global_id(self) -> None:
+        page1 = json.dumps(
+            {
+                "data": {
+                    "viewer": {"login": "dev"},
+                    "repository": {
+                        "planningStatuses": {"nodes": []},
+                        "projectsV2": {
+                            "pageInfo": {"hasNextPage": True, "endCursor": "p2"},
+                            "nodes": [
+                                {
+                                    "id": "PVT_OTHER",
+                                    "number": 8,
+                                    "title": "Other",
+                                    "closed": False,
+                                    "field": {"id": "F1", "options": [{"id": "O1", "name": "In Progress"}]},
+                                }
+                            ],
+                        },
+                        "issue": {
+                            "id": "I_42",
+                            "number": 42,
+                            "title": "Do thing",
+                            "state": "OPEN",
+                            "url": "https://github.com/o/r/issues/42",
+                            "labels": {"nodes": []},
+                            "assignees": {"nodes": []},
+                            "linkedBranches": {"nodes": []},
+                            "blockedBy": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+                            "subIssues": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+                            "projectItems": {
+                                "nodes": [
+                                    {"id": "PI_WRONG", "project": {"id": "PVT_OTHER", "number": 8}},
+                                    {"id": "PI_TARGET", "project": {"id": "PVT_TARGET", "number": 8}},
+                                ]
+                            },
+                            "parent": {
+                                "id": "I_1",
+                                "number": 1,
+                                "state": "OPEN",
+                                "projectItems": {"nodes": [{"id": "PI_PARENT", "project": {"id": "PVT_TARGET"}}]},
+                            },
+                        },
+                    },
+                }
+            }
+        )
+        page2 = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "projectsV2": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {
+                                    "id": "PVT_TARGET",
+                                    "number": 8,
+                                    "title": "DevTools",
+                                    "closed": False,
+                                    "field": {"id": "F2", "options": [{"id": "O2", "name": "In Progress"}]},
+                                }
+                            ],
+                        }
+                    }
+                }
+            }
+        )
+
+        def handler(_cmd: str, args: list[str], _o: object = None) -> wr.WorkflowCommandResult:
+            if any("after=p2" in a for a in args):
+                return wr.WorkflowCommandResult(0, page2, "")
+            return wr.WorkflowCommandResult(0, page1, "")
+
+        rt, _, _, _ = _make_runtime(handler)
+        preflight = ts._fetch_preflight(
+            rt,
+            "o/r",
+            42,
+            True,
+            "/repo",
+            project_config=wr.WorkflowProjectConfig(enabled=True, title="DevTools"),
+        )
+        self.assertIsNotNone(preflight["projectMeta"])
+        self.assertEqual(preflight["projectMeta"].id, "PVT_TARGET")
+        self.assertEqual(preflight["issueTarget"].project_item_id, "PI_TARGET")
+        self.assertEqual(preflight["parentTarget"].project_item_id, "PI_PARENT")
 
 
 if __name__ == "__main__":

@@ -128,6 +128,43 @@ class PullRequestTests(unittest.TestCase):
             ),
             2,
         )
+        # Brace alternation, nested braces, empty alternatives, literal single-item braces, and character classes (negated classes exclude /).
+        self.assertTrue(pr._matches_glob("scripts/**/*.{ts,py}", "scripts/a/b.ts"))
+        self.assertTrue(pr._matches_glob("scripts/**/*.{ts,py}", "scripts/a.py"))
+        self.assertFalse(pr._matches_glob("scripts/**/*.{ts,py}", "scripts/a.js"))
+        self.assertTrue(pr._matches_glob("scripts/**/{a,{b,c}}.ts", "scripts/x/c.ts"))
+        self.assertTrue(pr._matches_glob("a{,b}c", "ac"))
+        self.assertTrue(pr._matches_glob("a{,b}c", "abc"))
+        self.assertTrue(pr._matches_glob("scripts/**/*.[tj]s", "scripts/a/b.ts"))
+        self.assertTrue(pr._matches_glob("scripts/**/*.[tj]s", "scripts/a/b.js"))
+        self.assertFalse(pr._matches_glob("scripts/**/*.[tj]s", "scripts/a/b.ms"))
+        self.assertTrue(pr._matches_glob("scripts/**/*.[!t]s", "scripts/a/b.js"))
+        self.assertFalse(pr._matches_glob("scripts/**/*.[!t]s", "scripts/a/b.ts"))
+        self.assertFalse(pr._matches_glob("scripts/**/*.[!t]s", "scripts/a/b.a/s"))
+        self.assertTrue(pr._matches_glob("scripts/**/[^t]s", "scripts/a/js"))
+        self.assertFalse(pr._matches_glob("scripts/**/[^t]s", "scripts/a/ts"))
+        self.assertFalse(pr._matches_glob("a[!]b]c", "a]c"))
+        self.assertTrue(pr._matches_glob("a[!]b]c", "axc"))
+        self.assertTrue(pr._matches_glob(r"a\{b,c\}", "a{b,c}"))
+        self.assertTrue(pr._matches_glob("a[b", "a[b"))
+        self.assertTrue(pr._matches_glob("a{b,c", "a{b,c"))
+        self.assertTrue(pr._matches_glob("a[!-a]z", "abz"))
+        self.assertFalse(pr._matches_glob("a[!-a]z", "a-z"))
+        self.assertFalse(pr._matches_glob("a[!-a]z", "aaz"))
+        self.assertFalse(pr._matches_glob("a[!-a]z", "a/z"))
+        self.assertTrue(pr._matches_glob("a[a-z]z", "amz"))
+        self.assertTrue(pr._matches_glob("a{x}.ts", "a{x}.ts"))
+        # Reversed ranges fail closed; double hyphens stay literal instead of forming bogus ranges.
+        self.assertFalse(pr._matches_glob("a[z-a]z", "abz"))
+        self.assertFalse(pr._matches_glob("a[z-a]z", "aaz"))
+        self.assertFalse(pr._matches_glob("a[0--2]z", "a1z"))
+        self.assertTrue(pr._matches_glob("a[0--2]z", "a0z"))
+        self.assertTrue(pr._matches_glob("a[0--2]z", "a-z"))
+        self.assertTrue(pr._matches_glob("a[0--2]z", "a2z"))
+        self.assertFalse(pr._matches_glob("a[a--z]c", "amc"))
+        self.assertTrue(pr._matches_glob("a[a--z]c", "aac"))
+        self.assertTrue(pr._matches_glob("a[a--z]c", "a-c"))
+        self.assertTrue(pr._matches_glob("a[a--z]c", "azc"))
 
     def test_context_create_update_stack_ready_and_wait(self) -> None:
         # Context (human + json + dirty + warnings + issue).
@@ -176,7 +213,7 @@ class PullRequestTests(unittest.TestCase):
             if cmd == "gh" and "graphql" in args:
                 return wr.WorkflowCommandResult(
                     0,
-                    '{"data":{"repository":{"planningStatuses":{"nodes":[]},"projectsV2":{"nodes":[{"id":"PVT","number":8,"title":"DevTools","closed":false,"field":{"id":"F","options":[{"id":"O_REV","name":"In Review"}]}}]},"issue":{"id":"I","number":5,"state":"OPEN","projectItems":{"nodes":[{"id":"PI","project":{"number":8}}]}}}}}',
+                    '{"data":{"repository":{"planningStatuses":{"nodes":[]},"projectsV2":{"nodes":[{"id":"PVT","number":8,"title":"DevTools","closed":false,"field":{"id":"F","options":[{"id":"O_REV","name":"In Review"}]}}]},"issue":{"id":"I","number":5,"state":"OPEN","projectItems":{"nodes":[{"id":"PI","project":{"id":"PVT"}}]}}}}}',
                     "",
                 )
             return wr.WorkflowCommandResult(0, "https://github.com/o/r.git\n" if cmd == "git" and args[:2] == ["remote", "get-url"] else "ok", "")

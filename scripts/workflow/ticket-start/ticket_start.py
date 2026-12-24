@@ -144,7 +144,7 @@ def _extract_node_names(value: Any, key: str) -> list[str]:
 
 
 def _parse_project_target(
-    node: dict[str, Any], *, project_number: int | None = None
+    node: dict[str, Any], *, project_id: str | None = None
 ) -> ps.ProjectStatusIssueTarget | None:
     if (
         not isinstance(node.get("id"), str)
@@ -157,7 +157,7 @@ def _parse_project_target(
         id=node["id"],
         number=node["number"],
         state=node["state"],
-        project_item_id=ps.extract_project_item_id(node, project_number=project_number),
+        project_item_id=ps.extract_project_item_id(node, project_id=project_id),
     )
 
 
@@ -296,20 +296,29 @@ def _fetch_preflight(
     ):
         raise TypeError("Unexpected GraphQL issue shape from GitHub.")
     labels = _extract_node_names(node.get("labels"), "name")
+    if has_items and resolved_proj.enabled:
+        repo = ps.paginate_projects_v2(
+            runtime,
+            repo,
+            owner=owner,
+            name=name,
+            status_field=resolved_proj.status_field,
+            cwd=cwd,
+        )
     project_meta = (
         ps.parse_project_metadata(repo, preferred_title=resolved_proj.title)
         if has_items and resolved_proj.enabled
         else None
     )
-    resolved_number = project_meta.number if project_meta is not None else None
+    resolved_project_id = project_meta.id if project_meta is not None else None
     issue_target = ps.ProjectStatusIssueTarget(
         id=node["id"],
         number=node["number"],
         state=node["state"],
-        project_item_id=ps.extract_project_item_id(node, project_number=resolved_number),
+        project_item_id=ps.extract_project_item_id(node, project_id=resolved_project_id),
     )
     parent_target = (
-        _parse_project_target(node["parent"], project_number=resolved_number)
+        _parse_project_target(node["parent"], project_id=resolved_project_id)
         if wr.is_record(node.get("parent"))
         else None
     )

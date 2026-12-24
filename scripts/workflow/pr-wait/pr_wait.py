@@ -83,8 +83,9 @@ def _positive_id(value: Any) -> int | None:
 def _parse_ts_ms(raw: str) -> float | None:
     if not raw:
         return None
+    normalized = f"{raw[:-1]}+00:00" if raw.endswith(("Z", "z")) else raw
     try:
-        return datetime.fromisoformat(raw).timestamp() * 1000.0
+        return datetime.fromisoformat(normalized).timestamp() * 1000.0
     except ValueError:
         return None
 
@@ -326,42 +327,50 @@ def evaluate_wait_state(
 
 
 def _fetch_failed_check_detail(
-    runtime: PrWaitRuntime, check_id: int, timeout_ms: float
+    runtime: PrWaitRuntime, check_id: int, deadline_ms: float
 ) -> dict[str, Any] | None:
-    if check_id <= 0 or timeout_ms <= 0:
+    if check_id <= 0:
         return None
     try:
-        opts = wr.WorkflowCommandOptions(timeout_ms=timeout_ms)
+        run_remaining_ms = deadline_ms - runtime.now_ms()
+        if run_remaining_ms <= 0:
+            return None
         run_raw = wr.exec_or_throw(
-            runtime, "gh", ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}"], f"Fetch check run {check_id}", opts
-        )
-        ann_raw = wr.exec_or_throw(
             runtime,
             "gh",
-            ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}/annotations?per_page=10"],
-            f"Fetch annotations for check run {check_id}",
-            opts,
+            ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}"],
+            f"Fetch check run {check_id}",
+            wr.WorkflowCommandOptions(timeout_ms=run_remaining_ms),
         )
         run_obj = json.loads(run_raw)
         output = run_obj.get("output") if wr.is_record(run_obj) and wr.is_record(run_obj.get("output")) else {}
         title = _as_str(output.get("title")).strip()
         summary = _as_str(output.get("summary")).strip()
-        ann_obj = json.loads(ann_raw)
         annotations: list[dict[str, Any]] = []
-        if isinstance(ann_obj, list):
-            for item in ann_obj:
-                if not wr.is_record(item):
-                    continue
-                annotations.append(
-                    {
-                        "path": _as_str(item.get("path")),
-                        "line": int(_as_num(item.get("start_line"))),
-                        "level": _as_str(item.get("annotation_level")) or "notice",
-                        "message": _as_str(item.get("message")).strip(),
-                    }
-                )
-                if len(annotations) >= MAX_ANNOTATIONS_PER_CHECK:
-                    break
+        ann_remaining_ms = deadline_ms - runtime.now_ms()
+        if ann_remaining_ms > 0:
+            ann_raw = wr.exec_or_throw(
+                runtime,
+                "gh",
+                ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}/annotations?per_page=10"],
+                f"Fetch annotations for check run {check_id}",
+                wr.WorkflowCommandOptions(timeout_ms=ann_remaining_ms),
+            )
+            ann_obj = json.loads(ann_raw)
+            if isinstance(ann_obj, list):
+                for item in ann_obj:
+                    if not wr.is_record(item):
+                        continue
+                    annotations.append(
+                        {
+                            "path": _as_str(item.get("path")),
+                            "line": int(_as_num(item.get("start_line"))),
+                            "level": _as_str(item.get("annotation_level")) or "notice",
+                            "message": _as_str(item.get("message")).strip(),
+                        }
+                    )
+                    if len(annotations) >= MAX_ANNOTATIONS_PER_CHECK:
+                        break
         if not title and not summary and not annotations:
             return None
         return {"title": title, "summary": summary, "annotations": annotations}
@@ -706,10 +715,13 @@ def run_pr_wait(
             final_report = make_timeout_report()
             break
         if outcome["kind"] == "failed":
-            rem = deadline_ms - runtime.now_ms()
             enriched = []
             for check in evaluation["failedChecks"]:
-                detail = _fetch_failed_check_detail(runtime, check["id"], rem) if rem > 0 else None
+                detail = (
+                    _fetch_failed_check_detail(runtime, check["id"], deadline_ms)
+                    if deadline_ms - runtime.now_ms() > 0
+                    else None
+                )
                 enriched.append({**check, "detail": detail} if detail else check)
             final_report = _build_final_report(
                 pr_number=resolved_pr,

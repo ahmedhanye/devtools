@@ -471,13 +471,97 @@ def parse_coderabbit_path_filters(yaml_content: str) -> list[str]:
     return [f for f in filters if f]
 
 
-def _glob_to_regex(pattern: str) -> re.Pattern[str]:
-    parts: list[str] = ["^"]
+def _find_char_class_end(pattern: str, start: int) -> int:
+    n = len(pattern)
+    i = start + 1
+    if i < n and pattern[i] in ("!", "^"):
+        i += 1
+    if i < n and pattern[i] == "]":
+        i += 1
+    while i < n:
+        if pattern[i] == "\\":
+            i += 2
+            continue
+        if pattern[i] == "]":
+            return i
+        i += 1
+    return -1
+
+
+def _translate_char_class(inner: str) -> str:
+    negated = inner.startswith(("!", "^"))
+    body = inner[1:] if negated else inner
+    out: list[str] = []
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if ch == "\\":
+            if i + 1 < n:
+                out.append(re.escape(body[i + 1]))
+                i += 2
+            else:
+                out.append(r"\\")
+                i += 1
+        elif ch in ("[", "]"):
+            out.append(f"\\{ch}")
+            i += 1
+        elif ch in ("&", "~"):
+            out.append(f"\\{ch}")
+            i += 1
+        elif ch == "-" and i + 1 < n and body[i + 1] == "-":
+            # Escape consecutive hyphens so Python's re engine never forms a bogus range like \--z.
+            while i < n and body[i] == "-":
+                out.append(r"\-")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    cls = "".join(out)
+    # Use a lookahead for "/" so negated classes like [!-a] avoid range bugs with "/".
+    return f"(?!/)[^{cls}]" if negated else f"[{cls}]"
+
+
+def _split_brace_group(pattern: str, start: int) -> tuple[list[str], int] | None:
+    n = len(pattern)
+    depth = 1
+    i = start + 1
+    seg_start = i
+    parts: list[str] = []
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[":
+            end = _find_char_class_end(pattern, i)
+            if end != -1:
+                i = end + 1
+                continue
+        elif ch == "{":
+            depth += 1
+        elif ch == "," and depth == 1:
+            parts.append(pattern[seg_start:i])
+            seg_start = i + 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                parts.append(pattern[seg_start:i])
+                return parts, i
+        i += 1
+    return None
+
+
+def _glob_fragment_to_regex(pattern: str) -> str:
+    parts: list[str] = []
     i = 0
     n = len(pattern)
     while i < n:
         ch = pattern[i]
-        if ch == "*":
+        if ch == "\\" and i + 1 < n:
+            parts.append(re.escape(pattern[i + 1]))
+            i += 2
+        elif ch == "*":
             if i + 1 < n and pattern[i + 1] == "*":
                 if i + 2 < n and pattern[i + 2] == "/":
                     parts.append("(?:.*/)?")
@@ -491,15 +575,40 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
         elif ch == "?":
             parts.append("[^/]")
             i += 1
+        elif ch == "[":
+            end = _find_char_class_end(pattern, i)
+            if end == -1:
+                parts.append(re.escape(ch))
+                i += 1
+            else:
+                parts.append(_translate_char_class(pattern[i + 1 : end]))
+                i = end + 1
+        elif ch == "{":
+            group = _split_brace_group(pattern, i)
+            if group is not None and len(group[0]) > 1:
+                alts, end = group
+                parts.append(
+                    "(?:" + "|".join(_glob_fragment_to_regex(a) for a in alts) + ")"
+                )
+                i = end + 1
+            else:
+                parts.append(re.escape(ch))
+                i += 1
         else:
             parts.append(re.escape(ch))
             i += 1
-    parts.append("$")
-    return re.compile("".join(parts))
+    return "".join(parts)
+
+
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    return re.compile(f"^{_glob_fragment_to_regex(pattern)}$")
 
 
 def _matches_glob(pattern: str, file_path: str) -> bool:
-    return bool(_glob_to_regex(pattern).match(file_path))
+    try:
+        return bool(_glob_to_regex(pattern).match(file_path))
+    except re.error:
+        return False
 
 
 def count_coderabbit_selected_files(paths: list[str], path_filters: list[str]) -> int:

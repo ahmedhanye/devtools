@@ -24,6 +24,7 @@ _SCOPE_ERROR_RE = re.compile(
     re.IGNORECASE,
 )
 _UNSET: Any = object()
+_PROJECTS_V2_PAGE_SIZE = 20
 
 
 def _get_project_config(
@@ -136,10 +137,10 @@ def extract_graphql_nodes(connection: Any) -> list[dict[str, Any]]:
 def extract_project_item_id(
     node: dict[str, Any],
     *,
-    project_number: int | None = None,
+    project_id: str | None = None,
 ) -> str | None:
     """Extract configured Project item ID from an issue or parent GraphQL node."""
-    if project_number is None:
+    if not project_id:
         return None
     for item in extract_graphql_nodes(node.get("projectItems")):
         item_id = item.get("id")
@@ -147,7 +148,7 @@ def extract_project_item_id(
         if (
             isinstance(item_id, str)
             and wr.is_record(project)
-            and project.get("number") == project_number
+            and project.get("id") == project_id
         ):
             return item_id
     return None
@@ -157,7 +158,7 @@ def _parse_issue_target(
     node: Any,
     label: str,
     *,
-    project_number: int | None = None,
+    project_id: str | None = None,
 ) -> ProjectStatusIssueTarget:
     if (
         not wr.is_record(node)
@@ -171,7 +172,7 @@ def _parse_issue_target(
         id=node["id"],
         number=node["number"],
         state=node["state"],
-        project_item_id=extract_project_item_id(node, project_number=project_number),
+        project_item_id=extract_project_item_id(node, project_id=project_id),
     )
 
 
@@ -237,6 +238,14 @@ def parse_project_metadata(
     return None
 
 
+def _build_projects_v2_selection(status_field: str) -> str:
+    return (
+        "pageInfo { hasNextPage endCursor } "
+        f"nodes {{ id number title closed field(name: {json.dumps(status_field)}) "
+        "{ ... on ProjectV2SingleSelectField { id options { id name } } } }"
+    )
+
+
 def build_project_issue_query(
     *,
     include_project_items: bool,
@@ -247,13 +256,12 @@ def build_project_issue_query(
 ) -> str:
     """Build consolidated GraphQL query for planning statuses, linked projects, and issue fields."""
     project_items_fragment = (
-        "projectItems(first: 20) { nodes { id project { number } } }"
+        "projectItems(first: 20) { nodes { id project { id } } }"
         if include_project_items
         else ""
     )
     project_meta_fragment = (
-        f"projectsV2(first: 10) {{ nodes {{ id number title closed field(name: {json.dumps(status_field)}) "
-        "{ ... on ProjectV2SingleSelectField { id options { id name } } } } }"
+        f"projectsV2(first: {_PROJECTS_V2_PAGE_SIZE}) {{ {_build_projects_v2_selection(status_field)} }}"
         if include_project_items
         else ""
     )
@@ -332,17 +340,81 @@ def parse_graphql_data(raw: str) -> dict[str, Any]:
     return parsed["data"]
 
 
-def _parse_snapshot_response(
-    raw: str,
+def paginate_projects_v2(
+    runtime: wr.ExecLike,
+    repo: dict[str, Any],
+    *,
+    owner: str,
+    name: str,
+    status_field: str = "Status",
+    cwd: str | None = None,
+) -> dict[str, Any]:
+    """Fetch remaining repository.projectsV2 pages and return repo with merged nodes."""
+    conn = repo.get("projectsV2")
+    if not wr.is_record(conn):
+        return repo
+    all_nodes = list(extract_graphql_nodes(conn))
+    seen_cursors: set[str] = set()
+    while wr.is_record(conn) and wr.is_record(conn.get("pageInfo")):
+        page_info = conn["pageInfo"]
+        cursor = page_info.get("endCursor")
+        if (
+            page_info.get("hasNextPage") is not True
+            or not isinstance(cursor, str)
+            or not cursor
+            or cursor in seen_cursors
+        ):
+            break
+        seen_cursors.add(cursor)
+        query = (
+            "query($owner: String!, $name: String!, $after: String!) {\n"
+            "  repository(owner: $owner, name: $name) {\n"
+            f"    projectsV2(first: {_PROJECTS_V2_PAGE_SIZE}, after: $after) {{ {_build_projects_v2_selection(status_field)} }}\n"
+            "  }\n"
+            "}"
+        )
+        raw = wr.exec_or_throw(
+            runtime,
+            "gh",
+            [
+                "api",
+                "graphql",
+                "-f",
+                f"query={query}",
+                "-f",
+                f"owner={owner}",
+                "-f",
+                f"name={name}",
+                "-f",
+                f"after={cursor}",
+            ],
+            "gh api graphql projectsV2 page",
+            wr.WorkflowCommandOptions(cwd=cwd),
+        )
+        data = parse_graphql_data(raw)
+        next_repo = data.get("repository")
+        next_conn = next_repo.get("projectsV2") if wr.is_record(next_repo) else None
+        if not wr.is_record(next_conn):
+            break
+        all_nodes.extend(extract_graphql_nodes(next_conn))
+        conn = next_conn
+    return {
+        **repo,
+        "projectsV2": {
+            **repo["projectsV2"],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "nodes": all_nodes,
+        },
+    }
+
+
+def _build_snapshot_from_repo(
+    repo: dict[str, Any],
     issue_number: int,
     has_project_scope: bool,
     *,
     preferred_title: str | None = None,
 ) -> ProjectStatusSnapshot:
-    data = parse_graphql_data(raw)
-    repo = data.get("repository")
-    if not wr.is_record(repo):
-        raise RuntimeError(f"Failed to resolve repository for #{issue_number}.")
     issue_node = repo.get("issue")
     if not wr.is_record(issue_node):
         raise RuntimeError(
@@ -353,15 +425,15 @@ def _parse_snapshot_response(
         if has_project_scope
         else None
     )
-    resolved_number = project_meta.number if project_meta is not None else None
+    resolved_project_id = project_meta.id if project_meta is not None else None
     issue = _parse_issue_target(
-        issue_node, f"#{issue_number}", project_number=resolved_number
+        issue_node, f"#{issue_number}", project_id=resolved_project_id
     )
     parent = (
         _parse_issue_target(
             issue_node["parent"],
             f"parent of #{issue_number}",
-            project_number=resolved_number,
+            project_id=resolved_project_id,
         )
         if wr.is_record(issue_node.get("parent"))
         else None
@@ -422,8 +494,21 @@ def fetch_project_status_snapshot(
         label=f"gh api graphql project status for #{issue_number}",
         cwd=cwd,
     )
-    return _parse_snapshot_response(
-        raw,
+    data = parse_graphql_data(raw)
+    repo = data.get("repository")
+    if not wr.is_record(repo):
+        raise RuntimeError(f"Failed to resolve repository for #{issue_number}.")
+    if has_items:
+        repo = paginate_projects_v2(
+            runtime,
+            repo,
+            owner=owner,
+            name=name,
+            status_field=resolved.status_field,
+            cwd=cwd,
+        )
+    return _build_snapshot_from_repo(
+        repo,
         issue_number,
         has_items,
         preferred_title=resolved.title,
@@ -458,7 +543,8 @@ def ensure_project_item_ids(
         )
         gh_args.extend(["-f", f"contentId{i}={target.id}"])
 
-    mutation = f"mutation({', '.join(var_decls)}) {{\n  {'\n  '.join(fields)}\n}}"
+    joined_fields = "\n  ".join(fields)
+    mutation = f"mutation({', '.join(var_decls)}) {{\n  {joined_fields}\n}}"
     gh_args.extend(["-f", f"query={mutation}"])
     raw = wr.exec_or_throw(
         runtime,
@@ -615,7 +701,8 @@ def update_project_status(
             )
 
     if fields:
-        mutation = f"mutation({', '.join(var_decls)}) {{\n  {'\n  '.join(fields)}\n}}"
+        joined_fields = "\n  ".join(fields)
+        mutation = f"mutation({', '.join(var_decls)}) {{\n  {joined_fields}\n}}"
         gh_args.extend(["-f", f"query={mutation}"])
         wr.exec_or_throw(
             runtime,

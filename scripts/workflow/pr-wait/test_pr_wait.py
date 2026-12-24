@@ -409,12 +409,14 @@ class PrWaitTests(unittest.TestCase):
         self.assertEqual(pw._format_human_report({"prNumber": 1, "metadata": {"headRefOid": "a", "reviewDecision": "", "mergeStateStatus": "", "mergeable": ""}, "threadCounts": {"unresolvedThreads": 0, "needsReplyThreads": 0, "awaitingReviewerThreads": 0, "needsReplyDetails": []}, "evaluation": {"passedCount": 0, "failedStatuses": [], "skippedCount": 0, "pendingChecks": [], "totalCheckCount": 0, "pendingReasons": []}, "failedChecks": [{"id": 1, "name": "c", "conclusion": "failure", "url": "", "detail": None}], "warnings": [], "status": "failed", "exitCode": 1, "elapsedSec": 0}).splitlines()[0].startswith("PR #1"), True)
 
         # Cover check detail with non-dict annotation item and deadline reached mid-poll.
+        clock_ann = FakeClock(0.0)
         rt_ann_bad, _, _ = _make_runtime(
             lambda _c, a: wr.WorkflowCommandResult(
                 0,
                 '{"output":{"title":"T","summary":"S"}}' if any("annotations" not in x and "check-runs/5" in x for x in a) else '["bad",{"path":"p","start_line":1,"message":"m"}]',
                 "",
-            )
+            ),
+            clock_ann,
         )
         self.assertIsNotNone(pw._fetch_failed_check_detail(rt_ann_bad, 5, 100))
 
@@ -459,11 +461,105 @@ class PrWaitTests(unittest.TestCase):
         self.assertEqual(pw.run_pr_wait(rt_p_late, pr_number=5, timeout_sec=7), 3)
 
         # Cover check detail error and empty output handling.
-        rt_cd, _, _ = _make_runtime(lambda _c, _a: wr.WorkflowCommandResult(0, "{}", ""))
+        rt_cd, _, _ = _make_runtime(lambda _c, _a: wr.WorkflowCommandResult(0, "{}", ""), FakeClock(0.0))
         self.assertIsNone(pw._fetch_failed_check_detail(rt_cd, 0, 100))
         self.assertIsNone(pw._fetch_failed_check_detail(rt_cd, 5, 100))
-        rt_cde, _, _ = _make_runtime(lambda _c, _a: wr.WorkflowCommandResult(1, "", "err"))
+        rt_cde, _, _ = _make_runtime(lambda _c, _a: wr.WorkflowCommandResult(1, "", "err"), FakeClock(0.0))
         self.assertIsNone(pw._fetch_failed_check_detail(rt_cde, 5, 100))
+
+    def test_parse_ts_ms_supports_py310_z_suffix(self) -> None:
+        from datetime import datetime
+        from unittest.mock import patch
+
+        real_fromiso = datetime.fromisoformat
+
+        class Py310Datetime:
+            @staticmethod
+            def fromisoformat(raw: str) -> datetime:
+                if raw.endswith(("Z", "z")):
+                    raise ValueError(f"Invalid isoformat string: {raw!r}")
+                return real_fromiso(raw)
+
+        with patch.object(pw, "datetime", Py310Datetime):
+            expected = pw._parse_ts_ms("2026-01-01T00:00:00+00:00")
+            self.assertIsNotNone(expected)
+            self.assertEqual(pw._parse_ts_ms("2026-01-01T00:00:00Z"), expected)
+            self.assertEqual(pw._parse_ts_ms("2026-01-01T00:00:00z"), expected)
+            self.assertIsNone(pw._parse_ts_ms("Z"))
+
+    def test_failed_check_enrichment_recomputes_remaining_deadline(self) -> None:
+        meta_ok = '{"number":5,"headRefOid":"abcdef123456","reviewDecision":"APPROVED","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE"}'
+        checks_fail = json.dumps(
+            {
+                "check_runs": [
+                    {"id": 1, "name": "c1", "status": "completed", "conclusion": "failure"},
+                    {"id": 2, "name": "c2", "status": "completed", "conclusion": "failure"},
+                ]
+            }
+        )
+        clock = FakeClock(0.0)
+        enrich_calls: list[tuple[str, float | None]] = []
+
+        def exec_fn(
+            _cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if args[:2] == ["api", "repos/{owner}/{repo}/check-runs/1"] or any(
+                "check-runs/1/annotations" in a or a.endswith("check-runs/2") or "check-runs/2/annotations" in a
+                for a in args
+            ):
+                enrich_calls.append((args[1], opts.timeout_ms if opts else None))
+                clock.current_ms += 6000.0
+                if "annotations" in args[1]:
+                    return wr.WorkflowCommandResult(0, "[]", "")
+                return wr.WorkflowCommandResult(0, '{"output":{"title":"Fail","summary":"s"}}', "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_fail, "")
+            if any("/status" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"statuses":[]}', "")
+            return wr.WorkflowCommandResult(
+                0,
+                '{"data":{"repository":{"pullRequest":{"author":{"login":"dev"},"reviewThreads":{"nodes":[]}}}}}',
+                "",
+            )
+
+        base = wr.WorkflowIoRuntime(exec_fn, lambda _m: None, lambda _m: None, "/tmp")
+        rt = pw.PrWaitRuntime(base=base, now_fn=clock.now, sleep_fn=clock.sleep)
+        exit_code = pw.run_pr_wait(rt, pr_number=5, timeout_sec=10, interval_sec=5)
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(
+            enrich_calls,
+            [
+                ("repos/{owner}/{repo}/check-runs/1", 10000.0),
+                ("repos/{owner}/{repo}/check-runs/1/annotations?per_page=10", 4000.0),
+            ],
+        )
+        self.assertEqual(clock.current_ms, 12000.0)
+
+        # Call 1 consuming entire budget skips annotations call completely.
+        clock2 = FakeClock(0.0)
+        ann_called = {"yes": False}
+
+        def exhaust_fn(
+            _cmd: str, args: list[str], _opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if "annotations" in args[1]:
+                ann_called["yes"] = True
+                return wr.WorkflowCommandResult(0, "[]", "")
+            clock2.current_ms += 100.0
+            return wr.WorkflowCommandResult(0, '{"output":{"title":"T","summary":"S"}}', "")
+
+        rt2 = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(exhaust_fn, lambda _m: None, lambda _m: None, "/tmp"),
+            now_fn=clock2.now,
+            sleep_fn=clock2.sleep,
+        )
+        self.assertEqual(
+            pw._fetch_failed_check_detail(rt2, 1, 50.0),
+            {"title": "T", "summary": "S", "annotations": []},
+        )
+        self.assertFalse(ann_called["yes"])
 
 
 if __name__ == "__main__":
