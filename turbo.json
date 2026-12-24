@@ -96,7 +96,6 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-with-timeout/**",
         "!coverage/**",
         "!storybook-static/**",
         "!.next/**",
@@ -123,6 +122,7 @@
       "inputs": [
         "scripts/**/*.ts",
         "scripts/**/*.sh",
+        "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
@@ -144,6 +144,7 @@
       "inputs": [
         "scripts/**/*.ts",
         "scripts/**/*.sh",
+        "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
@@ -160,11 +161,23 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
+    "//#test:workflow": {
+      "description": "Run Python unit tests for workflow scripts",
+      "inputs": [
+        "scripts/workflow/**/*.py",
+        "workflow.config.json",
+        "justfile",
+        "mise.toml"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": []
+    },
     "//#test:coverage:scripts": {
       "description": "Run repository script tests with LCOV coverage output",
       "inputs": [
         "scripts/**/*.ts",
         "scripts/**/*.sh",
+        "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",

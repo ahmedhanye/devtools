@@ -17,7 +17,7 @@
     "test:unit": "bun test --isolate --no-orphans --only-failures tests/*.unit.test.ts",
     "test:integration": "bun test --isolate --no-orphans --only-failures tests/*.integration.test.ts",
     "test:e2e": "bun test --isolate --no-orphans --only-failures tests/*.e2e.test.ts",
-    "test:coverage": "bun ../../scripts/run-with-timeout/run-with-timeout.ts -- bun test --isolate --no-orphans --only-failures --coverage --coverage-reporter=lcov --coverage-dir=coverage",
+    "test:coverage": "bun test --isolate --no-orphans --only-failures --coverage --coverage-reporter=lcov --coverage-dir=coverage",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

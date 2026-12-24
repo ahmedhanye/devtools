@@ -26,11 +26,7 @@
     },
     "test:coverage": {
       "dependsOn": ["transit"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "!coverage/**",
-        "$TURBO_ROOT$/scripts/run-with-timeout/**"
-      ],
+      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"],
       "outputs": ["coverage/lcov.info"]
     }
   }

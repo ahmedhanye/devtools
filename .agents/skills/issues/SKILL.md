@@ -16,7 +16,7 @@ description: Draft, split, and publish outcome-focused Specs, Tickets, and issue
   - **Ticket.** Optional `Problem`, `Expected outcome`, and `Acceptance criteria`.
 - **Preview and confirmation.**
   - Keep the issue tracker read-only until the user explicitly confirms planned creates, edits, links, comments, status updates, or closures.
-  - For a single issue edit inside another workflow, preview the exact changes inline in that workflow's summary; for multi-issue batches or standalone tracker writes, read [`references/preview.md`](references/preview.md).
+  - Read [`references/preview.md`](references/preview.md) to write the preview artifact before any tracker write, or embed it in the calling workflow's summary artifact when that workflow defines one.
 - **Publish and local fallback.**
   - After explicit confirmation, create Specs before child Tickets and blockers before blocked issues using the repository conventions above and native sub-issue and blocking links, then post the created or updated links.
   - When requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` instead and post their paths.

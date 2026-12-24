@@ -7,7 +7,7 @@
 
 ## Execution boundaries
 
-- **Non-interactive CLIs.** Pass non-interactive flags (`--yes`, `-y`, `--no-interactive`, `--short`, `--json`), set `PAGER=cat` or `--no-pager`, and avoid TTY waits.
+- **Non-interactive CLIs.** Pass non-interactive flags (`--yes`, `-y`, `--no-interactive`, `--short`), use `--json` only when supported by the command's `--help`, set `PAGER=cat` (or `git --no-pager <subcmd>`), and avoid TTY waits.
 - **Timeouts and async probes.** Wrap inline scripts, server probes, and network CLIs in explicit timeouts, placing env vars before `timeout` (`PAGER=cat timeout 20s <cmd>`, `curl --max-time`). Use `fetch` or async child spawns instead of sync child processes against an in-process server on the same event loop.
 - **Search and log hygiene.** Pass `--max-columns` or exclude `*.map` when searching dependency dirs. Read saved log files instead of re-running commands when output is truncated.
 - **Path portability.** Use repo-relative paths in tracked files, docs, commits, and symbol refs. Reserve absolute machine paths and `file://` URIs for chat, session artifacts, and `.scratch/` notes.
@@ -15,5 +15,5 @@
 - **Orchestration rules.** Read `.agents/rules/orchestration.md` before running skills or delegating workers if your runtime does not auto-load `.agents/rules/`.
 - **Secrets.** Never commit credentials. Store runtime secrets in gitignored `.env` files, and use scanner ignore directives per `CODING_STANDARDS.md` on fake test fixtures.
 - **Git and GitHub writes.** Keep `git` and `gh` read-only during ordinary code or doc work. Require an explicit request, an invoked workflow that authorizes them, or confirmation before writes, and ask before destructive or protection-altering actions (`git reset --hard`, `git push --force`, branch deletion, ruleset edits).
-- **Package manager.** Use `bun` and `bunx` for installs and scripts. Run workspace-scoped probes from the target workspace directory and search isolated deps under `node_modules/.bun/`.
+- **Package manager.** Use `bun` and `bunx` for installs and scripts. Run workspace-scoped probes via `bun --cwd <workspace> -e ...` (or from the workspace directory) rather than root `bun -e`, and search isolated deps under `node_modules/.bun/`.
 - **Verification gate.** Run canonical verification per `REVIEW.md` to exit `0` before reporting any code, config, or workflow change complete; report any non-zero exit as blocked.

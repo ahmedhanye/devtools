@@ -1,18 +1,19 @@
 ---
 name: pull-request
-description: Create, update, or stack pull requests with a validated PR plan and approval gate.
+description: Create or update single pull requests directly, and halt to report problems, multi-PR splits, or stacks.
 disable-model-invocation: true
 ---
 
 ## Workflow
 
-1. **Inspect branch, PR, and issue state.** Read `CONTRIBUTING.md` and `REVIEW.md`. In parallel, inspect working tree status, commits and diff stats against the target base branch, any open pull request for the branch, and the linked tracking issue (plus parent issue if present) using repository tooling.
-2. **Route by mode and pause for confirmation.**
-   - **Metadata-only fast path (open PR, body unchanged):** Preview the title, label, or reviewer diff concisely in chat, pause for confirmation, and proceed to step 3.
-   - **PR body update or new PR plan:** Read [`references/pr-plan.md`](references/pr-plan.md), follow it, and pause for explicit confirmation before step 3.
-3. **Verify and execute.** After confirmation, run pre-PR verification per `REVIEW.md`, execute pull request creation, metadata updates, upstream tracking sync, and tracking-issue and project-board updates using the exact approved titles and bodies, and share the pull request URLs in chat on direct user invocation.
+1. **Inspect branch, PR, and issue state.** Read `CONTRIBUTING.md` and `REVIEW.md`. In parallel, inspect working tree status, commits, diff stats, stack state, any open pull request for the branch, and the linked tracking issue (plus parent issue if present) using repository tooling.
+2. **Check strategy and guard anomalies.** Evaluate the diff against repository pull request rules and run any non-mutating validation checks before writing to Git or GitHub.
+   - **Multi-PR split or dependent stack.** When changes need multiple independent pull requests, a dependent stack, stack restructuring, or splitting to resolve combined-diff platform-limit warnings, read [`references/pr-plan.md`](references/pr-plan.md), follow it, and pause for explicit confirmation before step 3.
+   - **Anomalies or blockers.** When you notice anything wrong, stop without mutating state and report the problem concisely in chat. Halt on a dirty working tree, default branch or detached `HEAD`, zero commits ahead of base, unexpected remote divergence, unresolvable single-PR or per-layer platform-limit warnings, release-safety or title conflicts, unconfirmed breaking changes, failed or conflicting issue lookup, or unexpected out-of-scope diff entries.
+   - **Clean single pull request.** For a new single pull request or an update to an existing single pull request (including title, body, labels, or assignees), proceed straight to step 3 without a preview or confirmation pause.
+3. **Verify and execute.** Run pre-PR verification per `REVIEW.md` before creating pull requests, execute pull request creation or updates with approved titles and bodies when coming from a confirmed plan, sync upstream tracking refs, and update tracking-issue and project-board state. Share the pull request URLs in chat on direct user invocation.
 
 ## Notes
 
-- Never silently reorder layers or edit tracked repository files during pull request execution.
-- If verification, branching, push, or API calls fail, restore the starting branch and leave the workspace clean; read [`references/pr-plan.md`](references/pr-plan.md) to write a replacement plan and wait for user approval.
+- Never silently reorder layers, commit uncommitted changes, or edit tracked repository files during pull request execution.
+- If verification, branching, push, or API calls fail, restore the starting branch, leave the workspace clean, and halt to report the failure and any partial remote state directly in chat.
