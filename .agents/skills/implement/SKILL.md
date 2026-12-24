@@ -13,7 +13,7 @@ disable-model-invocation: true
    Context paths (optional, scoped to active PR/layer): <spec, ticket, investigation, QA reports, grilling_summary_<topic>.md, or prior handoff paths>.
    ```
 
-   When the worker exits `blocked`, read and run [`decide`](../decide/SKILL.md), then resume the worker or dispatch a fresh one and repeat until exit status is `completed`.
+   When the worker exits `blocked`, read and run [`decide`](../decide/SKILL.md). Halt without committing if `decide` settles on aborting or deferring; otherwise resume the worker or dispatch a fresh one and repeat until exit status is `completed`.
 
 2. **Run QA.** Read and run [`quality-assurance`](../quality-assurance/SKILL.md) on the changed files.
 3. **Resolve QA findings.** When QA reports `Proven issues`, read and run `decide` across all of them. If fixes remain, run step 1 for those fixes and proceed directly to step 4.
@@ -25,3 +25,4 @@ disable-model-invocation: true
 - Stay a thin coordinator regardless of diff size: leave implementation source files unread, delegate all tracked file edits and verification to workers, and run the full workflow.
 - Pass relevant context paths, including specs, tickets, QA reports, `grilling_summary_<topic>.md`, and prior handoffs, into every `decide` run and worker dispatch or resume.
 - Commit only in the final step.
+- **Nested invocation:** When the calling workflow writes its own final report, skip step 4 and proceed directly to step 5.
