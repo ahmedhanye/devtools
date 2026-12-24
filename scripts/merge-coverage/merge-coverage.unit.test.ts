@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   discoverLcovEntries,
   filterWorkspaceLcovRecords,
+  isScriptLcov,
   mergeCoverage,
   mergeLcovContents,
   normalizeLcovPaths,
@@ -47,7 +48,7 @@ describe("merge-coverage", () => {
     expect(mergeLcovContents([], "/repo")).toBe("");
   });
 
-  it("filters cross-workspace relative records and preserves matching scripts records", () => {
+  it("filters cross-workspace relative records, normalizes CRLF/trailing newlines, and preserves matching scripts records", () => {
     const workspaceLcov = [
       "TN:",
       "SF:../core/src/index.ts",
@@ -70,6 +71,10 @@ describe("merge-coverage", () => {
       "DA:1,1",
       "end_of_record",
       "TN:",
+      "SF:./scripts/verify-diff-coverage/verify-diff-coverage.ts",
+      "DA:1,1",
+      "end_of_record",
+      "TN:",
       "SF:packages/core/src/index.ts",
       "DA:1,1",
       "end_of_record",
@@ -80,8 +85,27 @@ describe("merge-coverage", () => {
     expect(filteredScripts).toContain(
       "SF:scripts/merge-coverage/merge-coverage.ts",
     );
+    expect(filteredScripts).toContain(
+      "SF:./scripts/verify-diff-coverage/verify-diff-coverage.ts",
+    );
     expect(filteredScripts).not.toContain("SF:packages/core/src/index.ts");
     expect(filterWorkspaceLcovRecords("TN:\n", false)).toBe("");
+
+    const noTrailingNewline = "SF:scripts/a.ts\r\nDA:1,1\r\nend_of_record";
+    expect(filterWorkspaceLcovRecords(noTrailingNewline, true)).toBe(
+      "SF:scripts/a.ts\nDA:1,1\nend_of_record\n",
+    );
+  });
+
+  it("enforces path-component boundaries in isScriptLcov", () => {
+    expect(isScriptLcov("lcov.info", "/tmp/repo/coverage/scripts")).toBe(true);
+    expect(isScriptLcov("python-lcov.info", "/tmp/repo/coverage/scripts")).toBe(
+      false,
+    );
+    expect(isScriptLcov("lcov.info", "/tmp/foo-coverage/scripts")).toBe(false);
+    expect(isScriptLcov("other.info", "/tmp/repo/coverage/scripts")).toBe(
+      false,
+    );
   });
 
   it("discovers workspace and scripts LCOV files and merges them into coverage/lcov.info", () => {
@@ -108,6 +132,15 @@ describe("merge-coverage", () => {
       path.join(repoRoot, "node_modules/pkg/coverage/lcov.info"),
       "TN:\nSF:ignored.ts\nDA:1,1\nend_of_record\n",
     );
+    fs.writeFileSync(
+      path.join(repoRoot, "coverage/lcov.info"),
+      "TN:\nSF:skip.ts\nDA:1,1\nend_of_record\n",
+    );
+    fs.writeFileSync(path.join(repoRoot, "coverage/other.txt"), "ignore");
+    fs.symlinkSync(
+      path.join(repoRoot, "coverage/other.txt"),
+      path.join(repoRoot, "coverage/dir-link"),
+    );
 
     const entries = discoverLcovEntries(
       repoRoot,
@@ -122,6 +155,7 @@ describe("merge-coverage", () => {
     expect(merged).toContain("SF:scripts/s.ts");
     expect(merged).not.toContain("packages/db/src/b.ts");
     expect(merged).not.toContain("ignored.ts");
+    expect(merged).not.toContain("skip.ts");
   });
 
   it("throws when no LCOV files are found unless allowEmpty is true", () => {
@@ -132,11 +166,14 @@ describe("merge-coverage", () => {
     expect(mergeCoverage({ repoRoot, allowEmpty: true }).mergedCount).toBe(0);
   });
 
-  it("runMergeCoverageCli returns 0 on success/--allow-empty and 1 on failure", () => {
+  it("runMergeCoverageCli handles --help/-h, unknown args, failures, --allow-empty, and success", () => {
     const repoRoot = makeTempRepo();
     const errSpy = spyOn(console, "error").mockImplementation(() => {});
     const logSpy = spyOn(console, "log").mockImplementation(() => {});
     try {
+      expect(runMergeCoverageCli(["-h"], { repoRoot })).toBe(0);
+      expect(runMergeCoverageCli(["--help"], { repoRoot })).toBe(0);
+      expect(runMergeCoverageCli(["--bogus"], { repoRoot })).toBe(2);
       expect(runMergeCoverageCli([], { repoRoot })).toBe(1);
       expect(runMergeCoverageCli(["--allow-empty"], { repoRoot })).toBe(0);
 
@@ -148,6 +185,17 @@ describe("merge-coverage", () => {
         "TN:\nSF:src/a.ts\nDA:1,1\nend_of_record\n",
       );
       expect(runMergeCoverageCli([], { repoRoot })).toBe(0);
+
+      expect(logSpy.mock.calls.flat().join("\n")).toContain("Usage:");
+      expect(logSpy.mock.calls.flat().join("\n")).toContain(
+        "Merged 1 LCOV files",
+      );
+      expect(errSpy.mock.calls.flat().join("\n")).toContain(
+        "Unknown argument: --bogus",
+      );
+      expect(errSpy.mock.calls.flat().join("\n")).toContain(
+        "[merge-coverage] FAILED:",
+      );
     } finally {
       errSpy.mockRestore();
       logSpy.mockRestore();
