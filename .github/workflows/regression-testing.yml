@@ -89,6 +89,8 @@ jobs:
             scripts:
               - 'scripts/**'
               - 'commitlint.config.mjs'
+              - 'justfile'
+              - 'workflow.config.json'
 
   lint-and-format:
     name: Lint & Format
@@ -341,7 +343,7 @@ jobs:
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
         timeout-minutes: 5
         run: |
-          bunx turbo run test:coverage:scripts --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage:scripts test:workflow --output-logs=new-only --log-order=stream
           bun scripts/merge-coverage/merge-coverage.ts
 
       - name: Execute workspace and script test suites with coverage
@@ -350,7 +352,7 @@ jobs:
         env:
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
-          bunx turbo run test:coverage test:coverage:scripts --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage test:coverage:scripts test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
           if [ "$CODE_CHANGED" = "true" ]; then
             chmod +x dist/devtools
             bun run --cwd apps/cli test:coverage
