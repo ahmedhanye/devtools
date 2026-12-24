@@ -10,11 +10,11 @@ disable-model-invocation: true
 2. **Route entry and implement when needed.**
    - **New task:** Read and run [`implement`](../implement/SKILL.md) with the request and any explicit options, then continue to step 3 once it finishes. If `implement` halts without completing, stop without opening a pull request.
    - **Resume without a new task:** Skip completed stages and start at the earliest unfinished stage from live git and pull request state.
-3. **Open or update pull requests.** Run [`pull-request`](../pull-request/SKILL.md) and keep its confirmation pause, linking the step 2 `implement` summary alongside the pull request plan without listing upcoming workflow steps or slash commands.
+3. **Open or update pull requests.** Run [`pull-request`](../pull-request/SKILL.md). Proceed directly to step 4 when a clean single pull request is created or updated. If `pull-request` halts on a problem or anomaly, stop without running step 4. If it pauses on a multi-PR or stack plan, keep that confirmation pause and link step 2's `implement` summary alongside the plan without listing upcoming workflow steps or slash commands.
    - Skip this step when resuming on an already-open pull request with no new commits and no metadata changes.
-   - When an already-open pull request has unpushed local commits after a fast-path update or resume, push them via [`push`](../push/SKILL.md) before step 4.
+   - When an already-open pull request has unpushed local commits after an update or resume, push them via [`push`](../push/SKILL.md) before step 4.
 4. **Run the PR loop.** Run [`pr-loop`](../pr-loop/SKILL.md) in the main coordinator across the resulting single pull request or dependent stack (sequentially when creation split unrelated changes into multiple independent pull requests).
-5. **Summarize in chat.** Share the pull request link(s), readiness verdict, PR loop report link(s), step 2's `implement` summary if step 3 was skipped, and the next action in a few lines.
+5. **Summarize in chat.** Share the pull request link(s), readiness verdict, PR loop report link(s), step 2's `implement` summary when step 2 ran, and the next action in a few lines.
 
 ## Notes
 

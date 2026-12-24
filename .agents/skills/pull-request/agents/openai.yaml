@@ -1,5 +1,5 @@
 interface:
   display_name: "Pull Request"
-  short_description: "Create, update, or stack pull requests with a validated PR plan"
+  short_description: "Create or update single PRs directly and halt on problems, splits, or stacks"
 policy:
   allow_implicit_invocation: false
