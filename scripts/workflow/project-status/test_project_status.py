@@ -1,0 +1,254 @@
+"""Unit tests for project_status.py."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import project_status as ps
+import workflow_runtime as wr
+
+
+def _make_runtime(
+    handler: Callable[[str, list[str]], wr.WorkflowCommandResult],
+) -> tuple[wr.WorkflowIoRuntime, list[str], list[str], list[tuple[str, list[str]]]]:
+    stdout: list[str] = []
+    stderr: list[str] = []
+    calls: list[tuple[str, list[str]]] = []
+
+    def exec_fn(
+        cmd: str, args: list[str], _opts: wr.WorkflowCommandOptions | None = None
+    ) -> wr.WorkflowCommandResult:
+        calls.append((cmd, list(args)))
+        return handler(cmd, args)
+
+    return (
+        wr.WorkflowIoRuntime(exec_fn, stdout.append, stderr.append, "/tmp"),
+        stdout,
+        stderr,
+        calls,
+    )
+
+
+class ProjectStatusTests(unittest.TestCase):
+    def test_extract_github_nwo(self) -> None:
+        self.assertEqual(
+            ps.extract_github_nwo("https://github.com/AhmedHanye/devtools.git"),
+            "ahmedhanye/devtools",
+        )
+        self.assertEqual(
+            ps.extract_github_nwo("ssh://git@github.com/AhmedHanye/devtools.git"),
+            "ahmedhanye/devtools",
+        )
+        self.assertEqual(
+            ps.extract_github_nwo("git@github.com:AhmedHanye/devtools"),
+            "ahmedhanye/devtools",
+        )
+        self.assertIsNone(ps.extract_github_nwo("/local/path"))
+
+    def test_parse_args_and_dry_run(self) -> None:
+        self.assertTrue(ps.parse_args(["--help"])["help"])
+        self.assertEqual(
+            ps.parse_args(["12", "In Progress", "--with-parent", "--dry-run"]),
+            {
+                "issue_number": 12,
+                "status": "In Progress",
+                "with_parent": True,
+                "dry_run": True,
+                "help": False,
+            },
+        )
+        for bad in ([], ["12"], ["0", "Todo"], ["abc", "Todo"], ["12", "Todo", "--bad"]):
+            with self.assertRaises(RuntimeError):
+                ps.parse_args(bad)
+        with self.assertRaisesRegex(RuntimeError, "invalid status"):
+            ps.parse_args(["12", "Unknown"])
+
+        rt, stdout, stderr, _ = _make_runtime(
+            lambda _c, _a: (_ for _ in ()).throw(AssertionError("unexpected exec"))
+        )
+        self.assertEqual(
+            ps.run_project_status_cli(["0", "Done", "--dry-run"], rt), 2
+        )
+        self.assertEqual(stdout, [])
+        self.assertEqual(len(stderr), 1)
+        stderr.clear()
+        self.assertEqual(
+            ps.run_project_status_cli(["12", "Done", "--with-parent", "--dry-run"], rt), 0
+        )
+        self.assertEqual(
+            ps.run_project_status_cli(["12", "Todo", "--dry-run"], rt), 0
+        )
+        self.assertIn("only if already closed", stdout[0])
+        self.assertIn("parent Spec of #12", stdout[2])
+        self.assertEqual(stderr, [])
+
+    def test_scope_check_and_graphql_retry_paths(self) -> None:
+        rt_ok, _, _, _ = _make_runtime(
+            lambda _c, _a: wr.WorkflowCommandResult(0, "Token scopes: 'repo', 'project'", "")
+        )
+        self.assertTrue(ps.check_project_scope(rt_ok))
+
+        rt_fail, _, _, _ = _make_runtime(
+            lambda _c, _a: wr.WorkflowCommandResult(1, "", "not logged in")
+        )
+        with self.assertRaisesRegex(RuntimeError, "not logged in"):
+            ps.check_project_scope(rt_fail)
+
+        self.assertTrue(ps.is_graphql_scope_error("INSUFFICIENT_SCOPES"))
+        self.assertFalse(ps.is_graphql_scope_error("network timeout"))
+
+        calls: list[str] = []
+
+        def retry_handler(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            calls.append(args[-1])
+            if "projectItems" in args[-1]:
+                return wr.WorkflowCommandResult(1, "", "INSUFFICIENT_SCOPES: read:project")
+            return wr.WorkflowCommandResult(0, '{"data":{}}', "")
+
+        rt_retry, _, _, _ = _make_runtime(retry_handler)
+        raw, has_items = ps.execute_scoped_issue_graphql(
+            rt_retry,
+            owner="o",
+            name="r",
+            issue_number=1,
+            include_project_items=True,
+            build_query=lambda wi: ps.build_project_issue_query(
+                include_project_items=wi, include_parent=True, include_viewer=True
+            ),
+            label="test",
+        )
+        self.assertFalse(has_items)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(ps.parse_graphql_data(raw), {})
+
+        rt_err, _, _, _ = _make_runtime(
+            lambda _c, _a: wr.WorkflowCommandResult(1, "", "server error")
+        )
+        with self.assertRaisesRegex(RuntimeError, "server error"):
+            ps.execute_scoped_issue_graphql(
+                rt_err,
+                owner="o",
+                name="r",
+                issue_number=1,
+                include_project_items=True,
+                build_query=lambda wi: f"q:{wi}",
+                label="test",
+            )
+        with self.assertRaisesRegex(RuntimeError, "Unexpected GraphQL response"):
+            ps.parse_graphql_data("[]")
+
+    def test_update_project_status_full_and_edge_cases(self) -> None:
+        gql_response = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "planningStatuses": {
+                            "nodes": [
+                                {"id": "S_PROG", "name": "In progress"},
+                                {"id": "S_DONE", "name": "Done"},
+                            ]
+                        },
+                        "issue": {
+                            "id": "I_10",
+                            "number": 10,
+                            "state": "OPEN",
+                            "projectItems": {
+                                "nodes": [{"id": "PI_10", "project": {"number": 8}}]
+                            },
+                            "parent": {
+                                "id": "I_1",
+                                "number": 1,
+                                "state": "CLOSED",
+                                "projectItems": {"nodes": []},
+                            },
+                        },
+                    }
+                }
+            }
+        )
+
+        def full_handler(cmd: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if cmd == "git":
+                return wr.WorkflowCommandResult(0, "https://github.com/AhmedHanye/devtools.git\n", "")
+            if cmd == "gh" and args[:2] == ["auth", "status"]:
+                return wr.WorkflowCommandResult(0, "Token scopes: 'repo', 'project'", "")
+            if cmd == "gh" and any("addProjectV2ItemById" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"data":{"add0":{"item":{"id":"PI_1"}}}}', "")
+            if cmd == "gh" and any("setIssueStatus" in a or "updateProjectV2ItemFieldValue" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"data":{}}', "")
+            return wr.WorkflowCommandResult(0, gql_response, "")
+
+        rt, stdout, stderr, _ = _make_runtime(full_handler)
+        code = ps.run_project_status_cli(["10", "In Progress", "--with-parent"], rt)
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, [])
+        joined = "\n".join(stdout)
+        self.assertIn("Updated #10 native status -> In progress", joined)
+        self.assertIn("Updated #1 -> In Progress on Project #8", joined)
+
+        # Done on open issue skips native status; missing native status skips native status; no project scope skips project.
+        snap_no_scope = ps.ProjectStatusSnapshot(
+            has_project_scope=False,
+            planning_statuses=[],
+            issue=ps.ProjectStatusIssueTarget("I_10", 10, "OPEN", None),
+            parent=ps.ProjectStatusIssueTarget("I_1", 1, "CLOSED", None),
+        )
+        lines = ps.update_project_status(
+            rt,
+            issue_number=10,
+            status="Done",
+            with_parent=True,
+            dry_run=False,
+            prefetched=snap_no_scope,
+        )
+        self.assertTrue(any("lacks 'project' scope" in ln for ln in lines))
+        self.assertTrue(any("for open #10" in ln for ln in lines))
+        self.assertTrue(any("not found on repository" in ln for ln in lines))
+
+        # Cover ensure_project_item_ids failure & empty graphql nodes.
+        self.assertEqual(ps.extract_graphql_nodes({}), [])
+        rt_bad_add, _, _, _ = _make_runtime(
+            lambda _c, _a: wr.WorkflowCommandResult(0, '{"data":{"add0":{}}}', "")
+        )
+        with self.assertRaisesRegex(RuntimeError, "failed to resolve Project #8 item ID"):
+            ps.ensure_project_item_ids(
+                rt_bad_add, [ps.ProjectStatusIssueTarget("I_9", 9, "OPEN", None)]
+            )
+
+        # Cover bad origin remote, missing repository, missing issue, invalid issue payload.
+        for out_val, expected in (
+            ("not-a-remote", "Unable to parse GitHub owner/repo"),
+        ):
+            rt_o, _, err_o, _ = _make_runtime(
+                lambda cmd, _a: wr.WorkflowCommandResult(
+                    0, out_val if cmd == "git" else "Token scopes: 'project'", ""
+                )
+            )
+            self.assertEqual(ps.run_project_status_cli(["10", "Todo"], rt_o), 1)
+            self.assertIn(expected, err_o[0])
+
+        for bad_gql, expected in (
+            ('{"data":{}}', "Failed to resolve repository"),
+            ('{"data":{"repository":{}}}', "failed to resolve canonical URL"),
+            ('{"data":{"repository":{"issue":{"id":"x"}}}}', "Unexpected GraphQL issue payload"),
+        ):
+            rt_b, _, err_b, _ = _make_runtime(
+                lambda cmd, args: wr.WorkflowCommandResult(
+                    0,
+                    "https://github.com/a/b.git"
+                    if cmd == "git"
+                    else ("Token scopes: 'project'" if args[:2] == ["auth", "status"] else bad_gql),
+                    "",
+                )
+            )
+            self.assertEqual(ps.run_project_status_cli(["10", "Todo"], rt_b), 1)
+            self.assertIn(expected, err_b[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

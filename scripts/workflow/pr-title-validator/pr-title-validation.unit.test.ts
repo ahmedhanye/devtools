@@ -3,9 +3,43 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runPrTitleCli, validatePrTitleHeader } from "./pr-title-validator.mjs";
-import { validatePrTitle } from "../pull-request/pull-request";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
+const PULL_REQUEST_PY = resolve(
+  REPO_ROOT,
+  "scripts/workflow/pull-request/pull_request.py",
+);
+
+function validatePrTitlesViaPython(
+  items: ReadonlyArray<{ title: string; prNumber?: number; author?: string }>,
+): Array<{
+  valid: boolean;
+  length: number;
+  maxLength: number;
+  errors: string[];
+}> {
+  const py = [
+    "import json, sys",
+    `sys.path.insert(0, ${JSON.stringify(resolve(REPO_ROOT, "scripts/workflow/pull-request"))})`,
+    "import pull_request as pr",
+    "items = json.loads(sys.argv[1])",
+    "print(json.dumps(pr.validate_pr_titles(items)))",
+  ].join("; ");
+  const result = Bun.spawnSync(["python3", "-c", py, JSON.stringify(items)], {
+    cwd: REPO_ROOT,
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Python validate_pr_title failed (${PULL_REQUEST_PY}): ${result.stderr.toString()}`,
+    );
+  }
+  return JSON.parse(result.stdout.toString()) as Array<{
+    valid: boolean;
+    length: number;
+    maxLength: number;
+    errors: string[];
+  }>;
+}
 const WORKFLOW_PATH = resolve(REPO_ROOT, ".github/workflows/pr-title.yml");
 const VALIDATOR_PATH = resolve(
   REPO_ROOT,
@@ -342,7 +376,7 @@ const FIXTURES: TitleFixture[] = [
   },
 ];
 
-describe("PR title validation contract (pr-title.yml, pr-title-validator.mjs, pull-request.ts, commitlint.config.mjs)", () => {
+describe("PR title validation contract (pr-title.yml, pr-title-validator.mjs, pull_request.py, commitlint.config.mjs)", () => {
   test("workflow uses sparse checkout, contents: read, and invokes shared validator", () => {
     expect(workflowYaml).toContain("contents: read");
     expect(workflowYaml).toContain("actions/checkout@v7.0.1");
@@ -366,15 +400,19 @@ describe("PR title validation contract (pr-title.yml, pr-title-validator.mjs, pu
   });
 
   test("shared validator and validatePrTitle match on all fixtures", () => {
-    for (const fixture of FIXTURES) {
+    const localResults = validatePrTitlesViaPython(
+      FIXTURES.map((fixture) => ({
+        title: fixture.title,
+        prNumber: fixture.prNumber,
+        author: fixture.author,
+      })),
+    );
+    for (const [idx, fixture] of FIXTURES.entries()) {
       const headerResult = validatePrTitleHeader(fixture.title, {
         prNumber: fixture.prNumber,
         author: fixture.author,
       });
-      const localResult = validatePrTitle(fixture.title, {
-        prNumber: fixture.prNumber,
-        author: fixture.author,
-      });
+      const localResult = localResults[idx]!;
 
       expect(
         headerResult.valid,

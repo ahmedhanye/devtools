@@ -26,7 +26,7 @@ Repository areas group under five labels: `area:backend` (`api`, `core`, `db`, `
 
 ## GitHub CLI and API reference
 
-Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create`, fails on bare `gh issue view`, and rejects `stateReason` in `gh issue list --json`, use [`issue-helper.ts`](../../scripts/workflow/issue-helper/issue-helper.ts) via `bun run issue` for issue reads, writes, batch creation, and dependency linking:
+Because issues and pull requests share one number space on GitHub, and `gh 2.46.0` bypasses templates on `gh issue create`, fails on bare `gh issue view`, and rejects `stateReason` in `gh issue list --json`, use [`issue_helper.py`](../../scripts/workflow/issue-helper/issue_helper.py) via `bun run issue` for issue reads, writes, batch creation, and dependency linking:
 
 | Action                       | Command                                                                                                                                      |
 | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,13 +83,13 @@ Pass a JSON file with a single top-level `issues` array to `bun run issue apply 
 
 ## Branching, updates, and closing
 
-1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket-start.ts`](../../scripts/workflow/ticket-start/ticket-start.ts) (`bun run ticket:start <issue-number-or-url>`) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
+1. **Claim a ticket.** Prepare its linked branch and worktree using [`ticket_start.py`](../../scripts/workflow/ticket-start/ticket_start.py) (`bun run ticket:start <issue-number-or-url>`) per [Working with Git worktrees](branches.md#working-with-git-worktrees).
 2. **Keep active Tickets lean.** Leave an active single-PR Ticket's body and comments untouched during implementation and record final outcomes and any deviations once in the closing pull request description. Edit parked issues (backlog, upfront planning, or paused handoffs) and parent Specs directly via `bun run issue edit`. Split unrelated or added scope into a new linked issue, and close invalid or wrong-premise issues with `bun run issue close <number> --reason not_planned --comment "<why>"`.
 3. **Auto-close via PR.** Include `Closes #<ticket_number>` in the pull request description (or `Part of #<ticket_number>` on intermediate stack layers) so GitHub links the PRs natively in the Development sidebar and timeline and closes the ticket on merge. Leave any parent Spec open until all child tickets finish.
 
 ## Project board status lifecycle
 
-[`project-status.ts`](../../scripts/workflow/project-status/project-status.ts) updates **both** GitHub's native issue status (`Todo`, `In progress`, `In review`, and `Done` when already closed) and Project `#8` (`DevTools`) `Status` (`Todo`, `In Progress`, `In Review`, and `Done`):
+[`project_status.py`](../../scripts/workflow/project-status/project_status.py) updates **both** GitHub's native issue status (`Todo`, `In progress`, `In review`, and `Done` when already closed) and Project `#8` (`DevTools`) `Status` (`Todo`, `In Progress`, `In Review`, and `Done`):
 
 ```bash
 bun run project:status <number> "<Todo|In Progress|In Review|Done>" [--with-parent] [--dry-run]

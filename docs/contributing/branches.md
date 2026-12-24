@@ -25,7 +25,7 @@ git config rerere.autoupdate true
 
 Keep the primary clone (main checkout) on `main`, and work on tickets inside linked worktrees placed at `~/worktrees/<repo_name>/<branch_name>` where the folder name matches the linked ticket branch name. Do not check out ticket branches inside the main checkout itself; Git also refuses to check out the same branch in two worktrees at once.
 
-Run [`ticket-start.ts`](../../scripts/workflow/ticket-start/ticket-start.ts) via `bun run ticket:start` from a clean primary clone on `main` to validate the issue, fast-forward `main`, assign `@me`, create or reuse the linked branch, add or reuse the worktree, install dependencies, and move the ticket (plus any parent Spec) to `In Progress` on Project `#8`:
+Run [`ticket_start.py`](../../scripts/workflow/ticket-start/ticket_start.py) via `bun run ticket:start` from a clean primary clone on `main` to validate the issue, fast-forward `main`, assign `@me`, create or reuse the linked branch, add or reuse the worktree, install dependencies, and move the ticket (plus any parent Spec) to `In Progress` on Project `#8`:
 
 | Command                                            | Behavior                                                                                                                                                                                                      |
 | :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -42,7 +42,7 @@ GitHub has `deleteBranchOnMerge` enabled, so merged pull request head branches d
 > [!WARNING]
 > Because `main` accepts squash merges only, `git branch --merged main` misses merged branches and `git branch -d` rejects them. Deleting a squash-merged local branch requires `git branch -D`, so verify pull request state and unpushed commits before deleting rather than piping `[gone]` branches directly into `-D`.
 
-Run [`branch-cleanup.ts`](../../scripts/workflow/branch-cleanup/branch-cleanup.ts) via `bun run branches:clean` to audit local branches, remote branches, and linked worktrees, then confirm cleanup of safe items:
+Run [`branch_cleanup.py`](../../scripts/workflow/branch-cleanup/branch_cleanup.py) via `bun run branches:clean` to audit local branches, remote branches, and linked worktrees, then confirm cleanup of safe items:
 
 | Command                             | Behavior                                                                                                                            |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
