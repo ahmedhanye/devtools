@@ -7,12 +7,12 @@ disable-model-invocation: true
 ## Workflow
 
 1. **Resolve scope and select lenses.** Identify the review scope and exact in-scope files or entrypoints using read-only commands. Select lenses independently unless the user requested specific lenses:
-   - **Internal:** Dispatch when the scope affects runtime code, tests, CI, config, Engineering Docs, or Product Docs.
-   - **Black-box:** Dispatch when the scope affects user-facing behavior (CLI commands or flags, UI views or routes, HTTP contracts, packaged binaries) or Product Docs.
-   - If neither matches (such as agent instructions, pure formatting, pure renames, or trivial chores), skip QA (state the reason in chat on direct user invocation).
+   - **Internal:** Dispatch when the scope affects runtime code, executable scripts (including repository or `.agents/` helper scripts), tests, CI, or config.
+   - **Black-box:** Dispatch when the scope changes shipped end-user behavior (end-user CLI commands or flags, UI views or routes, HTTP contracts, or packaged binaries). Skip Black-box for internal repository or CI scripts, contributor workflow CLIs, developer test or workbench tools, and behavior-preserving internal refactors whose external contracts stay unchanged.
+   - If neither matches (such as documentation-only changes, prose agent instructions, lockfile-only updates, pure formatting, pure renames, or trivial chores), skip QA (state the reason in chat on direct user invocation).
    - Create one output directory at `.scratch/qa/<timestamp>-<slug>/` (UTC `YYYY-MM-DDTHH-MM-SSZ`).
 2. **Dispatch selected workers.** Assign non-overlapping read-only commands (never auto-formatting or file-mutating commands). When both lenses run, **Internal** owns the read-only verification suite exclusively and **Black-box** runs isolated behavioral probes without rebuilding shared outputs. Pass all scope inputs inline without writing context files:
-   - **Black-box:** Dispatch with this prompt (excluding internal paths and ADRs):
+   - **Black-box:** Dispatch with this prompt (excluding internal file paths, repository script paths, and ADRs):
 
      ```text
      Read .agents/skills/quality-assurance/references/black-box-testing.md and .agents/skills/quality-assurance/references/report-schema.md.

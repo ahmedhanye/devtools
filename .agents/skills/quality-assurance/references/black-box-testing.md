@@ -14,11 +14,11 @@ From the inline brief, user-facing docs, and public entrypoints, map expected ex
 - **Boundary values.** Check `min - 1`, `min`, `min + 1`, `max - 1`, `max`, and `max + 1` for integer bounds, and the smallest precision step around decimal edges.
 - **Decision tables and state transitions.** Map flag combinations and runtime states against expected outcomes, exit codes, and UI states.
 - **Process and stream contracts.** Verify happy and recovery paths, termination signals where supported, non-zero exit codes, and `stdout` versus `stderr` separation.
-- **Product Docs usability.** When Product Docs are in scope, walk through install, quickstart, command, and configuration guides as a first-time user. Flag missing prerequisites, broken step ordering, or dead-end flows.
+- **User-facing documentation usability.** When user-facing documentation is explicitly in scope, walk through install, quickstart, command, and configuration guides as a first-time user. Flag missing prerequisites, broken step ordering, or dead-end flows.
 
 ### 2. Run assigned external suites
 
-Execute only assigned E2E, UI story, and binary smoke commands. Record user-visible outcomes, interactive state behavior, and environment blockers without reading test source files or installing global tools. Skip this step for Product Docs-only reviews.
+Execute only assigned E2E, UI, and binary smoke commands. Record user-visible outcomes, interactive state behavior, and environment blockers without reading test source files or installing global tools. Skip this step for documentation-only reviews.
 
 ### 3. Probe uncovered external gaps
 
