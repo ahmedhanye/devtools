@@ -6,11 +6,13 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. Run [`implement`](../implement/SKILL.md).
-2. Run [`pull-request`](../pull-request/SKILL.md).
-3. Run [`pr-loop`](../pr-loop/SKILL.md).
+1. **Guard the branch.** Check the current branch and working tree state. If checked out on the default branch or detached `HEAD`, stop and confirm creating or switching to a task branch before editing.
+2. Run [`implement`](../implement/SKILL.md).
+3. Run [`pull-request`](../pull-request/SKILL.md).
+4. **Push existing-PR commits when ahead.** If an open pull request already exists for the branch and local commits are ahead of its upstream tracking branch (including after `just pr update` or on resume), push them via [`push`](../push/SKILL.md) before entering the loop.
+5. Run [`pr-loop`](../pr-loop/SKILL.md).
 
 ## Notes
 
-- When resuming without a new task, start at the earliest unfinished stage from live git and pull request state.
+- When resuming without a new task, start at the earliest unfinished stage from live git and pull request state, running step 4 before `pr-loop` whenever an open pull request has unpushed local commits.
 - Stop if any stage halts for confirmation or a blocker.

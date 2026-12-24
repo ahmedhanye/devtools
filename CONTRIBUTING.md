@@ -7,6 +7,7 @@ Setup instructions, development lifecycle, and operational guides for contributi
 ### Prerequisites
 
 - [Mise](https://mise.jdx.dev/) (recommended; `mise install` installs the pinned Bun, Just, Node, Gitleaks, Actionlint, Zizmor, and ShellCheck versions declared in [`mise.toml`](mise.toml))
+- Python `3.10` or higher (`python3` on `PATH`, required for zero-dependency workflow scripts under `scripts/workflow/` and `bun run test:workflow`)
 - [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0` or higher with the `gh-actions-lock` extension (`2.94.0+` adds native `--parent` and `--blocked-by`; install `gh-stack` optionally for stacked PRs)
 - Git `2.40.0` or higher
 - Playwright Chromium (for `@devtools/frontend` Storybook and accessibility tests)
