@@ -6,16 +6,11 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Inspect state and guard the default branch.** Read `CONTRIBUTING.md`. In parallel, inspect working tree state and open pull requests. If checked out on the default branch before editing code, pause, warn the user, propose a feature branch or worktree following `CONTRIBUTING.md`, and wait for confirmation before switching.
-2. **Route entry and implement when needed.**
-   - **New task:** Read and run [`implement`](../implement/SKILL.md) with the request and any explicit options, then continue to step 3 once it finishes. If `implement` halts without completing, stop without opening a pull request.
-   - **Resume without a new task:** Skip completed stages and start at the earliest unfinished stage from live git and pull request state.
-3. **Open or update pull requests.** Run [`pull-request`](../pull-request/SKILL.md). Proceed directly to step 4 when a clean single pull request is created or updated. If `pull-request` halts on a problem or anomaly, stop without running step 4. If it pauses on a multi-PR or stack plan, keep that confirmation pause and link step 2's `implement` summary alongside the plan without listing upcoming workflow steps or slash commands.
-   - Skip this step when resuming on an already-open pull request with no new commits and no metadata changes.
-   - When an already-open pull request has unpushed local commits after an update or resume, push them via [`push`](../push/SKILL.md) before step 4.
-4. **Run the PR loop.** Run [`pr-loop`](../pr-loop/SKILL.md) in the main coordinator across the resulting single pull request or dependent stack (sequentially when creation split unrelated changes into multiple independent pull requests).
-5. **Summarize in chat.** Share the pull request link(s), readiness verdict, PR loop report link(s), step 2's `implement` summary when step 2 ran, and the next action in a few lines.
+1. Run [`implement`](../implement/SKILL.md).
+2. Run [`pull-request`](../pull-request/SKILL.md).
+3. Run [`pr-loop`](../pr-loop/SKILL.md).
 
 ## Notes
 
-- Never merge pull requests automatically. Stay a thin coordinator across every stage: route all tracked file edits through `implement` and never read source files to plan edits or edit tracked files directly.
+- When resuming without a new task, start at the earliest unfinished stage from live git and pull request state.
+- Stop if any stage halts for confirmation or a blocker.
