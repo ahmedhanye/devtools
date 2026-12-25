@@ -44,17 +44,38 @@ export async function runCli(
     exit: deps?.exit,
   });
 
+  const invokeExit: ExitPort = (code) => {
+    if (deps?.exit) {
+      deps.exit(code);
+      return;
+    }
+    process.exit(code);
+  };
+  let daemonStarted = false;
+  let deferredExitCode: number | undefined;
+  const deferExit: ExitPort = (code) => {
+    if (daemonStarted) {
+      invokeExit(code);
+      return;
+    }
+    deferredExitCode ??= code;
+  };
   try {
     const program = createProgram({
       openStore: lazyStore.openStore,
+      openDbService: lazyStore.openDbService,
+      getActiveDb: lazyStore.getActiveDb,
       closeStore: lazyStore.closeStore,
       preflightDb: true,
       signal: teardown.signal,
       signals: deps?.signals,
       output: deps?.output,
-      exit: deps?.exit,
+      exit: deferExit,
       env: deps?.env,
-      onDaemonStarted: () => signalHandle.detach(),
+      onDaemonStarted: () => {
+        daemonStarted = true;
+        signalHandle.detach();
+      },
     });
     if (deps?.output) {
       const out = deps.output;
@@ -64,9 +85,8 @@ export async function runCli(
       });
     }
     if (deps?.exit) {
-      const exit = deps.exit;
       program.exitOverride((err) => {
-        exit(err.exitCode);
+        deferExit(err.exitCode);
         throw err;
       });
     }
@@ -81,7 +101,13 @@ export async function runCli(
   } finally {
     resolveCommandSettled?.();
     signalHandle.detach();
-    lazyStore.closeStore();
+    if (!daemonStarted) {
+      await teardown.run();
+    }
+  }
+
+  if (deferredExitCode !== undefined) {
+    invokeExit(deferredExitCode);
   }
 }
 

@@ -13,9 +13,9 @@ Route topology, loopback security boundaries, SSE streaming, and HTTP status and
 
 `createApp(options?: CreateAppOptions)` in `apps/api/src/app/create-app.ts` returns a Hono app extended with `.shutdown()`:
 
-- **Lazy composition-root wiring.** When neither `store` nor `db` is supplied, `createApp` opens a lazy `DbHandle` via `openDb({ env })`, wires `createLighthouseStore({ db })`, and closes the handle in `app.shutdown()` after draining active audits.
-- **DB-free route modules.** `apps/api/src/modules/*` never import `@devtools/db`, letting the Daemon mount `/api/*` in-process and enabling socketless `app.request()` tests with `:memory:` stores and fake audit runners. See [Persistence architecture](persistence.md) for `DbHandle` vs. `DbSession` ownership.
-- **Shared server binding.** `startServer` (`apps/api/src/app/server.ts`) and `startDaemon` (`apps/cli/src/daemon/daemon.ts`) both use `bindManagedServer` for scoped LIFO cleanup (`server.stop(true)`, `app.shutdown()`, `db.close()`), running `teardown.run(error).catch(() => {})` on bind failure before rethrowing.
+- **Lazy composition-root wiring.** When neither `store` nor `db` is supplied, `createApp` creates a lazy `ManagedDatabase` via `createManagedDatabase({ env })`, wires `createLighthouseStore({ db })`, and disposes the runtime in `app.shutdown()` after draining active audits.
+- **DB-free route modules.** `apps/api/src/modules/*` never import `@devtools/db`, letting the Daemon mount `/api/*` in-process and enabling socketless `app.request()` tests with `:memory:` stores and fake audit runners. See [Persistence architecture](persistence.md) for scoped `Database` ownership.
+- **Shared server binding.** `startServer` (`apps/api/src/app/server.ts`) and `startDaemon` (`apps/cli/src/daemon/daemon.ts`) both use `bindManagedServer` for scoped LIFO cleanup (`server.stop(true)`, `app.shutdown()`, `ownedDb.dispose()` / `Scope.close`), running `teardown.run(error).catch(() => {})` on bind failure before rethrowing.
 
 ## Request and SSE lifecycle
 
@@ -30,7 +30,7 @@ flowchart LR
   Router --> Runs["GET /lighthouse/runs, :id, :id/report, /diff"]
   Trigger --> JobMgr["AuditJobManager (@devtools/lighthouse)<br/>(Single-Flight + AbortSignal)"]
   JobMgr --> Stream
-  Runs --> Store["LighthouseStore (borrowed DbSession)"]
+  Runs --> Store["LighthouseStore (borrowed DatabaseService)"]
 ```
 
 In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/routes.ts`):

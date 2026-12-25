@@ -4,7 +4,7 @@ Authoring rules for Hono routes, factories, Effect v4 Schema validation, and err
 
 ## Application factory and slice structure
 
-- **Factory instantiation.** Export `createApp(options?: CreateAppOptions)` from `apps/api/src/app/create-app.ts` rather than an ambient singleton so the Daemon and socketless tests instantiate isolated apps with custom `store`, `db` (`DbSession`), `signal`, and `env` seams:
+- **Factory instantiation.** Export `createApp(options?: CreateAppOptions)` from `apps/api/src/app/create-app.ts` rather than an ambient singleton so the Daemon and socketless tests instantiate isolated apps with custom `store`, `db` (`DatabaseService`), `signal`, and `env` seams:
   ```ts
   export function createApp(options: CreateAppOptions = {}) {
     const app = new Hono<{ Bindings: ApiBindings }>();
@@ -14,7 +14,7 @@ Authoring rules for Hono routes, factories, Effect v4 Schema validation, and err
   }
   ```
 - **Vertical module slices.** Group endpoints by resource under `apps/api/src/modules/<module>/routes.ts` (for example, `health/routes.ts`, `lighthouse/routes.ts`), expose each slice through `index.ts`, and mount routers in `create-app.ts`.
-- **Composition-root `@devtools/db` boundary.** Only `apps/api/src/app/**` may open or close `@devtools/db` `DbHandle` instances per [Persistence architecture](../architecture/persistence.md). Keep `apps/api/src/modules/*` DB-free and consume `LighthouseStore` and `AuditJobManager` from `@devtools/lighthouse`.
+- **Composition-root `@devtools/db` boundary.** Only `apps/api/src/app/**` may create or dispose `@devtools/db` `ManagedDatabase` / Effect `Scope` instances per [Persistence architecture](../architecture/persistence.md). Keep `apps/api/src/modules/*` DB-free and consume `LighthouseStore` and `AuditJobManager` from `@devtools/lighthouse`.
 
 ## Security boundary discipline
 

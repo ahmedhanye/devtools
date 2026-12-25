@@ -44,7 +44,13 @@ export interface WebCommandDeps {
   /** Override stdout/stderr output port (`createConsoleOutput()` by default). */
   output?: OutputPort;
   /** Override daemon starter seam for hermetic shutdown failure testing. */
-  startDaemon?: (options?: StartDaemonOptions) => DaemonInstance;
+  startDaemon?: (
+    options?: StartDaemonOptions,
+  ) => DaemonInstance | Promise<DaemonInstance>;
+  /** Optional accessor returning a preflight-opened `DatabaseService` to borrow. */
+  getDb?: () => StartDaemonOptions["db"];
+  /** Optional callback disposing a borrowed composition-root `DatabaseService` on daemon teardown. */
+  disposeDb?: () => Promise<void> | void;
   /** Callback invoked right before daemon signal handlers attach (e.g., to detach outer CLI listeners). */
   onDaemonStarted?: () => void;
   /** Optional cancellation signal forwarded from the CLI composition root. */
@@ -148,6 +154,43 @@ async function resolvePortConflict(
   return promptPortChange(targetPort, nextPort, output, deps);
 }
 
+async function disposeBorrowedDb(deps?: WebCommandDeps): Promise<void> {
+  if (deps?.disposeDb) {
+    await deps.disposeDb();
+  }
+}
+
+async function resolveTargetPortOrExit(
+  targetPort: number,
+  targetHost: string,
+  output: OutputPort,
+  deps?: WebCommandDeps,
+): Promise<number | null> {
+  if (targetPort === 0 || isPortAvailable(targetPort, targetHost)) {
+    return targetPort;
+  }
+  let deferredExitCode: number | undefined;
+  const resolvedPort = await resolvePortConflict(
+    targetPort,
+    targetHost,
+    output,
+    {
+      ...deps,
+      exit: (code = 1) => {
+        deferredExitCode = code;
+      },
+    },
+  );
+  if (resolvedPort === null) {
+    await disposeBorrowedDb(deps);
+    if (deferredExitCode !== undefined) {
+      exitProcess(deferredExitCode, deps);
+    }
+    return null;
+  }
+  return resolvedPort;
+}
+
 /**
  * Executes the `devtools web` command, resolving port availability, starting the unified
  * loopback daemon, and registering graceful `SIGINT` / `SIGTERM` shutdown handlers.
@@ -166,42 +209,46 @@ export async function runWebCommand(
   try {
     config = resolveDaemonConfig(options);
   } catch (err: unknown) {
+    await disposeBorrowedDb(deps);
     const message = err instanceof Error ? err.message : String(err);
     output.writeStderr(pc.red(message));
     exitProcess(1, deps);
     return undefined;
   }
 
-  let targetPort = config.port;
   const targetHost = config.host;
   const staticDir = config.staticDir;
-
-  if (targetPort !== 0 && !isPortAvailable(targetPort, targetHost)) {
-    const resolvedPort = await resolvePortConflict(
-      targetPort,
-      targetHost,
-      output,
-      deps,
-    );
-    if (resolvedPort === null) {
-      return undefined;
-    }
-    targetPort = resolvedPort;
+  const targetPort = await resolveTargetPortOrExit(
+    config.port,
+    targetHost,
+    output,
+    deps,
+  );
+  if (targetPort === null) {
+    return undefined;
   }
 
   const teardown = createTeardown();
+  const borrowedDb = deps?.getDb?.();
+  if (borrowedDb && deps?.disposeDb) {
+    const disposeDb = deps.disposeDb;
+    // Register DB disposal before daemon stop so LIFO tears down HTTP and API first.
+    teardown.defer(() => disposeDb());
+  }
   const doStartDaemon = deps?.startDaemon ?? startDaemon;
 
   let instance: DaemonInstance;
   try {
-    instance = doStartDaemon({
+    instance = await doStartDaemon({
       ...options,
+      ...(borrowedDb ? { db: borrowedDb } : {}),
       port: targetPort,
       host: targetHost,
       staticDir,
       signal: teardown.signal,
     });
   } catch (err: unknown) {
+    await teardown.run(err).catch(() => {});
     const message = err instanceof Error ? err.message : String(err);
     output.writeStderr(pc.red(message));
     exitProcess(1, deps);
@@ -257,35 +304,38 @@ export async function runWebCommand(
  * @param deps - Optional action handler and host-seam overrides for hermetic testing.
  * @returns Configured `web` subcommand instance.
  */
+function buildWebCommandDeps(
+  deps?: WebCommandDeps & {
+    runWebCommand?: typeof runWebCommand;
+    env?: EnvMap;
+  },
+): WebCommandDeps | undefined {
+  if (!deps) {
+    return undefined;
+  }
+  const webDeps: WebCommandDeps = {
+    signals: deps.signals,
+    output: deps.output,
+    exit: deps.exit,
+    onDaemonStarted: deps.onDaemonStarted,
+    getDb: deps.getDb,
+    disposeDb: deps.disposeDb,
+    signal: deps.signal,
+  };
+  return Object.values(webDeps).some((value) => value !== undefined)
+    ? webDeps
+    : undefined;
+}
+
 export function registerWebCommand(
   program: Command,
-  deps?: {
+  deps?: WebCommandDeps & {
     runWebCommand?: typeof runWebCommand;
-    signals?: SignalSourcePort;
-    output?: OutputPort;
-    exit?: (code: number) => void;
-    onDaemonStarted?: () => void;
-    signal?: AbortSignal;
     env?: EnvMap;
   },
 ): Command {
   const doWeb = deps?.runWebCommand ?? runWebCommand;
-  const hasHostDeps = Boolean(
-    deps?.signals ||
-    deps?.output ||
-    deps?.exit ||
-    deps?.onDaemonStarted ||
-    deps?.signal,
-  );
-  const webDeps: WebCommandDeps | undefined = hasHostDeps
-    ? {
-        signals: deps?.signals,
-        output: deps?.output,
-        exit: deps?.exit,
-        onDaemonStarted: deps?.onDaemonStarted,
-        signal: deps?.signal,
-      }
-    : undefined;
+  const webDeps = buildWebCommandDeps(deps);
 
   return program
     .command("web")

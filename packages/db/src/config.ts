@@ -1,11 +1,13 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { EnvMap } from "@devtools/core";
 import { findWorkspaceRoot, isStandaloneRuntime } from "@devtools/core/node";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 /**
- * Configuration seam options for {@link resolveDatabasePath}.
+ * Configuration seam options for {@link resolveDatabaseTargetPath} and {@link resolveDatabasePath}.
  *
  * @remarks
  * Allows callers and unit tests to inject an explicit path, isolated environment
@@ -26,41 +28,67 @@ export interface ResolveDatabasePathOptions {
 }
 
 /**
- * Canonicalizes an existing filesystem path via `realpathSync`, returning the input
- * unchanged for `":memory:"` or paths that cannot be resolved yet.
- *
- * @param targetPath - Candidate filesystem path or `":memory:"`.
- * @returns Canonicalized target path when resolvable, otherwise `targetPath`.
+ * Canonicalizes an existing filesystem path via Effect `FileSystem.realPath`,
+ * returning the input unchanged for `":memory:"` or paths that cannot be resolved yet.
  */
-export function canonicalizeExistingPath(targetPath: string): string {
+export const canonicalizeExistingPath = Effect.fnUntraced(function* (
+  targetPath: string,
+) {
   if (targetPath === ":memory:") {
     return targetPath;
   }
-  try {
-    return realpathSync(targetPath);
-  } catch {
-    return targetPath;
-  }
-}
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs
+    .realPath(targetPath)
+    .pipe(Effect.catch(() => Effect.succeed(targetPath)));
+});
 
 /**
- * Ensures the parent directory of a file-backed SQLite database exists on disk.
+ * Checks whether `targetPath` exists, treating platform errors as `false`.
+ */
+export const fsExistsSafe = Effect.fnUntraced(function* (targetPath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs
+    .exists(targetPath)
+    .pipe(Effect.catch(() => Effect.succeed(false)));
+});
+
+/**
+ * Removes `targetPath` forcefully while ignoring concurrent deletion or permission races.
+ */
+export const fsRemoveSafe = Effect.fnUntraced(function* (targetPath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs
+    .remove(targetPath, { force: true })
+    .pipe(Effect.catch(() => Effect.void));
+});
+
+/**
+ * Ensures the parent directory of a file-backed SQLite database exists on disk
+ * using Effect `FileSystem` and `Path`.
  *
  * @remarks
  * `bun:sqlite` throws `SQLITE_CANTOPEN` when opening a database file whose parent
  * directory has not been created yet.
  */
-export function ensureParentDirectory(filePath: string): string {
-  if (filePath === ":memory:") return filePath;
-  const dir = dirname(filePath);
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
+export const ensureParentDirectory = Effect.fnUntraced(function* (
+  filePath: string,
+) {
+  if (filePath === ":memory:") {
+    return filePath;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = path.dirname(filePath);
+  const exists = yield* fsExistsSafe(dir);
+  if (!exists) {
+    yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.orDie);
   }
   return filePath;
-}
+});
 
 /**
- * Normalizes the overloaded arguments accepted by {@link resolveDatabasePath}.
+ * Normalizes the overloaded arguments accepted by {@link resolveDatabaseTargetPath}.
  */
 function normalizeResolutionInput(
   customPathOrOptions?: string | ResolveDatabasePathOptions,
@@ -89,6 +117,10 @@ function normalizeResolutionInput(
 
 /**
  * Computes the resolved SQLite database target path without creating directories on disk.
+ *
+ * @remarks
+ * Remains synchronous so `packages/db/drizzle.config.ts` and `drizzle-kit check`
+ * can import it directly without starting an Effect runtime.
  *
  * @param customPathOrOptions - Optional explicit path string or {@link ResolveDatabasePathOptions} seam object.
  * @param maybeEnv - Optional environment map when the first argument is a path string.
@@ -138,26 +170,16 @@ export function resolveDatabaseTargetPath(
 }
 
 /**
- * Resolves the target SQLite database path using a 4-tier precedence waterfall:
- *
- * 1. In-memory (`":memory:"`) when `memory: true` is set, or explicit `customPath`,
- *    `DEVTOOLS_DB_PATH`, or `DATABASE_URL` environment variable override.
- * 2. In-memory database (`":memory:"`) when `NODE_ENV` or `BUN_ENV` is `"test"`.
- * 3. User home directory `~/.devtools/devtools.db` in compiled standalone binaries or production.
- * 4. Workspace-anchored `.devtools/devtools.db` in local development.
- *
- * @remarks
- * Automatically creates the parent directory for file-backed database paths.
- *
- * @param customPathOrOptions - Optional explicit path string or {@link ResolveDatabasePathOptions} seam object.
- * @param maybeEnv - Optional environment map when the first argument is a path string.
- * @returns Resolved absolute filesystem path to the SQLite database file, or `":memory:"`.
+ * Resolves the target SQLite database path using a 4-tier precedence waterfall and
+ * ensures the parent directory exists for file-backed paths.
  */
-export function resolveDatabasePath(
-  customPathOrOptions?: string | ResolveDatabasePathOptions,
-  maybeEnv?: EnvMap,
-): string {
-  return ensureParentDirectory(
-    resolveDatabaseTargetPath(customPathOrOptions, maybeEnv),
-  );
-}
+export const resolveDatabasePath = Effect.fn("db.resolveDatabasePath")(
+  function* (
+    customPathOrOptions?: string | ResolveDatabasePathOptions,
+    maybeEnv?: EnvMap,
+  ) {
+    return yield* ensureParentDirectory(
+      resolveDatabaseTargetPath(customPathOrOptions, maybeEnv),
+    );
+  },
+);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { openDb, type DbHandle } from "@devtools/db";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +52,7 @@ async function runAuditWithTimeoutAndRetry(
 
 describe("Live Lighthouse Headless Chrome Navigation (E2E)", () => {
   let tempArtifactsDir: string;
-  let db: DbHandle;
+  let managedDb: ManagedDatabase;
   let store: LighthouseStore;
 
   beforeEach(() => {
@@ -61,15 +61,15 @@ describe("Live Lighthouse Headless Chrome Navigation (E2E)", () => {
       `devtools-lh-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempArtifactsDir, { recursive: true });
-    db = openDb({ memory: true });
+    managedDb = createManagedDatabase({ memory: true });
     store = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir: tempArtifactsDir,
     });
   });
 
-  afterEach(() => {
-    db.close();
+  afterEach(async () => {
+    await managedDb.dispose();
     rmSync(tempArtifactsDir, { recursive: true, force: true });
   });
 
@@ -94,7 +94,7 @@ describe("Live Lighthouse Headless Chrome Navigation (E2E)", () => {
         progressEvents,
       );
 
-      const allRows = store.listRuns();
+      const allRows = await store.listRuns();
       expect(allRows).toHaveLength(1);
       expect(result.run.id).toBe(allRows[0]!.id);
       expect(result.previousRun).toBeNull();
@@ -114,7 +114,7 @@ describe("Live Lighthouse Headless Chrome Navigation (E2E)", () => {
       expect(progressEvents.some((e) => e.stage === "analyzing")).toBe(true);
       expect(progressEvents.at(-1)?.stage).toBe("complete");
 
-      const fetched = store.getRun(result.run.id);
+      const fetched = await store.getRun(result.run.id);
       expect(fetched.id).toBe(result.run.id);
     } finally {
       await server.stop(true);

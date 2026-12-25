@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { openDb, type DbHandle } from "@devtools/db";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type {
   LighthouseRunRecord,
@@ -96,16 +96,16 @@ const mockNormalizedRun: NormalizedLighthouseRun = {
 };
 
 describe("CLI Lighthouse Command Surface (Unit)", () => {
-  let db: DbHandle;
+  let managedDb: ManagedDatabase;
   let store: LighthouseStore;
 
   beforeEach(() => {
-    db = openDb({ memory: true });
-    store = createLighthouseStore({ db });
+    managedDb = createManagedDatabase({ memory: true });
+    store = createLighthouseStore({ db: managedDb.db });
   });
 
-  afterEach(() => {
-    db.close();
+  afterEach(async () => {
+    await managedDb.dispose();
   });
 
   describe("Commander Tree Registration", () => {
@@ -543,16 +543,13 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             controller.abort(new Error("SIGTERM"));
             throw new Error("aborted during cleanup");
           },
-          closeStore: () => {
-            events.push("closeStore");
-          },
           writeStderr: () => {},
           exit: (code) => {
             events.push(`exit:${code}`);
           },
         },
       );
-      expect(events).toEqual(["closeStore"]);
+      expect(events).toEqual([]);
 
       const failureEvents: string[] = [];
       await runLighthouseAuditCommand(
@@ -565,19 +562,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             previousRun: null,
             representativeRunIndex: 0,
           }),
-          closeStore: () => {
-            failureEvents.push("closeStore");
-          },
           log: () => {},
           exit: (code) => {
             failureEvents.push(`exit:${code}`);
           },
         },
       );
-      expect(failureEvents).toEqual(["closeStore", "exit:1"]);
+      expect(failureEvents).toEqual(["exit:1"]);
     });
 
-    test("validates list options before opening DB and closes store before exit on query error", async () => {
+    test("validates list options before opening DB and exits 1 on query error", async () => {
       let openStoreCalls = 0;
       const errors: string[] = [];
       const exitCodes: Array<number | undefined> = [];
@@ -604,24 +598,21 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           openStore: () => ({
             ...store,
-            listRuns: () => {
+            listRuns: async () => {
               throw new Error("boom");
             },
           }),
-          closeStore: () => {
-            events.push("closeStore");
-          },
           error: () => {},
           exit: (code) => {
             events.push(`exit:${code}`);
           },
         },
       );
-      expect(events).toEqual(["closeStore", "exit:1"]);
+      expect(events).toEqual(["exit:1"]);
     });
 
-    test("closes store before exit across runLighthouseDiffCommand and runLighthouseOpenCommand", async () => {
-      store.insertRun(
+    test("exits with expected status codes across runLighthouseDiffCommand and runLighthouseOpenCommand", async () => {
+      await store.insertRun(
         makeSampleRow({
           id: "order-open-1",
           htmlReportPath: "/tmp/order-open-report.html",
@@ -635,16 +626,13 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {},
         {
           openStore: () => store,
-          closeStore: () => {
-            diffFailEvents.push("closeStore");
-          },
           error: () => {},
           exit: (code) => {
             diffFailEvents.push(`exit:${code}`);
           },
         },
       );
-      expect(diffFailEvents).toEqual(["closeStore", "exit:1"]);
+      expect(diffFailEvents).toEqual(["exit:1"]);
 
       const openSuccessEvents: string[] = [];
       await runLighthouseOpenCommand(
@@ -652,9 +640,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {},
         {
           openStore: () => store,
-          closeStore: () => {
-            openSuccessEvents.push("closeStore");
-          },
           fileExists: () => true,
           isHeadless: () => true,
           log: () => {},
@@ -663,7 +648,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           },
         },
       );
-      expect(openSuccessEvents).toEqual(["closeStore", "exit:0"]);
+      expect(openSuccessEvents).toEqual(["exit:0"]);
 
       const openFailEvents: string[] = [];
       await runLighthouseOpenCommand(
@@ -671,9 +656,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {},
         {
           openStore: () => store,
-          closeStore: () => {
-            openFailEvents.push("closeStore");
-          },
           fileExists: () => false,
           error: () => {},
           exit: (code) => {
@@ -681,7 +663,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           },
         },
       );
-      expect(openFailEvents).toEqual(["closeStore", "exit:1"]);
+      expect(openFailEvents).toEqual(["exit:1"]);
     });
 
     test("forwards --no-sandbox, explicit disableSandbox precedence, and audit options to runAudit", async () => {
@@ -746,7 +728,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
 
   describe("runLighthouseListCommand", () => {
     test("lists historical runs in terminal mode", async () => {
-      store.insertRun(makeSampleRow({ id: "run-aaa-111" }));
+      await store.insertRun(makeSampleRow({ id: "run-aaa-111" }));
       const stdout: string[] = [];
 
       await runLighthouseListCommand(
@@ -763,7 +745,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("lists historical runs in --json mode", async () => {
-      store.insertRun(makeSampleRow({ id: "run-bbb-222" }));
+      await store.insertRun(makeSampleRow({ id: "run-bbb-222" }));
       const stdout: string[] = [];
 
       await runLighthouseListCommand(
@@ -780,8 +762,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("filters runs cleanly when valid formFactor mobile or desktop is passed", async () => {
-      store.insertRun(makeSampleRow({ id: "run-mob-1", formFactor: "mobile" }));
-      store.insertRun(
+      await store.insertRun(
+        makeSampleRow({ id: "run-mob-1", formFactor: "mobile" }),
+      );
+      await store.insertRun(
         makeSampleRow({ id: "run-desk-2", formFactor: "desktop" }),
       );
       const desktopOut: string[] = [];
@@ -841,7 +825,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           openStore: () => ({
             ...store,
-            listRuns: () => {
+            listRuns: async () => {
               throw new Error("Query execution error");
             },
           }),
@@ -887,7 +871,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("forwards limit: 0 cleanly without fallback to default limit 10", async () => {
-      store.insertRun(makeSampleRow({ id: "run-zero-limit-1" }));
+      await store.insertRun(makeSampleRow({ id: "run-zero-limit-1" }));
       let capturedLimit: number | undefined;
       let openStoreCalls = 0;
       const stdout: string[] = [];
@@ -986,10 +970,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
 
   describe("runLighthouseDiffCommand", () => {
     test("compares two runs and prints diff table", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({ id: "111111-aaa", performanceScore: 70 }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({ id: "222222-bbb", performanceScore: 85 }),
       );
       const stdout: string[] = [];
@@ -1011,10 +995,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("compares two runs in --json mode", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({ id: "111111-aaa", performanceScore: 70 }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({ id: "222222-bbb", performanceScore: 85 }),
       );
       const stdout: string[] = [];
@@ -1036,7 +1020,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("compares runs with insight audits and culprit deltas in terminal mode", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "333333-aaa",
           summaryJson: {
@@ -1075,7 +1059,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           },
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "444444-bbb",
           summaryJson: {
@@ -1123,7 +1107,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("compares runs with insight audits in --json mode", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "555555-aaa",
           summaryJson: {
@@ -1149,7 +1133,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           },
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "666666-bbb",
           summaryJson: {
@@ -1185,7 +1169,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("handles malformed summaryJson gracefully in diff command", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "777777-aaa",
           summaryJson:
@@ -1196,7 +1180,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
               : never,
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "888888-bbb",
           summaryJson: {
@@ -1369,7 +1353,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
 
   describe("runLighthouseOpenCommand", () => {
     test("prints file URI and exits 0 when running in headless environment", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "333333-ccc",
           htmlReportPath: "/tmp/fake-report.html",
@@ -1402,7 +1386,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("forwards options.env to isHeadless seam", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "open-env-111",
           htmlReportPath: "/tmp/report.html",
@@ -1434,7 +1418,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("invokes opener when not in headless environment", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "444444-ddd",
           htmlReportPath: "/tmp/fake-report.html",
@@ -1459,7 +1443,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("resolves latest run when id is omitted", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "555555-eee",
           htmlReportPath: "/tmp/latest-report.html",
@@ -1484,7 +1468,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("exits with 1 when HTML report artifact is missing on disk", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "666666-fff",
           htmlReportPath: "/tmp/missing-report.html",
@@ -1533,7 +1517,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("exits with 1 when spawnOpener throws in open command", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "777777-ggg",
           htmlReportPath: "/tmp/report.html",
@@ -1747,7 +1731,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("runLighthouseOpenCommand executes defaultIsHeadless with options.env when isHeadless is omitted", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "888888-hhh",
           htmlReportPath: "/tmp/report.html",
@@ -1786,7 +1770,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         },
       );
       await ctx.openStore();
-      ctx.closeStore();
       expect(contextCapturedEnv).toEqual(customEnv);
 
       let openCapturedEnv: Record<string, string | undefined> | undefined;
@@ -1814,33 +1797,38 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       const tempDir = mkdtempSync(join(tmpdir(), "devtools-cli-env-db-"));
       const customDbPath = join(tempDir, "isolated.db");
       try {
-        {
-          using seededDb = openDb({ path: customDbPath });
-          const seededStore = createLighthouseStore({ db: seededDb });
-          seededStore.insertRun(
+        const seededDb = createManagedDatabase({ path: customDbPath });
+        try {
+          const seededStore = createLighthouseStore({ db: seededDb.db });
+          await seededStore.insertRun(
             makeSampleRow({
               id: "env-seed-111",
               htmlReportPath: "/tmp/env-seeded-report.html",
             }),
           );
+        } finally {
+          await seededDb.dispose();
         }
         const stdout: string[] = [];
         let openExitCode: number | undefined;
         const lazyStore = createLazyLighthouseStore();
 
-        await runLighthouseOpenCommand(
-          "env-seed-111",
-          { env: { DEVTOOLS_DB_PATH: customDbPath, CI: "true" } },
-          {
-            openStore: lazyStore.openStore,
-            closeStore: lazyStore.closeStore,
-            fileExists: () => true,
-            log: (msg) => stdout.push(msg),
-            exit: (code) => {
-              openExitCode = code;
+        try {
+          await runLighthouseOpenCommand(
+            "env-seed-111",
+            { env: { DEVTOOLS_DB_PATH: customDbPath, CI: "true" } },
+            {
+              openStore: lazyStore.openStore,
+              fileExists: () => true,
+              log: (msg) => stdout.push(msg),
+              exit: (code) => {
+                openExitCode = code;
+              },
             },
-          },
-        );
+          );
+        } finally {
+          await lazyStore.closeStore();
+        }
 
         expect(openExitCode).toBe(0);
         expect(stdout.join("\n")).toContain(
@@ -1852,7 +1840,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("isolates stdout and stderr color formatting in runLighthouseOpenCommand", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow({
           id: "open-tty-111",
           htmlReportPath: "/tmp/open-tty-report.html",

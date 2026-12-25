@@ -88,7 +88,6 @@ export interface LighthouseCliContextDeps {
   openStore?: (options?: {
     env?: EnvMap;
   }) => Promise<LighthouseStore> | LighthouseStore;
-  closeStore?: () => void;
   output?: OutputPort;
   log?: (chunk: string) => void;
   error?: (chunk: string) => void;

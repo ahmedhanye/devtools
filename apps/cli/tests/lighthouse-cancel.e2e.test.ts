@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { openDb } from "@devtools/db";
+import { createManagedDatabase } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 
 const binPath = resolve(__dirname, "../bin/devtools.js");
@@ -107,15 +107,19 @@ describe("Lighthouse CLI Signal Cancellation Tests (E2E)", () => {
       expect(exitCode).toBe(expectedExitCode);
       expect(stderrSoFar).toContain(`Received ${signal}. Shutting down...`);
 
-      using db = openDb({ path: tempDbPath });
-      const store = createLighthouseStore({
-        db,
-        artifactsDir: tempArtifactsDir,
-      });
-      const matchingRuns = store
-        .listRuns()
-        .filter((r) => r.url.includes(slowPath));
-      expect(matchingRuns).toHaveLength(0);
+      const db = createManagedDatabase({ path: tempDbPath });
+      try {
+        const store = createLighthouseStore({
+          db: db.db,
+          artifactsDir: tempArtifactsDir,
+        });
+        const matchingRuns = (await store.listRuns()).filter((r) =>
+          r.url.includes(slowPath),
+        );
+        expect(matchingRuns).toHaveLength(0);
+      } finally {
+        await db.dispose();
+      }
     } finally {
       if (proc.exitCode === null) {
         proc.kill("SIGKILL");

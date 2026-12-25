@@ -5,16 +5,19 @@ import {
   type EnvMap,
 } from "@devtools/core";
 import * as Schema from "effect/Schema";
-import type {
-  AuditJobStreamEvent,
-  LighthouseAuditRunner,
-  LighthouseStore,
+import {
+  AuditJobManagerShutdownError,
+  type AuditJobManager,
+  type AuditJobStreamEvent,
+  type LighthouseAuditRunner,
+  type LighthouseStore,
 } from "@devtools/lighthouse/application";
 import { resolveCanonicalArtifactsDir } from "@devtools/lighthouse/config";
 import {
   AmbiguousRunIdError,
   LighthouseRunNotFoundError,
   type LighthouseRunRecord,
+  type NormalizedLighthouseAuditRequest,
 } from "@devtools/lighthouse/contracts";
 import {
   serializeLighthouseRunDetail,
@@ -58,12 +61,12 @@ export interface LighthouseRoutesOptions {
   keepaliveIntervalMs?: number;
 }
 
-function resolveStoreRead<T>(
+async function resolveStoreRead<T>(
   c: Context<{ Bindings: ApiBindings }>,
-  read: () => T,
-): { ok: true; value: T } | { ok: false; response: Response } {
+  read: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
   try {
-    return { ok: true, value: read() };
+    return { ok: true, value: await read() };
   } catch (err: unknown) {
     if (err instanceof LighthouseRunNotFoundError) {
       return {
@@ -79,6 +82,55 @@ function resolveStoreRead<T>(
     }
     throw err;
   }
+}
+
+function shutdownResponse(c: Context<{ Bindings: ApiBindings }>): Response {
+  return jsonApiError(
+    c,
+    503,
+    API_ERROR_CODES.SERVICE_UNAVAILABLE,
+    "Server is shutting down",
+  );
+}
+
+async function startAuditOrError(
+  c: Context<{ Bindings: ApiBindings }>,
+  jobManager: AuditJobManager,
+  normalized: NormalizedLighthouseAuditRequest,
+): Promise<Response> {
+  let outcome: Awaited<ReturnType<typeof jobManager.startJob>>;
+  try {
+    outcome = await jobManager.startJob(normalized);
+  } catch (err: unknown) {
+    if (err instanceof AuditJobManagerShutdownError) {
+      return shutdownResponse(c);
+    }
+    throw err;
+  }
+  if (!outcome.started) {
+    return jsonApiError(
+      c,
+      409,
+      API_ERROR_CODES.CONFLICT,
+      "An audit job is already in progress",
+      { activeJobId: outcome.activeJobId },
+    );
+  }
+  return c.json(
+    Schema.decodeUnknownSync(
+      TriggerLighthouseAuditResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )({ job: outcome.job }),
+    202,
+  );
+}
+
+async function resolveRunByParam<T>(
+  c: Context<{ Bindings: ApiBindings }>,
+  read: (id: string) => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
+  const id = c.req.param("id") ?? "";
+  return resolveStoreRead(c, () => read(id));
 }
 
 function parseQueryParams<T>(
@@ -129,20 +181,14 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
     c: Context<{ Bindings: ApiBindings }>,
   ): Response | null =>
     options.signal?.aborted || jobManager.isShuttingDown
-      ? jsonApiError(
-          c,
-          503,
-          API_ERROR_CODES.SERVICE_UNAVAILABLE,
-          "Server is shutting down",
-        )
+      ? shutdownResponse(c)
       : null;
 
-  const withResolvedRun = (
+  const withResolvedRun = async (
     c: Context<{ Bindings: ApiBindings }>,
     handler: (row: LighthouseRunRecord, artifactsDir: string) => Response,
-  ): Response => {
-    const id = c.req.param("id") ?? "";
-    const resolved = resolveStoreRead(c, () => store.getRun(id));
+  ): Promise<Response> => {
+    const resolved = await resolveRunByParam(c, (id) => store.getRun(id));
     if (!resolved.ok) {
       return resolved.response;
     }
@@ -188,24 +234,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       }
 
       const normalized = normalizeLighthouseAuditRequest(parsed.success);
-      const outcome = jobManager.startJob(normalized);
-      if (!outcome.started) {
-        return jsonApiError(
-          c,
-          409,
-          API_ERROR_CODES.CONFLICT,
-          "An audit job is already in progress",
-          { activeJobId: outcome.activeJobId },
-        );
-      }
-
-      return c.json(
-        Schema.decodeUnknownSync(
-          TriggerLighthouseAuditResponseSchema,
-          STRICT_DECODE_OPTIONS,
-        )({ job: outcome.job }),
-        202,
-      );
+      return startAuditOrError(c, jobManager, normalized);
     })
     .get("/audits/active", (c) => {
       const activeJob = jobManager.getActiveJob();
@@ -316,7 +345,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       response.headers.set("X-Accel-Buffering", "no");
       return response;
     })
-    .get("/runs", (c) => {
+    .get("/runs", async (c) => {
       const parsed = parseQueryParams(
         c,
         ListLighthouseRunsQuerySchema,
@@ -330,7 +359,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       const offset = parsed.data.offset ?? 0;
       const artifactsDir = store.resolveArtifactsDir();
       const canonicalArtifactsDir = resolveCanonicalArtifactsDir(artifactsDir);
-      const { runs, total } = store.listRunsWithTotal({
+      const { runs, total } = await store.listRunsWithTotal({
         url: parsed.data.url,
         search: parsed.data.search,
         formFactor: parsed.data.formFactor,
@@ -369,9 +398,8 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
         ),
       );
     })
-    .get("/runs/:id/report", (c) => {
-      const id = c.req.param("id") ?? "";
-      const resolved = resolveStoreRead(c, () =>
+    .get("/runs/:id/report", async (c) => {
+      const resolved = await resolveRunByParam(c, (id) =>
         store.resolveReportHtmlPath(id),
       );
       if (!resolved.ok) {
@@ -390,7 +418,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
 
       return createHtmlReportResponse(safePath);
     })
-    .get("/diff", (c) => {
+    .get("/diff", async (c) => {
       const parsed = parseQueryParams(
         c,
         LighthouseDiffQuerySchema,
@@ -400,7 +428,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
         return parsed.response;
       }
 
-      const diffResult = resolveStoreRead(c, () =>
+      const diffResult = await resolveStoreRead(c, () =>
         store.diffRuns(parsed.data.baseline, parsed.data.comparison),
       );
       if (!diffResult.ok) {

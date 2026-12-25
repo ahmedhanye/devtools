@@ -333,10 +333,9 @@ describe("CLI Lighthouse Command Integration", () => {
     expect(capturedId).toBe("run-333");
   });
 
-  test("forwards composition-root openStore, closeStore, signal, env, output, and exit seams to lighthouse handlers", async () => {
+  test("forwards composition-root openStore, signal, env, output, and exit seams to lighthouse handlers", async () => {
     const controller = new AbortController();
     const openStore = () => ({}) as never;
-    const closeStore = () => {};
     const exit = () => {};
     const env = { DEVTOOLS_DB_PATH: "/tmp/custom.db" };
     const output = { writeStdout: () => {}, writeStderr: () => {} };
@@ -347,7 +346,6 @@ describe("CLI Lighthouse Command Integration", () => {
     program.name("devtools");
     registerLighthouseCommands(program, {
       openStore,
-      closeStore,
       signal: controller.signal,
       env,
       output,
@@ -383,7 +381,6 @@ describe("CLI Lighthouse Command Integration", () => {
     expect(seenEnvs).toEqual([env, env, env, env]);
     for (const deps of seenDeps) {
       expect(deps?.openStore).toBe(openStore);
-      expect(deps?.closeStore).toBe(closeStore);
       expect(deps?.output).toBe(output);
       expect(deps?.signal).toBe(controller.signal);
       expect(deps?.exit).toBe(exit);

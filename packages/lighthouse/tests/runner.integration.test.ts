@@ -10,7 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InvalidBrowserPathError } from "@devtools/browser";
-import { openDb, type DbHandle } from "@devtools/db";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
+import * as Effect from "effect/Effect";
 import type {
   ExecuteIterationParams,
   LighthouseStore,
@@ -94,7 +95,7 @@ function makeMockIterationResult(
 }
 
 describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
-  let db: DbHandle;
+  let managedDb: ManagedDatabase;
   let store: LighthouseStore;
   let tempArtifactsDir: string;
 
@@ -104,15 +105,15 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
       `devtools-lh-runner-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(tempArtifactsDir, { recursive: true });
-    db = openDb({ memory: true });
+    managedDb = createManagedDatabase({ memory: true });
     store = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir: tempArtifactsDir,
     });
   });
 
-  afterEach(() => {
-    db.close();
+  afterEach(async () => {
+    await managedDb.dispose();
     rmSync(tempArtifactsDir, { recursive: true, force: true });
   });
 
@@ -167,9 +168,9 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
 
     expect(batch.validatedUrl).toBe("https://example.com/split");
     expect(batch.normalized.scores.performanceScore).toBe(96);
-    expect(store.listRuns()).toHaveLength(0);
+    expect(await store.listRuns()).toHaveLength(0);
 
-    const persisted = store.persistBatch(batch, {
+    const persisted = await store.persistBatch(batch, {
       artifactsDir: tempArtifactsDir,
       onProgress: (ev) => progress.push(ev),
     });
@@ -184,16 +185,16 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
     ]);
 
     // Subsequent persistBatch returns the prior run as previousRun
-    const secondPersisted = store.persistBatch(batch);
+    const secondPersisted = await store.persistBatch(batch);
     expect(secondPersisted.previousRun?.id).toBe(persisted.run.id);
   });
 
-  it("cleans up written cold artifact directory when DB write or abort signal fails during persistBatch", () => {
-    const closedDb = openDb({ memory: true });
-    closedDb.ensureReady();
-    closedDb.close();
+  it("cleans up written cold artifact directory when DB write or abort signal fails during persistBatch", async () => {
+    const closedDb = createManagedDatabase({ memory: true });
+    await Effect.runPromise(closedDb.db.ensureReady);
+    await closedDb.dispose();
     const closedStore = createLighthouseStore({
-      db: closedDb,
+      db: closedDb.db,
       artifactsDir: tempArtifactsDir,
     });
 
@@ -236,16 +237,16 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
       durationMs: 100,
     };
 
-    expect(() => closedStore.persistBatch(batch)).toThrow(
+    await expect(closedStore.persistBatch(batch)).rejects.toThrow(
       "Database handle is closed",
     );
     expect(readdirSync(tempArtifactsDir)).toHaveLength(0);
 
     const aborted = new AbortController();
     aborted.abort();
-    expect(() => store.persistBatch(batch, { signal: aborted.signal })).toThrow(
-      AuditCancelledError,
-    );
+    await expect(
+      store.persistBatch(batch, { signal: aborted.signal }),
+    ).rejects.toThrow(AuditCancelledError);
     expect(readdirSync(tempArtifactsDir)).toHaveLength(0);
 
     // Best-effort rmSync rollback must not mask the original mkdirSync/ENOTDIR error
@@ -253,7 +254,7 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
     writeFileSync(occupiedFile, "not a directory");
     let caughtError: unknown;
     try {
-      store.persistBatch(batch, { artifactsDir: occupiedFile });
+      await store.persistBatch(batch, { artifactsDir: occupiedFile });
     } catch (err: unknown) {
       caughtError = err;
     }
@@ -262,7 +263,7 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
     expect((caughtError as NodeJS.ErrnoException).syscall).toBe("mkdir");
     expect((caughtError as Error).message).toContain("mkdir");
     expect((caughtError as Error).message).not.toContain(", rm ");
-    expect(store.listRuns()).toHaveLength(0);
+    expect(await store.listRuns()).toHaveLength(0);
   });
 
   it("executes a multi-run audit against a local HTTP fixture, selects 1 Representative Run, writes 1 report.{json,html} pair, and persists 1 row in SQLite", async () => {
@@ -319,7 +320,7 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
         },
       });
 
-      const allRows = store.listRuns();
+      const allRows = await store.listRuns();
       expect(allRows).toHaveLength(1);
       expect(result.run.id).toBe(allRows[0]!.id);
       expect(result.previousRun).toBeNull();
@@ -343,14 +344,14 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
       expect(progressEvents.some((e) => e.stage === "navigating")).toBe(true);
       expect(progressEvents.at(-1)?.stage).toBe("complete");
 
-      const fetched = store.getRun(result.run.id);
+      const fetched = await store.getRun(result.run.id);
       expect(fetched.id).toBe(result.run.id);
     } finally {
       await server.stop(true);
     }
   });
 
-  it("passes options.env to createLighthouseStore with explicit openDb handle (auto-initializing empty DB)", async () => {
+  it("passes options.env to createLighthouseStore with explicit createManagedDatabase handle (auto-initializing empty DB)", async () => {
     const customDbPath = join(tempArtifactsDir, "isolated-test.db");
 
     const mockResult = makeMockIterationResult(
@@ -366,76 +367,81 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
       DEVTOOLS_DB_PATH: customDbPath,
       NODE_ENV: "test",
     };
-    using customDb = openDb({ env: isolatedEnv });
-    const customStore = createLighthouseStore({
-      db: customDb,
-      artifactsDir: tempArtifactsDir,
-      env: isolatedEnv,
-    });
+    const customDb = createManagedDatabase({ env: isolatedEnv });
+    try {
+      const customStore = createLighthouseStore({
+        db: customDb.db,
+        artifactsDir: tempArtifactsDir,
+        env: isolatedEnv,
+      });
 
-    const capturedEnvs: Array<Record<string, string | undefined> | undefined> =
-      [];
-    const mockBrowser = {
-      executablePath: "/mock/chrome",
-      version: "Chromium 136.0.0",
-      source: "explicit" as const,
-    };
+      const capturedEnvs: Array<
+        Record<string, string | undefined> | undefined
+      > = [];
+      const mockBrowser = {
+        executablePath: "/mock/chrome",
+        version: "Chromium 136.0.0",
+        source: "explicit" as const,
+      };
 
-    const result = await customStore.runAudit({
-      url: "https://example.com/db-test",
-      runs: 1,
-      artifactsDir: tempArtifactsDir,
-      browser: mockBrowser,
-      executor: async (params) => {
-        capturedEnvs.push(params.env);
-        return mockResult;
-      },
-    });
+      const result = await customStore.runAudit({
+        url: "https://example.com/db-test",
+        runs: 1,
+        artifactsDir: tempArtifactsDir,
+        browser: mockBrowser,
+        executor: async (params) => {
+          capturedEnvs.push(params.env);
+          return mockResult;
+        },
+      });
 
-    expect(result.run.url).toBe("https://example.com/db-test");
-    expect(existsSync(customDbPath)).toBe(true);
-    expect(capturedEnvs[0]).toEqual({
-      DEVTOOLS_DB_PATH: customDbPath,
-      NODE_ENV: "test",
-    });
+      expect(result.run.url).toBe("https://example.com/db-test");
+      expect(existsSync(customDbPath)).toBe(true);
+      expect(capturedEnvs[0]).toEqual({
+        DEVTOOLS_DB_PATH: customDbPath,
+        NODE_ENV: "test",
+      });
 
-    await customStore.runAudit({
-      url: "https://example.com/db-test",
-      runs: 1,
-      artifactsDir: tempArtifactsDir,
-      browser: mockBrowser,
-      env: {
+      await customStore.runAudit({
+        url: "https://example.com/db-test",
+        runs: 1,
+        artifactsDir: tempArtifactsDir,
+        browser: mockBrowser,
+        env: {
+          DEVTOOLS_DB_PATH: customDbPath,
+          CUSTOM_OVERRIDE: "yes",
+        },
+        executor: async (params) => {
+          capturedEnvs.push(params.env);
+          return mockResult;
+        },
+      });
+
+      expect(capturedEnvs[1]).toEqual({
         DEVTOOLS_DB_PATH: customDbPath,
         CUSTOM_OVERRIDE: "yes",
-      },
-      executor: async (params) => {
-        capturedEnvs.push(params.env);
-        return mockResult;
-      },
-    });
+      });
 
-    expect(capturedEnvs[1]).toEqual({
-      DEVTOOLS_DB_PATH: customDbPath,
-      CUSTOM_OVERRIDE: "yes",
-    });
-
-    const persisted = customStore.persistBatch(
-      {
-        validatedUrl: "https://example.com/db-test-2",
-        formFactor: "mobile",
-        throttlingMethod: "simulate",
-        totalRuns: 1,
-        normalized: result.normalized,
-        reportJson: "{}",
-        reportHtml: "<html></html>",
-        representativeRunIndex: 0,
-        durationMs: 50,
-      },
-      {
-        artifactsDir: tempArtifactsDir,
-      },
-    );
-    expect(persisted.run.url).toBe("https://example.com/db-test-2");
+      const persisted = await customStore.persistBatch(
+        {
+          validatedUrl: "https://example.com/db-test-2",
+          formFactor: "mobile",
+          throttlingMethod: "simulate",
+          totalRuns: 1,
+          normalized: result.normalized,
+          reportJson: "{}",
+          reportHtml: "<html></html>",
+          representativeRunIndex: 0,
+          durationMs: 50,
+        },
+        {
+          artifactsDir: tempArtifactsDir,
+        },
+      );
+      expect(persisted.run.url).toBe("https://example.com/db-test-2");
+    } finally {
+      await customDb.dispose();
+    }
   });
 
   it("executeIteration passes handleSIGINT: false, registers zero process signal listeners, and guarantees launchedChrome.kill() in finally", async () => {
@@ -965,7 +971,7 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
 
     expect(calls).toBe(1);
     expect(seenSignals).toEqual([controller.signal]);
-    expect(store.listRuns()).toHaveLength(0);
+    expect(await store.listRuns()).toHaveLength(0);
     expect(readdirSync(tempArtifactsDir)).toHaveLength(0);
   });
 

@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createTeardown } from "@devtools/core/node";
-import { openDb, type DbHandle } from "@devtools/db";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import {
   existsSync,
   mkdirSync,
@@ -162,18 +162,18 @@ function makeSampleRow(
 }
 
 describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
-  let db: DbHandle;
+  let managedDb: ManagedDatabase;
   let store: LighthouseStore;
   let artifactsDir: string;
 
   beforeEach(() => {
     artifactsDir = mkdtempSync(join(tmpdir(), "devtools-api-lh-"));
-    db = openDb({ memory: true });
-    store = createLighthouseStore({ db, artifactsDir });
+    managedDb = createManagedDatabase({ memory: true });
+    store = createLighthouseStore({ db: managedDb.db, artifactsDir });
   });
 
-  afterEach(() => {
-    db.close();
+  afterEach(async () => {
+    await managedDb.dispose();
     rmSync(artifactsDir, { recursive: true, force: true });
   });
 
@@ -351,7 +351,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       const run1Html = join(run1Dir, "report.html");
       writeFileSync(run1Html, "<html><body>Run 1</body></html>");
 
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "aaaaaaaa-1111-4111-8111-111111111111",
           url: "https://docs.example.com/intro",
@@ -361,7 +361,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
           createdAt: new Date("2026-11-10T12:00:00Z"),
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "bbbbbbbb-2222-4222-8222-222222222222",
           url: "https://example.com/",
@@ -370,7 +370,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
           createdAt: new Date("2026-11-10T11:00:00Z"),
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "cccccccc-3333-4333-8333-333333333333",
           url: "https://other.dev/",
@@ -467,12 +467,12 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
     });
 
     it("resolves single run detail by full UUID or unique prefix, returning 404/409 on missing/ambiguous IDs", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "abcdef11-1111-4111-8111-111111111111",
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "abcdef22-2222-4222-8222-222222222222",
         }),
@@ -507,25 +507,32 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         )(await ambiguous.json()).error.code,
       ).toBe(API_ERROR_CODES.CONFLICT);
 
-      using uninitializedDb = openDb({
+      const uninitializedDb = createManagedDatabase({
         memory: true,
         autoInit: false,
       });
-      const uninitializedStore = createLighthouseStore({
-        db: uninitializedDb,
-        artifactsDir,
-      });
-      const brokenApp = createApp({ store: uninitializedStore, artifactsDir });
-      const internalErrRes = await brokenApp.request(
-        "/api/lighthouse/runs/abcdef11",
-      );
-      expect(internalErrRes.status).toBe(500);
-      expect(
-        Schema.decodeUnknownSync(
-          ApiErrorResponseSchema,
-          STRICT_DECODE_OPTIONS,
-        )(await internalErrRes.json()).error.code,
-      ).toBe(API_ERROR_CODES.INTERNAL_ERROR);
+      try {
+        const uninitializedStore = createLighthouseStore({
+          db: uninitializedDb.db,
+          artifactsDir,
+        });
+        const brokenApp = createApp({
+          store: uninitializedStore,
+          artifactsDir,
+        });
+        const internalErrRes = await brokenApp.request(
+          "/api/lighthouse/runs/abcdef11",
+        );
+        expect(internalErrRes.status).toBe(500);
+        expect(
+          Schema.decodeUnknownSync(
+            ApiErrorResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await internalErrRes.json()).error.code,
+        ).toBe(API_ERROR_CODES.INTERNAL_ERROR);
+      } finally {
+        await uninitializedDb.dispose();
+      }
     });
   });
 
@@ -540,7 +547,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "<!doctype html><html><body><script>window.__LIGHTHOUSE_JSON__={};</script></body></html>",
       );
 
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, { id, htmlReportPath: reportPath }),
       );
 
@@ -587,13 +594,13 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       symlinkSync(outsideFile, symlinkFile);
 
       try {
-        store.insertRun(
+        await store.insertRun(
           makeSampleRow(artifactsDir, {
             id: "eeeeeeee-5555-4555-8555-555555555555",
             htmlReportPath: join(artifactsDir, "missing", "report.html"),
           }),
         );
-        store.insertRun(
+        await store.insertRun(
           makeSampleRow(artifactsDir, {
             id: "ffffffff-6666-4666-8666-666666666666",
             htmlReportPath: symlinkFile,
@@ -642,7 +649,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
 
   describe("GET /api/lighthouse/diff", () => {
     it("returns baseline, comparison, and shared score/CWV/insight deltas", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "11111111-aaaa-4111-8111-111111111111",
           performanceScore: 70,
@@ -670,7 +677,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
           },
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "22222222-bbbb-4222-8222-222222222222",
           performanceScore: 95,
@@ -696,188 +703,194 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
 
     it("handles malformed and raw-corrupt summary_json across /runs, /runs/:id, and /diff in both directions", async () => {
       const dbPath = join(artifactsDir, "corrupt-summary.db");
-      using corruptDb = openDb({ path: dbPath });
-      const corruptStore = createLighthouseStore({
-        db: corruptDb,
-        artifactsDir,
-      });
-
-      const validId = "33333333-cccc-4333-8333-333333333333";
-      const malformedId = "44444444-dddd-4444-8444-444444444444";
-      const rawCorruptId = "55555555-eeee-4555-8555-555555555555";
-
-      const validSummary = {
-        lcpElement: null,
-        lcpPhases: null,
-        clsCulprits: [
-          {
-            element: {
-              selector: "header > div.banner",
-              snippet: '<div class="banner"></div>',
-              nodeLabel: "Banner",
-              path: null,
-              lhId: null,
-              boundingRect: {
-                top: 0,
-                bottom: 50,
-                left: 0,
-                right: 300,
-                width: 300,
-                height: 50,
-              },
-            },
-            score: 0.16,
-            causes: [],
-          },
-        ],
-        insights: [
-          {
-            id: "render-blocking-insight",
-            title: "Render blocking requests",
-            description: "Requests block initial render.",
-            score: 0.3,
-            scoreDisplayMode: "numeric",
-            displayValue: "Est savings: 420 ms",
-            metricSavings: { LCP: 420 },
-            replacesAudits: [],
-          },
-        ],
-        failedAudits: [],
-        runWarnings: [],
-        runtimeError: null,
-        medianMetadata: null,
-      };
-
-      corruptStore.insertRun(
-        makeSampleRow(artifactsDir, {
-          id: validId,
-          performanceScore: 72,
-          lcpMs: 2500,
-          summaryJson: validSummary,
-        }),
-      );
-      corruptStore.insertRun(
-        makeSampleRow(artifactsDir, {
-          id: malformedId,
-          performanceScore: 80,
-          lcpMs: 2000,
-          summaryJson: {
-            unexpected: true,
-          } as unknown as NewLighthouseRunRecord["summaryJson"],
-        }),
-      );
-
-      const rawDb = new Database(dbPath);
+      const corruptDb = createManagedDatabase({ path: dbPath });
       try {
-        rawDb
-          .query(
-            `INSERT INTO lighthouse_runs (
+        const corruptStore = createLighthouseStore({
+          db: corruptDb.db,
+          artifactsDir,
+        });
+
+        const validId = "33333333-cccc-4333-8333-333333333333";
+        const malformedId = "44444444-dddd-4444-8444-444444444444";
+        const rawCorruptId = "55555555-eeee-4555-8555-555555555555";
+
+        const validSummary = {
+          lcpElement: null,
+          lcpPhases: null,
+          clsCulprits: [
+            {
+              element: {
+                selector: "header > div.banner",
+                snippet: '<div class="banner"></div>',
+                nodeLabel: "Banner",
+                path: null,
+                lhId: null,
+                boundingRect: {
+                  top: 0,
+                  bottom: 50,
+                  left: 0,
+                  right: 300,
+                  width: 300,
+                  height: 50,
+                },
+              },
+              score: 0.16,
+              causes: [],
+            },
+          ],
+          insights: [
+            {
+              id: "render-blocking-insight",
+              title: "Render blocking requests",
+              description: "Requests block initial render.",
+              score: 0.3,
+              scoreDisplayMode: "numeric",
+              displayValue: "Est savings: 420 ms",
+              metricSavings: { LCP: 420 },
+              replacesAudits: [],
+            },
+          ],
+          failedAudits: [],
+          runWarnings: [],
+          runtimeError: null,
+          medianMetadata: null,
+        };
+
+        await corruptStore.insertRun(
+          makeSampleRow(artifactsDir, {
+            id: validId,
+            performanceScore: 72,
+            lcpMs: 2500,
+            summaryJson: validSummary,
+          }),
+        );
+        await corruptStore.insertRun(
+          makeSampleRow(artifactsDir, {
+            id: malformedId,
+            performanceScore: 80,
+            lcpMs: 2000,
+            summaryJson: {
+              unexpected: true,
+            } as unknown as NewLighthouseRunRecord["summaryJson"],
+          }),
+        );
+
+        const rawDb = new Database(dbPath);
+        try {
+          rawDb
+            .query(
+              `INSERT INTO lighthouse_runs (
               id, url, final_url, form_factor, throttling_method,
               performance_score, accessibility_score, best_practices_score, seo_score,
               lcp_ms, cls, tbt_ms, fcp_ms, si_ms, ttfb_ms,
               summary_json, json_report_path, html_report_path, duration_ms, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            rawCorruptId,
-            "https://example.com/",
-            "https://example.com/",
-            "mobile",
-            "simulate",
-            88,
-            95,
-            92,
-            98,
-            1800,
-            0.03,
-            90,
-            1000,
-            1500,
-            120,
-            "{not-valid-json",
-            join(artifactsDir, rawCorruptId, "report.json"),
-            join(artifactsDir, rawCorruptId, "report.html"),
-            3500,
-            Date.now(),
-          );
+            )
+            .run(
+              rawCorruptId,
+              "https://example.com/",
+              "https://example.com/",
+              "mobile",
+              "simulate",
+              88,
+              95,
+              92,
+              98,
+              1800,
+              0.03,
+              90,
+              1000,
+              1500,
+              120,
+              "{not-valid-json",
+              join(artifactsDir, rawCorruptId, "report.json"),
+              join(artifactsDir, rawCorruptId, "report.html"),
+              3500,
+              Date.now(),
+            );
+        } finally {
+          rawDb.close();
+        }
+
+        const app = createApp({ store: corruptStore, artifactsDir });
+
+        const listRes = await app.request("/api/lighthouse/runs");
+        expect(listRes.status).toBe(200);
+        const listPayload = Schema.decodeUnknownSync(
+          ListLighthouseRunsResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await listRes.json());
+        expect(listPayload.total).toBe(3);
+
+        const rawDetailRes = await app.request(
+          `/api/lighthouse/runs/${rawCorruptId}`,
+        );
+        expect(rawDetailRes.status).toBe(200);
+        const rawDetail = Schema.decodeUnknownSync(
+          LighthouseRunDetailSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await rawDetailRes.json());
+        expect(rawDetail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
+
+        const malformedDetailRes = await app.request(
+          `/api/lighthouse/runs/${malformedId}`,
+        );
+        expect(malformedDetailRes.status).toBe(200);
+        const malformedDetail = Schema.decodeUnknownSync(
+          LighthouseRunDetailSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await malformedDetailRes.json());
+        expect(malformedDetail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
+
+        const validToRawRes = await app.request(
+          `/api/lighthouse/diff?baseline=${validId}&comparison=${rawCorruptId}`,
+        );
+        expect(validToRawRes.status).toBe(200);
+        const validToRaw = Schema.decodeUnknownSync(
+          LighthouseDiffResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await validToRawRes.json());
+        expect(validToRaw.baseline.summary).toEqual(validSummary);
+        expect(validToRaw.comparison.summary).toEqual(
+          EMPTY_LIGHTHOUSE_RUN_SUMMARY,
+        );
+        expect(validToRaw.deltas.scores.performanceScore).toBe(16);
+        expect(validToRaw.deltas.metrics.lcpMs).toBe(-700);
+        expect(validToRaw.deltas.insights).toEqual({
+          resolved: [],
+          regressed: [],
+          clsCulpritDelta: null,
+        });
+
+        const rawToValidRes = await app.request(
+          `/api/lighthouse/diff?baseline=${rawCorruptId}&comparison=${validId}`,
+        );
+        expect(rawToValidRes.status).toBe(200);
+        const rawToValid = Schema.decodeUnknownSync(
+          LighthouseDiffResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await rawToValidRes.json());
+        expect(rawToValid.baseline.summary).toEqual(
+          EMPTY_LIGHTHOUSE_RUN_SUMMARY,
+        );
+        expect(rawToValid.comparison.summary).toEqual(validSummary);
+        expect(rawToValid.deltas.insights).toEqual({
+          resolved: [],
+          regressed: [],
+          clsCulpritDelta: null,
+        });
       } finally {
-        rawDb.close();
+        await corruptDb.dispose();
       }
-
-      const app = createApp({ store: corruptStore, artifactsDir });
-
-      const listRes = await app.request("/api/lighthouse/runs");
-      expect(listRes.status).toBe(200);
-      const listPayload = Schema.decodeUnknownSync(
-        ListLighthouseRunsResponseSchema,
-        STRICT_DECODE_OPTIONS,
-      )(await listRes.json());
-      expect(listPayload.total).toBe(3);
-
-      const rawDetailRes = await app.request(
-        `/api/lighthouse/runs/${rawCorruptId}`,
-      );
-      expect(rawDetailRes.status).toBe(200);
-      const rawDetail = Schema.decodeUnknownSync(
-        LighthouseRunDetailSchema,
-        STRICT_DECODE_OPTIONS,
-      )(await rawDetailRes.json());
-      expect(rawDetail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
-
-      const malformedDetailRes = await app.request(
-        `/api/lighthouse/runs/${malformedId}`,
-      );
-      expect(malformedDetailRes.status).toBe(200);
-      const malformedDetail = Schema.decodeUnknownSync(
-        LighthouseRunDetailSchema,
-        STRICT_DECODE_OPTIONS,
-      )(await malformedDetailRes.json());
-      expect(malformedDetail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
-
-      const validToRawRes = await app.request(
-        `/api/lighthouse/diff?baseline=${validId}&comparison=${rawCorruptId}`,
-      );
-      expect(validToRawRes.status).toBe(200);
-      const validToRaw = Schema.decodeUnknownSync(
-        LighthouseDiffResponseSchema,
-        STRICT_DECODE_OPTIONS,
-      )(await validToRawRes.json());
-      expect(validToRaw.baseline.summary).toEqual(validSummary);
-      expect(validToRaw.comparison.summary).toEqual(
-        EMPTY_LIGHTHOUSE_RUN_SUMMARY,
-      );
-      expect(validToRaw.deltas.scores.performanceScore).toBe(16);
-      expect(validToRaw.deltas.metrics.lcpMs).toBe(-700);
-      expect(validToRaw.deltas.insights).toEqual({
-        resolved: [],
-        regressed: [],
-        clsCulpritDelta: null,
-      });
-
-      const rawToValidRes = await app.request(
-        `/api/lighthouse/diff?baseline=${rawCorruptId}&comparison=${validId}`,
-      );
-      expect(rawToValidRes.status).toBe(200);
-      const rawToValid = Schema.decodeUnknownSync(
-        LighthouseDiffResponseSchema,
-        STRICT_DECODE_OPTIONS,
-      )(await rawToValidRes.json());
-      expect(rawToValid.baseline.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
-      expect(rawToValid.comparison.summary).toEqual(validSummary);
-      expect(rawToValid.deltas.insights).toEqual({
-        resolved: [],
-        regressed: [],
-        clsCulpritDelta: null,
-      });
     });
 
     it("returns 422 when query params are missing, 404 when not found, and 409 on ambiguous prefix", async () => {
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "abcdef11-0000-4000-8000-000000000000",
         }),
       );
-      store.insertRun(
+      await store.insertRun(
         makeSampleRow(artifactsDir, {
           id: "abcdef22-0000-4000-8000-000000000000",
         }),
@@ -947,15 +960,16 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
     it("rejects POST /api/lighthouse/audits with 503 via teardown AbortSignal and mid-body shutdown race, and keeps GETs free of artifacts mkdirSync", async () => {
       const teardown = createTeardown();
       const missingArtifacts = join(artifactsDir, "never-created-dir");
-      using readDb = openDb({ memory: true });
+      const readDb = createManagedDatabase({ memory: true });
       const readApp = createApp({
-        db: readDb,
+        db: readDb.db,
         artifactsDir: missingArtifacts,
       });
       const readRunsRes = await readApp.request("/api/lighthouse/runs");
       expect(readRunsRes.status).toBe(200);
       expect(existsSync(missingArtifacts)).toBe(false);
       await readApp.shutdown();
+      await readDb.dispose();
 
       let releaseStep!: () => void;
       const stepGate = new Promise<void>((res) => {
@@ -1019,13 +1033,13 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
     it("isolates active jobs, stores, and independent shutdown lifecycles across dual createApp instances", async () => {
       const dirA = mkdtempSync(join(tmpdir(), "devtools-api-dual-a-"));
       const dirB = mkdtempSync(join(tmpdir(), "devtools-api-dual-b-"));
-      const dbA = openDb({ memory: true });
-      const dbB = openDb({ memory: true });
-      const storeA = createLighthouseStore({ db: dbA, artifactsDir: dirA });
-      const storeB = createLighthouseStore({ db: dbB, artifactsDir: dirB });
+      const dbA = createManagedDatabase({ memory: true });
+      const dbB = createManagedDatabase({ memory: true });
+      const storeA = createLighthouseStore({ db: dbA.db, artifactsDir: dirA });
+      const storeB = createLighthouseStore({ db: dbB.db, artifactsDir: dirB });
 
       try {
-        storeA.insertRun(
+        await storeA.insertRun(
           makeSampleRow(dirA, {
             id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             url: "https://a.example/",
@@ -1122,12 +1136,12 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
             STRICT_DECODE_OPTIONS,
           )(await listAAfterRes.json()).runs,
         ).toHaveLength(2);
-        expect(storeB.listRuns()).toHaveLength(0);
+        expect(await storeB.listRuns()).toHaveLength(0);
 
         await appA.shutdown();
       } finally {
-        dbA.close();
-        dbB.close();
+        await dbA.dispose();
+        await dbB.dispose();
         rmSync(dirA, { recursive: true, force: true });
         rmSync(dirB, { recursive: true, force: true });
       }

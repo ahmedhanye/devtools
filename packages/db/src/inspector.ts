@@ -1,15 +1,19 @@
+import { Database as BunSqliteDatabase } from "bun:sqlite";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { canonicalizeExistingPath, fsExistsSafe } from "./config";
 import {
-  accessSync,
-  constants,
-  existsSync,
-  lstatSync,
-  statSync,
-  type Stats,
-} from "node:fs";
-import { dirname } from "node:path";
-import { Database } from "bun:sqlite";
-import { canonicalizeExistingPath } from "./config";
-import { DatabaseCompatibilityError } from "./errors";
+  DatabaseCompatibilityError,
+  DatabaseCorruptReason,
+  DatabaseDivergedReason,
+  DatabaseForeignReason,
+  DatabaseLockedReason,
+  DatabaseNewerReason,
+  DatabaseOutdatedReason,
+  DatabasePathErrorReason,
+  DatabaseUnwritableReason,
+} from "./errors";
 import {
   EMBEDDED_MIGRATIONS,
   hasMigrationsTable,
@@ -72,22 +76,47 @@ function getSqliteErrno(err: unknown): number | undefined {
   return Number.isFinite(raw) ? raw : undefined;
 }
 
-function isWritablePath(targetPath: string): boolean {
-  try {
-    accessSync(targetPath, constants.W_OK);
-    return true;
-  } catch {
-    return false;
+export function getPlatformErrorReason(err: unknown): {
+  tag: string;
+  causeCode: string;
+} {
+  if (typeof err === "object" && err !== null) {
+    const tagValue: unknown = Reflect.get(err, "_tag");
+    if (tagValue === "PlatformError") {
+      const reason: unknown = Reflect.get(err, "reason");
+      if (typeof reason === "object" && reason !== null) {
+        const reasonTag: unknown = Reflect.get(reason, "_tag");
+        return {
+          tag: typeof reasonTag === "string" ? reasonTag : "",
+          causeCode: getErrorCode(Reflect.get(reason, "cause")),
+        };
+      }
+    }
   }
+  return { tag: "", causeCode: getErrorCode(err) };
 }
 
-function findNearestExistingAncestor(targetPath: string): string {
-  let current = dirname(targetPath);
-  while (!existsSync(current) && current !== dirname(current)) {
-    current = dirname(current);
+const isWritablePath = Effect.fnUntraced(function* (targetPath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.access(targetPath, { writable: true }).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false)),
+  );
+});
+
+const findNearestExistingAncestor = Effect.fnUntraced(function* (
+  targetPath: string,
+) {
+  const path = yield* Path.Path;
+  let current = path.dirname(targetPath);
+  while (current !== path.dirname(current)) {
+    if (yield* fsExistsSafe(current)) {
+      break;
+    }
+    current = path.dirname(current);
   }
   return current;
-}
+});
 
 function isLockError(
   errno: number | undefined,
@@ -233,13 +262,13 @@ function classifyAppliedHashes(
   };
 }
 
-function inspectMissingPath(
+const inspectMissingPath = Effect.fnUntraced(function* (
   path: string,
   mode: Exclude<DatabaseAccessMode, "none">,
   migrations: readonly EmbeddedMigration[],
-): DatabaseInspectionResult {
-  const ancestor = findNearestExistingAncestor(path);
-  const dirWritable = ancestor ? isWritablePath(ancestor) : false;
+) {
+  const ancestor = yield* findNearestExistingAncestor(path);
+  const dirWritable = ancestor ? yield* isWritablePath(ancestor) : false;
   if (mode === "read-write" && !dirWritable) {
     return {
       status: "unwritable",
@@ -248,7 +277,7 @@ function inspectMissingPath(
       appliedCount: 0,
       writable: false,
       message: `Parent directory for "${path}" is not writable.`,
-    };
+    } satisfies DatabaseInspectionResult;
   }
   return {
     status: "missing",
@@ -256,60 +285,63 @@ function inspectMissingPath(
     pendingCount: migrations.length,
     appliedCount: 0,
     writable: dirWritable,
-  };
-}
+  } satisfies DatabaseInspectionResult;
+});
 
-function inspectExistingFile(
-  path: string,
-  stat: Stats,
+const inspectExistingFile = Effect.fnUntraced(function* (
+  filePath: string,
+  info: FileSystem.File.Info,
   mode: Exclude<DatabaseAccessMode, "none">,
   migrations: readonly EmbeddedMigration[],
-): DatabaseInspectionResult {
-  if (!stat.isFile()) {
+) {
+  if (info.type !== "File") {
     return {
       status: "path_error",
-      path,
+      path: filePath,
       pendingCount: 0,
       appliedCount: 0,
       writable: false,
-      message: `Database path "${path}" is not a regular file.`,
-    };
+      message: `Database path "${filePath}" is not a regular file.`,
+    } satisfies DatabaseInspectionResult;
   }
 
-  const fileWritable = isWritablePath(path) && isWritablePath(dirname(path));
+  const pathService = yield* Path.Path;
+  const fileWritable =
+    (yield* isWritablePath(filePath)) &&
+    (yield* isWritablePath(pathService.dirname(filePath)));
 
   if (mode === "read-write" && !fileWritable) {
     return {
       status: "unwritable",
-      path,
+      path: filePath,
       pendingCount: 0,
       appliedCount: 0,
       writable: false,
-      message: `Database file "${path}" or its directory is not writable.`,
-    };
+      message: `Database file "${filePath}" or its directory is not writable.`,
+    } satisfies DatabaseInspectionResult;
   }
 
-  if (stat.size === 0) {
+  if (Number(info.size) === 0) {
     return {
       status: "empty",
-      path,
+      path: filePath,
       pendingCount: migrations.length,
       appliedCount: 0,
       writable: fileWritable,
-    };
+    } satisfies DatabaseInspectionResult;
   }
 
-  return inspectSqliteContents(path, fileWritable, migrations);
-}
+  return inspectSqliteContents(filePath, fileWritable, migrations);
+});
 
 function inspectSqliteContents(
   path: string,
   fileWritable: boolean,
   migrations: readonly EmbeddedMigration[],
 ): DatabaseInspectionResult {
-  let sqlite: Database | undefined;
+  let sqlite: BunSqliteDatabase | undefined;
   try {
-    sqlite = new Database(path, { readonly: true });
+    sqlite = new BunSqliteDatabase(path, { readonly: true });
     sqlite.run("PRAGMA busy_timeout = 50;");
     const quickCheck = sqlite
       .query<{ quick_check: string }, []>("PRAGMA quick_check(1);")
@@ -364,6 +396,91 @@ function inspectSqliteContents(
   }
 }
 
+type IncompatibleStatus = Exclude<
+  DatabaseInspectionStatus,
+  "missing" | "empty" | "current" | "outdated"
+>;
+
+const buildAppliedCountReason = (
+  Ctor: typeof DatabaseNewerReason | typeof DatabaseDivergedReason,
+  inspection: DatabaseInspectionResult,
+  description: string,
+) =>
+  new Ctor({
+    dbPath: inspection.path,
+    appliedCount: inspection.appliedCount,
+    description,
+  });
+
+const buildSimpleReason = (
+  Ctor:
+    | typeof DatabaseForeignReason
+    | typeof DatabaseCorruptReason
+    | typeof DatabasePathErrorReason
+    | typeof DatabaseLockedReason
+    | typeof DatabaseUnwritableReason,
+  inspection: DatabaseInspectionResult,
+  description: string,
+) => new Ctor({ dbPath: inspection.path, description });
+
+const INSPECTION_ERROR_BUILDERS: Record<
+  IncompatibleStatus,
+  (
+    inspection: DatabaseInspectionResult,
+    description: string,
+  ) => DatabaseCompatibilityError["reason"]
+> = {
+  newer: (i, d) => buildAppliedCountReason(DatabaseNewerReason, i, d),
+  diverged: (i, d) => buildAppliedCountReason(DatabaseDivergedReason, i, d),
+  foreign: (i, d) => buildSimpleReason(DatabaseForeignReason, i, d),
+  corrupt: (i, d) => buildSimpleReason(DatabaseCorruptReason, i, d),
+  path_error: (i, d) => buildSimpleReason(DatabasePathErrorReason, i, d),
+  locked: (i, d) => buildSimpleReason(DatabaseLockedReason, i, d),
+  unwritable: (i, d) => buildSimpleReason(DatabaseUnwritableReason, i, d),
+};
+
+/**
+ * Converts an incompatible {@link DatabaseInspectionResult} into a typed
+ * {@link DatabaseCompatibilityError}, or returns `null` when compatible.
+ */
+export function inspectionToCompatibilityError(
+  inspection: DatabaseInspectionResult,
+): DatabaseCompatibilityError | null {
+  if (
+    inspection.status === "missing" ||
+    inspection.status === "empty" ||
+    inspection.status === "current" ||
+    inspection.status === "outdated"
+  ) {
+    return null;
+  }
+  const description =
+    inspection.message ??
+    `Database at "${inspection.path}" cannot be opened (${inspection.status}).`;
+  return new DatabaseCompatibilityError({
+    reason: INSPECTION_ERROR_BUILDERS[inspection.status](
+      inspection,
+      description,
+    ),
+  });
+}
+
+/**
+ * Builds a typed `outdated` {@link DatabaseCompatibilityError} from an inspection result.
+ */
+export function makeOutdatedDatabaseError(
+  inspection: DatabaseInspectionResult,
+): DatabaseCompatibilityError {
+  return new DatabaseCompatibilityError({
+    reason: new DatabaseOutdatedReason({
+      dbPath: inspection.path,
+      pendingCount: inspection.pendingCount,
+      appliedCount: inspection.appliedCount,
+      description: `Database "${inspection.path}" schema is outdated (${inspection.pendingCount} pending migration${inspection.pendingCount === 1 ? "" : "s"}).`,
+    }),
+  });
+}
+
 /**
  * Throws {@link DatabaseCompatibilityError} if an inspection result represents
  * an incompatible, corrupt, locked, or unwritable database.
@@ -371,46 +488,31 @@ function inspectSqliteContents(
 export function assertInspectionCompatible(
   inspection: DatabaseInspectionResult,
 ): void {
-  if (
-    inspection.status === "newer" ||
-    inspection.status === "foreign" ||
-    inspection.status === "diverged" ||
-    inspection.status === "corrupt" ||
-    inspection.status === "path_error" ||
-    inspection.status === "locked" ||
-    inspection.status === "unwritable"
-  ) {
-    throw new DatabaseCompatibilityError(
-      inspection.status,
-      inspection.path,
-      inspection.message ??
-        `Database at "${inspection.path}" cannot be opened (${inspection.status}).`,
-    );
+  const err = inspectionToCompatibilityError(inspection);
+  if (err !== null) {
+    throw err;
   }
 }
 
-function isBrokenSymlink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
+const isBrokenSymlink = Effect.fnUntraced(function* (targetPath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.lstat(targetPath).pipe(
+    Effect.map((info) => info.type === "SymbolicLink"),
+    Effect.catch(() => Effect.succeed(false)),
+  );
+});
 
 /**
  * Inspects a SQLite database path without creating new database files (for missing or empty paths)
- * or mutating database contents.
+ * or mutating database contents, using Effect `FileSystem` and `Path`.
  *
  * @remarks
  * Opening an existing non-empty SQLite file with `{ readonly: true }` may still cause SQLite to
  * materialize `-wal`/`-shm` sidecar files in writable directories when inspecting WAL-mode databases.
- *
- * @param options - Target path, access mode (`"read"` | `"read-write"`), and optional migrations list.
- * @returns Classified {@link DatabaseInspectionResult}.
  */
-export function inspectDatabase(
+export const inspectDatabase = Effect.fn("db.inspectDatabase")(function* (
   options: InspectDatabaseOptions,
-): DatabaseInspectionResult {
+) {
   const { path, mode = "read", migrations = EMBEDDED_MIGRATIONS } = options;
 
   if (path === ":memory:") {
@@ -420,16 +522,15 @@ export function inspectDatabase(
       pendingCount: migrations.length,
       appliedCount: 0,
       writable: true,
-    };
+    } satisfies DatabaseInspectionResult;
   }
 
-  let stat: Stats;
-  try {
-    stat = statSync(path);
-  } catch (err) {
-    const code = getErrorCode(err);
-    if (code === "ENOENT") {
-      if (isBrokenSymlink(path)) {
+  const fs = yield* FileSystem.FileSystem;
+  const statResult = yield* Effect.result(fs.stat(path));
+  if (statResult._tag === "Failure") {
+    const { tag, causeCode } = getPlatformErrorReason(statResult.failure);
+    if (tag === "NotFound" || causeCode === "ENOENT") {
+      if (yield* isBrokenSymlink(path)) {
         return {
           status: "path_error",
           path,
@@ -437,19 +538,23 @@ export function inspectDatabase(
           appliedCount: 0,
           writable: false,
           message: `Database path "${path}" is a broken symbolic link.`,
-        };
+        } satisfies DatabaseInspectionResult;
       }
-      return inspectMissingPath(path, mode, migrations);
+      return yield* inspectMissingPath(path, mode, migrations);
     }
-    if (code === "EACCES" || code === "EPERM") {
+    if (
+      tag === "PermissionDenied" ||
+      causeCode === "EACCES" ||
+      causeCode === "EPERM"
+    ) {
       return {
         status: "unwritable",
         path,
         pendingCount: 0,
         appliedCount: 0,
         writable: false,
-        message: `Database path "${path}" is not accessible (${code}).`,
-      };
+        message: `Database path "${path}" is not accessible (${causeCode || tag}).`,
+      } satisfies DatabaseInspectionResult;
     }
     return {
       status: "path_error",
@@ -457,10 +562,15 @@ export function inspectDatabase(
       pendingCount: 0,
       appliedCount: 0,
       writable: false,
-      message: `Database path "${path}" cannot be accessed (${code || "stat error"}).`,
-    };
+      message: `Database path "${path}" cannot be accessed (${causeCode || tag || "stat error"}).`,
+    } satisfies DatabaseInspectionResult;
   }
 
-  const resolvedPath = canonicalizeExistingPath(path);
-  return inspectExistingFile(resolvedPath, stat, mode, migrations);
-}
+  const resolvedPath = yield* canonicalizeExistingPath(path);
+  return yield* inspectExistingFile(
+    resolvedPath,
+    statResult.success,
+    mode,
+    migrations,
+  );
+});

@@ -106,7 +106,7 @@ export type ExecuteLighthouseBatchOptions = Omit<
 >;
 
 /**
- * Domain persistence and audit orchestration interface over a borrowed `DbSession`.
+ * Domain persistence and audit orchestration interface over a borrowed `DatabaseService`.
  */
 export interface LighthouseStore {
   /** Resolved SQLite target path (`":memory:"` or absolute filesystem path). */
@@ -114,34 +114,38 @@ export interface LighthouseStore {
   /** Resolves the cold report artifacts root directory path without creating directories on disk. */
   resolveArtifactsDir(overrideDir?: string): string;
   /** Eagerly opens the underlying SQLite handle and verifies schema readiness. */
-  ensureReady(): void;
+  ensureReady(): Promise<void>;
   /** Inserts a canonical {@link NewLighthouseRunRecord} inside an immediate write transaction. */
-  insertRun(row: NewLighthouseRunRecord): LighthouseRunRecord;
+  insertRun(row: NewLighthouseRunRecord): Promise<LighthouseRunRecord>;
   /** Lists persisted runs (without heavy `summaryJson`) ordered by `createdAt` descending. */
-  listRuns(options?: ListLighthouseRunsOptions): LighthouseRunListRecord[];
+  listRuns(
+    options?: ListLighthouseRunsOptions,
+  ): Promise<LighthouseRunListRecord[]>;
   /** Lists paginated runs alongside total matching count in one read snapshot. */
-  listRunsWithTotal(options?: ListLighthouseRunsOptions): {
+  listRunsWithTotal(options?: ListLighthouseRunsOptions): Promise<{
     runs: LighthouseRunListRecord[];
     total: number;
-  };
+  }>;
   /** Resolves a run by full ID or 6+ char prefix, or the latest run when `idOrPrefix` is omitted. */
-  getRun(idOrPrefix?: string): LighthouseRunRecord;
+  getRun(idOrPrefix?: string): Promise<LighthouseRunRecord>;
   /** Finds the most recent prior run for the same `url` and `formFactor`. */
-  findPreviousRun(options: FindPreviousRunOptions): LighthouseRunRecord | null;
+  findPreviousRun(
+    options: FindPreviousRunOptions,
+  ): Promise<LighthouseRunRecord | null>;
   /** Resolves both runs and computes score, metric, and insight deltas in one read snapshot. */
   diffRuns(
     baselineIdOrPrefix: string,
     comparisonIdOrPrefix: string,
-  ): {
+  ): Promise<{
     baseline: LighthouseRunRecord;
     comparison: LighthouseRunRecord;
     deltas: LighthouseDiffDeltas;
-  };
+  }>;
   /** Resolves a run and validates its confined `report.html` path inside `artifactsDir`. */
-  resolveReportHtmlPath(idOrPrefix?: string): {
+  resolveReportHtmlPath(idOrPrefix?: string): Promise<{
     run: LighthouseRunRecord;
     safePath: string | null;
-  };
+  }>;
   /** Writes cold `report.{json,html}` artifacts and inserts the run row + previous baseline atomically. */
   persistBatch(
     batch: LighthouseBatchExecutionResult,
@@ -150,7 +154,7 @@ export interface LighthouseStore {
       onProgress?: (event: LighthouseProgressEvent) => void;
       signal?: AbortSignal;
     },
-  ): LighthouseAuditExecutionResult;
+  ): Promise<LighthouseAuditExecutionResult>;
   /** Executes a multi-run Lighthouse audit batch and persists its representative run unless aborted. */
   runAudit(
     options: RunLighthouseAuditOptions,

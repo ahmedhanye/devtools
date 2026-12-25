@@ -16,7 +16,7 @@ import {
 } from "@devtools/core";
 import * as Schema from "effect/Schema";
 import { createTeardown } from "@devtools/core/node";
-import { openDb } from "@devtools/db";
+import { createManagedDatabase } from "@devtools/db";
 import { AuditCancelledError } from "@devtools/lighthouse/contracts";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
@@ -89,7 +89,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-lazy-"));
     const lazyDbPath = join(tmpDir, "lazy.db");
     try {
-      activeDaemon = startDaemon({
+      activeDaemon = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         env: { DEVTOOLS_DB_PATH: lazyDbPath },
@@ -124,7 +124,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     writeFileSync(corruptDbPath, "not-a-sqlite-database\n");
 
     try {
-      activeDaemon = startDaemon({
+      activeDaemon = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         env: { DEVTOOLS_DB_PATH: corruptDbPath },
@@ -164,7 +164,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     try {
       let caughtError: unknown;
       try {
-        unexpectedDaemon = startDaemon({
+        unexpectedDaemon = await startDaemon({
           port: blocker.port,
           host: "127.0.0.1",
           env: { DEVTOOLS_DB_PATH: blockedDbPath },
@@ -191,7 +191,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     const audit = createGatedAuditControl();
 
     try {
-      activeDaemon = startDaemon({
+      activeDaemon = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         env: {
@@ -259,20 +259,20 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     let daemon1: DaemonInstance | null = null;
     let daemon2: DaemonInstance | null = null;
 
+    const db1 = createManagedDatabase({ memory: true });
+    const db2 = createManagedDatabase({ memory: true });
     try {
-      using db1 = openDb({ memory: true });
-      using db2 = openDb({ memory: true });
       const store1 = createLighthouseStore({
-        db: db1,
+        db: db1.db,
         artifactsDir: artifactsDir1,
       });
       const store2 = createLighthouseStore({
-        db: db2,
+        db: db2.db,
         artifactsDir: artifactsDir2,
       });
       const teardown = createTeardown();
 
-      daemon1 = startDaemon({
+      daemon1 = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         store: store1,
@@ -283,7 +283,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
         auditRunner: audit1.runner,
       });
       teardown.defer(() => daemon1?.stop());
-      daemon2 = startDaemon({
+      daemon2 = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         store: store2,
@@ -351,8 +351,8 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
 
       expect(shutdownResolved).toBe(true);
       expect(audit1.isFinished()).toBe(true);
-      expect(store1.listRuns()).toHaveLength(0);
-      expect(store2.listRuns()).toHaveLength(0);
+      expect(await store1.listRuns()).toHaveLength(0);
+      expect(await store2.listRuns()).toHaveLength(0);
       expect(readdirSync(artifactsDir1)).toHaveLength(0);
       expect(readdirSync(artifactsDir2)).toHaveLength(0);
 
@@ -367,13 +367,15 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       audit2.release();
       await daemon1?.server.stop(true);
       await daemon2?.server.stop(true);
+      await db1.dispose();
+      await db2.dispose();
       rmSync(artifactsDir1, { recursive: true, force: true });
       rmSync(artifactsDir2, { recursive: true, force: true });
     }
   });
 
   test("boots on ephemeral port 0 and co-locates static assets and API routes", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     expect(activeDaemon.port).toBeGreaterThan(0);
     expect(activeDaemon.hostname).toBe("127.0.0.1");
 
@@ -409,7 +411,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("serves clean paths without requiring .html extension", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
 
     // Frontend export contains _not-found.html
@@ -419,7 +421,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("serves 404.html with status 404 for unmatched static routes", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
 
     const res = await fetch(`${baseUrl}/some/nonexistent/page`);
@@ -430,7 +432,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("blocks path traversal attempts with 403 Forbidden", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const res = await serveStaticAsset(
       activeDaemon.staticDir,
       "/../../package.json",
@@ -439,7 +441,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("blocks single-encoded path traversal attempts with 403 Forbidden", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const res = await serveStaticAsset(
       activeDaemon.staticDir,
       "/%2e%2e/package.json",
@@ -448,7 +450,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("confines double-encoded path traversal attempts returning 404 Not Found", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const res = await serveStaticAsset(
       activeDaemon.staticDir,
       "/%252e%252e/package.json",
@@ -461,7 +463,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("blocks sibling directory traversal attempts with 403 Forbidden", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const res = await serveStaticAsset(
       activeDaemon.staticDir,
       "/../dist-sibling/something.html",
@@ -470,7 +472,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("rejects non-GET/HEAD methods on static assets with 405 Method Not Allowed", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
 
     const res = await fetch(`${baseUrl}/index.html`, { method: "POST" });
@@ -478,7 +480,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("supports HEAD requests on static assets", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
 
     const res = await fetch(`${baseUrl}/`, { method: "HEAD" });
@@ -487,7 +489,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("gracefully stops daemon and rejects subsequent connections", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const port = activeDaemon.port;
 
     const initialRes = await fetch(`http://127.0.0.1:${port}/api/health`);
@@ -507,7 +509,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     );
 
     try {
-      activeDaemon = startDaemon({
+      activeDaemon = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         staticDir: tmpDir,
@@ -529,7 +531,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("returns 400 Bad Request on malformed percent-encoding in static asset request", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
 
     const res = await fetch(`${baseUrl}/%E0%A4%A`);
@@ -537,7 +539,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   });
 
   test("blocks root filesystem traversal attempts with 403 Forbidden", async () => {
-    activeDaemon = startDaemon({ port: 0, host: "127.0.0.1" });
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const res = await serveStaticAsset(
       activeDaemon.staticDir,
       "/../../etc/passwd",
@@ -545,14 +547,14 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     expect(res.status).toBe(403);
   });
 
-  test("fails fast with actionable error message when static directory does not exist", () => {
-    expect(() => {
+  test("fails fast with actionable error message when static directory does not exist", async () => {
+    await expect(
       startDaemon({
         port: 0,
         host: "127.0.0.1",
         staticDir: "/nonexistent/static/path",
-      });
-    }).toThrow(
+      }),
+    ).rejects.toThrow(
       'Static assets directory not found at "/nonexistent/static/path". Run "bun run build" in @devtools/frontend to generate static assets, or pass --static-dir <path>.',
     );
   });
@@ -591,13 +593,13 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     try {
       // Place a regular file at daemons/ so writeDaemonInfo throws EEXIST/ENOTDIR after bindManagedServer
       writeFileSync(join(tmpDir, "daemons"), "not-a-directory");
-      expect(() =>
+      await expect(
         startDaemon({
           port: 0,
           host: "127.0.0.1",
           env: { DEVTOOLS_DB_PATH: join(tmpDir, "devtools.db") },
         }),
-      ).toThrow();
+      ).rejects.toThrow();
     } finally {
       await Bun.sleep(10);
       rmSync(tmpDir, { recursive: true, force: true });

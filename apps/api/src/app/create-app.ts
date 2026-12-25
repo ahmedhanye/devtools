@@ -1,9 +1,9 @@
 import { API_ERROR_CODES, type EnvMap } from "@devtools/core";
 import {
+  createManagedDatabase,
   DatabaseCompatibilityError,
-  openDb,
-  type DbHandle,
-  type DbSession,
+  type DatabaseService,
+  type ManagedDatabase,
 } from "@devtools/db";
 import type {
   LighthouseAuditRunner,
@@ -31,9 +31,9 @@ export interface CreateAppOptions {
    * @defaultValue "/api"
    */
   basePath?: string;
-  /** Optional borrowed SQLite session used when `store` is omitted. */
-  db?: DbSession;
-  /** Optional injected {@link LighthouseStore} instance (defaults to creating one from `db` or lazy `openDb`). */
+  /** Optional borrowed SQLite service used when `store` is omitted. */
+  db?: DatabaseService;
+  /** Optional injected {@link LighthouseStore} instance (defaults to creating one from `db` or lazy managed `Database`). */
   store?: LighthouseStore;
   /** Optional cancellation signal linking teardown into audit jobs and 503 shutdown guards. */
   signal?: AbortSignal;
@@ -113,7 +113,9 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.onError((err, c) => {
     if (err instanceof DatabaseCompatibilityError) {
-      const isTransient = err.kind === "locked" || err.kind === "daemon_active";
+      const isTransient =
+        err.reason._tag === "DatabaseLockedReason" ||
+        err.reason._tag === "DatabaseDaemonActiveReason";
       return jsonApiError(
         c,
         isTransient ? 503 : 409,
@@ -129,14 +131,15 @@ export function createApp(options: CreateAppOptions = {}) {
     return jsonApiError(c, 500, API_ERROR_CODES.INTERNAL_ERROR, message);
   });
 
-  let ownedDb: DbHandle | undefined;
+  let ownedDb: ManagedDatabase | undefined;
   let store: LighthouseStore;
   if (options.store) {
     store = options.store;
   } else {
-    const session = options.db ?? (ownedDb = openDb({ env: options.env }));
+    const dbService =
+      options.db ?? (ownedDb = createManagedDatabase({ env: options.env })).db;
     store = createLighthouseStore({
-      db: session,
+      db: dbService,
       artifactsDir: options.artifactsDir,
       env: options.env,
     });
@@ -164,7 +167,7 @@ export function createApp(options: CreateAppOptions = {}) {
       try {
         await lighthouseRoutes.shutdown();
       } finally {
-        ownedDb?.close();
+        await ownedDb?.dispose();
       }
     },
   });

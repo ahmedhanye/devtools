@@ -33,34 +33,21 @@ export async function runLighthouseDiffCommand(
     return;
   }
 
-  const executeDiff = (): number | undefined => {
-    let diffResult: ReturnType<LighthouseStore["diffRuns"]>;
-    try {
-      diffResult = store.diffRuns(id1, id2);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      error(pc.red(`Error resolving audit runs: ${message}`));
-      return 1;
-    }
-
-    const { baseline: run1, comparison: run2, deltas } = diffResult;
-
-    if (options.json) {
-      log(formatJson({ baseline: run1, comparison: run2, deltas }));
-    } else {
-      log(formatTerminalDiff(run1, run2, deltas.insights));
-    }
-    return undefined;
-  };
-
-  let exitCode: number | undefined;
+  let diffResult: Awaited<ReturnType<LighthouseStore["diffRuns"]>>;
   try {
-    exitCode = executeDiff();
-  } finally {
-    ctx.closeStore();
+    diffResult = await store.diffRuns(id1, id2);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    error(pc.red(`Error resolving audit runs: ${message}`));
+    exit(1);
+    return;
   }
 
-  if (exitCode !== undefined) {
-    exit(exitCode);
+  const { baseline: run1, comparison: run2, deltas } = diffResult;
+
+  if (options.json) {
+    log(formatJson({ baseline: run1, comparison: run2, deltas }));
+  } else {
+    log(formatTerminalDiff(run1, run2, deltas.insights));
   }
 }

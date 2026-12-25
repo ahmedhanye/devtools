@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { openDb } from "@devtools/db";
+import { createManagedDatabase } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import type { Server } from "bun";
 
@@ -16,7 +16,7 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
   let tempDbPath: string;
   let tempArtifactsDir: string;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     tempDir = join(
       tmpdir(),
       `devtools-lh-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -33,9 +33,9 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
       NO_COLOR: "1",
     };
 
-    using db = openDb({ path: tempDbPath });
+    const db = createManagedDatabase({ path: tempDbPath });
     const store = createLighthouseStore({
-      db,
+      db: db.db,
       artifactsDir: tempArtifactsDir,
     });
 
@@ -48,36 +48,40 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
     );
     writeFileSync(syntheticJsonPath, "{}");
 
-    store.insertRun({
-      id: "run-synthetic-seed-001",
-      url: "http://127.0.0.1:4000/seeded",
-      finalUrl: "http://127.0.0.1:4000/seeded",
-      formFactor: "mobile",
-      throttlingMethod: "simulate",
-      performanceScore: 95,
-      accessibilityScore: 100,
-      bestPracticesScore: 92,
-      seoScore: 98,
-      lcpMs: 1200.5,
-      cls: 0.01,
-      tbtMs: 45,
-      fcpMs: 800,
-      siMs: 1100,
-      ttfbMs: 120,
-      summaryJson: {
-        lcpElement: null,
-        lcpPhases: null,
-        clsCulprits: [],
-        insights: [],
-        failedAudits: [],
-        runWarnings: [],
-        runtimeError: null,
-        medianMetadata: null,
-      },
-      jsonReportPath: syntheticJsonPath,
-      htmlReportPath: syntheticHtmlPath,
-      durationMs: 3200,
-    });
+    try {
+      await store.insertRun({
+        id: "run-synthetic-seed-001",
+        url: "http://127.0.0.1:4000/seeded",
+        finalUrl: "http://127.0.0.1:4000/seeded",
+        formFactor: "mobile",
+        throttlingMethod: "simulate",
+        performanceScore: 95,
+        accessibilityScore: 100,
+        bestPracticesScore: 92,
+        seoScore: 98,
+        lcpMs: 1200.5,
+        cls: 0.01,
+        tbtMs: 45,
+        fcpMs: 800,
+        siMs: 1100,
+        ttfbMs: 120,
+        summaryJson: {
+          lcpElement: null,
+          lcpPhases: null,
+          clsCulprits: [],
+          insights: [],
+          failedAudits: [],
+          runWarnings: [],
+          runtimeError: null,
+          medianMetadata: null,
+        },
+        jsonReportPath: syntheticJsonPath,
+        htmlReportPath: syntheticHtmlPath,
+        durationMs: 3200,
+      });
+    } finally {
+      await db.dispose();
+    }
 
     server = Bun.serve({
       port: 0,

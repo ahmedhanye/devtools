@@ -30,7 +30,7 @@ sequenceDiagram
     participant Iter as "iteration.ts"
     participant Chrome as "Headless Chrome (port: 0)"
     participant Disk as "Report Artifacts"
-    participant DB as "DbSession (@devtools/db)"
+    participant DB as "DatabaseService (@devtools/db)"
 
     App->>JobMgr: startJob(request) / store.runAudit(options)
     Store->>Batch: executeLighthouseBatch(options)
@@ -56,7 +56,7 @@ sequenceDiagram
 
 1. **In-process execution (ADR 0005).** `executeIteration` (`packages/lighthouse/src/infra/runtime/iteration.ts`) runs inside the active runtime with no `Bun.spawn` worker scripts. `loadLighthouseRuntime()` enables the virtual FS shim only when `isStandaloneRuntime()` is true.
 2. **Progress milestones and HTML rendering.** `executeIteration` streams `navigating` and `analyzing` milestones from `lighthouse-logger`. `executeBatchWithPorts` yields a macrotask so queued SSE writes can flush `generating_report` before rendering the standalone HTML report once for the Representative Run.
-3. **Borrowed `DbSession` and rollback safety (ADR 0006).** `createLighthouseStore({ db })` (`packages/lighthouse/src/wiring.ts`) borrows a caller-owned `DbSession` (see [Persistence architecture](persistence.md)). `persistBatch` wraps artifact directory creation and writes inside `try/catch` with cleanup on failure, while `listRunsWithTotal` and `diffRuns` use `BEGIN DEFERRED` snapshot transactions.
+3. **Borrowed `DatabaseService` and rollback safety (ADR 0006).** `createLighthouseStore({ db })` (`packages/lighthouse/src/wiring.ts`) borrows a caller-owned `DatabaseService` (see [Persistence architecture](persistence.md)). `persistBatch` wraps artifact directory creation and writes inside `try/catch` with cleanup on failure, while `listRunsWithTotal` and `diffRuns` use `BEGIN DEFERRED` snapshot transactions.
 4. **Domain-owned single-flight jobs.** `createAuditJobManager` (`packages/lighthouse/src/application/job-manager.ts`) coordinates single-flight Audit Job state, progress replay, 5-minute terminal retention, and `AbortSignal` shutdown so `apps/api` stays a thin HTTP/SSE adapter.
 5. **Batch-once browser resolution and cancellation.** `executeLighthouseBatch` resolves Chromium once per batch on ephemeral `port: 0`, propagates `signal?: AbortSignal` through discovery, launch (`handleSIGINT: false`), and persistence, and always runs `session.kill()` in `finally`.
 

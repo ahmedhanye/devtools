@@ -20,7 +20,9 @@
   },
   "dependencies": {
     "@devtools/core": "workspace:*",
-    "drizzle-orm": "^0.45.4"
+    "@effect/platform-bun": "^4.2.1",
+    "drizzle-orm": "^0.45.4",
+    "effect": "^4.2.1"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11"

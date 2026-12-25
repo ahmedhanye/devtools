@@ -21,7 +21,6 @@ export interface LighthouseCommandHandlers {
   openStore?: (options?: {
     env?: EnvMap;
   }) => Promise<LighthouseStore> | LighthouseStore;
-  closeStore?: () => void;
   signal?: AbortSignal;
   output?: OutputPort;
   exit?: (code: number) => void;
@@ -51,11 +50,11 @@ export interface LighthouseCommandHandlers {
 function buildActionDeps(
   handlers: LighthouseCommandHandlers,
 ): LighthouseAuditCommandDeps | undefined {
-  const { openStore, closeStore, signal, output, exit } = handlers;
-  if (!openStore && !closeStore && !signal && !output && !exit) {
+  const { openStore, signal, output, exit } = handlers;
+  if (!openStore && !signal && !output && !exit) {
     return undefined;
   }
-  return { openStore, closeStore, signal, output, exit };
+  return { openStore, signal, output, exit };
 }
 
 function mergeEnvOption<TOpts extends { env?: EnvMap }>(

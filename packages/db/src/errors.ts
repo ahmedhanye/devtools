@@ -1,13 +1,20 @@
 import { dirname, join } from "node:path";
+import type * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 /**
  * Resolves the sibling `backups/` directory path for a given SQLite database path.
  *
  * @param dbPath - Resolved filesystem path of the target database.
+ * @param pathService - Optional Effect `Path` service seam (defaults to `node:path`).
  * @returns Absolute path to the database's `backups/` directory.
  */
-export function resolveBackupDir(dbPath: string): string {
-  return join(dirname(dbPath), "backups");
+export function resolveBackupDir(
+  dbPath: string,
+  pathService?: Pick<Path.Path, "dirname" | "join">,
+): string {
+  const dir = pathService ? pathService.dirname(dbPath) : dirname(dbPath);
+  return pathService ? pathService.join(dir, "backups") : join(dir, "backups");
 }
 
 /**
@@ -23,6 +30,119 @@ export type DatabaseCompatibilityIssue =
   | "locked"
   | "unwritable"
   | "daemon_active";
+
+const baseReasonFields = {
+  dbPath: Schema.String,
+  description: Schema.String,
+  remediation: Schema.optionalKey(Schema.String),
+};
+
+/**
+ * Reason payload when a database schema is behind the embedded migrations.
+ */
+export class DatabaseOutdatedReason extends Schema.TaggedError<DatabaseOutdatedReason>()(
+  "DatabaseOutdatedReason",
+  {
+    ...baseReasonFields,
+    pendingCount: Schema.Number,
+    appliedCount: Schema.optionalKey(Schema.Number),
+  },
+) {}
+
+/**
+ * Reason payload when a database schema was created by a newer CLI version.
+ */
+export class DatabaseNewerReason extends Schema.TaggedError<DatabaseNewerReason>()(
+  "DatabaseNewerReason",
+  {
+    ...baseReasonFields,
+    appliedCount: Schema.Number,
+    knownCount: Schema.optionalKey(Schema.Number),
+  },
+) {}
+
+/**
+ * Reason payload when a SQLite file contains unrelated user tables.
+ */
+export class DatabaseForeignReason extends Schema.TaggedError<DatabaseForeignReason>()(
+  "DatabaseForeignReason",
+  baseReasonFields,
+) {}
+
+/**
+ * Reason payload when migration history cannot be reconciled with embedded migrations.
+ */
+export class DatabaseDivergedReason extends Schema.TaggedError<DatabaseDivergedReason>()(
+  "DatabaseDivergedReason",
+  {
+    ...baseReasonFields,
+    appliedCount: Schema.Number,
+  },
+) {}
+
+/**
+ * Reason payload when a SQLite file is corrupted or invalid.
+ */
+export class DatabaseCorruptReason extends Schema.TaggedError<DatabaseCorruptReason>()(
+  "DatabaseCorruptReason",
+  baseReasonFields,
+) {}
+
+/**
+ * Reason payload when the database path is invalid (directory, broken symlink, or `ENOTDIR`).
+ */
+export class DatabasePathErrorReason extends Schema.TaggedError<DatabasePathErrorReason>()(
+  "DatabasePathErrorReason",
+  baseReasonFields,
+) {}
+
+/**
+ * Reason payload when another process holds an incompatible SQLite lock.
+ */
+export class DatabaseLockedReason extends Schema.TaggedError<DatabaseLockedReason>()(
+  "DatabaseLockedReason",
+  baseReasonFields,
+) {}
+
+/**
+ * Reason payload when the database file or parent directory lacks required write permissions.
+ */
+export class DatabaseUnwritableReason extends Schema.TaggedError<DatabaseUnwritableReason>()(
+  "DatabaseUnwritableReason",
+  baseReasonFields,
+) {}
+
+/**
+ * Reason payload when a live peer `devtools web` daemon blocks schema upgrade.
+ */
+export class DatabaseDaemonActiveReason extends Schema.TaggedError<DatabaseDaemonActiveReason>()(
+  "DatabaseDaemonActiveReason",
+  {
+    ...baseReasonFields,
+    daemonPid: Schema.Number,
+  },
+) {}
+
+/**
+ * Effect Schema union covering every typed {@link DatabaseCompatibilityError} reason.
+ */
+export const DatabaseCompatibilityReasonSchema = Schema.Union([
+  DatabaseOutdatedReason,
+  DatabaseNewerReason,
+  DatabaseForeignReason,
+  DatabaseDivergedReason,
+  DatabaseCorruptReason,
+  DatabasePathErrorReason,
+  DatabaseLockedReason,
+  DatabaseUnwritableReason,
+  DatabaseDaemonActiveReason,
+]);
+
+/**
+ * Union type of all typed {@link DatabaseCompatibilityError} reasons.
+ */
+export type DatabaseCompatibilityReason =
+  typeof DatabaseCompatibilityReasonSchema.Type;
 
 const ISSUE_REMEDIATION: Record<
   Exclude<DatabaseCompatibilityIssue, "corrupt">,
@@ -57,32 +177,79 @@ function defaultRemediation(
   return ISSUE_REMEDIATION[kind];
 }
 
-/**
- * Typed error raised when a local SQLite database fails compatibility, permission,
- * corruption, lock, or daemon-exclusivity checks.
- */
-export class DatabaseCompatibilityError extends Error {
-  readonly code = "DATABASE_COMPATIBILITY_ERROR";
-  readonly kind: DatabaseCompatibilityIssue;
-  readonly dbPath: string;
-  readonly remediation: string;
+const REASON_TO_ISSUE: Record<
+  DatabaseCompatibilityReason["_tag"],
+  DatabaseCompatibilityIssue
+> = {
+  DatabaseOutdatedReason: "outdated",
+  DatabaseNewerReason: "newer",
+  DatabaseForeignReason: "foreign",
+  DatabaseDivergedReason: "diverged",
+  DatabaseCorruptReason: "corrupt",
+  DatabasePathErrorReason: "path_error",
+  DatabaseLockedReason: "locked",
+  DatabaseUnwritableReason: "unwritable",
+  DatabaseDaemonActiveReason: "daemon_active",
+};
 
-  /**
-   * @param kind - Classified compatibility or readiness failure kind.
-   * @param dbPath - Resolved filesystem path of the target database.
-   * @param message - Human-readable description of the failure.
-   * @param remediation - Actionable remediation guidance for the user.
-   */
-  constructor(
-    kind: DatabaseCompatibilityIssue,
-    dbPath: string,
-    message: string,
-    remediation: string = defaultRemediation(kind, dbPath),
-  ) {
-    super(`${message} ${remediation}`.trim());
-    this.name = "DatabaseCompatibilityError";
-    this.kind = kind;
-    this.dbPath = dbPath;
-    this.remediation = remediation;
+function reasonToIssue(
+  reason: DatabaseCompatibilityReason,
+): DatabaseCompatibilityIssue {
+  return REASON_TO_ISSUE[reason._tag];
+}
+
+/**
+ * Typed Effect error raised when a local SQLite database fails compatibility, permission,
+ * corruption, lock, or daemon-exclusivity checks.
+ *
+ * @remarks
+ * Wraps a typed `reason` union so Effect callers can narrow failures via
+ * `Effect.catchReason`, `Effect.catchReasons`, or `Effect.unwrapReason`, while
+ * imperative callers can inspect `instanceof`, `.code`, `.kind`, `.dbPath`,
+ * `.remediation`, and `.message`.
+ */
+export class DatabaseCompatibilityError extends Schema.TaggedError<DatabaseCompatibilityError>()(
+  "DatabaseCompatibilityError",
+  {
+    reason: DatabaseCompatibilityReasonSchema,
+  },
+) {
+  readonly code = "DATABASE_COMPATIBILITY_ERROR";
+  override readonly name = "DatabaseCompatibilityError";
+
+  get kind(): DatabaseCompatibilityIssue {
+    return reasonToIssue(this.reason);
+  }
+
+  get dbPath(): string {
+    return this.reason.dbPath;
+  }
+
+  get remediation(): string {
+    return (
+      this.reason.remediation ??
+      defaultRemediation(this.kind, this.reason.dbPath)
+    );
+  }
+
+  override get message(): string {
+    return `${this.reason.description} ${this.remediation}`.trim();
+  }
+}
+
+/**
+ * Typed Effect error raised when a {@link Database} service method is invoked after its scope closes.
+ */
+export class DatabaseClosedError extends Schema.TaggedError<DatabaseClosedError>()(
+  "DatabaseClosedError",
+  {
+    dbPath: Schema.String,
+    detail: Schema.optionalKey(Schema.String),
+  },
+) {
+  override readonly name = "DatabaseClosedError";
+
+  override get message(): string {
+    return this.detail ?? "Database handle is closed";
   }
 }

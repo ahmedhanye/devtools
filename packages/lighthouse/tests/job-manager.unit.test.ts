@@ -1,13 +1,14 @@
 import { API_ERROR_CODES } from "@devtools/core";
-import { openDb, type DbHandle } from "@devtools/db";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  AuditJobStreamEvent,
-  LighthouseAuditRunner,
-  LighthouseStore,
+import {
+  AuditJobManagerShutdownError,
+  type AuditJobStreamEvent,
+  type LighthouseAuditRunner,
+  type LighthouseStore,
 } from "../src/application";
 import {
   AuditCancelledError,
@@ -61,17 +62,17 @@ function makeBatchResult(
 
 describe("AuditJobManager (packages/lighthouse)", () => {
   let tmpDir: string;
-  let db: DbHandle;
+  let managedDb: ManagedDatabase;
   let artifactsDir: string;
 
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), "devtools-lh-job-"));
     artifactsDir = join(tmpDir, "artifacts");
-    db = openDb({ memory: true });
+    managedDb = createManagedDatabase({ memory: true });
   });
 
-  afterEach(() => {
-    db.close();
+  afterEach(async () => {
+    await managedDb.dispose();
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -116,12 +117,12 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     };
 
     const store: LighthouseStore = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir,
     });
     const manager = createAuditJobManager({ store, auditRunner });
 
-    const startResult = manager.startJob(DEFAULT_REQUEST);
+    const startResult = await manager.startJob(DEFAULT_REQUEST);
     expect(startResult.started).toBe(true);
     if (!startResult.started) {
       throw new Error("expected job to start");
@@ -130,7 +131,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     expect(manager.hasJob(startResult.job.id)).toBe(true);
 
     // Second concurrent job is rejected with activeJobId
-    const second = manager.startJob({
+    const second = await manager.startJob({
       ...DEFAULT_REQUEST,
       url: "https://example.com/other",
     });
@@ -176,7 +177,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
   it("aborts an active job on shutdown(), preserves AuditCancelledError, and prevents persistence", async () => {
     const cancelErr = new AuditCancelledError("aborted by shutdown");
     const store = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir,
     });
     const manager = createAuditJobManager({
@@ -192,7 +193,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
           );
         }),
     });
-    const res = manager.startJob(DEFAULT_REQUEST);
+    const res = await manager.startJob(DEFAULT_REQUEST);
     if (!res.started) throw new Error("expected start");
 
     const events: AuditJobStreamEvent[] = [];
@@ -201,7 +202,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     await manager.shutdown();
 
     expect(manager.isShuttingDown).toBe(true);
-    expect(store.listRuns()).toHaveLength(0);
+    expect(await store.listRuns()).toHaveLength(0);
     expect(events.at(-1)).toEqual({
       type: "error",
       data: {
@@ -219,7 +220,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     const hostController = new AbortController();
     let seenSignal: AbortSignal | undefined;
     const baseStore = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir,
     });
 
@@ -237,7 +238,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
         }),
     });
 
-    const res = manager.startJob(DEFAULT_REQUEST);
+    const res = await manager.startJob(DEFAULT_REQUEST);
     if (!res.started) throw new Error("expected start");
 
     hostController.abort();
@@ -245,8 +246,8 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
     expect(seenSignal?.aborted).toBe(true);
     expect(manager.isShuttingDown).toBe(true);
-    expect(baseStore.listRuns()).toHaveLength(0);
-    expect(() => manager.startJob(DEFAULT_REQUEST)).toThrow(
+    expect(await baseStore.listRuns()).toHaveLength(0);
+    await expect(manager.startJob(DEFAULT_REQUEST)).rejects.toThrow(
       "AuditJobManager is shutting down",
     );
     await manager.shutdown();
@@ -254,25 +255,31 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     // Signal abort racing right after auditRunner resolves is blocked by persistBatch({ signal })
     const lateController = new AbortController();
     const lateStore = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir,
+    });
+    let releaseLate!: () => void;
+    const lateGate = new Promise<void>((resolve) => {
+      releaseLate = resolve;
     });
     const lateManager = createAuditJobManager({
       store: lateStore,
       signal: lateController.signal,
       auditRunner: async () => {
+        await lateGate;
         lateController.abort();
         return makeBatchResult();
       },
     });
-    const lateStart = lateManager.startJob(DEFAULT_REQUEST);
+    const lateStart = await lateManager.startJob(DEFAULT_REQUEST);
     if (!lateStart.started) throw new Error("expected late start");
 
     const lateEvents: AuditJobStreamEvent[] = [];
     lateManager.subscribe(lateStart.job.id, (ev) => lateEvents.push(ev));
+    releaseLate();
     await new Promise((r) => setTimeout(r, 15));
 
-    expect(lateStore.listRuns()).toHaveLength(0);
+    expect(await lateStore.listRuns()).toHaveLength(0);
     const lastEvent = lateEvents.at(-1);
     expect(lastEvent?.type).toBe("error");
     if (lastEvent?.type === "error") {
@@ -290,7 +297,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
       signal: preAborted.signal,
     });
     expect(preAbortedManager.isShuttingDown).toBe(true);
-    expect(() => preAbortedManager.startJob(DEFAULT_REQUEST)).toThrow(
+    await expect(preAbortedManager.startJob(DEFAULT_REQUEST)).rejects.toThrow(
       "AuditJobManager is shutting down",
     );
     await preAbortedManager.shutdown();
@@ -298,12 +305,12 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
   it("wraps persistence failures into INTERNAL_ERROR, clears retained job after jobRetentionMs, and clears old retained job on next start", async () => {
     const throwingStore = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir,
     });
     const failingStore: LighthouseStore = {
       ...throwingStore,
-      persistBatch() {
+      async persistBatch() {
         throw new Error("disk full");
       },
     };
@@ -312,7 +319,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
       auditRunner: async () => makeBatchResult(),
       jobRetentionMs: 80,
     });
-    const failStart = errManager.startJob(DEFAULT_REQUEST);
+    const failStart = await errManager.startJob(DEFAULT_REQUEST);
     if (!failStart.started) throw new Error("expected failStart");
 
     const failEvents: AuditJobStreamEvent[] = [];
@@ -353,7 +360,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     const abortCancelErr = new AuditCancelledError("aborted inside persist");
     const abortCancelStore: LighthouseStore = {
       ...throwingStore,
-      persistBatch() {
+      async persistBatch() {
         throw abortCancelErr;
       },
     };
@@ -361,7 +368,8 @@ describe("AuditJobManager (packages/lighthouse)", () => {
       store: abortCancelStore,
       auditRunner: async () => makeBatchResult(),
     });
-    const cancelPersistStart = cancelPersistManager.startJob(DEFAULT_REQUEST);
+    const cancelPersistStart =
+      await cancelPersistManager.startJob(DEFAULT_REQUEST);
     if (!cancelPersistStart.started) {
       throw new Error("expected cancelPersistStart");
     }
@@ -385,26 +393,26 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
     // Starting a second job clears previously retained job immediately
     const okStore = createLighthouseStore({
-      db,
+      db: managedDb.db,
       artifactsDir,
     });
     const okManager = createAuditJobManager({
       store: okStore,
       auditRunner: async () => makeBatchResult(),
     });
-    const first = okManager.startJob(DEFAULT_REQUEST);
+    const first = await okManager.startJob(DEFAULT_REQUEST);
     if (!first.started) throw new Error("expected first");
     await new Promise((r) => setTimeout(r, 15));
     expect(okManager.hasJob(first.job.id)).toBe(true);
 
-    const second = okManager.startJob(DEFAULT_REQUEST);
+    const second = await okManager.startJob(DEFAULT_REQUEST);
     if (!second.started) throw new Error("expected second");
     expect(okManager.hasJob(first.job.id)).toBe(false);
     await okManager.shutdown();
   });
 
-  it("preserves a replacement job started synchronously inside a complete subscriber across the prior job's finally cleanup", async () => {
-    const store = createLighthouseStore({ db, artifactsDir });
+  it("preserves a replacement job started inside a complete subscriber across the prior job's finally cleanup", async () => {
+    const store = createLighthouseStore({ db: managedDb.db, artifactsDir });
     const firstDeferred = createDeferred();
     let secondAborted = false;
     let secondSettled = false;
@@ -439,10 +447,10 @@ describe("AuditJobManager (packages/lighthouse)", () => {
       },
     });
 
-    const first = manager.startJob(DEFAULT_REQUEST);
+    const first = await manager.startJob(DEFAULT_REQUEST);
     if (!first.started) throw new Error("expected first");
 
-    let secondStartResult: ReturnType<typeof manager.startJob> | undefined;
+    let secondStartPromise: ReturnType<typeof manager.startJob> | undefined;
     let resolveFirstCompleted!: () => void;
     const firstCompleted = new Promise<void>((resolve) => {
       resolveFirstCompleted = resolve;
@@ -450,7 +458,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
     manager.subscribe(first.job.id, (ev) => {
       if (ev.type === "complete") {
-        secondStartResult = manager.startJob({
+        secondStartPromise = manager.startJob({
           ...DEFAULT_REQUEST,
           url: "https://example.com/queued-sync",
         });
@@ -460,8 +468,8 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
     firstDeferred.resolve(makeBatchResult());
     await firstCompleted;
+    const secondStartResult = await secondStartPromise;
     await secondStarted;
-    // Allow job 1's .finally() microtask to run before calling shutdown()
     await new Promise((r) => setTimeout(r, 0));
 
     expect(secondStartResult?.started).toBe(true);
@@ -477,15 +485,20 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     expect(manager.getActiveJob()).toBeNull();
   });
 
-  it("does not call store.ensureReady() when returning an already-active job", async () => {
+  it("guards concurrent startJob() calls, shutdown, and errors across async store.ensureReady()", async () => {
     const deferred = createDeferred();
+    let releaseReady!: () => void;
+    let readyPromise = new Promise<void>((resolve) => {
+      releaseReady = resolve;
+    });
     let ensureReadyCalls = 0;
-    const baseStore = createLighthouseStore({ db, artifactsDir });
+    const baseStore = createLighthouseStore({ db: managedDb.db, artifactsDir });
     const spyStore: LighthouseStore = {
       ...baseStore,
-      ensureReady() {
+      async ensureReady() {
         ensureReadyCalls += 1;
-        baseStore.ensureReady();
+        await readyPromise;
+        await baseStore.ensureReady();
       },
     };
     const manager = createAuditJobManager({
@@ -493,15 +506,108 @@ describe("AuditJobManager (packages/lighthouse)", () => {
       auditRunner: async () => deferred.promise,
     });
 
-    const first = manager.startJob(DEFAULT_REQUEST);
-    expect(first.started).toBe(true);
+    const firstPromise = manager.startJob(DEFAULT_REQUEST);
+    expect(manager.getActiveJob()).toBeNull();
+    const racingSecondPromise = manager.startJob(DEFAULT_REQUEST);
     expect(ensureReadyCalls).toBe(1);
 
-    const duplicate = manager.startJob(DEFAULT_REQUEST);
+    releaseReady();
+    const [first, racingSecond] = await Promise.all([
+      firstPromise,
+      racingSecondPromise,
+    ]);
+    expect(first.started).toBe(true);
+    expect(racingSecond.started).toBe(false);
+    if (first.started && !racingSecond.started) {
+      expect(racingSecond.activeJobId).toBe(first.job.id);
+      expect(manager.hasJob(racingSecond.activeJobId)).toBe(true);
+    }
+
+    const duplicate = await manager.startJob(DEFAULT_REQUEST);
     expect(duplicate.started).toBe(false);
     expect(ensureReadyCalls).toBe(1);
 
     deferred.resolve(makeBatchResult());
     await manager.shutdown();
+
+    // Concurrent caller waiting during a failing ensureReady() retries cleanly without a phantom ID.
+    let failOnce = true;
+    let releaseFailReady!: () => void;
+    const failReadyPromise = new Promise<void>((resolve) => {
+      releaseFailReady = resolve;
+    });
+    const retryStore: LighthouseStore = {
+      ...baseStore,
+      async ensureReady() {
+        if (failOnce) {
+          failOnce = false;
+          await failReadyPromise;
+          throw new Error("temporary lock");
+        }
+        await baseStore.ensureReady();
+      },
+    };
+    const retryManager = createAuditJobManager({
+      store: retryStore,
+      auditRunner: async () => makeBatchResult(),
+    });
+    const failingFirst = retryManager.startJob(DEFAULT_REQUEST);
+    const waitingSecond = retryManager.startJob(DEFAULT_REQUEST);
+    const failingFirstOutcome = failingFirst.catch((err: unknown) => err);
+    releaseFailReady();
+    const [firstErr, recovered] = await Promise.all([
+      failingFirstOutcome,
+      waitingSecond,
+    ]);
+    expect(firstErr).toBeInstanceOf(Error);
+    expect(firstErr instanceof Error ? firstErr.message : "").toBe(
+      "temporary lock",
+    );
+    expect(recovered.started).toBe(true);
+    if (recovered.started) {
+      expect(retryManager.hasJob(recovered.job.id)).toBe(true);
+    }
+    await retryManager.shutdown();
+
+    // shutdown() arriving during await store.ensureReady() rejects with AuditJobManagerShutdownError (also when ensureReady rejects).
+    let releaseShutdownReady!: () => void;
+    readyPromise = new Promise<void>((resolve) => {
+      releaseShutdownReady = resolve;
+    });
+    const shutdownManager = createAuditJobManager({
+      store: spyStore,
+      auditRunner: async () => makeBatchResult(),
+    });
+    const inFlightStart = shutdownManager
+      .startJob(DEFAULT_REQUEST)
+      .catch((err: unknown) => err);
+    const shutdownPromise = shutdownManager.shutdown();
+    releaseShutdownReady();
+    expect(await inFlightStart).toBeInstanceOf(AuditJobManagerShutdownError);
+    await shutdownPromise;
+
+    let rejectShutdownReady!: (err: Error) => void;
+    const failingShutdownStore: LighthouseStore = {
+      ...baseStore,
+      ensureReady: () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectShutdownReady = reject;
+        }),
+    };
+    const rejectShutdownManager = createAuditJobManager({
+      store: failingShutdownStore,
+      auditRunner: async () => makeBatchResult(),
+    });
+    const inFlightReject = rejectShutdownManager
+      .startJob(DEFAULT_REQUEST)
+      .catch((err: unknown) => err);
+    const secondWaiter = rejectShutdownManager
+      .startJob(DEFAULT_REQUEST)
+      .catch((err: unknown) => err);
+    const rejectShutdownPromise = rejectShutdownManager.shutdown();
+    rejectShutdownReady(new Error("db disposed during shutdown"));
+    expect(await inFlightReject).toBeInstanceOf(AuditJobManagerShutdownError);
+    expect(await secondWaiter).toBeInstanceOf(AuditJobManagerShutdownError);
+    await rejectShutdownPromise;
   });
 });

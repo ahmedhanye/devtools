@@ -1,17 +1,26 @@
 /**
- * Embedded SQLite persistence layer, Drizzle ORM schemas, and lifecycle management.
+ * Embedded SQLite persistence layer, Drizzle ORM schemas, and scoped Effect lifecycle management.
  *
  * @packageDocumentation
  */
 export {
-  openDb,
-  type DbHandle,
-  type DbSession,
+  BunDbPlatformLayer,
+  createManagedDatabase,
+  Database,
+  type DatabaseOptions,
+  type DatabaseService,
   type DevtoolsDb,
-  type OpenDbOptions,
+  type ManagedDatabase,
+  type SyncOnly,
 } from "./client";
-export { resolveDatabasePath, resolveDatabaseTargetPath } from "./config";
 export {
+  canonicalizeExistingPath,
+  resolveDatabasePath,
+  resolveDatabaseTargetPath,
+  type ResolveDatabasePathOptions,
+} from "./config";
+export {
+  DaemonPidRecordSchema,
   isPidAlive,
   listLiveDaemons,
   readLiveDaemonInfo,
@@ -22,12 +31,27 @@ export {
   type ResolveDaemonPidPathOptions,
 } from "./daemon-pid";
 export {
+  DatabaseClosedError,
   DatabaseCompatibilityError,
+  DatabaseCompatibilityReasonSchema,
+  DatabaseCorruptReason,
+  DatabaseDaemonActiveReason,
+  DatabaseDivergedReason,
+  DatabaseForeignReason,
+  DatabaseLockedReason,
+  DatabaseNewerReason,
+  DatabaseOutdatedReason,
+  DatabasePathErrorReason,
+  DatabaseUnwritableReason,
+  resolveBackupDir,
   type DatabaseCompatibilityIssue,
+  type DatabaseCompatibilityReason,
 } from "./errors";
 export {
   assertInspectionCompatible,
   inspectDatabase,
+  inspectionToCompatibilityError,
+  makeOutdatedDatabaseError,
   type DatabaseAccessMode,
   type DatabaseInspectionResult,
   type DatabaseInspectionStatus,

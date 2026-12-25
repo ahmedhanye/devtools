@@ -6,7 +6,7 @@ supersedes: ADR-0001 (startup database initialization)
 
 # Embedded SQLite lifecycle and scoped teardown
 
-`@devtools/db` splits database access into borrowed read/write-only `DbSession` contracts for feature packages and owner-only `DbHandle` lifecycles for application composition roots, initializes bundled SHA-256 migrations lazily on first physical open, automatically closes idle file-backed connections, and coordinates shutdown through per-instance scoped LIFO teardown.
+`@devtools/db` exposes a scoped Effect `Database` service (`Context.Service` + `Layer.effect` over `FileSystem`, `Path`, `Clock`, and `Scope`) with no `close()` method on the borrowed `DatabaseService` interface. Application composition roots (`apps/cli`, `apps/api`) own one Effect `Scope` / `ManagedRuntime` via `Database.live(options)` or `createManagedDatabase(options)`, initialize bundled SHA-256 migrations lazily on first physical open, close idle file-backed connections via a scoped `Clock.sleep` fiber interrupted on activity or `Scope.close`, and drain HTTP/API work before disposing the database scope.
 
 ## Considered options
 
@@ -16,4 +16,6 @@ supersedes: ADR-0001 (startup database initialization)
 ## Consequences
 
 - Non-database CLI commands (`--help`, `--version`, `browser status`) create zero database files on disk.
-- Feature packages receive borrowed `DbSession` handles and cannot close caller-owned connections; see [Persistence architecture](../architecture/persistence.md) and [CLI and Daemon architecture](../architecture/cli-and-daemon.md) for pragmas, idle-close mechanics, and teardown ordering.
+- Feature packages receive a borrowed `DatabaseService` and cannot close caller-owned scopes; see [Persistence architecture](../architecture/persistence.md) and [CLI and Daemon architecture](../architecture/cli-and-daemon.md) for pragmas, scoped idle-close fibers, and teardown ordering.
+- `DatabaseService.read()` and `write()` enforce compile-time `SyncOnly<T>` callbacks (rejecting `async`, `PromiseLike`, and `{ then(...) }` thenables) and wrap savepoint rollback/release in `try/catch` so secondary rollback errors never mask the primary failure.
+- Compatibility and lifecycle errors use Effect v4 `Schema.TaggedError` (`DatabaseCompatibilityError` wrapping a 9-variant typed `reason` union for `Effect.catchReason`/`Effect.catchReasons`/`Effect.unwrapReason`, plus `DatabaseClosedError`), while domain errors thrown inside `read`/`write` propagate untouched as defects.
