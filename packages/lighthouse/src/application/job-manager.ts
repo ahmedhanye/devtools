@@ -18,6 +18,21 @@ import type { ExecuteLighthouseBatchOptions, LighthouseStore } from "./ports";
 const DEFAULT_JOB_RETENTION_MS = 5 * 60 * 1000;
 
 /**
+ * Error thrown when an Audit Job cannot start because the server or job manager is shutting down.
+ */
+export class AuditJobManagerShutdownError extends Error {
+  readonly code = "AUDIT_JOB_MANAGER_SHUTDOWN" as const;
+
+  constructor(
+    message = "AuditJobManager is shutting down",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "AuditJobManagerShutdownError";
+  }
+}
+
+/**
  * Function signature for executing a Lighthouse batch either directly via
  * `executeLighthouseBatch` or an injected fast test seam on `CreateAppOptions.auditRunner`.
  */
@@ -125,7 +140,7 @@ export function createAuditJobManagerWithPorts(
   const hostSignal = options.signal;
 
   let activeJob: InternalAuditJob | null = null;
-  let startingJobId: string | null = null;
+  let pendingStartup: Promise<void> | null = null;
   let retainedJob: InternalAuditJob | null = null;
   let retentionTimer: ReturnType<typeof setTimeout> | null = null;
   let activeAbortController: AbortController | null = null;
@@ -288,6 +303,14 @@ export function createAuditJobManagerWithPorts(
   const isShuttingDownNow = (): boolean =>
     shuttingDown || hostSignal?.aborted === true;
 
+  const waitForPendingStartup = async (): Promise<void> => {
+    const current = pendingStartup;
+    if (current !== null) {
+      await current;
+      await waitForPendingStartup();
+    }
+  };
+
   const manager: AuditJobManager = {
     get isShuttingDown(): boolean {
       return isShuttingDownNow();
@@ -299,14 +322,14 @@ export function createAuditJobManagerWithPorts(
       { started: true; job: AuditJob } | { started: false; activeJobId: string }
     > {
       if (isShuttingDownNow()) {
-        throw new Error("AuditJobManager is shutting down");
+        throw new AuditJobManagerShutdownError();
       }
 
-      if (startingJobId !== null) {
-        return {
-          started: false,
-          activeJobId: startingJobId,
-        };
+      if (pendingStartup !== null) {
+        await waitForPendingStartup();
+        if (isShuttingDownNow()) {
+          throw new AuditJobManagerShutdownError();
+        }
       }
 
       if (activeJob && activeJob.snapshot.status === "running") {
@@ -317,17 +340,27 @@ export function createAuditJobManagerWithPorts(
       }
 
       const jobId = randomUUID();
-      startingJobId = jobId;
+      let resolveStartup!: () => void;
+      const startupGate = new Promise<void>((resolve) => {
+        resolveStartup = resolve;
+      });
+      pendingStartup = startupGate;
+
       try {
         await store.ensureReady();
       } catch (err) {
-        startingJobId = null;
+        pendingStartup = null;
+        resolveStartup();
+        if (isShuttingDownNow()) {
+          throw new AuditJobManagerShutdownError(undefined, { cause: err });
+        }
         throw err;
       }
 
       if (isShuttingDownNow()) {
-        startingJobId = null;
-        throw new Error("AuditJobManager is shutting down");
+        pendingStartup = null;
+        resolveStartup();
+        throw new AuditJobManagerShutdownError();
       }
 
       clearRetainedJob();
@@ -353,8 +386,9 @@ export function createAuditJobManagerWithPorts(
 
       const abortController = new AbortController();
       activeJob = internalJob;
-      startingJobId = null;
       activeAbortController = abortController;
+      pendingStartup = null;
+      resolveStartup();
 
       const execution = executeJob(
         internalJob,

@@ -44,7 +44,22 @@ export async function runCli(
     exit: deps?.exit,
   });
 
+  const invokeExit: ExitPort = (code) => {
+    if (deps?.exit) {
+      deps.exit(code);
+      return;
+    }
+    process.exit(code);
+  };
   let daemonStarted = false;
+  let deferredExitCode: number | undefined;
+  const deferExit: ExitPort = (code) => {
+    if (daemonStarted) {
+      invokeExit(code);
+      return;
+    }
+    deferredExitCode ??= code;
+  };
   try {
     const program = createProgram({
       openStore: lazyStore.openStore,
@@ -55,7 +70,7 @@ export async function runCli(
       signal: teardown.signal,
       signals: deps?.signals,
       output: deps?.output,
-      exit: deps?.exit,
+      exit: deferExit,
       env: deps?.env,
       onDaemonStarted: () => {
         daemonStarted = true;
@@ -70,9 +85,8 @@ export async function runCli(
       });
     }
     if (deps?.exit) {
-      const exit = deps.exit;
       program.exitOverride((err) => {
-        exit(err.exitCode);
+        deferExit(err.exitCode);
         throw err;
       });
     }
@@ -90,6 +104,10 @@ export async function runCli(
     if (!daemonStarted) {
       await teardown.run();
     }
+  }
+
+  if (deferredExitCode !== undefined) {
+    invokeExit(deferredExitCode);
   }
 }
 

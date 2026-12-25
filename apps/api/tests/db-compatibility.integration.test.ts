@@ -157,4 +157,43 @@ describe("API database compatibility error mapping (apps/api)", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("returns 503 SERVICE_UNAVAILABLE when shutdown races with ensureReady during POST /api/lighthouse/audits", async () => {
+    let releaseEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      releaseEntered = resolve;
+    });
+    let releaseReady!: () => void;
+    const readyGate = new Promise<void>((resolve) => {
+      releaseReady = resolve;
+    });
+    const store = {
+      resolveArtifactsDir: () => "/tmp/artifacts",
+      ensureReady: async () => {
+        releaseEntered();
+        await readyGate;
+      },
+    } as unknown as LighthouseStore;
+
+    const app = createApp({ store });
+    const reqPromise = Promise.resolve(
+      app.request("/api/lighthouse/audits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com" }),
+      }),
+    );
+    await entered;
+    const shutdownPromise = app.shutdown();
+    releaseReady();
+    const res = await reqPromise;
+    await shutdownPromise;
+
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as {
+      error: { code: string; message: string };
+    };
+    expect(body.error.code).toBe(API_ERROR_CODES.SERVICE_UNAVAILABLE);
+    expect(body.error.message).toBe("Server is shutting down");
+  });
 });

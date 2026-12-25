@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -13,7 +14,9 @@ import * as Effect from "effect/Effect";
 import type { LighthouseStore } from "../src/application";
 import {
   AmbiguousRunIdError,
+  AuditCancelledError,
   LighthouseRunNotFoundError,
+  type LighthouseBatchExecutionResult,
   type NewLighthouseRunRecord,
 } from "../src/contracts";
 import { createLighthouseStore } from "../src/wiring";
@@ -738,6 +741,59 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
       ).toBe(
         "\u{10FFFF}\u{10FFFF}\u{10FFFF}\u{10FFFF}\u{10FFFF}\u{10FFFF}-max",
       );
+    });
+
+    it("aborts persistBatch without inserting or leaving artifacts if signal fires while db.write is reopening", async () => {
+      const abortController = new AbortController();
+      const delayedDb: typeof managedDb.db = {
+        ...managedDb.db,
+        write: (fn) =>
+          Effect.gen(function* () {
+            // Simulate reopening after idle-close where abort happens before tx callback executes.
+            abortController.abort(new Error("cancelled during db reopen"));
+            return yield* managedDb.db.write(fn);
+          }),
+      };
+      const delayedStore = createLighthouseStore({
+        db: delayedDb,
+        artifactsDir,
+      });
+      const sample = makeSampleRow({ id: "template-run" });
+      const batch: LighthouseBatchExecutionResult = {
+        validatedUrl: sample.url,
+        formFactor: sample.formFactor,
+        throttlingMethod: sample.throttlingMethod,
+        normalized: {
+          requestedUrl: sample.url,
+          finalUrl: sample.finalUrl,
+          scores: {
+            performanceScore: sample.performanceScore,
+            accessibilityScore: sample.accessibilityScore,
+            bestPracticesScore: sample.bestPracticesScore,
+            seoScore: sample.seoScore,
+          },
+          metrics: {
+            lcpMs: sample.lcpMs,
+            cls: sample.cls,
+            tbtMs: sample.tbtMs,
+            fcpMs: sample.fcpMs,
+            siMs: sample.siMs,
+            ttfbMs: sample.ttfbMs,
+          },
+          summary: sample.summaryJson,
+        },
+        reportJson: '{"ok":true}',
+        reportHtml: "<html></html>",
+        durationMs: 1200,
+        representativeRunIndex: 0,
+        totalRuns: 1,
+      };
+
+      await expect(
+        delayedStore.persistBatch(batch, { signal: abortController.signal }),
+      ).rejects.toBeInstanceOf(AuditCancelledError);
+      expect(await delayedStore.listRuns()).toEqual([]);
+      expect(readdirSync(artifactsDir)).toEqual([]);
     });
   });
 });

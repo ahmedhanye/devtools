@@ -5,16 +5,19 @@ import {
   type EnvMap,
 } from "@devtools/core";
 import * as Schema from "effect/Schema";
-import type {
-  AuditJobStreamEvent,
-  LighthouseAuditRunner,
-  LighthouseStore,
+import {
+  AuditJobManagerShutdownError,
+  type AuditJobManager,
+  type AuditJobStreamEvent,
+  type LighthouseAuditRunner,
+  type LighthouseStore,
 } from "@devtools/lighthouse/application";
 import { resolveCanonicalArtifactsDir } from "@devtools/lighthouse/config";
 import {
   AmbiguousRunIdError,
   LighthouseRunNotFoundError,
   type LighthouseRunRecord,
+  type NormalizedLighthouseAuditRequest,
 } from "@devtools/lighthouse/contracts";
 import {
   serializeLighthouseRunDetail,
@@ -81,6 +84,47 @@ async function resolveStoreRead<T>(
   }
 }
 
+function shutdownResponse(c: Context<{ Bindings: ApiBindings }>): Response {
+  return jsonApiError(
+    c,
+    503,
+    API_ERROR_CODES.SERVICE_UNAVAILABLE,
+    "Server is shutting down",
+  );
+}
+
+async function startAuditOrError(
+  c: Context<{ Bindings: ApiBindings }>,
+  jobManager: AuditJobManager,
+  normalized: NormalizedLighthouseAuditRequest,
+): Promise<Response> {
+  let outcome: Awaited<ReturnType<typeof jobManager.startJob>>;
+  try {
+    outcome = await jobManager.startJob(normalized);
+  } catch (err: unknown) {
+    if (err instanceof AuditJobManagerShutdownError) {
+      return shutdownResponse(c);
+    }
+    throw err;
+  }
+  if (!outcome.started) {
+    return jsonApiError(
+      c,
+      409,
+      API_ERROR_CODES.CONFLICT,
+      "An audit job is already in progress",
+      { activeJobId: outcome.activeJobId },
+    );
+  }
+  return c.json(
+    Schema.decodeUnknownSync(
+      TriggerLighthouseAuditResponseSchema,
+      STRICT_DECODE_OPTIONS,
+    )({ job: outcome.job }),
+    202,
+  );
+}
+
 async function resolveRunByParam<T>(
   c: Context<{ Bindings: ApiBindings }>,
   read: (id: string) => Promise<T>,
@@ -137,12 +181,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
     c: Context<{ Bindings: ApiBindings }>,
   ): Response | null =>
     options.signal?.aborted || jobManager.isShuttingDown
-      ? jsonApiError(
-          c,
-          503,
-          API_ERROR_CODES.SERVICE_UNAVAILABLE,
-          "Server is shutting down",
-        )
+      ? shutdownResponse(c)
       : null;
 
   const withResolvedRun = async (
@@ -195,24 +234,7 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       }
 
       const normalized = normalizeLighthouseAuditRequest(parsed.success);
-      const outcome = await jobManager.startJob(normalized);
-      if (!outcome.started) {
-        return jsonApiError(
-          c,
-          409,
-          API_ERROR_CODES.CONFLICT,
-          "An audit job is already in progress",
-          { activeJobId: outcome.activeJobId },
-        );
-      }
-
-      return c.json(
-        Schema.decodeUnknownSync(
-          TriggerLighthouseAuditResponseSchema,
-          STRICT_DECODE_OPTIONS,
-        )({ job: outcome.job }),
-        202,
-      );
+      return startAuditOrError(c, jobManager, normalized);
     })
     .get("/audits/active", (c) => {
       const activeJob = jobManager.getActiveJob();

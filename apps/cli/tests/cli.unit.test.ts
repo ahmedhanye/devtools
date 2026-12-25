@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import {
+  existsSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -8,13 +9,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database as BunSqliteDatabase } from "bun:sqlite";
 import { Command } from "commander";
 import { APP_VERSION } from "@devtools/core";
 import {
   createBufferOutput,
   createMemorySignalSource,
 } from "@devtools/core/node";
+import { BunDbPlatformLayer, initializeBaselineSchema } from "@devtools/db";
+import * as Effect from "effect/Effect";
 import { createProgram, executeCliMain, runCli } from "../src/app";
+import * as programModule from "../src/app/program";
 import { createLazyLighthouseStore } from "../src/app/program";
 import { registerWebCommand, runWebCommand } from "../src/commands/web";
 
@@ -876,5 +881,83 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     await program.parseAsync(["update"], { from: "user" });
     expect(exitCodes).toEqual([1]);
     expect(output.stderr.join("\n")).toContain("standalone");
+  });
+
+  test("runCli awaits DB disposal before exiting on non-zero Lighthouse command exits", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-dispose-exit-"));
+    const dbPath = join(tmpDir, "devtools.db");
+    const seed = new BunSqliteDatabase(dbPath, { create: true });
+    await Effect.runPromise(
+      initializeBaselineSchema(seed).pipe(Effect.provide(BunDbPlatformLayer)),
+    );
+    seed.close(true);
+
+    const events: string[] = [];
+    const origCreateLazy = programModule.createLazyLighthouseStore;
+    const storeSpy = spyOn(
+      programModule,
+      "createLazyLighthouseStore",
+    ).mockImplementation((env) => {
+      const inner = origCreateLazy(env);
+      return {
+        ...inner,
+        closeStore: async () => {
+          await inner.closeStore();
+          events.push("closeStore");
+        },
+      };
+    });
+
+    try {
+      await runCli(
+        ["bun", "devtools", "lighthouse", "diff", "missing1", "missing2"],
+        {
+          env: { DEVTOOLS_DB_PATH: dbPath },
+          signals: createMemorySignalSource(),
+          output: createBufferOutput(),
+          exit: (code = 1) => {
+            expect(existsSync(`${dbPath}-wal`)).toBe(false);
+            expect(existsSync(`${dbPath}-shm`)).toBe(false);
+            events.push(`exit:${code}`);
+          },
+        },
+      );
+      expect(events).toEqual(["closeStore", "exit:1"]);
+
+      // Also verify process.exit fallback runs only after closeStore when deps.exit is omitted.
+      const fallbackEvents: string[] = [];
+      storeSpy.mockImplementation((env) => {
+        const inner = origCreateLazy(env);
+        return {
+          ...inner,
+          closeStore: async () => {
+            await inner.closeStore();
+            fallbackEvents.push("closeStore");
+          },
+        };
+      });
+      const exitSpy = spyOn(process, "exit").mockImplementation(((
+        code?: number,
+      ) => {
+        fallbackEvents.push(`process.exit:${code}`);
+        return undefined;
+      }) as never);
+      try {
+        await runCli(
+          ["bun", "devtools", "lighthouse", "diff", "missing1", "missing2"],
+          {
+            env: { DEVTOOLS_DB_PATH: dbPath },
+            signals: createMemorySignalSource(),
+            output: createBufferOutput(),
+          },
+        );
+        expect(fallbackEvents).toEqual(["closeStore", "process.exit:1"]);
+      } finally {
+        exitSpy.mockRestore();
+      }
+    } finally {
+      storeSpy.mockRestore();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

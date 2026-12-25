@@ -97,6 +97,7 @@ export function createSqliteLighthouseStore(
 
       const txResult = await Effect.runPromise(
         dbService.write((tx) => {
+          throwIfAborted(persistOptions.signal);
           const previous = findPreviousLighthouseRun(tx, {
             url: batch.validatedUrl,
             formFactor: batch.formFactor,
