@@ -8,7 +8,7 @@ import {
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
 import * as Schema from "effect/Schema";
-import { openDb, type DbHandle } from "@devtools/db";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type { LighthouseBatchExecutionResult } from "@devtools/lighthouse/contracts";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
@@ -101,18 +101,18 @@ function makeBatchResult(url: string): LighthouseBatchExecutionResult {
 }
 
 describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stream)", () => {
-  let db: DbHandle;
+  let managedDb: ManagedDatabase;
   let store: LighthouseStore;
   let artifactsDir: string;
 
   beforeEach(() => {
     artifactsDir = mkdtempSync(join(tmpdir(), "devtools-api-sse-"));
-    db = openDb({ memory: true });
-    store = createLighthouseStore({ db, artifactsDir });
+    managedDb = createManagedDatabase({ memory: true });
+    store = createLighthouseStore({ db: managedDb.db, artifactsDir });
   });
 
-  afterEach(() => {
-    db.close();
+  afterEach(async () => {
+    await managedDb.dispose();
     rmSync(artifactsDir, { recursive: true, force: true });
   });
 
@@ -218,7 +218,7 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     expect(completePayload.jobId).toBe(job.id);
     expect(completePayload.run.performanceScore).toBe(91);
 
-    const persistedRows = store.listRuns();
+    const persistedRows = await store.listRuns();
     expect(persistedRows).toHaveLength(1);
     expect(existsSync(persistedRows[0]!.htmlReportPath)).toBe(true);
   });
@@ -286,7 +286,7 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       }),
     ).text();
     expect(secondTail).toContain("complete");
-    expect(store.listRuns()).toHaveLength(1);
+    expect(await store.listRuns()).toHaveLength(1);
 
     // Late/reconnected subscriber immediately receives terminal complete event
     const replayRes = await app.request(
@@ -362,45 +362,49 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
   it("emits SSE error and clears active job when parent-thread persistence fails", async () => {
     const fileInsteadOfDir = join(artifactsDir, "not-a-directory");
     writeFileSync(fileInsteadOfDir, "occupied");
-    using brokenDb = openDb({ memory: true });
-    const brokenStore = createLighthouseStore({
-      db: brokenDb,
-      artifactsDir: fileInsteadOfDir,
-    });
+    const brokenDb = createManagedDatabase({ memory: true });
+    try {
+      const brokenStore = createLighthouseStore({
+        db: brokenDb.db,
+        artifactsDir: fileInsteadOfDir,
+      });
 
-    const app = createApp({
-      store: brokenStore,
-      artifactsDir: fileInsteadOfDir,
-      auditRunner: async () =>
-        makeBatchResult("https://example.com/persist-fail"),
-    });
+      const app = createApp({
+        store: brokenStore,
+        artifactsDir: fileInsteadOfDir,
+        auditRunner: async () =>
+          makeBatchResult("https://example.com/persist-fail"),
+      });
 
-    const triggerRes = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/persist-fail" }),
-    });
-    expect(triggerRes.status).toBe(202);
-    const { job } = Schema.decodeUnknownSync(
-      TriggerLighthouseAuditResponseSchema,
-      STRICT_DECODE_OPTIONS,
-    )(await triggerRes.json());
+      const triggerRes = await app.request("/api/lighthouse/audits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com/persist-fail" }),
+      });
+      expect(triggerRes.status).toBe(202);
+      const { job } = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await triggerRes.json());
 
-    const streamRes = await app.request(
-      `/api/lighthouse/audits/${job.id}/stream`,
-    );
-    expect(streamRes.status).toBe(200);
-    const frames = parseSseFrames(await streamRes.text());
-    const errorFrames = frames.filter((f) => f.event === "error");
-    expect(errorFrames).toHaveLength(1);
-    const errPayload = Schema.decodeUnknownSync(
-      AuditSseErrorEventSchema,
-      STRICT_DECODE_OPTIONS,
-    )(JSON.parse(errorFrames[0]!.data!));
-    expect(errPayload.error.code).toBe(API_ERROR_CODES.INTERNAL_ERROR);
+      const streamRes = await app.request(
+        `/api/lighthouse/audits/${job.id}/stream`,
+      );
+      expect(streamRes.status).toBe(200);
+      const frames = parseSseFrames(await streamRes.text());
+      const errorFrames = frames.filter((f) => f.event === "error");
+      expect(errorFrames).toHaveLength(1);
+      const errPayload = Schema.decodeUnknownSync(
+        AuditSseErrorEventSchema,
+        STRICT_DECODE_OPTIONS,
+      )(JSON.parse(errorFrames[0]!.data!));
+      expect(errPayload.error.code).toBe(API_ERROR_CODES.INTERNAL_ERROR);
 
-    const activeRes = await app.request("/api/lighthouse/audits/active");
-    expect((await activeRes.json()).active).toBe(false);
+      const activeRes = await app.request("/api/lighthouse/audits/active");
+      expect((await activeRes.json()).active).toBe(false);
+    } finally {
+      await brokenDb.dispose();
+    }
   });
 
   it("cancels active audit and settles stream cleanly when app.shutdown() is called", async () => {
@@ -444,7 +448,7 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     expect(streamRes.status).toBe(200);
     const frames = parseSseFrames(await streamRes.text());
     expect(frames.some((f) => f.event === "error")).toBe(true);
-    expect(store.listRuns()).toHaveLength(0);
+    expect(await store.listRuns()).toHaveLength(0);
   });
 
   it("closes SSE stream promptly if retained job disappears before subscribe()", async () => {

@@ -1,4 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Command } from "commander";
 import { APP_VERSION } from "@devtools/core";
 import {
@@ -475,6 +484,40 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     }
   });
 
+  test("runWebCommand forwards borrowed getDb and disposes it after instance.stop() in LIFO order", async () => {
+    const order: string[] = [];
+    const output = createBufferOutput();
+    const signals = createMemorySignalSource();
+    const fakeDb = { path: ":memory:" } as never;
+
+    const instance = await runWebCommand(
+      { port: 0, host: "127.0.0.1" },
+      {
+        output,
+        signals,
+        getDb: () => fakeDb,
+        disposeDb: async () => {
+          order.push("disposeDb");
+        },
+        startDaemon: (opts) => {
+          expect(opts?.db).toBe(fakeDb);
+          return {
+            server: {} as never,
+            port: 4000,
+            hostname: "127.0.0.1",
+            staticDir: "/tmp/static",
+            stop: async () => {
+              order.push("stopDaemon");
+            },
+          };
+        },
+      },
+    );
+    expect(instance).toBeDefined();
+    await instance?.stop();
+    expect(order).toEqual(["stopDaemon", "disposeDb"]);
+  });
+
   test("runWebCommand returns undefined and calls deps.exit(1) when startDaemon throws", async () => {
     let exitCode: number | undefined;
     const output = createBufferOutput();
@@ -604,24 +647,113 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     expect(webSignals.listenerCount("SIGTERM")).toBe(0);
   });
 
-  test("createLazyLighthouseStore dynamically opens, replaces, and closes SQLite handles", async () => {
+  test("createLazyLighthouseStore dynamically opens, replaces, and disposes SQLite handles", async () => {
     const controller = createLazyLighthouseStore();
-    controller.closeStore();
+    await controller.closeStore();
     const store1 = await controller.openStore({
       env: { DEVTOOLS_DB_PATH: ":memory:" },
     });
-    expect(store1.listRuns()).toEqual([]);
+    expect(await store1.listRuns()).toEqual([]);
 
-    const store2 = await controller.openStore({
+    // Same target path reuses the single active DB handle without closing it
+    const storeSame = await controller.openStore({
       env: { DEVTOOLS_DB_PATH: ":memory:" },
     });
-    expect(store2.listRuns()).toEqual([]);
-    // Prior DB handle was closed when opening the second one
-    expect(() => store1.listRuns()).toThrow("Database handle is closed");
+    expect(await storeSame.listRuns()).toEqual([]);
+    expect(await store1.listRuns()).toEqual([]);
 
-    controller.closeStore();
-    expect(() => store2.listRuns()).toThrow("Database handle is closed");
-    controller.closeStore();
+    // Different target path disposes the prior DB handle
+    const store2 = await controller.openStore({
+      env: { DEVTOOLS_DB_PATH: "/tmp/devtools-lazy-replace-unused.db" },
+    });
+    expect(await store2.listRuns()).toEqual([]);
+    await expect(store1.listRuns()).rejects.toThrow(
+      "Database handle is closed",
+    );
+
+    await controller.closeStore();
+    await expect(store2.listRuns()).rejects.toThrow(
+      "Database handle is closed",
+    );
+    await controller.closeStore();
+  });
+
+  test("createLazyLighthouseStore reuses preflight ManagedDatabase when DEVTOOLS_DB_PATH is a symlink", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-lazy-symlink-"));
+    try {
+      const realPath = join(tmpDir, "real.db");
+      const linkPath = join(tmpDir, "link.db");
+      writeFileSync(realPath, "");
+      symlinkSync(realPath, linkPath);
+      const canonicalPath = realpathSync(realPath);
+
+      const controller = createLazyLighthouseStore({
+        DEVTOOLS_DB_PATH: linkPath,
+      });
+      try {
+        const preflightDb = await controller.openDbService({
+          path: canonicalPath,
+          env: { DEVTOOLS_DB_PATH: linkPath },
+        });
+        const store = await controller.openStore({
+          env: { DEVTOOLS_DB_PATH: linkPath },
+        });
+        expect(controller.getActiveDb()).toBe(preflightDb);
+        expect(store.dbPath).toBe(canonicalPath);
+        expect(await store.listRuns()).toEqual([]);
+      } finally {
+        await controller.closeStore();
+      }
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("runWebCommand disposes borrowed preflight DB on early config and port-conflict exits", async () => {
+    const configEvents: string[] = [];
+    const configResult = await runWebCommand(
+      { env: { PORT: "99999" } },
+      {
+        output: createBufferOutput(),
+        disposeDb: async () => {
+          configEvents.push("disposeDb");
+        },
+        exit: (code) => {
+          configEvents.push(`exit:${code}`);
+        },
+      },
+    );
+    expect(configResult).toBeUndefined();
+    expect(configEvents).toEqual(["disposeDb", "exit:1"]);
+
+    const blocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch() {
+        return new Response("busy");
+      },
+    });
+    const occupiedPort = blocker.port ?? 0;
+    const conflictEvents: string[] = [];
+    try {
+      const conflictResult = await runWebCommand(
+        { port: occupiedPort, host: "127.0.0.1" },
+        {
+          isInteractive: () => false,
+          output: createBufferOutput(),
+          disposeDb: async () => {
+            conflictEvents.push("disposeDb");
+          },
+          exit: (code) => {
+            conflictEvents.push(`exit:${code}`);
+          },
+        },
+      );
+      expect(conflictResult).toBeUndefined();
+      expect(conflictEvents).toEqual(["disposeDb", "exit:1"]);
+    } finally {
+      await blocker.stop(true);
+    }
   });
 
   test("executeCliMain and bin/devtools.js respect import.meta.main guard and fatal catch seam", async () => {
@@ -664,6 +796,9 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
   });
 
   test("registerWebCommand dispatches parsed options and env seam to injected runWebCommand seam", async () => {
+    const defaultProgram = new Command();
+    expect(registerWebCommand(defaultProgram).name()).toBe("web");
+
     const program = new Command();
     const env = { PORT: "4123" };
     const calls: Array<

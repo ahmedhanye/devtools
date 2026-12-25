@@ -11,10 +11,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { API_ERROR_CODES } from "@devtools/core";
 import {
+  BunDbPlatformLayer,
   DatabaseCompatibilityError,
+  DatabaseDaemonActiveReason,
+  DatabaseLockedReason,
   initializeBaselineSchema,
   resolveEmbeddedMigrations,
 } from "@devtools/db";
+import * as Effect from "effect/Effect";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { createApp } from "../src/app";
 
@@ -59,19 +63,23 @@ describe("API database compatibility error mapping (apps/api)", () => {
   it("maps locked and daemon_active DatabaseCompatibilityError to 503 SERVICE_UNAVAILABLE", async () => {
     const store = {
       resolveArtifactsDir: () => "/tmp/artifacts",
-      listRunsWithTotal: () => {
-        throw new DatabaseCompatibilityError(
-          "daemon_active",
-          "/tmp/devtools.db",
-          "Cannot upgrade database while devtools web (PID 12345) is running.",
-        );
+      listRunsWithTotal: async () => {
+        throw new DatabaseCompatibilityError({
+          reason: new DatabaseDaemonActiveReason({
+            dbPath: "/tmp/devtools.db",
+            daemonPid: 12345,
+            description:
+              "Cannot upgrade database while devtools web (PID 12345) is running.",
+          }),
+        });
       },
-      ensureReady: () => {
-        throw new DatabaseCompatibilityError(
-          "locked",
-          "/tmp/devtools.db",
-          "Database is locked.",
-        );
+      ensureReady: async () => {
+        throw new DatabaseCompatibilityError({
+          reason: new DatabaseLockedReason({
+            dbPath: "/tmp/devtools.db",
+            description: "Database is locked.",
+          }),
+        });
       },
     } as unknown as LighthouseStore;
 
@@ -120,7 +128,11 @@ describe("API database compatibility error mapping (apps/api)", () => {
           ),
         },
       );
-      initializeBaselineSchema(raw, firstOnly);
+      await Effect.runPromise(
+        initializeBaselineSchema(raw, firstOnly).pipe(
+          Effect.provide(BunDbPlatformLayer),
+        ),
+      );
       raw.close(true);
 
       const app = createApp({ env: { DEVTOOLS_DB_PATH: dbPath } });

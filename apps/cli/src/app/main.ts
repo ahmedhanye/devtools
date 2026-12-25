@@ -44,9 +44,12 @@ export async function runCli(
     exit: deps?.exit,
   });
 
+  let daemonStarted = false;
   try {
     const program = createProgram({
       openStore: lazyStore.openStore,
+      openDbService: lazyStore.openDbService,
+      getActiveDb: lazyStore.getActiveDb,
       closeStore: lazyStore.closeStore,
       preflightDb: true,
       signal: teardown.signal,
@@ -54,7 +57,10 @@ export async function runCli(
       output: deps?.output,
       exit: deps?.exit,
       env: deps?.env,
-      onDaemonStarted: () => signalHandle.detach(),
+      onDaemonStarted: () => {
+        daemonStarted = true;
+        signalHandle.detach();
+      },
     });
     if (deps?.output) {
       const out = deps.output;
@@ -81,7 +87,9 @@ export async function runCli(
   } finally {
     resolveCommandSettled?.();
     signalHandle.detach();
-    lazyStore.closeStore();
+    if (!daemonStarted) {
+      await teardown.run();
+    }
   }
 }
 

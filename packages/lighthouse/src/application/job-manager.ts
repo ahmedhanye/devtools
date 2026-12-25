@@ -79,10 +79,12 @@ export interface AuditJobManagerPorts {
 export interface AuditJobManager {
   /** Whether shutdown or host signal abort has started and new jobs must be rejected. */
   readonly isShuttingDown: boolean;
-  /** Starts a new Audit Job unless shutting down or another Audit Job is active. */
+  /** Starts a new Audit Job unless shutting down or another Audit Job is active or starting. */
   startJob(
     request: NormalizedLighthouseAuditRequest,
-  ): { started: true; job: AuditJob } | { started: false; activeJobId: string };
+  ): Promise<
+    { started: true; job: AuditJob } | { started: false; activeJobId: string }
+  >;
   /** Returns a snapshot of the currently running Audit Job, or `null` when idle. */
   getActiveJob(): AuditJob | null;
   /** Checks whether `jobId` corresponds to the active or retained terminal Audit Job. */
@@ -123,6 +125,7 @@ export function createAuditJobManagerWithPorts(
   const hostSignal = options.signal;
 
   let activeJob: InternalAuditJob | null = null;
+  let startingJobId: string | null = null;
   let retainedJob: InternalAuditJob | null = null;
   let retentionTimer: ReturnType<typeof setTimeout> | null = null;
   let activeAbortController: AbortController | null = null;
@@ -230,7 +233,9 @@ export function createAuditJobManagerWithPorts(
       let persisted: LighthouseAuditExecutionResult;
       let serializedRun: LighthouseRunDetail;
       try {
-        persisted = store.persistBatch(batch, { signal: effectiveSignal });
+        persisted = await store.persistBatch(batch, {
+          signal: effectiveSignal,
+        });
         serializedRun = ports.serializeRunDetail(
           persisted.run,
           store.resolveArtifactsDir(),
@@ -280,18 +285,28 @@ export function createAuditJobManagerWithPorts(
     }
   }
 
+  const isShuttingDownNow = (): boolean =>
+    shuttingDown || hostSignal?.aborted === true;
+
   const manager: AuditJobManager = {
     get isShuttingDown(): boolean {
-      return shuttingDown || hostSignal?.aborted === true;
+      return isShuttingDownNow();
     },
 
-    startJob(
+    async startJob(
       request: NormalizedLighthouseAuditRequest,
-    ):
-      | { started: true; job: AuditJob }
-      | { started: false; activeJobId: string } {
-      if (shuttingDown || hostSignal?.aborted === true) {
+    ): Promise<
+      { started: true; job: AuditJob } | { started: false; activeJobId: string }
+    > {
+      if (isShuttingDownNow()) {
         throw new Error("AuditJobManager is shutting down");
+      }
+
+      if (startingJobId !== null) {
+        return {
+          started: false,
+          activeJobId: startingJobId,
+        };
       }
 
       if (activeJob && activeJob.snapshot.status === "running") {
@@ -301,11 +316,22 @@ export function createAuditJobManagerWithPorts(
         };
       }
 
-      store.ensureReady();
+      const jobId = randomUUID();
+      startingJobId = jobId;
+      try {
+        await store.ensureReady();
+      } catch (err) {
+        startingJobId = null;
+        throw err;
+      }
+
+      if (isShuttingDownNow()) {
+        startingJobId = null;
+        throw new Error("AuditJobManager is shutting down");
+      }
 
       clearRetainedJob();
 
-      const jobId = randomUUID();
       const internalJob: InternalAuditJob = {
         snapshot: {
           id: jobId,
@@ -327,6 +353,7 @@ export function createAuditJobManagerWithPorts(
 
       const abortController = new AbortController();
       activeJob = internalJob;
+      startingJobId = null;
       activeAbortController = abortController;
 
       const execution = executeJob(

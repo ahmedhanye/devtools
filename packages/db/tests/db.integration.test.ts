@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { Database as BunSqliteDatabase } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import {
@@ -10,35 +10,60 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
+import * as Scope from "effect/Scope";
+import { TestClock } from "effect/testing";
 import {
   asc,
+  BunDbPlatformLayer,
+  createManagedDatabase,
+  Database,
+  DatabaseClosedError,
   eq,
+  initializeBaselineSchema,
+  inspectDatabase,
   lighthouseRuns,
-  openDb,
+  resolveEmbeddedMigrations,
   sql,
   systemMetadata,
-  type DbSession,
+  type DatabaseOptions,
+  type DatabaseService,
 } from "../src";
-import {
-  initializeBaselineSchema,
-  resolveEmbeddedMigrations,
-} from "../src/migrator";
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "..");
 
-describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & Concurrency", () => {
-  it("is strictly lazy until first access and leaves zero disk artifacts if closed unused", () => {
+async function withDatabase<T>(
+  options: DatabaseOptions,
+  fn: (db: DatabaseService) => Promise<T> | T,
+): Promise<T> {
+  const managed = createManagedDatabase(options);
+  try {
+    return await fn(managed.db);
+  } finally {
+    await managed.dispose();
+  }
+}
+
+describe("Database Scoped Effect Service Lifecycle, Idle-Close, Migrations & Concurrency", () => {
+  it("is strictly lazy until first access and leaves zero disk artifacts if scope closes unused", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-lazy-"));
     const dbPath = join(tmpDir, "nested", "lazy.db");
 
     try {
-      const handle = openDb({ path: dbPath });
-      const session: DbSession = handle;
-      expect(session.path).toBe(dbPath);
+      const managed = createManagedDatabase({ path: dbPath });
+      expect(managed.db.path).toBe(dbPath);
       expect(existsSync(join(tmpDir, "nested"))).toBe(false);
       expect(existsSync(dbPath)).toBe(false);
 
-      handle.close();
+      await managed.dispose();
       expect(existsSync(join(tmpDir, "nested"))).toBe(false);
       expect(existsSync(dbPath)).toBe(false);
     } finally {
@@ -46,22 +71,54 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
     }
   });
 
-  it("validates busyTimeoutMs and idleTimeoutMs options", () => {
-    expect(() => openDb({ memory: true, busyTimeoutMs: -1 })).toThrow(
-      RangeError,
-    );
-    expect(() => openDb({ memory: true, busyTimeoutMs: 1.5 })).toThrow(
-      RangeError,
-    );
-    expect(() => openDb({ memory: true, idleTimeoutMs: -10 })).toThrow(
-      RangeError,
-    );
-    expect(() => openDb({ memory: true, idleTimeoutMs: 2.5 })).toThrow(
-      RangeError,
-    );
+  it("validates busyTimeoutMs and idleTimeoutMs options", async () => {
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* Database;
+          }).pipe(
+            Effect.provide(Database.live({ memory: true, busyTimeoutMs: -1 })),
+          ),
+        ),
+      ),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* Database;
+          }).pipe(
+            Effect.provide(Database.live({ memory: true, busyTimeoutMs: 1.5 })),
+          ),
+        ),
+      ),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* Database;
+          }).pipe(
+            Effect.provide(Database.live({ memory: true, idleTimeoutMs: -10 })),
+          ),
+        ),
+      ),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* Database;
+          }).pipe(
+            Effect.provide(Database.live({ memory: true, idleTimeoutMs: 2.5 })),
+          ),
+        ),
+      ),
+    ).rejects.toThrow(RangeError);
   });
 
-  it("configures SQLite WAL & integrity PRAGMAs, populates non-null autoincrement IDs, and cleans up WAL files on close", () => {
+  it("configures SQLite WAL & integrity PRAGMAs, populates non-null autoincrement IDs, and cleans up WAL files on scope close", async () => {
     const drizzleDir = resolve(PACKAGE_ROOT, "drizzle");
     const diskJournal = JSON.parse(
       readFileSync(join(drizzleDir, "meta/_journal.json"), "utf8"),
@@ -75,72 +132,89 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
       };
     });
 
-    const mem = openDb({ memory: true });
-    mem.ensureReady();
-    const memChecks = mem.read((db) => ({
-      busy: db.all<{ timeout: number }>(sql`PRAGMA busy_timeout;`)[0],
-      fk: db.all<{ foreign_keys: number }>(sql`PRAGMA foreign_keys;`)[0],
-      migrations: db.all<{
-        id: number | null;
-        hash: string;
-        created_at: number;
-      }>(
-        sql`SELECT id, hash, created_at FROM __devtools_migrations ORDER BY id ASC`,
-      ),
-    }));
-    expect(memChecks.busy?.timeout).toBe(5000);
-    expect(memChecks.fk?.foreign_keys).toBe(1);
-    expect(memChecks.migrations).toEqual(expectedApplied);
-    mem.close();
+    await withDatabase({ memory: true }, async (mem) => {
+      await Effect.runPromise(mem.ensureReady);
+      const memChecks = await Effect.runPromise(
+        mem.read((db) => ({
+          busy: db.all<{ timeout: number }>(sql`PRAGMA busy_timeout;`)[0],
+          fk: db.all<{ foreign_keys: number }>(sql`PRAGMA foreign_keys;`)[0],
+          migrations: db.all<{
+            id: number | null;
+            hash: string;
+            created_at: number;
+          }>(
+            sql`SELECT id, hash, created_at FROM __devtools_migrations ORDER BY id ASC`,
+          ),
+        })),
+      );
+      expect(memChecks.busy?.timeout).toBe(5000);
+      expect(memChecks.fk?.foreign_keys).toBe(1);
+      expect(memChecks.migrations).toEqual(expectedApplied);
+    });
 
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-wal-"));
     const fileDbPath = join(tmpDir, "wal.db");
     try {
-      {
-        using fileDb = openDb({ path: fileDbPath, idleTimeoutMs: 0 });
-        fileDb.ensureReady();
-        fileDb.ensureReady();
-        fileDb.write((tx) => {
-          tx.insert(systemMetadata)
-            .values({ key: "wal_key", value: "v1", updatedAt: new Date() })
-            .run();
-        });
-        const filePragmas = fileDb.read((db) => ({
-          mode: db.all<{ journal_mode: string }>(sql`PRAGMA journal_mode;`)[0],
-          sync: db.all<{ synchronous: number }>(sql`PRAGMA synchronous;`)[0],
-        }));
-        expect(filePragmas.mode?.journal_mode.toLowerCase()).toBe("wal");
-        expect(filePragmas.sync?.synchronous).toBe(1);
-      }
+      await withDatabase(
+        { path: fileDbPath, idleTimeoutMs: 0 },
+        async (fileDb) => {
+          await Effect.runPromise(fileDb.ensureReady);
+          await Effect.runPromise(fileDb.ensureReady);
+          await Effect.runPromise(
+            fileDb.write((tx) => {
+              tx.insert(systemMetadata)
+                .values({ key: "wal_key", value: "v1", updatedAt: new Date() })
+                .run();
+            }),
+          );
+          const filePragmas = await Effect.runPromise(
+            fileDb.read((db) => ({
+              mode: db.all<{ journal_mode: string }>(
+                sql`PRAGMA journal_mode;`,
+              )[0],
+              sync: db.all<{ synchronous: number }>(
+                sql`PRAGMA synchronous;`,
+              )[0],
+            })),
+          );
+          expect(filePragmas.mode?.journal_mode.toLowerCase()).toBe("wal");
+          expect(filePragmas.sync?.synchronous).toBe(1);
+        },
+      );
 
       // Native sqlite.close(true) checkpoints and unlinks -wal and -shm on last close
       expect(existsSync(`${fileDbPath}-wal`)).toBe(false);
       expect(existsSync(`${fileDbPath}-shm`)).toBe(false);
 
-      using reopened = openDb({ path: fileDbPath });
-      const tables = reopened.read((db) =>
-        db.all<{ name: string }>(
-          sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('system_metadata', 'lighthouse_runs') ORDER BY name ASC`,
-        ),
-      );
-      expect(tables).toEqual([
-        { name: "lighthouse_runs" },
-        { name: "system_metadata" },
-      ]);
-      const row = reopened.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "wal_key"))
-          .get(),
-      );
-      expect(row?.value).toBe("v1");
+      await withDatabase({ path: fileDbPath }, async (reopened) => {
+        const tables = await Effect.runPromise(
+          reopened.read((db) =>
+            db.all<{ name: string }>(
+              sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('system_metadata', 'lighthouse_runs') ORDER BY name ASC`,
+            ),
+          ),
+        );
+        expect(tables).toEqual([
+          { name: "lighthouse_runs" },
+          { name: "system_metadata" },
+        ]);
+        const row = await Effect.runPromise(
+          reopened.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "wal_key"))
+              .get(),
+          ),
+        );
+        expect(row?.value).toBe("v1");
+      });
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it("upgrades pending and out-of-order migrations by applied hash, skips up-to-date DBs without write locks, and ignores foreign DBs", () => {
+  it("upgrades pending and out-of-order migrations by applied hash, skips up-to-date DBs without write locks, and ignores foreign DBs", async () => {
     const drizzleDir = resolve(PACKAGE_ROOT, "drizzle");
     const diskJournal = JSON.parse(
       readFileSync(join(drizzleDir, "meta/_journal.json"), "utf8"),
@@ -158,7 +232,7 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
 
     try {
       // 1. Seed a legacy DB that only applied 0000_init
-      const rawUpgrade = new Database(upgradeDbPath, { create: true });
+      const rawUpgrade = new BunSqliteDatabase(upgradeDbPath, { create: true });
       try {
         rawUpgrade.run(`
           CREATE TABLE "__devtools_migrations" (
@@ -182,28 +256,81 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
         rawUpgrade.close(true);
       }
 
-      using upgraded = openDb({ path: upgradeDbPath });
-      expect(() =>
-        upgraded.read((db) => db.select().from(systemMetadata).all()),
-      ).toThrow("outdated");
-      upgraded.ensureReady();
-      const legacyRow = upgraded.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "legacy_key"))
-          .get(),
-      );
-      expect(legacyRow?.value).toBe("preserved");
+      await withDatabase({ path: upgradeDbPath }, async (upgraded) => {
+        await expect(
+          Effect.runPromise(
+            upgraded.read((db) => db.select().from(systemMetadata).all()),
+          ),
+        ).rejects.toThrow("outdated");
+        await Effect.runPromise(upgraded.ensureReady);
+        const legacyRow = await Effect.runPromise(
+          upgraded.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "legacy_key"))
+              .get(),
+          ),
+        );
+        expect(legacyRow?.value).toBe("preserved");
 
-      upgraded.write((tx) => {
-        tx.insert(lighthouseRuns)
-          .values({
+        await Effect.runPromise(
+          upgraded.write((tx) => {
+            tx.insert(lighthouseRuns)
+              .values({
+                id: "upgrade-run-1",
+                url: "https://example.com",
+                finalUrl: "https://example.com/",
+                formFactor: "mobile",
+                throttlingMethod: "simulate",
+                summaryJson: {
+                  lcpElement: null,
+                  lcpPhases: null,
+                  clsCulprits: [],
+                  insights: [],
+                  failedAudits: [],
+                  runWarnings: [],
+                  runtimeError: null,
+                  medianMetadata: null,
+                },
+                jsonReportPath: "/tmp/upgrade/report.json",
+                htmlReportPath: "/tmp/upgrade/report.html",
+                durationMs: 1200,
+                createdAt: new Date("2026-11-20T00:00:00Z"),
+              })
+              .run();
+          }),
+        );
+
+        await Effect.runPromise(
+          upgraded.write((tx) => {
+            tx.run(sql`
+              INSERT INTO lighthouse_runs (
+                id, url, final_url, form_factor, throttling_method,
+                summary_json, json_report_path, html_report_path, duration_ms, created_at
+              ) VALUES
+                ('corrupt-raw-json', 'https://example.com', 'https://example.com/', 'mobile', 'simulate', '{not-valid-json', '/tmp/c/r.json', '/tmp/c/r.html', 1000, 1793304000001),
+                ('non-object-json', 'https://example.com', 'https://example.com/', 'mobile', 'simulate', '"bad-json"', '/tmp/n/r.json', '/tmp/n/r.html', 1000, 1793304000002)
+            `);
+          }),
+        );
+        const tolerantRows = await Effect.runPromise(
+          upgraded.read((db) =>
+            db
+              .select({
+                id: lighthouseRuns.id,
+                summaryJson: lighthouseRuns.summaryJson,
+              })
+              .from(lighthouseRuns)
+              .orderBy(asc(lighthouseRuns.id))
+              .all(),
+          ),
+        );
+        expect(tolerantRows).toEqual([
+          { id: "corrupt-raw-json", summaryJson: null },
+          { id: "non-object-json", summaryJson: null },
+          {
             id: "upgrade-run-1",
-            url: "https://example.com",
-            finalUrl: "https://example.com/",
-            formFactor: "mobile",
-            throttlingMethod: "simulate",
             summaryJson: {
               lcpElement: null,
               lcpPhases: null,
@@ -214,85 +341,46 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
               runtimeError: null,
               medianMetadata: null,
             },
-            jsonReportPath: "/tmp/upgrade/report.json",
-            htmlReportPath: "/tmp/upgrade/report.html",
-            durationMs: 1200,
-            createdAt: new Date("2026-11-20T00:00:00Z"),
-          })
-          .run();
-      });
-
-      // Tolerant summary_json read seam returns null for raw syntactically corrupt or non-object JSON
-      upgraded.write((tx) => {
-        tx.run(sql`
-          INSERT INTO lighthouse_runs (
-            id, url, final_url, form_factor, throttling_method,
-            summary_json, json_report_path, html_report_path, duration_ms, created_at
-          ) VALUES
-            ('corrupt-raw-json', 'https://example.com', 'https://example.com/', 'mobile', 'simulate', '{not-valid-json', '/tmp/c/r.json', '/tmp/c/r.html', 1000, 1793304000001),
-            ('non-object-json', 'https://example.com', 'https://example.com/', 'mobile', 'simulate', '"bad-json"', '/tmp/n/r.json', '/tmp/n/r.html', 1000, 1793304000002)
-        `);
-      });
-      const tolerantRows = upgraded.read((db) =>
-        db
-          .select({
-            id: lighthouseRuns.id,
-            summaryJson: lighthouseRuns.summaryJson,
-          })
-          .from(lighthouseRuns)
-          .orderBy(asc(lighthouseRuns.id))
-          .all(),
-      );
-      expect(tolerantRows).toEqual([
-        { id: "corrupt-raw-json", summaryJson: null },
-        { id: "non-object-json", summaryJson: null },
-        {
-          id: "upgrade-run-1",
-          summaryJson: {
-            lcpElement: null,
-            lcpPhases: null,
-            clsCulprits: [],
-            insights: [],
-            failedAudits: [],
-            runWarnings: [],
-            runtimeError: null,
-            medianMetadata: null,
           },
-        },
-      ]);
+        ]);
 
-      const appliedMigrations = upgraded.read((db) =>
-        db.all<{ hash: string; created_at: number }>(
-          sql`SELECT hash, created_at FROM __devtools_migrations ORDER BY created_at ASC`,
-        ),
-      );
-      expect(appliedMigrations).toHaveLength(diskJournal.entries.length);
-      expect(appliedMigrations.map((m) => m.created_at)).toEqual(
-        diskJournal.entries.map((e) => e.when),
-      );
-      upgraded.close();
-
-      // 2. Re-opening an already up-to-date DB succeeds via read-only hash check without taking a write lock
-      const externalWriter = new Database(upgradeDbPath);
-      externalWriter.run("BEGIN IMMEDIATE;");
-      try {
-        using upToDate = openDb({
-          path: upgradeDbPath,
-          busyTimeoutMs: 5,
-        });
-        const rechecked = upToDate.read((db) =>
-          db.all<{ count: number }>(
-            sql`SELECT count(*) as count FROM __devtools_migrations`,
+        const appliedMigrations = await Effect.runPromise(
+          upgraded.read((db) =>
+            db.all<{ hash: string; created_at: number }>(
+              sql`SELECT hash, created_at FROM __devtools_migrations ORDER BY created_at ASC`,
+            ),
           ),
         );
-        expect(rechecked[0]?.count).toBe(diskJournal.entries.length);
+        expect(appliedMigrations).toHaveLength(diskJournal.entries.length);
+        expect(appliedMigrations.map((m) => m.created_at)).toEqual(
+          diskJournal.entries.map((e) => e.when),
+        );
+      });
+
+      // 2. Re-opening an already up-to-date DB succeeds via read-only hash check without taking a write lock
+      const externalWriter = new BunSqliteDatabase(upgradeDbPath);
+      externalWriter.run("BEGIN IMMEDIATE;");
+      try {
+        await withDatabase(
+          { path: upgradeDbPath, busyTimeoutMs: 5 },
+          async (upToDate) => {
+            const rechecked = await Effect.runPromise(
+              upToDate.read((db) =>
+                db.all<{ count: number }>(
+                  sql`SELECT count(*) as count FROM __devtools_migrations`,
+                ),
+              ),
+            );
+            expect(rechecked[0]?.count).toBe(diskJournal.entries.length);
+          },
+        );
       } finally {
         externalWriter.run("ROLLBACK;");
         externalWriter.close(true);
       }
 
       // 3. Foreign DB with user tables and no __devtools_migrations table is left untouched
-      const rawForeign = new Database(foreignDbPath, { create: true });
+      const rawForeign = new BunSqliteDatabase(foreignDbPath, { create: true });
       try {
         rawForeign.run(
           "CREATE TABLE unrelated_items (id TEXT PRIMARY KEY, label TEXT NOT NULL);",
@@ -304,15 +392,20 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
         rawForeign.close(true);
       }
 
-      using foreignHandle = openDb({ path: foreignDbPath });
-      expect(() =>
-        foreignHandle.read((db) =>
-          db.all<{ name: string }>(
-            sql`SELECT name FROM sqlite_master WHERE type = 'table'`,
+      await withDatabase({ path: foreignDbPath }, async (foreignHandle) => {
+        await expect(
+          Effect.runPromise(
+            foreignHandle.read((db) =>
+              db.all<{ name: string }>(
+                sql`SELECT name FROM sqlite_master WHERE type = 'table'`,
+              ),
+            ),
           ),
-        ),
-      ).toThrow(/unrelated tables/i);
-      const verifyForeign = new Database(foreignDbPath, { readonly: true });
+        ).rejects.toThrow(/unrelated tables/i);
+      });
+      const verifyForeign = new BunSqliteDatabase(foreignDbPath, {
+        readonly: true,
+      });
       try {
         const foreignTables = verifyForeign
           .query<{ name: string }, []>(
@@ -325,8 +418,8 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
         verifyForeign.close(true);
       }
 
-      // 4. Out-of-order branch merge migration (earlier `when` timestamp than already-applied migration)
-      const outOfOrderDb = new Database(":memory:", { create: true });
+      // 4. Out-of-order branch merge migration
+      const outOfOrderDb = new BunSqliteDatabase(":memory:", { create: true });
       try {
         const laterOnly = resolveEmbeddedMigrations(
           [{ tag: "m_later", when: 2000 }],
@@ -334,7 +427,11 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
             m_later: "CREATE TABLE t_later (id INTEGER PRIMARY KEY);",
           },
         );
-        initializeBaselineSchema(outOfOrderDb, laterOnly);
+        await Effect.runPromise(
+          initializeBaselineSchema(outOfOrderDb, laterOnly).pipe(
+            Effect.provide(BunDbPlatformLayer),
+          ),
+        );
 
         const bothMigrations = resolveEmbeddedMigrations(
           [
@@ -346,7 +443,11 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
             m_later: "CREATE TABLE t_later (id INTEGER PRIMARY KEY);",
           },
         );
-        initializeBaselineSchema(outOfOrderDb, bothMigrations);
+        await Effect.runPromise(
+          initializeBaselineSchema(outOfOrderDb, bothMigrations).pipe(
+            Effect.provide(BunDbPlatformLayer),
+          ),
+        );
 
         const tablesInMem = outOfOrderDb
           .query<{ name: string }, []>(
@@ -363,248 +464,346 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
     }
   });
 
-  it("keeps :memory: handles isolated and disables idle-close for :memory:", async () => {
-    using dbA = openDb({ memory: true, idleTimeoutMs: 10 });
-    using dbB = openDb({ memory: true });
+  it("keeps :memory: handles isolated and disables idle-close for :memory: under TestClock", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const ctxA = yield* Layer.buildWithScope(
+          Database.live({ memory: true, idleTimeoutMs: 10 }),
+          scope,
+        );
+        const ctxB = yield* Layer.buildWithScope(
+          Database.live({ memory: true }),
+          scope,
+        );
+        const dbA = Context.get(ctxA, Database);
+        const dbB = Context.get(ctxB, Database);
 
-    dbA.write((tx) => {
-      tx.insert(systemMetadata)
-        .values({ key: "isolation", value: "alpha", updatedAt: new Date() })
-        .run();
-    });
+        yield* dbA.write((tx) => {
+          tx.insert(systemMetadata)
+            .values({ key: "isolation", value: "alpha", updatedAt: new Date() })
+            .run();
+        });
 
-    await Bun.sleep(35);
+        yield* TestClock.adjust(Duration.millis(500));
 
-    const fromA = dbA.read((db) =>
-      db
-        .select()
-        .from(systemMetadata)
-        .where(eq(systemMetadata.key, "isolation"))
-        .all(),
+        const fromA = yield* dbA.read((db) =>
+          db
+            .select()
+            .from(systemMetadata)
+            .where(eq(systemMetadata.key, "isolation"))
+            .all(),
+        );
+        const fromB = yield* dbB.read((db) =>
+          db
+            .select()
+            .from(systemMetadata)
+            .where(eq(systemMetadata.key, "isolation"))
+            .all(),
+        );
+
+        expect(fromA).toHaveLength(1);
+        expect(fromA[0]?.value).toBe("alpha");
+        expect(fromB).toHaveLength(0);
+
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.provide(TestClock.layer())),
     );
-    const fromB = dbB.read((db) =>
-      db
-        .select()
-        .from(systemMetadata)
-        .where(eq(systemMetadata.key, "isolation"))
-        .all(),
-    );
-
-    expect(fromA).toHaveLength(1);
-    expect(fromA[0]?.value).toBe("alpha");
-    expect(fromB).toHaveLength(0);
   });
 
-  it("supports autoInit: false error boundary and independent concurrent handles to the same WAL file", () => {
-    using mem = openDb({ memory: true, autoInit: false });
-    mem.ensureReady();
-    expect(() =>
-      mem.read((db) => db.select().from(lighthouseRuns).all()),
-    ).toThrow();
+  it("supports autoInit: false error boundary, independent concurrent handles, and DatabaseClosedError after dispose", async () => {
+    await withDatabase({ memory: true, autoInit: false }, async (mem) => {
+      await Effect.runPromise(mem.ensureReady);
+      await expect(
+        Effect.runPromise(
+          mem.read((db) => db.select().from(lighthouseRuns).all()),
+        ),
+      ).rejects.toThrow();
+    });
 
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-autoinit-"));
     const dbPath = join(tmpDir, "shared.db");
     try {
-      using noInitHandle = openDb({ path: dbPath, autoInit: false });
-      noInitHandle.ensureReady();
-      expect(() =>
-        noInitHandle.read((db) => db.select().from(systemMetadata).all()),
-      ).toThrow();
-
-      using h1 = openDb({ path: dbPath, autoInit: true });
-      using h2 = openDb({ path: dbPath, autoInit: true });
-
-      h1.write((tx) => {
-        tx.insert(systemMetadata)
-          .values({ key: "shared_key", value: "shared", updatedAt: new Date() })
-          .run();
-      });
-
-      const row = h2.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "shared_key"))
-          .get(),
+      await withDatabase(
+        { path: dbPath, autoInit: false },
+        async (noInitHandle) => {
+          await Effect.runPromise(noInitHandle.ensureReady);
+          await expect(
+            Effect.runPromise(
+              noInitHandle.read((db) => db.select().from(systemMetadata).all()),
+            ),
+          ).rejects.toThrow();
+        },
       );
-      expect(row?.value).toBe("shared");
 
-      // Closing h1 leaves h2 unaffected
-      h1.close();
-      h1.close(); // idempotent
-      expect(() => h1.read(() => 1)).toThrow("Database handle is closed");
-      expect(() => h1.ensureReady()).toThrow("Database handle is closed");
-      expect(() => h1.write(() => 1)).toThrow("Database handle is closed");
+      const h1 = createManagedDatabase({ path: dbPath, autoInit: true });
+      const h2 = createManagedDatabase({ path: dbPath, autoInit: true });
 
-      const stillReadable = h2.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "shared_key"))
-          .get(),
-      );
-      expect(stillReadable?.value).toBe("shared");
+      try {
+        await Effect.runPromise(
+          h1.db.write((tx) => {
+            tx.insert(systemMetadata)
+              .values({
+                key: "shared_key",
+                value: "shared",
+                updatedAt: new Date(),
+              })
+              .run();
+          }),
+        );
 
-      h2.close();
-      expect(() => h2.read(() => 1)).toThrow("Database handle is closed");
+        const row = await Effect.runPromise(
+          h2.db.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "shared_key"))
+              .get(),
+          ),
+        );
+        expect(row?.value).toBe("shared");
+
+        await h1.dispose();
+        await h1.dispose(); // idempotent
+
+        await expect(
+          Effect.runPromise(h1.db.read(() => 1)),
+        ).rejects.toBeInstanceOf(DatabaseClosedError);
+        await expect(
+          Effect.runPromise(h1.db.ensureReady),
+        ).rejects.toBeInstanceOf(DatabaseClosedError);
+        await expect(
+          Effect.runPromise(h1.db.write(() => 1)),
+        ).rejects.toBeInstanceOf(DatabaseClosedError);
+
+        const stillReadable = await Effect.runPromise(
+          h2.db.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "shared_key"))
+              .get(),
+          ),
+        );
+        expect(stillReadable?.value).toBe("shared");
+      } finally {
+        await h2.dispose();
+      }
+      await expect(
+        Effect.runPromise(h2.db.read(() => 1)),
+      ).rejects.toBeInstanceOf(DatabaseClosedError);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it("rolls back write() transactions atomically, shares tx for nested read(), and supports nested SAVEPOINTs", () => {
-    using handle = openDb({ memory: true });
+  it("rolls back write() transactions atomically, shares tx for nested read(), and preserves primary errors when savepoint rollback fails", async () => {
+    await withDatabase({ memory: true }, async (handle) => {
+      await expect(
+        Effect.runPromise(
+          handle.write((tx) => {
+            tx.insert(systemMetadata)
+              .values({ key: "outer_fail", value: "1", updatedAt: new Date() })
+              .run();
+            throw new Error("Outer abort");
+          }),
+        ),
+      ).rejects.toThrow("Outer abort");
 
-    expect(() =>
-      handle.write((tx) => {
-        tx.insert(systemMetadata)
-          .values({ key: "outer_fail", value: "1", updatedAt: new Date() })
-          .run();
-        throw new Error("Outer abort");
-      }),
-    ).toThrow("Outer abort");
+      expect(
+        await Effect.runPromise(
+          handle.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "outer_fail"))
+              .all(),
+          ),
+        ),
+      ).toHaveLength(0);
 
-    expect(
-      handle.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "outer_fail"))
-          .all(),
-      ),
-    ).toHaveLength(0);
-
-    handle.write((tx) => {
-      tx.insert(systemMetadata)
-        .values({ key: "outer_keep", value: "kept", updatedAt: new Date() })
-        .run();
-
-      const seenInsideTx = handle.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "outer_keep"))
-          .get(),
-      );
-      expect(seenInsideTx?.value).toBe("kept");
-
-      expect(() =>
-        handle.write((nestedTx) => {
-          nestedTx
-            .insert(systemMetadata)
-            .values({
-              key: "inner_rollback",
-              value: "dropped",
-              updatedAt: new Date(),
-            })
+      await Effect.runPromise(
+        handle.write((tx) => {
+          tx.insert(systemMetadata)
+            .values({ key: "outer_keep", value: "kept", updatedAt: new Date() })
             .run();
-          throw new Error("Inner savepoint abort");
+
+          const seenInsideTx = Effect.runSync(
+            handle.read((db) =>
+              db
+                .select()
+                .from(systemMetadata)
+                .where(eq(systemMetadata.key, "outer_keep"))
+                .get(),
+            ),
+          );
+          expect(seenInsideTx?.value).toBe("kept");
+
+          expect(() =>
+            Effect.runSync(
+              handle.write((nestedTx) => {
+                nestedTx
+                  .insert(systemMetadata)
+                  .values({
+                    key: "inner_rollback",
+                    value: "dropped",
+                    updatedAt: new Date(),
+                  })
+                  .run();
+                throw new Error("Inner savepoint abort");
+              }),
+            ),
+          ).toThrow("Inner savepoint abort");
+
+          Effect.runSync(
+            handle.write((nestedTx) => {
+              nestedTx
+                .insert(systemMetadata)
+                .values({
+                  key: "inner_keep",
+                  value: "committed",
+                  updatedAt: new Date(),
+                })
+                .run();
+            }),
+          );
         }),
-      ).toThrow("Inner savepoint abort");
+      );
 
-      handle.write((nestedTx) => {
-        nestedTx
-          .insert(systemMetadata)
-          .values({
-            key: "inner_keep",
-            value: "committed",
-            updatedAt: new Date(),
-          })
-          .run();
-      });
+      const keys = await Effect.runPromise(
+        handle.read((db) =>
+          db
+            .select()
+            .from(systemMetadata)
+            .orderBy(asc(systemMetadata.key))
+            .all()
+            .map((r) => r.key),
+        ),
+      );
+      expect(keys).toEqual(["inner_keep", "outer_keep"]);
+
+      // Guarded savepoint rollback: if enclosing tx is invalidated, primary error must NOT be masked
+      let innerThrown: unknown;
+      await expect(
+        Effect.runPromise(
+          handle.write(() => {
+            try {
+              Effect.runSync(
+                handle.write((nestedTx) => {
+                  nestedTx.run(sql`ROLLBACK;`);
+                  throw new Error("Primary nested failure");
+                }),
+              );
+            } catch (err) {
+              innerThrown = err;
+            }
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(innerThrown).toBeInstanceOf(Error);
+      expect((innerThrown as Error).message).toBe("Primary nested failure");
     });
-
-    const keys = handle.read((db) =>
-      db
-        .select()
-        .from(systemMetadata)
-        .orderBy(asc(systemMetadata.key))
-        .all()
-        .map((r) => r.key),
-    );
-    expect(keys).toEqual(["inner_keep", "outer_keep"]);
   });
 
-  it("cleans up opened connection cleanly when opening a corrupt non-SQLite file", () => {
+  it("cleans up opened connection cleanly when opening a corrupt non-SQLite file", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-corrupt-"));
     const corruptPath = join(tmpDir, "corrupt.db");
     writeFileSync(corruptPath, "not-a-sqlite-database\n");
 
     try {
-      const handle = openDb({ path: corruptPath });
-      expect(() => handle.ensureReady()).toThrow();
-      handle.close();
+      await withDatabase({ path: corruptPath }, async (handle) => {
+        await expect(Effect.runPromise(handle.ensureReady)).rejects.toThrow();
+      });
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it("idle-closes file-backed handles cleanly, deletes WAL sidecars, self-heals on DB deletion, and ignores close when already idle-closed", async () => {
+  it("idle-closes file-backed handles deterministically via TestClock, deletes WAL sidecars, self-heals on DB deletion, and handles close after idle-close", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-idle-"));
     const dbPath = join(tmpDir, "idle.db");
 
     try {
-      const handle = openDb({ path: dbPath, idleTimeoutMs: 25 });
-      handle.write((tx) => {
-        tx.insert(systemMetadata)
-          .values({ key: "idle_1", value: "saved", updatedAt: new Date() })
-          .run();
-      });
-      expect(existsSync(`${dbPath}-wal`)).toBe(true);
-      expect(existsSync(`${dbPath}-shm`)).toBe(true);
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const scope = yield* Scope.make();
+          const ctx = yield* Layer.buildWithScope(
+            Database.live({ path: dbPath, idleTimeoutMs: 25 }),
+            scope,
+          );
+          const handle = Context.get(ctx, Database);
 
-      // Wait for idle-close to fire
-      await Bun.sleep(75);
-      expect(existsSync(`${dbPath}-wal`)).toBe(false);
-      expect(existsSync(`${dbPath}-shm`)).toBe(false);
+          yield* handle.write((tx) => {
+            tx.insert(systemMetadata)
+              .values({ key: "idle_1", value: "saved", updatedAt: new Date() })
+              .run();
+          });
+          expect(existsSync(`${dbPath}-wal`)).toBe(true);
+          expect(existsSync(`${dbPath}-shm`)).toBe(true);
 
-      // Transparently reopens and sees persisted data
-      const row = handle.read((db) =>
-        db
-          .select()
-          .from(systemMetadata)
-          .where(eq(systemMetadata.key, "idle_1"))
-          .get(),
+          // Just before idle timeout, connection remains open
+          yield* TestClock.adjust(Duration.millis(24));
+          expect(existsSync(`${dbPath}-wal`)).toBe(true);
+
+          // At 25ms, idle-close fiber fires and cleans sidecars
+          yield* TestClock.adjust(Duration.millis(1));
+          expect(existsSync(`${dbPath}-wal`)).toBe(false);
+          expect(existsSync(`${dbPath}-shm`)).toBe(false);
+
+          // Transparently reopens and sees persisted data
+          const row = yield* handle.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "idle_1"))
+              .get(),
+          );
+          expect(row?.value).toBe("saved");
+
+          // Idle-close again, delete DB on disk, verify self-healing reopen
+          yield* TestClock.adjust(Duration.millis(25));
+          rmSync(dbPath, { force: true });
+          expect(existsSync(dbPath)).toBe(false);
+
+          yield* handle.write((tx) => {
+            tx.insert(systemMetadata)
+              .values({ key: "healed", value: "ok", updatedAt: new Date() })
+              .run();
+          });
+          expect(existsSync(dbPath)).toBe(true);
+          const healed = yield* handle.read((db) =>
+            db
+              .select()
+              .from(systemMetadata)
+              .where(eq(systemMetadata.key, "healed"))
+              .get(),
+          );
+          expect(healed?.value).toBe("ok");
+
+          // Idle-close, then explicit Scope.close is clean
+          yield* TestClock.adjust(Duration.millis(25));
+          yield* Scope.close(scope, Exit.void);
+
+          const afterClose = yield* Effect.flip(handle.read(() => 1));
+          expect(afterClose).toBeInstanceOf(DatabaseClosedError);
+          const ensureAfterClose = yield* Effect.flip(handle.ensureReady);
+          expect(ensureAfterClose).toBeInstanceOf(DatabaseClosedError);
+          const writeAfterClose = yield* Effect.flip(handle.write(() => 1));
+          expect(writeAfterClose).toBeInstanceOf(DatabaseClosedError);
+        }).pipe(Effect.provide(TestClock.layer())),
       );
-      expect(row?.value).toBe("saved");
-
-      // Wait for idle-close again, delete DB files on disk, and verify self-healing reopen
-      await Bun.sleep(75);
-      rmSync(dbPath, { force: true });
-      expect(existsSync(dbPath)).toBe(false);
-
-      handle.write((tx) => {
-        tx.insert(systemMetadata)
-          .values({ key: "healed", value: "ok", updatedAt: new Date() })
-          .run();
-      });
-      expect(existsSync(dbPath)).toBe(true);
-      expect(
-        handle.read((db) =>
-          db
-            .select()
-            .from(systemMetadata)
-            .where(eq(systemMetadata.key, "healed"))
-            .get(),
-        )?.value,
-      ).toBe("ok");
-
-      // Wait for idle-close, then explicit close() is a terminal 0ms no-op
-      await Bun.sleep(75);
-      handle.close();
-      expect(() => handle.read(() => 1)).toThrow("Database handle is closed");
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it("does not stall idle-close or close() under external BEGIN EXCLUSIVE (busy_timeout=0 before optimize) and unrefs idle timer", async () => {
+  it("does not stall close under external BEGIN EXCLUSIVE (busy_timeout=0 before optimize) and interrupts idle-close fiber on Scope.close", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-nolockstall-"));
     const dbPath = join(tmpDir, "stall-check.db");
 
-    const init = openDb({ path: dbPath, idleTimeoutMs: 0 });
-    init.ensureReady();
-    init.close();
+    await withDatabase({ path: dbPath, idleTimeoutMs: 0 }, async (init) => {
+      await Effect.runPromise(init.ensureReady);
+    });
 
     const lockerScript = `
       import { Database } from "bun:sqlite";
@@ -632,37 +831,38 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
       }
 
       try {
-        // With busyTimeoutMs = 5000, closing must NOT block for 5,000 ms (or 600 ms)
-        const handle = openDb({
+        const managed = createManagedDatabase({
           path: dbPath,
           busyTimeoutMs: 5000,
           idleTimeoutMs: 0,
         });
-        handle.ensureReady();
+        await Effect.runPromise(managed.db.ensureReady);
         const start = performance.now();
-        handle.close();
+        await managed.dispose();
         const elapsedMs = performance.now() - start;
         expect(elapsedMs).toBeLessThan(200);
       } finally {
         await proc.exited;
       }
 
-      // Verify default 30s idle timer is .unref()'d and does not hang process exit
-      const unrefScript = `
-        import { openDb } from "./src/index.ts";
-        const h = openDb({ path: process.argv[1] });
-        h.ensureReady();
+      // Verify closing Scope interrupts the default 30s idle-close fiber and exits immediately
+      const scopeExitScript = `
+        import * as Effect from "effect/Effect";
+        import { createManagedDatabase } from "./src/index.ts";
+        const m = createManagedDatabase({ path: process.argv[1] });
+        await Effect.runPromise(m.db.ensureReady);
+        await m.dispose();
       `;
-      const unrefStart = performance.now();
-      const unrefProc = Bun.spawn(["bun", "-e", unrefScript, dbPath], {
+      const exitStart = performance.now();
+      const exitProc = Bun.spawn(["bun", "-e", scopeExitScript, dbPath], {
         cwd: PACKAGE_ROOT,
         stdout: "pipe",
         stderr: "pipe",
       });
-      const exitCode = await unrefProc.exited;
-      const unrefElapsed = performance.now() - unrefStart;
+      const exitCode = await exitProc.exited;
+      const exitElapsed = performance.now() - exitStart;
       expect(exitCode).toBe(0);
-      expect(unrefElapsed).toBeLessThan(2000);
+      expect(exitElapsed).toBeLessThan(2000);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -674,21 +874,30 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
     const workerCount = 6;
 
     const workerScript = `
-      import { openDb, systemMetadata } from "./src/index.ts";
+      import * as Effect from "effect/Effect";
+      import { createManagedDatabase, systemMetadata } from "./src/index.ts";
       const dbPath = process.argv[1];
       const workerId = process.argv[2];
-      using handle = openDb({ path: dbPath });
-      handle.write((tx) => {
-        tx.insert(systemMetadata)
-          .values({
-            key: "worker-" + workerId,
-            value: "pid-" + String(process.pid),
-            updatedAt: new Date(),
-          })
-          .run();
-      });
-      const count = handle.read((db) => db.select().from(systemMetadata).all().length);
-      if (count < 1) throw new Error("Expected committed row");
+      const handle = createManagedDatabase({ path: dbPath });
+      try {
+        await Effect.runPromise(
+          handle.db.write((tx) => {
+            tx.insert(systemMetadata)
+              .values({
+                key: "worker-" + workerId,
+                value: "pid-" + String(process.pid),
+                updatedAt: new Date(),
+              })
+              .run();
+          }),
+        );
+        const count = await Effect.runPromise(
+          handle.db.read((db) => db.select().from(systemMetadata).all().length),
+        );
+        if (count < 1) throw new Error("Expected committed row");
+      } finally {
+        await handle.dispose();
+      }
     `;
 
     try {
@@ -712,11 +921,231 @@ describe("openDb Lifecycle, DbSession/DbHandle Split, Idle-Close, Migrations & C
         expect(res.exitCode).toBe(0);
       }
 
-      using verifier = openDb({ path: sharedDbPath });
-      const rows = verifier.read((db) =>
-        db.select().from(systemMetadata).all(),
+      await withDatabase({ path: sharedDbPath }, async (verifier) => {
+        const rows = await Effect.runPromise(
+          verifier.read((db) => db.select().from(systemMetadata).all()),
+        );
+        expect(rows).toHaveLength(workerCount);
+      });
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("serializes concurrent ensureReady calls and handles close-during-open without leaking handles", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-race-"));
+    const dbPath = join(tmpDir, "race.db");
+
+    try {
+      const makeGatedFsLayer = (
+        entered: Deferred.Deferred<void>,
+        release: Deferred.Deferred<void>,
+        onStat: () => void,
+      ) =>
+        Layer.effect(
+          FileSystem.FileSystem,
+          Effect.gen(function* () {
+            const base = yield* FileSystem.FileSystem;
+            return {
+              ...base,
+              stat: (path) =>
+                path === dbPath
+                  ? Effect.gen(function* () {
+                      onStat();
+                      yield* Deferred.succeed(entered, undefined);
+                      yield* Deferred.await(release);
+                      return yield* base.stat(path);
+                    })
+                  : base.stat(path),
+            };
+          }),
+        ).pipe(Layer.provide(BunDbPlatformLayer));
+
+      // Case 1: Concurrent ensureReady calls serialize so openPhysicalConnection runs once.
+      let statCalls = 0;
+      const entered1 = Deferred.makeUnsafe<void>();
+      const release1 = Deferred.makeUnsafe<void>();
+      const gated1 = makeGatedFsLayer(entered1, release1, () => {
+        statCalls += 1;
+      });
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const scope = yield* Scope.make();
+          const ctx = yield* Layer.buildWithScope(
+            Database.layer({ path: dbPath, idleTimeoutMs: 0 }).pipe(
+              Layer.provide(Layer.mergeAll(BunDbPlatformLayer, gated1)),
+            ),
+            scope,
+          );
+          const service = Context.get(ctx, Database);
+          const f1 = yield* Effect.forkChild(service.ensureReady);
+          yield* Deferred.await(entered1);
+          const f2 = yield* Effect.forkChild(service.ensureReady);
+          yield* Deferred.succeed(release1, undefined);
+          yield* Fiber.join(f1);
+          yield* Fiber.join(f2);
+          yield* Scope.close(scope, Exit.void);
+        }),
       );
-      expect(rows).toHaveLength(workerCount);
+      expect(statCalls).toBe(1);
+      expect(existsSync(`${dbPath}-wal`)).toBe(false);
+      expect(existsSync(`${dbPath}-shm`)).toBe(false);
+
+      // Case 2: Scope.close while openPhysicalConnection is suspended closes the handle and fails with DatabaseClosedError.
+      const entered2 = Deferred.makeUnsafe<void>();
+      const release2 = Deferred.makeUnsafe<void>();
+      const gated2 = makeGatedFsLayer(entered2, release2, () => {});
+      const openExit = await Effect.runPromise(
+        Effect.gen(function* () {
+          const scope = yield* Scope.make();
+          const ctx = yield* Layer.buildWithScope(
+            Database.layer({ path: dbPath, idleTimeoutMs: 0 }).pipe(
+              Layer.provide(Layer.mergeAll(BunDbPlatformLayer, gated2)),
+            ),
+            scope,
+          );
+          const service = Context.get(ctx, Database);
+          const openFiber = yield* Effect.forkChild(service.ensureReady);
+          yield* Deferred.await(entered2);
+          const closeFiber = yield* Effect.forkChild(
+            Scope.close(scope, Exit.void),
+          );
+          yield* Effect.yieldNow;
+          yield* Deferred.succeed(release2, undefined);
+          const result = yield* Fiber.await(openFiber);
+          yield* Fiber.join(closeFiber);
+          return result;
+        }),
+      );
+      expect(Exit.isFailure(openExit)).toBe(true);
+      if (Exit.isFailure(openExit)) {
+        const failure = openExit.cause.reasons.find((r) => r._tag === "Fail");
+        expect(
+          failure && "error" in failure ? failure.error : null,
+        ).toBeInstanceOf(DatabaseClosedError);
+      }
+      expect(existsSync(`${dbPath}-wal`)).toBe(false);
+      expect(existsSync(`${dbPath}-shm`)).toBe(false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects read-mode initialInspection with writable: false for missing DB in read-only dir and read-only current DB", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-db-ro-inspect-"));
+    const roDir = join(tmpDir, "ro-dir");
+    const missingDb = join(roDir, "missing.db");
+    const roFileDb = join(tmpDir, "current.db");
+
+    try {
+      const seed = new BunSqliteDatabase(roFileDb, { create: true });
+      await Effect.runPromise(
+        initializeBaselineSchema(seed).pipe(Effect.provide(BunDbPlatformLayer)),
+      );
+      seed.close(true);
+
+      const deniedAccessLayer = Layer.effect(
+        FileSystem.FileSystem,
+        Effect.gen(function* () {
+          const base = yield* FileSystem.FileSystem;
+          return {
+            ...base,
+            makeDirectory: (dirPath, opts) =>
+              dirPath === roDir
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "PermissionDenied",
+                      module: "FileSystem",
+                      method: "makeDirectory",
+                      pathOrDescriptor: dirPath,
+                    }),
+                  )
+                : base.makeDirectory(dirPath, opts),
+            access: (targetPath, opts) =>
+              opts?.writable &&
+              (targetPath === tmpDir || targetPath === roFileDb)
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "PermissionDenied",
+                      module: "FileSystem",
+                      method: "access",
+                      pathOrDescriptor: targetPath,
+                    }),
+                  )
+                : base.access(targetPath, opts),
+          };
+        }),
+      ).pipe(Layer.provide(BunDbPlatformLayer));
+
+      const platformLayer = Layer.mergeAll(
+        BunDbPlatformLayer,
+        deniedAccessLayer,
+      );
+
+      // Missing DB in read-only parent directory
+      const missingReadInspection = await Effect.runPromise(
+        inspectDatabase({ path: missingDb, mode: "read" }).pipe(
+          Effect.provide(platformLayer),
+        ),
+      );
+      expect(missingReadInspection.status).toBe("missing");
+      expect(missingReadInspection.writable).toBe(false);
+
+      await expect(
+        Effect.runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const db = yield* Database;
+              yield* db.ensureReady;
+            }).pipe(
+              Effect.provide(
+                Database.layer({
+                  path: missingDb,
+                  idleTimeoutMs: 0,
+                  initialInspection: missingReadInspection,
+                }).pipe(Layer.provide(platformLayer)),
+              ),
+            ),
+          ),
+        ),
+      ).rejects.toMatchObject({ kind: "unwritable" });
+
+      // Existing current DB marked read-only
+      const currentReadInspection = await Effect.runPromise(
+        inspectDatabase({ path: roFileDb, mode: "read" }).pipe(
+          Effect.provide(platformLayer),
+        ),
+      );
+      expect(currentReadInspection.status).toBe("current");
+      expect(currentReadInspection.writable).toBe(false);
+
+      await expect(
+        Effect.runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const db = yield* Database;
+              yield* db.write((tx) =>
+                tx
+                  .insert(systemMetadata)
+                  .values({
+                    key: "k",
+                    value: "v",
+                    updatedAt: new Date(),
+                  })
+                  .run(),
+              );
+            }).pipe(
+              Effect.provide(
+                Database.layer({
+                  path: roFileDb,
+                  idleTimeoutMs: 0,
+                  initialInspection: currentReadInspection,
+                }).pipe(Layer.provide(platformLayer)),
+              ),
+            ),
+          ),
+        ),
+      ).rejects.toMatchObject({ kind: "unwritable" });
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

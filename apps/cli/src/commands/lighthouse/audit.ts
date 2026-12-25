@@ -103,53 +103,48 @@ export async function runLighthouseAuditCommand(
   };
 
   let exitCode: number | undefined;
+  let auditOutput: LighthouseAuditExecutionResult | undefined;
   try {
-    let auditOutput: LighthouseAuditExecutionResult | undefined;
-    try {
-      const disableSandbox =
-        options.disableSandbox ??
-        (options.sandbox === false ? true : undefined);
+    const disableSandbox =
+      options.disableSandbox ?? (options.sandbox === false ? true : undefined);
 
-      auditOutput = await runAudit({
-        url,
-        formFactor,
-        throttlingMethod,
-        runs: options.runs,
-        categories,
-        chromePath: options.chromePath,
-        disableSandbox,
-        artifactsDir: options.artifactsDir,
-        env: options.env,
-        ...(auditSignal ? { signal: auditSignal } : {}),
-        onProgress,
-        executor: deps?.executor,
-      });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      writeStderr(pc.red(`Error running Lighthouse audit: ${message}\n`));
-      if (!auditSignal?.aborted) {
-        exitCode = 1;
-      }
+    auditOutput = await runAudit({
+      url,
+      formFactor,
+      throttlingMethod,
+      runs: options.runs,
+      categories,
+      chromePath: options.chromePath,
+      disableSandbox,
+      artifactsDir: options.artifactsDir,
+      env: options.env,
+      ...(auditSignal ? { signal: auditSignal } : {}),
+      onProgress,
+      executor: deps?.executor,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    writeStderr(pc.red(`Error running Lighthouse audit: ${message}\n`));
+    if (!auditSignal?.aborted) {
+      exitCode = 1;
     }
+  }
 
-    if (auditOutput) {
-      const budgetResult =
-        budgetRules && budgetRules.length > 0
-          ? evaluateBudgets(
-              auditOutput.normalized.scores,
-              auditOutput.normalized.metrics,
-              budgetRules,
-            )
-          : undefined;
+  if (auditOutput) {
+    const budgetResult =
+      budgetRules && budgetRules.length > 0
+        ? evaluateBudgets(
+            auditOutput.normalized.scores,
+            auditOutput.normalized.metrics,
+            budgetRules,
+          )
+        : undefined;
 
-      log(formatAuditOutput(auditOutput, options, formFactor, budgetResult));
+    log(formatAuditOutput(auditOutput, options, formFactor, budgetResult));
 
-      if (budgetResult) {
-        exitCode = budgetResult.passed ? 0 : 1;
-      }
+    if (budgetResult) {
+      exitCode = budgetResult.passed ? 0 : 1;
     }
-  } finally {
-    ctx.closeStore();
   }
 
   if (exitCode !== undefined) {

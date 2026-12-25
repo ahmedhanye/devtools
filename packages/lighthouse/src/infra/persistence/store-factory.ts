@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EnvMap } from "@devtools/core";
-import type { DbSession, DevtoolsDb } from "@devtools/db";
+import type { DatabaseService } from "@devtools/db";
+import * as Effect from "effect/Effect";
 import type {
   ExecuteLighthouseBatchOptions,
   LighthouseStore,
@@ -26,11 +27,11 @@ import {
 } from "./sqlite-runs";
 
 /**
- * Configuration options for creating a {@link LighthouseStore} backed by a borrowed {@link DbSession}.
+ * Configuration options for creating a {@link LighthouseStore} backed by a borrowed {@link DatabaseService}.
  */
 export interface LighthouseStoreOptions {
-  /** Caller-borrowed `@devtools/db` session (never closed by the store). */
-  db: DbSession;
+  /** Caller-borrowed `@devtools/db` `Database` service (scope owned by the caller). */
+  db: DatabaseService;
   /** Optional explicit artifacts base directory override. */
   artifactsDir?: string;
   /** Optional isolated environment variable map overriding `process.env`. */
@@ -42,12 +43,12 @@ export interface LighthouseStoreOptions {
 }
 
 /**
- * Creates a SQLite + artifact {@link LighthouseStore} over a borrowed {@link DbSession}
+ * Creates a SQLite + artifact {@link LighthouseStore} over a borrowed {@link DatabaseService}
  * and an injected multi-run batch executor.
  *
- * @param options - Borrowed DB session and optional artifact directory seams.
+ * @param options - Borrowed DB service and optional artifact directory seams.
  * @param runBatch - Batch execution runner used by {@link LighthouseStore.runAudit}.
- * @returns Stateful {@link LighthouseStore} without DB connection ownership.
+ * @returns Stateful {@link LighthouseStore} without DB scope ownership.
  */
 export function createSqliteLighthouseStore(
   options: LighthouseStoreOptions,
@@ -55,7 +56,7 @@ export function createSqliteLighthouseStore(
     batchOptions: ExecuteLighthouseBatchOptions,
   ) => Promise<LighthouseBatchExecutionResult>,
 ): LighthouseStore {
-  const dbSession = options.db;
+  const dbService = options.db;
 
   const getArtifactsTargetDir = (overrideDir?: string): string =>
     resolveArtifactsTargetDir({
@@ -65,14 +66,16 @@ export function createSqliteLighthouseStore(
       isStandalone: options.isStandalone,
     });
 
-  const getRun = (idOrPrefix?: string) =>
-    dbSession.read((db) =>
-      idOrPrefix !== undefined
-        ? resolveLighthouseRun(db, idOrPrefix)
-        : getLatestLighthouseRun(db),
+  const getRun: LighthouseStore["getRun"] = (idOrPrefix) =>
+    Effect.runPromise(
+      dbService.read((db) =>
+        idOrPrefix !== undefined
+          ? resolveLighthouseRun(db, idOrPrefix)
+          : getLatestLighthouseRun(db),
+      ),
     );
 
-  const persistBatch: LighthouseStore["persistBatch"] = (
+  const persistBatch: LighthouseStore["persistBatch"] = async (
     batch,
     persistOptions = {},
   ) => {
@@ -92,34 +95,36 @@ export function createSqliteLighthouseStore(
       writeFileSync(jsonReportPath, batch.reportJson, "utf-8");
       writeFileSync(htmlReportPath, batch.reportHtml, "utf-8");
 
-      const txResult = dbSession.write((tx) => {
-        const previous = findPreviousLighthouseRun(tx, {
-          url: batch.validatedUrl,
-          formFactor: batch.formFactor,
-        });
-        const inserted = insertLighthouseRun(tx, {
-          id: runId,
-          url: batch.validatedUrl,
-          finalUrl: normalized.finalUrl || batch.validatedUrl,
-          formFactor: batch.formFactor,
-          throttlingMethod: batch.throttlingMethod,
-          performanceScore: normalized.scores.performanceScore,
-          accessibilityScore: normalized.scores.accessibilityScore,
-          bestPracticesScore: normalized.scores.bestPracticesScore,
-          seoScore: normalized.scores.seoScore,
-          lcpMs: normalized.metrics.lcpMs,
-          cls: normalized.metrics.cls,
-          tbtMs: normalized.metrics.tbtMs,
-          fcpMs: normalized.metrics.fcpMs,
-          siMs: normalized.metrics.siMs,
-          ttfbMs: normalized.metrics.ttfbMs,
-          summaryJson: normalized.summary,
-          jsonReportPath,
-          htmlReportPath,
-          durationMs: batch.durationMs,
-        });
-        return { run: inserted, previousRun: previous };
-      });
+      const txResult = await Effect.runPromise(
+        dbService.write((tx) => {
+          const previous = findPreviousLighthouseRun(tx, {
+            url: batch.validatedUrl,
+            formFactor: batch.formFactor,
+          });
+          const inserted = insertLighthouseRun(tx, {
+            id: runId,
+            url: batch.validatedUrl,
+            finalUrl: normalized.finalUrl || batch.validatedUrl,
+            formFactor: batch.formFactor,
+            throttlingMethod: batch.throttlingMethod,
+            performanceScore: normalized.scores.performanceScore,
+            accessibilityScore: normalized.scores.accessibilityScore,
+            bestPracticesScore: normalized.scores.bestPracticesScore,
+            seoScore: normalized.scores.seoScore,
+            lcpMs: normalized.metrics.lcpMs,
+            cls: normalized.metrics.cls,
+            tbtMs: normalized.metrics.tbtMs,
+            fcpMs: normalized.metrics.fcpMs,
+            siMs: normalized.metrics.siMs,
+            ttfbMs: normalized.metrics.ttfbMs,
+            summaryJson: normalized.summary,
+            jsonReportPath,
+            htmlReportPath,
+            durationMs: batch.durationMs,
+          });
+          return { run: inserted, previousRun: previous };
+        }),
+      );
       run = txResult.run;
       previousRun = txResult.previousRun;
     } catch (err: unknown) {
@@ -147,57 +152,63 @@ export function createSqliteLighthouseStore(
   };
 
   return {
-    dbPath: dbSession.path,
+    dbPath: dbService.path,
 
     resolveArtifactsDir(overrideDir) {
       return getArtifactsTargetDir(overrideDir);
     },
 
     ensureReady() {
-      dbSession.ensureReady();
+      return Effect.runPromise(dbService.ensureReady);
     },
 
     insertRun(row) {
-      return dbSession.write((tx) => insertLighthouseRun(tx, row));
+      return Effect.runPromise(
+        dbService.write((tx) => insertLighthouseRun(tx, row)),
+      );
     },
 
     listRuns(listOptions) {
-      return dbSession.read((db) => listLighthouseRuns(db, listOptions));
+      return Effect.runPromise(
+        dbService.read((db) => listLighthouseRuns(db, listOptions)),
+      );
     },
 
     listRunsWithTotal(listOptions) {
-      return dbSession.read((db) =>
-        listLighthouseRunsWithTotal(db, listOptions),
+      return Effect.runPromise(
+        dbService.read((db) => listLighthouseRunsWithTotal(db, listOptions)),
       );
     },
 
     getRun,
 
     findPreviousRun(findOptions) {
-      return dbSession.read((db) => findPreviousLighthouseRun(db, findOptions));
+      return Effect.runPromise(
+        dbService.read((db) => findPreviousLighthouseRun(db, findOptions)),
+      );
     },
 
     diffRuns(baselineIdOrPrefix, comparisonIdOrPrefix) {
-      return dbSession.read((db) =>
-        db.transaction(
-          (tx) => {
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Drizzle SQLiteTransaction exposes the full DevtoolsDb query surface inside transactions.
-            const txDb = tx as unknown as DevtoolsDb;
-            const baseline = resolveLighthouseRun(txDb, baselineIdOrPrefix);
-            const comparison = resolveLighthouseRun(txDb, comparisonIdOrPrefix);
-            return {
-              baseline,
-              comparison,
-              deltas: computeRunDeltas(baseline, comparison),
-            };
-          },
-          { behavior: "deferred" },
+      return Effect.runPromise(
+        dbService.read((db) =>
+          db.transaction(
+            (tx) => {
+              const baseline = resolveLighthouseRun(tx, baselineIdOrPrefix);
+              const comparison = resolveLighthouseRun(tx, comparisonIdOrPrefix);
+              return {
+                baseline,
+                comparison,
+                deltas: computeRunDeltas(baseline, comparison),
+              };
+            },
+            { behavior: "deferred" },
+          ),
         ),
       );
     },
 
-    resolveReportHtmlPath(idOrPrefix) {
-      const run = getRun(idOrPrefix);
+    async resolveReportHtmlPath(idOrPrefix) {
+      const run = await getRun(idOrPrefix);
       const safePath = resolveSafeHtmlReportPath(
         run.htmlReportPath,
         getArtifactsTargetDir(),

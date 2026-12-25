@@ -43,10 +43,10 @@ export async function executeLighthouseBatch(
 
 /**
  * Creates a domain-level {@link LighthouseStore} backed by a caller-borrowed
- * {@link DbSession} and cold report artifact resolution without claiming SQLite ownership.
+ * {@link DatabaseService} and cold report artifact resolution without claiming SQLite ownership.
  *
- * @param options - Required borrowed `DbSession` and optional artifacts directory / environment seams.
- * @returns Stateful {@link LighthouseStore} bound to the borrowed session.
+ * @param options - Required borrowed `DatabaseService` and optional artifacts directory / environment seams.
+ * @returns Stateful {@link LighthouseStore} bound to the borrowed service.
  */
 export function createLighthouseStore(
   options: LighthouseStoreOptions,

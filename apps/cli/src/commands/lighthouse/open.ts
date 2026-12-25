@@ -106,57 +106,46 @@ export async function runLighthouseOpenCommand(
     return;
   }
 
-  const executeOpen = async (): Promise<number | undefined> => {
-    let run: LighthouseRunRecord;
-    try {
-      run = store.getRun(id);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      error(pc.red(message));
-      return 1;
-    }
-
-    if (!fileExists(run.htmlReportPath)) {
-      error(
-        pc.red(
-          `Report artifact file not found at: ${run.htmlReportPath}. The file may have been moved or cleaned up.`,
-        ),
-      );
-      return 1;
-    }
-
-    if (isHeadless(options.env)) {
-      log(`file://${run.htmlReportPath}`);
-      return 0;
-    }
-
-    try {
-      await spawnOpener(run.htmlReportPath);
-      log(
-        pcStdout.green(
-          `Opening Lighthouse HTML report at:\n  ${run.htmlReportPath}`,
-        ),
-      );
-      return undefined;
-    } catch (err: unknown) {
-      const cause = err instanceof Error ? err : undefined;
-      const openerErr = new LighthouseOpenerError(
-        `Failed to launch browser viewer: ${cause ? cause.message : String(err)}`,
-        cause ? { cause } : undefined,
-      );
-      error(pc.red(openerErr.message));
-      return openerErr.exitCode;
-    }
-  };
-
-  let exitCode: number | undefined;
+  let run: LighthouseRunRecord;
   try {
-    exitCode = await executeOpen();
-  } finally {
-    ctx.closeStore();
+    run = await store.getRun(id);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    error(pc.red(message));
+    exit(1);
+    return;
   }
 
-  if (exitCode !== undefined) {
-    exit(exitCode);
+  if (!fileExists(run.htmlReportPath)) {
+    error(
+      pc.red(
+        `Report artifact file not found at: ${run.htmlReportPath}. The file may have been moved or cleaned up.`,
+      ),
+    );
+    exit(1);
+    return;
+  }
+
+  if (isHeadless(options.env)) {
+    log(`file://${run.htmlReportPath}`);
+    exit(0);
+    return;
+  }
+
+  try {
+    await spawnOpener(run.htmlReportPath);
+    log(
+      pcStdout.green(
+        `Opening Lighthouse HTML report at:\n  ${run.htmlReportPath}`,
+      ),
+    );
+  } catch (err: unknown) {
+    const cause = err instanceof Error ? err : undefined;
+    const openerErr = new LighthouseOpenerError(
+      `Failed to launch browser viewer: ${cause ? cause.message : String(err)}`,
+      cause ? { cause } : undefined,
+    );
+    error(pc.red(openerErr.message));
+    exit(openerErr.exitCode);
   }
 }

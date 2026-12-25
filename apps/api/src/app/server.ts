@@ -16,7 +16,7 @@ import {
   type SignalSourcePort,
   type Teardown,
 } from "@devtools/core/node";
-import type { DbSession } from "@devtools/db";
+import type { DatabaseService } from "@devtools/db";
 import type {
   LighthouseAuditRunner,
   LighthouseStore,
@@ -43,8 +43,8 @@ export interface StartServerOptions {
    * Defaults to creating an isolated instance via {@link createApp}.
    */
   app?: Hono | Hono<{ Bindings: ApiBindings }> | ReturnType<typeof createApp>;
-  /** Optional borrowed SQLite session forwarded to {@link createApp} when `store` and `app` are omitted. */
-  db?: DbSession;
+  /** Optional borrowed SQLite service forwarded to {@link createApp} when `store` and `app` are omitted. */
+  db?: DatabaseService;
   /** Optional injected {@link LighthouseStore} forwarded to {@link createApp}. */
   store?: LighthouseStore;
   /** Optional cancellation signal linking outer teardown into active audit jobs and 503 guards. */
@@ -143,7 +143,7 @@ export function bindManagedServer(options: {
  * Boots the standalone Bun HTTP server hosting the `@devtools/api` Hono application
  * and forwards `{ server }` bindings for socket peer verification and SSE timeout control.
  *
- * Registers scoped LIFO teardown (`server.stop(true)` -> `app.shutdown()` -> `db.close()`).
+ * Registers scoped LIFO teardown (`server.stop(true)` -> `app.shutdown()` -> `ownedDb.dispose()` / `Scope.close`).
  *
  * @param options - Optional port, host, database, signal, and test seams.
  * @returns Active {@link ServerInstance} handle.

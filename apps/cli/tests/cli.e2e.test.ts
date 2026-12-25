@@ -15,7 +15,7 @@ import {
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
 import * as Schema from "effect/Schema";
-import { openDb } from "@devtools/db";
+import { createManagedDatabase } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   AuditSseErrorEventSchema,
@@ -864,14 +864,20 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         await reader.cancel().catch(() => {});
       }
 
-      using db = openDb({ path: dbPath });
-      const store = createLighthouseStore({
-        db,
-        artifactsDir,
-      });
-      expect(
-        store.listRuns().filter((r) => r.url.includes("slow-web-cancel")),
-      ).toHaveLength(0);
+      const db = createManagedDatabase({ path: dbPath });
+      try {
+        const store = createLighthouseStore({
+          db: db.db,
+          artifactsDir,
+        });
+        expect(
+          (await store.listRuns()).filter((r) =>
+            r.url.includes("slow-web-cancel"),
+          ),
+        ).toHaveLength(0);
+      } finally {
+        await db.dispose();
+      }
     } finally {
       try {
         proc.kill();

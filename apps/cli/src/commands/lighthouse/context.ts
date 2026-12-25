@@ -14,7 +14,6 @@ export interface LighthouseCliContext {
   writeStderr: (chunk: string) => void;
   exit: (code?: number) => void;
   openStore: () => Promise<LighthouseStore>;
-  closeStore: () => void;
 }
 
 function resolveOutputStream(
@@ -89,9 +88,6 @@ export function createLighthouseCliContext(
         );
       }
       return await deps.openStore({ env: options.env });
-    },
-    closeStore: () => {
-      deps?.closeStore?.();
     },
   };
 }

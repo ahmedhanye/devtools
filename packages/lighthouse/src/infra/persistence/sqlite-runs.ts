@@ -180,14 +180,10 @@ export function listLighthouseRunsWithTotal(
   options: ListLighthouseRunsOptions = {},
 ): { runs: LighthouseRunListRecord[]; total: number } {
   return db.transaction(
-    (tx) => {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Drizzle SQLiteTransaction exposes the full DevtoolsDb query surface inside transactions.
-      const txDb = tx as unknown as DevtoolsDb;
-      return {
-        runs: listLighthouseRuns(txDb, options),
-        total: countLighthouseRuns(txDb, options),
-      };
-    },
+    (tx) => ({
+      runs: listLighthouseRuns(tx, options),
+      total: countLighthouseRuns(tx, options),
+    }),
     { behavior: "deferred" },
   );
 }

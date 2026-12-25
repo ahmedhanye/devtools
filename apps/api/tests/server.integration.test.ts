@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { HealthResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
 import { createTeardown } from "@devtools/core/node";
-import { openDb } from "@devtools/db";
+import { createManagedDatabase } from "@devtools/db";
+import * as Effect from "effect/Effect";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   ActiveAuditJobResponseSchema,
@@ -59,34 +60,38 @@ describe("Standalone Server Lifecycle", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-srv-conflict-"));
     try {
       const ownerDbPath = join(tmpDir, "owner.db");
-      using ownerDb = openDb({ path: ownerDbPath });
-      ownerDb.ensureReady();
+      const ownerDb = createManagedDatabase({ path: ownerDbPath });
+      try {
+        await Effect.runPromise(ownerDb.db.ensureReady);
 
-      activeInstance = startServer({
-        port: 0,
-        hostname: "127.0.0.1",
-        env: { DEVTOOLS_DB_PATH: ownerDbPath },
-      });
-      const occupiedPort = activeInstance.port;
-
-      expect(() => {
-        startServer({
-          port: occupiedPort,
+        activeInstance = startServer({
+          port: 0,
           hostname: "127.0.0.1",
-          env: { DEVTOOLS_DB_PATH: join(tmpDir, "conflict.db") },
+          env: { DEVTOOLS_DB_PATH: ownerDbPath },
         });
-      }).toThrow();
+        const occupiedPort = activeInstance.port;
 
-      const runsRes = await fetch(
-        `http://127.0.0.1:${occupiedPort}/api/lighthouse/runs`,
-      );
-      expect(runsRes.status).toBe(200);
-      expect(
-        Schema.decodeUnknownSync(
-          ListLighthouseRunsResponseSchema,
-          STRICT_DECODE_OPTIONS,
-        )(await runsRes.json()).total,
-      ).toBe(0);
+        expect(() => {
+          startServer({
+            port: occupiedPort,
+            hostname: "127.0.0.1",
+            env: { DEVTOOLS_DB_PATH: join(tmpDir, "conflict.db") },
+          });
+        }).toThrow();
+
+        const runsRes = await fetch(
+          `http://127.0.0.1:${occupiedPort}/api/lighthouse/runs`,
+        );
+        expect(runsRes.status).toBe(200);
+        expect(
+          Schema.decodeUnknownSync(
+            ListLighthouseRunsResponseSchema,
+            STRICT_DECODE_OPTIONS,
+          )(await runsRes.json()).total,
+        ).toBe(0);
+      } finally {
+        await ownerDb.dispose();
+      }
     } finally {
       if (activeInstance) {
         await activeInstance.stop();
@@ -165,10 +170,10 @@ describe("Standalone Server Lifecycle", () => {
 
   test("serves Lighthouse routes + SSE over live HTTP socket with injected store", async () => {
     const artifactsDir = mkdtempSync(join(tmpdir(), "devtools-srv-lh-"));
+    const customDb = createManagedDatabase({ memory: true });
     try {
-      using customDb = openDb({ memory: true });
       const customStore = createLighthouseStore({
-        db: customDb,
+        db: customDb.db,
         artifactsDir,
       });
 
@@ -279,16 +284,17 @@ describe("Standalone Server Lifecycle", () => {
       )(await (await fetch(`${baseUrl}/api/lighthouse/runs`)).json());
       expect(runsAfter.total).toBe(1);
     } finally {
+      await customDb.dispose();
       rmSync(artifactsDir, { recursive: true, force: true });
     }
   });
 
   test("mid-audit stop() aborts active runner, awaits settlement, and leaves zero orphan artifacts or closed-DB errors", async () => {
     const artifactsDir = mkdtempSync(join(tmpdir(), "devtools-srv-stop-"));
+    const customDb = createManagedDatabase({ memory: true });
     try {
-      using customDb = openDb({ memory: true });
       const customStore = createLighthouseStore({
-        db: customDb,
+        db: customDb.db,
         artifactsDir,
       });
 
@@ -383,19 +389,20 @@ describe("Standalone Server Lifecycle", () => {
 
       expect(stopResolved).toBe(true);
       expect(runnerFinished).toBe(true);
-      expect(customStore.listRuns()).toHaveLength(0);
+      expect(await customStore.listRuns()).toHaveLength(0);
       expect(readdirSync(artifactsDir)).toHaveLength(0);
     } finally {
+      await customDb.dispose();
       rmSync(artifactsDir, { recursive: true, force: true });
     }
   });
 
   test("preserves background audit completion when a live TCP SSE client aborts mid-stream", async () => {
     const artifactsDir = mkdtempSync(join(tmpdir(), "devtools-srv-abort-"));
+    const customDb = createManagedDatabase({ memory: true });
     try {
-      using customDb = openDb({ memory: true });
       const customStore = createLighthouseStore({
-        db: customDb,
+        db: customDb.db,
         artifactsDir,
       });
 
@@ -496,6 +503,7 @@ describe("Standalone Server Lifecycle", () => {
       )(await (await fetch(`${baseUrl}/api/lighthouse/runs`)).json());
       expect(runsAfter.total).toBe(1);
     } finally {
+      await customDb.dispose();
       rmSync(artifactsDir, { recursive: true, force: true });
     }
   });
@@ -560,15 +568,15 @@ describe("Standalone Server Lifecycle", () => {
       };
     };
 
+    const db1 = createManagedDatabase({ memory: true });
+    const db2 = createManagedDatabase({ memory: true });
     try {
-      using db1 = openDb({ memory: true });
-      using db2 = openDb({ memory: true });
       const store1 = createLighthouseStore({
-        db: db1,
+        db: db1.db,
         artifactsDir: artifactsDir1,
       });
       const store2 = createLighthouseStore({
-        db: db2,
+        db: db2.db,
         artifactsDir: artifactsDir2,
       });
 
@@ -674,8 +682,8 @@ describe("Standalone Server Lifecycle", () => {
 
       expect(shutdownResolved).toBe(true);
       expect(finished1).toBe(true);
-      expect(store1.listRuns()).toHaveLength(0);
-      expect(store2.listRuns()).toHaveLength(0);
+      expect(await store1.listRuns()).toHaveLength(0);
+      expect(await store2.listRuns()).toHaveLength(0);
       expect(readdirSync(artifactsDir1)).toHaveLength(0);
       expect(readdirSync(artifactsDir2)).toHaveLength(0);
 
@@ -690,6 +698,8 @@ describe("Standalone Server Lifecycle", () => {
       releaseCleanup2?.();
       await server1?.server.stop(true);
       await server2?.server.stop(true);
+      await db1.dispose();
+      await db2.dispose();
       rmSync(artifactsDir1, { recursive: true, force: true });
       rmSync(artifactsDir2, { recursive: true, force: true });
     }

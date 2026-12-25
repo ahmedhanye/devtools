@@ -10,12 +10,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  BunDbPlatformLayer,
   initializeBaselineSchema,
   inspectDatabase,
   resolveDaemonPidPath,
   resolveEmbeddedMigrations,
   writeDaemonInfo,
 } from "@devtools/db";
+import type { LighthouseStore } from "@devtools/lighthouse/application";
+import * as Effect from "effect/Effect";
 import { createProgram, runCli } from "../src";
 import { resolveCommandDbAccessMode } from "../src/app/program";
 
@@ -101,36 +104,55 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
           ),
         },
       );
-      initializeBaselineSchema(raw, firstOnly);
+      await Effect.runPromise(
+        initializeBaselineSchema(raw, firstOnly).pipe(
+          Effect.provide(BunDbPlatformLayer),
+        ),
+      );
       raw.close(true);
 
-      const pidPath = resolveDaemonPidPath({ dbPath });
-      writeDaemonInfo(pidPath, {
-        pid: process.pid,
-        port: 4000,
-        hostname: "127.0.0.1",
-        startedAt: new Date().toISOString(),
+      const pidPath = await Effect.runPromise(
+        resolveDaemonPidPath({ dbPath }).pipe(
+          Effect.provide(BunDbPlatformLayer),
+        ),
+      );
+      const peerDaemon = Bun.spawn(["sleep", "30"], {
+        stdout: "ignore",
+        stderr: "ignore",
       });
+      try {
+        await Effect.runPromise(
+          writeDaemonInfo(pidPath, {
+            pid: peerDaemon.pid,
+            port: 4000,
+            hostname: "127.0.0.1",
+            startedAt: new Date().toISOString(),
+          }).pipe(Effect.provide(BunDbPlatformLayer)),
+        );
 
-      const stderr: string[] = [];
-      const exitCodes: number[] = [];
+        const stderr: string[] = [];
+        const exitCodes: number[] = [];
 
-      const program = createProgram({
-        env: { DEVTOOLS_DB_PATH: dbPath },
-        output: {
-          writeStdout: () => {},
-          writeStderr: (msg) => stderr.push(msg),
-        },
-        exit: (code = 1) => exitCodes.push(code),
-      });
-      program.exitOverride();
+        const program = createProgram({
+          env: { DEVTOOLS_DB_PATH: dbPath },
+          output: {
+            writeStdout: () => {},
+            writeStderr: (msg) => stderr.push(msg),
+          },
+          exit: (code = 1) => exitCodes.push(code),
+        });
+        program.exitOverride();
 
-      await expect(
-        program.parseAsync(["node", "devtools", "web"]),
-      ).rejects.toThrow();
+        await expect(
+          program.parseAsync(["node", "devtools", "web"]),
+        ).rejects.toThrow();
 
-      expect(exitCodes).toEqual([1]);
-      expect(stderr.join("\n")).toContain("devtools web");
+        expect(exitCodes).toEqual([1]);
+        expect(stderr.join("\n")).toContain("devtools web");
+      } finally {
+        peerDaemon.kill();
+        await peerDaemon.exited;
+      }
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -150,7 +172,11 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
           ),
         },
       );
-      initializeBaselineSchema(raw, firstOnly);
+      await Effect.runPromise(
+        initializeBaselineSchema(raw, firstOnly).pipe(
+          Effect.provide(BunDbPlatformLayer),
+        ),
+      );
       raw.close(true);
 
       const stderr: string[] = [];
@@ -213,7 +239,11 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
           ),
         },
       );
-      initializeBaselineSchema(raw, firstOnly);
+      await Effect.runPromise(
+        initializeBaselineSchema(raw, firstOnly).pipe(
+          Effect.provide(BunDbPlatformLayer),
+        ),
+      );
       raw.close(true);
 
       let auditRan = false;
@@ -231,9 +261,15 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
         "https://example.com",
       ]);
       expect(auditRan).toBe(true);
-      expect(inspectDatabase({ path: dbPath, mode: "read-write" }).status).toBe(
-        "current",
-      );
+      expect(
+        (
+          await Effect.runPromise(
+            inspectDatabase({ path: dbPath, mode: "read-write" }).pipe(
+              Effect.provide(BunDbPlatformLayer),
+            ),
+          )
+        ).status,
+      ).toBe("current");
 
       // Exercise update registration & checkLiveDaemon callback via program
       const updateExits: number[] = [];
@@ -259,13 +295,19 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
       expect(JSON.parse(updateOut[0]!).daemonRunning).toBe(false);
 
       // Exercise checkLiveDaemon returning true when a live daemon.json PID is present
-      const pidPath = resolveDaemonPidPath({ dbPath });
-      writeDaemonInfo(pidPath, {
-        pid: process.pid,
-        port: 4000,
-        hostname: "127.0.0.1",
-        startedAt: new Date().toISOString(),
-      });
+      const pidPath = await Effect.runPromise(
+        resolveDaemonPidPath({ dbPath }).pipe(
+          Effect.provide(BunDbPlatformLayer),
+        ),
+      );
+      await Effect.runPromise(
+        writeDaemonInfo(pidPath, {
+          pid: process.pid,
+          port: 4000,
+          hostname: "127.0.0.1",
+          startedAt: new Date().toISOString(),
+        }).pipe(Effect.provide(BunDbPlatformLayer)),
+      );
       const liveExits: number[] = [];
       const liveOut: string[] = [];
       const liveProgram = createProgram({
@@ -304,17 +346,24 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
       // Custom openStore skips ambient preflight unless preflightDb: true is set
       const customExits: number[] = [];
       const customOut: string[] = [];
-      const mockStore = {
+      const notUsed = (): Promise<never> =>
+        Promise.reject(new Error("Not used in test"));
+      const mockStore: LighthouseStore = {
         dbPath: ":memory:",
-        ensureReady: () => {},
-        listRuns: () => ({ runs: [] }),
-        getRunDetail: () => null,
-        saveRun: () => {},
-        deleteRun: () => false,
         resolveArtifactsDir: () => tmpDir,
+        ensureReady: async () => {},
+        insertRun: notUsed,
+        listRuns: async () => [],
+        listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+        getRun: notUsed,
+        findPreviousRun: async () => null,
+        diffRuns: notUsed,
+        resolveReportHtmlPath: notUsed,
+        persistBatch: notUsed,
+        runAudit: notUsed,
       };
       const customProgram = createProgram({
-        openStore: () => mockStore as never,
+        openStore: () => mockStore,
         env: { DEVTOOLS_DB_PATH: corruptPath },
         output: {
           writeStdout: (msg) => customOut.push(msg),
@@ -330,7 +379,7 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
         "--json",
       ]);
       expect(customExits).toEqual([]);
-      expect(JSON.parse(customOut[0]!).runs).toEqual([]);
+      expect(JSON.parse(customOut[0]!)).toEqual([]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

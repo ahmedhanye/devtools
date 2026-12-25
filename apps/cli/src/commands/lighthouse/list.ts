@@ -67,9 +67,8 @@ export async function runLighthouseListCommand(
     return;
   }
 
-  let exitCode: number | undefined;
   try {
-    const runs = store.listRuns({
+    const runs = await store.listRuns({
       url: options.url,
       formFactor: options.formFactor,
       limit: options.limit ?? 10,
@@ -79,12 +78,6 @@ export async function runLighthouseListCommand(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     ctx.error(ctx.pc.red(`Error retrieving audit runs: ${message}`));
-    exitCode = 1;
-  } finally {
-    ctx.closeStore();
-  }
-
-  if (exitCode !== undefined) {
-    ctx.exit(exitCode);
+    ctx.exit(1);
   }
 }

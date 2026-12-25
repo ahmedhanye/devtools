@@ -16,11 +16,13 @@ import {
 import * as Schema from "effect/Schema";
 import { createTeardown, isStandaloneRuntime } from "@devtools/core/node";
 import {
+  BunDbPlatformLayer,
   removeDaemonInfo,
   resolveDaemonPidPath,
   writeDaemonInfo,
-  type DbSession,
+  type DatabaseService,
 } from "@devtools/db";
+import * as Effect from "effect/Effect";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type { Server } from "bun";
 
@@ -34,8 +36,8 @@ export interface StartDaemonOptions {
   host?: string;
   /** Explicit filesystem path to the pre-rendered frontend static asset directory. */
   staticDir?: string;
-  /** Optional borrowed SQLite session forwarded to `@devtools/api` when `store` is omitted. */
-  db?: DbSession;
+  /** Optional borrowed SQLite service forwarded to `@devtools/api` when `store` is omitted. */
+  db?: DatabaseService;
   /** Optional injected {@link LighthouseStore} forwarded to `@devtools/api`. */
   store?: LighthouseStore;
   /** Optional cancellation signal linking outer teardown into active audit jobs and 503 guards. */
@@ -288,7 +290,9 @@ export async function serveStaticAsset(
  * @returns Running {@link DaemonInstance} handle.
  * @throws {@link Error} When configuration validation fails or the static asset directory is missing.
  */
-export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
+export async function startDaemon(
+  options: StartDaemonOptions = {},
+): Promise<DaemonInstance> {
   const config = resolveDaemonConfig(options);
   const staticDir = resolveStaticDir(config.staticDir, options.env);
 
@@ -301,7 +305,11 @@ export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
   const teardown = createTeardown();
   let daemonInfoPath: string | null = null;
   // Register PID removal first so LIFO teardown deletes it last — after HTTP close and DB drain.
-  teardown.defer(() => removeDaemonInfo(daemonInfoPath));
+  teardown.defer(() =>
+    Effect.runPromise(
+      removeDaemonInfo(daemonInfoPath).pipe(Effect.provide(BunDbPlatformLayer)),
+    ),
+  );
 
   const routeSignal = options.signal
     ? AbortSignal.any([options.signal, teardown.signal])
@@ -332,16 +340,20 @@ export function startDaemon(options: StartDaemonOptions = {}): DaemonInstance {
   });
 
   try {
-    const pidDir = resolveDaemonPidPath({
-      dbPath: options.db?.path,
-      env: options.env,
-    });
-    daemonInfoPath = writeDaemonInfo(pidDir, {
-      pid: process.pid,
-      port: server.port ?? config.port,
-      hostname: server.hostname ?? config.host,
-      startedAt: new Date().toISOString(),
-    });
+    const pidDir = await Effect.runPromise(
+      resolveDaemonPidPath({
+        dbPath: options.db?.path,
+        env: options.env,
+      }).pipe(Effect.provide(BunDbPlatformLayer)),
+    );
+    daemonInfoPath = await Effect.runPromise(
+      writeDaemonInfo(pidDir, {
+        pid: process.pid,
+        port: server.port ?? config.port,
+        hostname: server.hostname ?? config.host,
+        startedAt: new Date().toISOString(),
+      }).pipe(Effect.provide(BunDbPlatformLayer)),
+    );
   } catch (error) {
     void server.stop(true);
     void teardown.run(error).catch(() => {});

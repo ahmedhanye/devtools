@@ -229,26 +229,28 @@ describe("Standalone Server CLI Subprocess Lifecycle", () => {
       },
     ];
 
-    for (const testCase of cases) {
-      const proc = Bun.spawn(["bun", serverPath], {
-        env: createSanitizedEnv(testCase.env),
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+    await Promise.all(
+      cases.map(async (testCase) => {
+        const proc = Bun.spawn(["bun", serverPath], {
+          env: createSanitizedEnv(testCase.env),
+          stdout: "pipe",
+          stderr: "pipe",
+        });
 
-      try {
-        const exitCode = await proc.exited;
-        expect(exitCode).toBe(1);
+        try {
+          const exitCode = await proc.exited;
+          expect(exitCode).toBe(1);
 
-        const stderr = await new Response(proc.stderr).text();
-        expect(stderr).toContain(testCase.expected);
-        expect(stderr).not.toContain("ZodError");
-        expect(stderr).not.toContain('"code":');
-        expect(stderr).not.toContain("received NaN");
-        expect(stderr).not.toContain("Too small");
-      } finally {
-        proc.kill();
-      }
-    }
+          const stderr = await new Response(proc.stderr).text();
+          expect(stderr).toContain(testCase.expected);
+          expect(stderr).not.toContain("ZodError");
+          expect(stderr).not.toContain('"code":');
+          expect(stderr).not.toContain("received NaN");
+          expect(stderr).not.toContain("Too small");
+        } finally {
+          proc.kill();
+        }
+      }),
+    );
   });
 });

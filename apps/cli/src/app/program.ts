@@ -1,10 +1,16 @@
+import { realpathSync } from "node:fs";
 import { APP_VERSION, type EnvMap } from "@devtools/core";
 import type {
   ExitPort,
   OutputPort,
   SignalSourcePort,
 } from "@devtools/core/node";
-import type { DatabaseAccessMode, DbHandle } from "@devtools/db";
+import type {
+  DatabaseAccessMode,
+  DatabaseInspectionResult,
+  DatabaseService,
+  ManagedDatabase,
+} from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { Command, CommanderError } from "commander";
 import { registerBrowserCommands } from "../commands/browser";
@@ -14,6 +20,20 @@ import { registerWebCommand } from "../commands/web";
 import { getColors } from "../shared/terminal";
 
 /**
+ * Lazy composition-root database/store lifecycle controller.
+ */
+export interface LazyLighthouseStore {
+  openDbService: (options?: {
+    env?: EnvMap;
+    path?: string;
+    initialInspection?: DatabaseInspectionResult;
+  }) => Promise<DatabaseService>;
+  getActiveDb: () => DatabaseService | undefined;
+  openStore: (options?: { env?: EnvMap }) => Promise<LighthouseStore>;
+  closeStore: () => Promise<void>;
+}
+
+/**
  * Optional composition-root host seams forwarded into registered CLI subcommands.
  */
 export interface CreateProgramDeps {
@@ -21,8 +41,12 @@ export interface CreateProgramDeps {
   openStore?: (options?: {
     env?: EnvMap;
   }) => Promise<LighthouseStore> | LighthouseStore;
-  /** Optional callback closing the active composition-root database handle. */
-  closeStore?: () => void;
+  /** Optional lazy DB service opener shared across preflight upgrades and subcommands. */
+  openDbService?: LazyLighthouseStore["openDbService"];
+  /** Optional accessor returning an already-opened composition-root `DatabaseService`. */
+  getActiveDb?: LazyLighthouseStore["getActiveDb"];
+  /** Optional callback disposing the active composition-root database runtime. */
+  closeStore?: () => Promise<void> | void;
   /** Optional cancellation signal forwarded to short-lived commands (`browser`, `lighthouse`). */
   signal?: AbortSignal;
   /** Optional signal source port forwarded to `web`. */
@@ -70,54 +94,32 @@ export function resolveCommandDbAccessMode(
   return "none";
 }
 
-async function upgradeOutdatedDatabase(
-  dbPath: string,
-  env?: EnvMap,
-): Promise<void> {
-  const {
-    DatabaseCompatibilityError,
-    openDb,
-    readLiveDaemonInfo,
-    resolveDaemonPidPath,
-  } = await import("@devtools/db");
-
-  const live = readLiveDaemonInfo(resolveDaemonPidPath({ dbPath }));
-  if (live) {
-    throw new DatabaseCompatibilityError(
-      "daemon_active",
-      dbPath,
-      `Cannot upgrade database while devtools web (PID ${live.pid}) is running.`,
-    );
-  }
-  const handle = openDb({
-    path: dbPath,
-    env,
-    idleTimeoutMs: 0,
-  });
-  try {
-    handle.ensureReady();
-  } finally {
-    handle.close();
-  }
-}
-
 async function runDatabasePreflight(
   mode: Exclude<DatabaseAccessMode, "none">,
-  deps?: CreateProgramDeps,
+  deps: CreateProgramDeps | undefined,
+  openDbService: LazyLighthouseStore["openDbService"],
 ): Promise<void> {
-  const {
-    DatabaseCompatibilityError,
-    assertInspectionCompatible,
-    inspectDatabase,
-    resolveDatabaseTargetPath,
-  } = await import("@devtools/db");
+  const [
+    {
+      assertInspectionCompatible,
+      BunDbPlatformLayer,
+      inspectDatabase,
+      makeOutdatedDatabaseError,
+      resolveDatabaseTargetPath,
+    },
+    Effect,
+  ] = await Promise.all([import("@devtools/db"), import("effect/Effect")]);
 
   const targetPath = resolveDatabaseTargetPath({ env: deps?.env });
   if (targetPath === ":memory:") {
     return;
   }
 
-  const inspection = inspectDatabase({ path: targetPath, mode });
+  const inspection = await Effect.runPromise(
+    inspectDatabase({ path: targetPath, mode }).pipe(
+      Effect.provide(BunDbPlatformLayer),
+    ),
+  );
   assertInspectionCompatible(inspection);
 
   if (inspection.status !== "outdated") {
@@ -125,14 +127,26 @@ async function runDatabasePreflight(
   }
 
   if (mode === "read") {
-    throw new DatabaseCompatibilityError(
-      "outdated",
-      inspection.path,
-      `Database "${inspection.path}" schema is outdated (${inspection.pendingCount} pending migration${inspection.pendingCount === 1 ? "" : "s"}).`,
-    );
+    throw makeOutdatedDatabaseError(inspection);
   }
 
-  await upgradeOutdatedDatabase(inspection.path, deps?.env);
+  const dbService = await openDbService({
+    path: inspection.path,
+    env: deps?.env,
+    initialInspection: inspection,
+  });
+  await Effect.runPromise(dbService.ensureReady);
+}
+
+function canonicalizeTargetPath(rawTargetPath: string): string {
+  if (rawTargetPath === ":memory:") {
+    return rawTargetPath;
+  }
+  try {
+    return realpathSync(rawTargetPath);
+  } catch {
+    return rawTargetPath;
+  }
 }
 
 /**
@@ -143,48 +157,88 @@ async function runDatabasePreflight(
  * SQLite/Drizzle module parse cost.
  *
  * @param defaultEnv - Optional environment map fallback when openStore is called without env.
- * @returns Lazy `{ openStore, closeStore }` lifecycle pair owned by the CLI composition root.
+ * @returns Lazy `{ openDbService, getActiveDb, openStore, closeStore }` lifecycle owned by the CLI composition root.
  */
-export function createLazyLighthouseStore(defaultEnv?: EnvMap): {
-  openStore: (options?: { env?: EnvMap }) => Promise<LighthouseStore>;
-  closeStore: () => void;
-} {
-  let activeDb: DbHandle | null = null;
+export function createLazyLighthouseStore(
+  defaultEnv?: EnvMap,
+): LazyLighthouseStore {
+  let activeDb: ManagedDatabase | null = null;
+  let activeDbPath: string | null = null;
 
-  const closeStore = (): void => {
+  const closeStore = async (): Promise<void> => {
     if (activeDb !== null) {
       const handle = activeDb;
       activeDb = null;
-      handle.close();
+      activeDbPath = null;
+      await handle.dispose();
     }
   };
+
+  const openDbService: LazyLighthouseStore["openDbService"] = async (
+    options,
+  ) => {
+    const env = options?.env ?? defaultEnv;
+    const { createManagedDatabase, resolveDatabaseTargetPath } =
+      await import("@devtools/db");
+    const targetPath = canonicalizeTargetPath(
+      resolveDatabaseTargetPath({
+        customPath: options?.path,
+        env,
+      }),
+    );
+    if (activeDb !== null && activeDbPath === targetPath) {
+      return activeDb.db;
+    }
+    await closeStore();
+    const managed = createManagedDatabase({
+      path: options?.path,
+      env,
+      initialInspection: options?.initialInspection,
+    });
+    activeDb = managed;
+    activeDbPath = managed.db.path;
+    return managed.db;
+  };
+
+  const getActiveDb = (): DatabaseService | undefined => activeDb?.db;
 
   const openStore = async (options?: {
     env?: EnvMap;
   }): Promise<LighthouseStore> => {
-    closeStore();
     const env = options?.env ?? defaultEnv;
-    const [{ openDb }, { createLighthouseStore }] = await Promise.all([
-      import("@devtools/db"),
+    const [db, { createLighthouseStore }] = await Promise.all([
+      openDbService({ env }),
       import("@devtools/lighthouse/wiring"),
     ]);
-    const db = openDb({ env });
-    activeDb = db;
     return createLighthouseStore({ db, env });
   };
 
-  return { openStore, closeStore };
+  return { openDbService, getActiveDb, openStore, closeStore };
 }
 
 async function checkLiveDaemon(env?: EnvMap): Promise<boolean> {
-  const { readLiveDaemonInfo, resolveDaemonPidPath } =
-    await import("@devtools/db");
-  return readLiveDaemonInfo(resolveDaemonPidPath({ env })) !== null;
+  const [
+    { BunDbPlatformLayer, readLiveDaemonInfo, resolveDaemonPidPath },
+    Effect,
+  ] = await Promise.all([import("@devtools/db"), import("effect/Effect")]);
+  return Effect.runPromise(
+    Effect.flatMap(resolveDaemonPidPath({ env }), (pidDir) =>
+      readLiveDaemonInfo(pidDir),
+    ).pipe(
+      Effect.map((info) => info !== null),
+      Effect.provide(BunDbPlatformLayer),
+    ),
+  );
 }
 
-function registerSubcommands(program: Command, deps?: CreateProgramDeps): void {
+function registerSubcommands(
+  program: Command,
+  deps: CreateProgramDeps | undefined,
+  sharedStore: LazyLighthouseStore | undefined,
+): void {
   const {
     openStore,
+    getActiveDb,
     closeStore,
     signal,
     signals,
@@ -193,7 +247,6 @@ function registerSubcommands(program: Command, deps?: CreateProgramDeps): void {
     onDaemonStarted,
     env,
   } = deps ?? {};
-  const fallbackStore = openStore ? undefined : createLazyLighthouseStore(env);
 
   registerWebCommand(program, {
     signal,
@@ -201,6 +254,8 @@ function registerSubcommands(program: Command, deps?: CreateProgramDeps): void {
     output,
     exit,
     onDaemonStarted,
+    getDb: getActiveDb ?? sharedStore?.getActiveDb,
+    disposeDb: closeStore ?? sharedStore?.closeStore,
     env,
   });
   registerBrowserCommands(program, {
@@ -210,8 +265,7 @@ function registerSubcommands(program: Command, deps?: CreateProgramDeps): void {
     env,
   });
   registerLighthouseCommands(program, {
-    openStore: openStore ?? fallbackStore?.openStore,
-    closeStore: closeStore ?? fallbackStore?.closeStore,
+    openStore: openStore ?? sharedStore?.openStore,
     signal,
     output,
     exit,
@@ -246,7 +300,8 @@ function reportPreflightError(err: unknown, deps?: CreateProgramDeps): never {
 
 async function handlePreActionPreflight(
   actionCommand: Command,
-  deps?: CreateProgramDeps,
+  deps: CreateProgramDeps | undefined,
+  openDbService: LazyLighthouseStore["openDbService"],
 ): Promise<void> {
   const shouldPreflight = deps?.preflightDb ?? deps?.openStore === undefined;
   if (!shouldPreflight) {
@@ -257,7 +312,7 @@ async function handlePreActionPreflight(
     return;
   }
   try {
-    await runDatabasePreflight(mode, deps);
+    await runDatabasePreflight(mode, deps, openDbService);
   } catch (err) {
     reportPreflightError(err, deps);
   }
@@ -271,6 +326,11 @@ async function handlePreActionPreflight(
  */
 export function createProgram(deps?: CreateProgramDeps): Command {
   const program = new Command();
+  const fallbackStore =
+    deps?.openStore && deps?.openDbService
+      ? undefined
+      : createLazyLighthouseStore(deps?.env);
+  const openDbService = deps?.openDbService ?? fallbackStore?.openDbService;
 
   program
     .name("devtools")
@@ -278,11 +338,21 @@ export function createProgram(deps?: CreateProgramDeps): Command {
     .version(APP_VERSION)
     .enablePositionalOptions();
 
-  program.hook("preAction", (_thisCommand, actionCommand) =>
-    handlePreActionPreflight(actionCommand, deps),
-  );
+  if (openDbService) {
+    program.hook("preAction", (_thisCommand, actionCommand) =>
+      handlePreActionPreflight(actionCommand, deps, openDbService),
+    );
+  }
 
-  registerSubcommands(program, deps);
+  if (fallbackStore && !deps?.closeStore) {
+    program.hook("postAction", async (_thisCommand, actionCommand) => {
+      if (actionCommand.name() !== "web") {
+        await fallbackStore.closeStore();
+      }
+    });
+  }
+
+  registerSubcommands(program, deps, fallbackStore);
 
   return program;
 }
