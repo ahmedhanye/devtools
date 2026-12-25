@@ -1,5 +1,5 @@
 # lefthook.yml
-# Fast staged pre-commit gate, conventional commit-msg check, and cached full pre-push verification
+# Fast staged pre-commit gate, conventional commit-msg check, post-merge/post-rewrite dependency sync, and cached full pre-push verification
 # https://lefthook.dev/configuration/
 
 pre-commit:
@@ -49,3 +49,13 @@ pre-push:
             run: bun run verify:push-secrets
           - name: verify-full
             run: bun run verify:check
+
+post-merge:
+  jobs:
+    - name: sync-deps
+      run: bun install --frozen-lockfile --prefer-offline --ignore-scripts
+
+post-rewrite:
+  jobs:
+    - name: sync-deps
+      run: bun install --frozen-lockfile --prefer-offline --ignore-scripts
