@@ -22,6 +22,7 @@ export {
   getScoreTone,
   PROGRESS_STAGE_LABELS,
   selectDefaultCompareSelection,
+  setDefaultTimestampTimeZone,
   shortRunId,
   shortUrlLabel,
   sortChronologicalRuns,

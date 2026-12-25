@@ -4,6 +4,17 @@ import * as React from "react";
 import type * as RechartsPrimitive from "recharts";
 import type { TooltipValueType } from "recharts";
 import { cn } from "@/shared/lib";
+import {
+  formatTooltipValue,
+  getPayloadConfigFromPayload,
+  resolveIndicatorColor,
+  resolveItemLookupKey,
+  resolvePayloadKey,
+  resolveTooltipTitle,
+  type ChartConfig,
+} from "./chart-helpers";
+
+export type { ChartConfig };
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const;
 
@@ -13,22 +24,13 @@ const LazyResponsiveContainer = React.lazy(() =>
   })),
 );
 
-export type ChartConfig = Record<
-  string,
-  {
-    label?: React.ReactNode;
-    icon?: React.ComponentType;
-    color?: string;
-  }
->;
-
 type ChartContextProps = {
   config: ChartConfig;
 };
 
 const ChartContext = React.createContext<ChartContextProps | null>(null);
 
-function useChart() {
+export function useChart() {
   const context = React.use(ChartContext);
   if (!context) {
     throw new Error("useChart must be used within a <ChartContainer />");
@@ -78,35 +80,6 @@ function ChartContainer({
   );
 }
 
-function resolvePayloadKey(rawKey: unknown): string {
-  if (typeof rawKey === "string" || typeof rawKey === "number") {
-    return String(rawKey);
-  }
-  return "value";
-}
-
-function readStringField(source: unknown, key: string): string | undefined {
-  if (typeof source !== "object" || source === null || !(key in source)) {
-    return undefined;
-  }
-  const value = (source as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : undefined;
-}
-
-function getPayloadConfigFromPayload(
-  config: ChartConfig,
-  payload: object,
-  key: string,
-) {
-  const nested =
-    "payload" in payload
-      ? (payload as { payload?: unknown }).payload
-      : undefined;
-  const labelKey =
-    readStringField(payload, key) ?? readStringField(nested, key) ?? key;
-  return config[labelKey] ?? config[key];
-}
-
 type TooltipPayloadItem = NonNullable<
   RechartsPrimitive.DefaultTooltipContentProps<
     TooltipValueType,
@@ -123,33 +96,6 @@ type TooltipFormatter = RechartsPrimitive.DefaultTooltipContentProps<
   TooltipValueType,
   number | string
 >["formatter"];
-
-function resolveItemLookupKey(
-  explicitKey: string | undefined,
-  item: TooltipPayloadItem,
-): string {
-  if (explicitKey) {
-    return explicitKey;
-  }
-  return resolvePayloadKey(item.name ?? item.dataKey);
-}
-
-function resolveTooltipTitle(
-  config: ChartConfig,
-  item: TooltipPayloadItem,
-  label: unknown,
-  labelKey?: string,
-) {
-  if (!labelKey && typeof label === "string") {
-    const labelConfig = config[label];
-    return labelConfig ? labelConfig.label : label;
-  }
-  const key = resolveItemLookupKey(
-    labelKey ?? readStringField(item, "dataKey"),
-    item,
-  );
-  return getPayloadConfigFromPayload(config, item, key)?.label;
-}
 
 function renderTooltipHeader(args: {
   hideLabel: boolean;
@@ -223,8 +169,7 @@ function TooltipItemValue({ value }: { value: TooltipPayloadItem["value"] }) {
   if (value == null) {
     return null;
   }
-  const text =
-    typeof value === "number" ? value.toLocaleString() : String(value);
+  const text = formatTooltipValue(value);
   return (
     <span className="font-mono font-medium text-foreground tabular-nums">
       {text}
@@ -235,24 +180,6 @@ function TooltipItemValue({ value }: { value: TooltipPayloadItem["value"] }) {
 const TOOLTIP_ROW_BASE_CLASS =
   "[&>svg]:text-muted-foreground flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5";
 const TOOLTIP_ROW_DOT_CLASS = cn(TOOLTIP_ROW_BASE_CLASS, "items-center");
-
-function resolveIndicatorColor(
-  color: string | undefined,
-  item: TooltipPayloadItem,
-  itemConfig: ChartConfig[string] | undefined,
-): string | undefined {
-  if (color) {
-    return color;
-  }
-  const payloadFill = readStringField(item.payload, "fill");
-  if (payloadFill) {
-    return payloadFill;
-  }
-  if (item.color) {
-    return item.color;
-  }
-  return itemConfig?.color;
-}
 
 function TooltipItemRowBody({
   item,

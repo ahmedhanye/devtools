@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Gauge, LayoutDashboard } from "lucide-react";
 import { ActiveAuditJobIndicator } from "@/features/lighthouse/active-audit-job";
 import { ThemeSwitcher } from "@/features/theme-switcher";
 import {
@@ -27,77 +26,11 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/shared/ui";
-
-interface ShellNavItem {
-  title: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-const PLATFORM_NAV_ITEMS: readonly ShellNavItem[] = [
-  {
-    title: "Dashboard",
-    href: "/",
-    icon: LayoutDashboard,
-  },
-  {
-    title: "Lighthouse",
-    href: "/lighthouse",
-    icon: Gauge,
-  },
-];
-
-interface BreadcrumbRouteSpec {
-  parentLabel?: string;
-  parentHref?: string;
-  currentLabel: string;
-}
-
-const BREADCRUMB_BY_ROUTE: Record<string, BreadcrumbRouteSpec> = {
-  "/lighthouse": {
-    parentLabel: "Lighthouse",
-    currentLabel: "Audit History",
-  },
-  "/lighthouse/compare": {
-    parentLabel: "Lighthouse",
-    parentHref: "/lighthouse",
-    currentLabel: "Compare Runs",
-  },
-  "/lighthouse/run": {
-    parentLabel: "Lighthouse",
-    parentHref: "/lighthouse",
-    currentLabel: "Audit Run",
-  },
-};
-
-function isNavItemActive(pathname: string, href: string): boolean {
-  if (href === "/") {
-    return pathname === "/";
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function resolveBreadcrumbSpec(pathname: string | null): BreadcrumbRouteSpec {
-  if (!pathname || pathname === "/") {
-    return { currentLabel: "Dashboard" };
-  }
-  const exact = BREADCRUMB_BY_ROUTE[pathname];
-  if (exact) {
-    return exact;
-  }
-  const segments = pathname.split("/").filter(Boolean);
-  const last = segments[segments.length - 1] ?? "Dashboard";
-  const currentLabel = last.charAt(0).toUpperCase() + last.slice(1);
-  if (segments.length <= 1) {
-    return { currentLabel };
-  }
-  const parentSegment = segments[0] ?? "";
-  return {
-    parentLabel: parentSegment.charAt(0).toUpperCase() + parentSegment.slice(1),
-    parentHref: `/${parentSegment}`,
-    currentLabel,
-  };
-}
+import {
+  PLATFORM_NAV_ITEMS,
+  isNavItemActive,
+  resolveBreadcrumbSpec,
+} from "./app-shell-navigation";
 
 function HeaderBreadcrumbs({ pathname }: { pathname: string | null }) {
   const spec = resolveBreadcrumbSpec(pathname);

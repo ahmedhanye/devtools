@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import type {
   AuditJob,
   AuditSseErrorEvent,
-  AuditSseProgressEvent,
   LighthouseProgressStage,
 } from "@devtools/lighthouse/schemas";
 import {
@@ -24,7 +23,6 @@ import {
   ACTIVE_PROGRESS_STAGE_ORDER,
   buildHistoryUrl,
   buildRunDetailUrl,
-  computeAuditProgressPercent,
   LighthouseEmptyNotice,
   PROGRESS_STAGE_LABELS,
   RunDetailBody,
@@ -51,6 +49,16 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/shared/ui";
+import {
+  parseTargetUrl,
+  resolveIterationState,
+  resolveLiveJobDisplayMetrics,
+  resolveSubStageState,
+  stageStepState,
+  toTraceStatus,
+  useElapsedSeconds,
+  type StepState,
+} from "../model/run-progress-helpers";
 import { useLiveJobStream } from "../model/use-live-job-stream";
 import { useRunDetail } from "../model/use-run-detail";
 
@@ -66,27 +74,6 @@ function BackToLighthouseLink() {
   );
 }
 
-function useElapsedSeconds(frozen: boolean): string {
-  const [elapsedMs, setElapsedMs] = useState(0);
-
-  useEffect(() => {
-    if (frozen) {
-      return undefined;
-    }
-    const startMs = Date.now();
-    const timer = setInterval(() => {
-      setElapsedMs(Date.now() - startMs);
-    }, 100);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [frozen]);
-
-  return `${(elapsedMs / 1000).toFixed(1)}s`;
-}
-
-type StepState = "done" | "active" | "pending";
-
 const DIAL_TICKS = Array.from({ length: 24 }, (_, idx) => idx);
 const ITERATION_SUBSTAGES: readonly {
   stage: LighthouseProgressStage;
@@ -96,13 +83,6 @@ const ITERATION_SUBSTAGES: readonly {
   { stage: "navigating", stageIdx: 2 },
   { stage: "analyzing", stageIdx: 3 },
 ];
-
-function toTraceStatus(state: StepState): "running" | "pending" | undefined {
-  if (state === "active") {
-    return "running";
-  }
-  return state === "pending" ? "pending" : undefined;
-}
 
 function TraceStatusIcon({ state }: { state: StepState }) {
   if (state === "done") {
@@ -184,35 +164,6 @@ const ITERATION_COUNT_LABELS: Record<StepState, string> = {
   active: "running 3 steps",
   pending: "3 steps",
 };
-
-function resolveIterationState(
-  runIndex: number,
-  activeRunIdx: number,
-  stageIdx: number,
-  isCompleting: boolean,
-): StepState {
-  if (isCompleting || stageIdx >= 4 || runIndex < activeRunIdx) {
-    return "done";
-  }
-  if (stageIdx >= 1 && stageIdx <= 3 && runIndex === activeRunIdx) {
-    return "active";
-  }
-  return "pending";
-}
-
-function resolveSubStageState(
-  iterState: StepState,
-  subStageIdx: number,
-  stageIdx: number,
-): StepState {
-  if (iterState === "done") {
-    return "done";
-  }
-  if (iterState === "active") {
-    return stageStepState(subStageIdx, stageIdx);
-  }
-  return "pending";
-}
 
 function IterationTraceItem({
   runIndex,
@@ -364,87 +315,6 @@ function LiveJobMetaBadges({ activeJob }: { activeJob: AuditJob | null }) {
   );
 }
 
-function resolveProgressEvent(
-  latestProgress: AuditSseProgressEvent | null,
-  activeJob: AuditJob | null,
-): AuditSseProgressEvent | null {
-  const polled = activeJob?.latestProgress ?? null;
-  if (!latestProgress) {
-    return polled;
-  }
-  if (!polled) {
-    return latestProgress;
-  }
-  return new Date(polled.timestamp).getTime() >
-    new Date(latestProgress.timestamp).getTime()
-    ? polled
-    : latestProgress;
-}
-
-function formatProgressDescription(
-  event: AuditSseProgressEvent | null,
-): string {
-  const baseMessage = event
-    ? event.message
-    : "Initializing isolated Lighthouse runner...";
-  if (
-    !event ||
-    event.runIndex === undefined ||
-    event.totalRuns === undefined ||
-    event.totalRuns <= 1 ||
-    event.stage === "locating_browser" ||
-    event.stage === "generating_report"
-  ) {
-    return baseMessage;
-  }
-  const iteration = Math.min(event.runIndex, event.totalRuns - 1) + 1;
-  return `${baseMessage} (Iteration ${iteration} of ${event.totalRuns})`;
-}
-
-function computeProgressMetrics(
-  latestProgress: AuditSseProgressEvent | null,
-  activeJob: AuditJob | null,
-) {
-  const event = resolveProgressEvent(latestProgress, activeJob);
-  const currentStage: LighthouseProgressStage = event
-    ? event.stage
-    : "locating_browser";
-  const stageIdx = Math.max(
-    0,
-    ACTIVE_PROGRESS_STAGE_ORDER.indexOf(currentStage),
-  );
-  const pct = computeAuditProgressPercent(
-    currentStage,
-    event?.runIndex,
-    event?.totalRuns ?? activeJob?.runs,
-  );
-
-  return {
-    stageIdx,
-    pct,
-    description: formatProgressDescription(event),
-  };
-}
-
-function stageStepState(
-  index: number,
-  stageIdx: number,
-): "done" | "active" | "pending" {
-  if (index < stageIdx) {
-    return "done";
-  }
-  return index === stageIdx ? "active" : "pending";
-}
-
-function parseTargetUrl(rawUrl: string): { host: string; path: string } {
-  const parsed = new URL(rawUrl);
-  const path =
-    parsed.pathname === "/" && !parsed.search
-      ? ""
-      : `${parsed.pathname}${parsed.search}`;
-  return { host: parsed.host, path };
-}
-
 function RadialTelemetryDial({ pct }: { pct: number }) {
   const litTicks = Math.round((pct / 100) * DIAL_TICKS.length);
   return (
@@ -565,7 +435,7 @@ function LiveJobCard({
                 className="size-3.5 shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
-              <span>{elapsedLabel}</span>
+              <span data-chromatic="ignore">{elapsedLabel}</span>
             </div>
             <LiveJobMetaBadges activeJob={activeJob} />
             <p className="max-w-56 text-xs leading-relaxed text-muted-foreground">
@@ -632,29 +502,6 @@ function ExpiredJobNotice({ jobId }: { jobId: string }) {
       />
     </div>
   );
-}
-
-function resolveLiveJobDisplayMetrics(
-  latestProgress: Parameters<typeof computeProgressMetrics>[0],
-  activeJob: Parameters<typeof computeProgressMetrics>[1],
-  isCompleting: boolean,
-) {
-  const event = resolveProgressEvent(latestProgress, activeJob);
-  const metrics = computeProgressMetrics(latestProgress, activeJob);
-  const totalRuns = Math.max(1, event?.totalRuns ?? activeJob?.runs ?? 1);
-  const activeRunIdx = Math.max(
-    0,
-    Math.min(event?.runIndex ?? 0, totalRuns - 1),
-  );
-  return {
-    pct: isCompleting ? 100 : metrics.pct,
-    stageIdx: isCompleting
-      ? ACTIVE_PROGRESS_STAGE_ORDER.length
-      : metrics.stageIdx,
-    totalRuns,
-    activeRunIdx,
-    description: metrics.description,
-  };
 }
 
 function LiveJobTracker({ jobId }: { jobId: string }) {
@@ -802,10 +649,12 @@ function MissingRunSelectionEmptyState() {
 function RunDetailPageContent({
   runId,
   activeTab,
+  reportSrcDoc,
   onTabChange,
 }: {
   runId: string;
   activeTab: "summary" | "report";
+  reportSrcDoc?: string;
   onTabChange: (nextValue: unknown) => void;
 }) {
   const [triggerOpen, setTriggerOpen] = useState(false);
@@ -831,6 +680,7 @@ function RunDetailPageContent({
         errorMessage={detail.errorMessage}
         run={detail.run}
         tab={activeTab}
+        reportSrcDoc={reportSrcDoc}
         onTabChange={onTabChange}
         onRetry={detail.handleRetryRun}
       />
@@ -849,7 +699,7 @@ function RunDetailPageContent({
 /**
  * Dedicated Lighthouse Audit Run detail & live Audit Job streaming page (`/lighthouse/run`).
  */
-export function RunPage() {
+export function RunPage({ reportSrcDoc }: { reportSrcDoc?: string } = {}) {
   const searchParams = useNativeSearchParams();
   const jobId = searchParams.get("job");
   const runId = searchParams.get("id");
@@ -882,6 +732,7 @@ export function RunPage() {
     <RunDetailPageContent
       runId={runId}
       activeTab={activeTab}
+      reportSrcDoc={reportSrcDoc}
       onTabChange={handleTabChange}
     />
   );

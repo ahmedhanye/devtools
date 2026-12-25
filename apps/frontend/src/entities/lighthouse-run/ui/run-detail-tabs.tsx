@@ -56,6 +56,10 @@ import {
 } from "@/shared/ui";
 import { getLighthouseReportUrl } from "../api/lighthouse-api";
 import {
+  buildPhaseSegments,
+  resolveReportIframeProps,
+} from "../model/run-detail-helpers";
+import {
   buildHistoryUrl,
   type CwvMetricKey,
   type CwvRating,
@@ -253,80 +257,6 @@ function CoreWebVitalsGrid({ run }: { run: LighthouseRunListItem }) {
       })}
     </div>
   );
-}
-
-interface PhaseDisplayItem {
-  key: keyof LcpPhaseBreakdown;
-  label: string;
-  ms: number | null;
-  dotClass: string;
-  fillClass: string;
-}
-
-function buildPhaseSegments(phases: LcpPhaseBreakdown): {
-  items: readonly PhaseDisplayItem[];
-  totalMs: number;
-  rects: readonly {
-    key: string;
-    x: number;
-    width: number;
-    fillClass: string;
-  }[];
-} {
-  const items: PhaseDisplayItem[] = [
-    {
-      key: "timeToFirstByteMs",
-      label: "Time to First Byte (TTFB)",
-      ms: phases.timeToFirstByteMs,
-      dotClass: "bg-chart-1",
-      fillClass: "fill-chart-1",
-    },
-    {
-      key: "resourceLoadDelayMs",
-      label: "Resource Load Delay",
-      ms: phases.resourceLoadDelayMs,
-      dotClass: "bg-chart-2",
-      fillClass: "fill-chart-2",
-    },
-    {
-      key: "resourceLoadDurationMs",
-      label: "Resource Load Duration",
-      ms: phases.resourceLoadDurationMs,
-      dotClass: "bg-chart-3",
-      fillClass: "fill-chart-3",
-    },
-    {
-      key: "elementRenderDelayMs",
-      label: "Element Render Delay",
-      ms: phases.elementRenderDelayMs,
-      dotClass: "bg-chart-4",
-      fillClass: "fill-chart-4",
-    },
-  ];
-
-  const positiveTotal = items.reduce(
-    (sum, item) => sum + (item.ms !== null && item.ms > 0 ? item.ms : 0),
-    0,
-  );
-  const totalMs = positiveTotal > 0 ? positiveTotal : 1;
-
-  let cursor = 0;
-  const rects: { key: string; x: number; width: number; fillClass: string }[] =
-    [];
-  for (const item of items) {
-    if (item.ms !== null && item.ms > 0) {
-      const width = Math.max(2, (item.ms / totalMs) * 100);
-      rects.push({
-        key: item.key,
-        x: cursor,
-        width: Math.min(width, 100 - cursor),
-        fillClass: item.fillClass,
-      });
-      cursor = Math.min(100, cursor + width);
-    }
-  }
-
-  return { items, totalMs, rects };
 }
 
 function AttributedLcpElementBox({ element }: { element: AttributedElement }) {
@@ -702,7 +632,7 @@ function MedianBatchCard({
                   </TableCell>
                   <TableCell>
                     <span className="font-mono tabular-nums">
-                      {entry.distanceSquared.toLocaleString()}
+                      {entry.distanceSquared.toLocaleString("en-US")}
                     </span>
                   </TableCell>
                   <TableCell>
@@ -776,10 +706,12 @@ function HtmlReportViewer({
   runId,
   url,
   hasHtmlReport,
+  reportSrcDoc,
 }: {
   runId: string;
   url: string;
   hasHtmlReport: boolean;
+  reportSrcDoc?: string;
 }) {
   if (!hasHtmlReport) {
     return (
@@ -799,6 +731,7 @@ function HtmlReportViewer({
   }
 
   const reportUrl = getLighthouseReportUrl(runId);
+  const iframeProps = resolveReportIframeProps(reportUrl, reportSrcDoc);
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card shadow-card">
@@ -820,7 +753,7 @@ function HtmlReportViewer({
         </a>
       </div>
       <iframe
-        src={reportUrl}
+        {...iframeProps}
         sandbox="allow-scripts allow-popups allow-downloads"
         title="Lighthouse HTML Report"
         className="h-160 min-h-96 w-full border-0 bg-background"
@@ -901,6 +834,7 @@ export function RunDetailBody({
   run,
   tab,
   variant = "page",
+  reportSrcDoc,
   onTabChange,
   onRetry,
 }: {
@@ -909,6 +843,7 @@ export function RunDetailBody({
   run: LighthouseRunDetail | undefined;
   tab: "summary" | "report";
   variant?: "compact" | "page";
+  reportSrcDoc?: string;
   onTabChange: (nextTab: unknown) => void;
   onRetry: () => void;
 }) {
@@ -993,6 +928,7 @@ export function RunDetailBody({
             runId={run.id}
             url={run.url}
             hasHtmlReport={run.hasHtmlReport}
+            reportSrcDoc={reportSrcDoc}
           />
         </div>
       </TabsContent>
