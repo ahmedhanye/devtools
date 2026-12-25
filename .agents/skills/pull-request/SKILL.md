@@ -17,3 +17,4 @@ disable-model-invocation: true
 
 - Never silently reorder layers, commit uncommitted changes, or edit tracked repository files during pull request execution.
 - If verification, branching, push, or API calls fail, restore the starting branch, leave the workspace clean, and halt to report the failure and any partial remote state directly in chat.
+- Draft pull request descriptions from `.github/PULL_REQUEST_TEMPLATE.md` and `CONTRIBUTING.md`.
