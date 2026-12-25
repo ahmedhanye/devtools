@@ -1,12 +1,13 @@
 import type * as React from "react";
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { chromaticDisableSnapshot } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { RunInspectorSheet } from "./run-inspector-sheet";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -51,17 +52,6 @@ const SAMPLE_RUN_DETAIL: LighthouseRunDetail = {
   },
 };
 
-const meta = {
-  title: "Features/Lighthouse/RunInspectorSheet",
-  component: RunInspectorSheet,
-  parameters: {
-    nextjs: { appDirectory: true },
-  },
-} satisfies Meta<typeof RunInspectorSheet>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
-
 const summaryHandler: FetchHandler = async (url) => {
   if (url === "/api/lighthouse/runs/run-inspect-1234") {
     return new Response(JSON.stringify(SAMPLE_RUN_DETAIL), { status: 200 });
@@ -69,48 +59,61 @@ const summaryHandler: FetchHandler = async (url) => {
   return new Response(null, { status: 404 });
 };
 
-export const SummaryAndMissingReportTab: Story = {
+const meta = preview.meta({
+  title: "Features/Lighthouse/RunInspectorSheet",
+  component: RunInspectorSheet,
   args: {
     runId: "run-inspect-1234",
     onOpenChange: fn(),
   },
+  parameters: {
+    nextjs: { appDirectory: true },
+  },
+});
+
+export const Default = meta.story({
   render: (args) => (
     <InspectorProviders handler={summaryHandler}>
       <RunInspectorSheet runId={args.runId} onOpenChange={args.onOpenChange} />
     </InspectorProviders>
   ),
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
-    const fullPageLink = await body.findByRole("link", {
-      name: "Open Full Page",
+    await step("Verify links and switch to missing report tab", async () => {
+      const fullPageLink = await body.findByRole("link", {
+        name: "Open Full Page",
+      });
+      await expect(fullPageLink).toHaveAttribute(
+        "href",
+        "/lighthouse/run?id=run-inspect-1234",
+      );
+      await expect(
+        body.getByRole("link", { name: "New Window" }),
+      ).toHaveAttribute("href", "/lighthouse/run?id=run-inspect-1234");
+
+      const reportTab = body.getByRole("tab", { name: "HTML Report" });
+      await userEvent.click(reportTab);
+      await expect(
+        await body.findByText("HTML Report Artifact unavailable"),
+      ).toBeInTheDocument();
+      await expect(fullPageLink).toHaveAttribute(
+        "href",
+        "/lighthouse/run?id=run-inspect-1234&tab=report",
+      );
     });
-    await expect(fullPageLink).toHaveAttribute(
-      "href",
-      "/lighthouse/run?id=run-inspect-1234",
-    );
-    await expect(
-      body.getByRole("link", { name: "New Window" }),
-    ).toHaveAttribute("href", "/lighthouse/run?id=run-inspect-1234");
 
-    const reportTab = body.getByRole("tab", { name: "HTML Report" });
-    await userEvent.click(reportTab);
-    await expect(
-      await body.findByText("HTML Report Artifact unavailable"),
-    ).toBeInTheDocument();
-    await expect(fullPageLink).toHaveAttribute(
-      "href",
-      "/lighthouse/run?id=run-inspect-1234&tab=report",
-    );
-
-    await userEvent.click(fullPageLink);
-    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+    await step("Open full page link triggers close callback", async () => {
+      const fullPageLink = body.getByRole("link", { name: "Open Full Page" });
+      await userEvent.click(fullPageLink);
+      await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+    });
   },
-};
+});
 
-export const ErrorAndRetryRecovery: Story = {
-  args: {
-    runId: "run-inspect-1234",
-    onOpenChange: fn(),
+export const ErrorAndRetryRecovery = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
   },
   render: (args) => {
     let attempts = 0;
@@ -135,18 +138,25 @@ export const ErrorAndRetryRecovery: Story = {
       </InspectorProviders>
     );
   },
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByText("Unable to load Audit Run"),
-    ).toBeInTheDocument();
-    await userEvent.click(body.getByRole("button", { name: "Retry" }));
-    await expect(await body.findByText("Category Scores")).toBeInTheDocument();
-    await userEvent.click(body.getByRole("button", { name: "Close" }));
-    await expect(args.onOpenChange).toHaveBeenCalledTimes(1);
-    await expect(args.onOpenChange).toHaveBeenCalledWith(
-      false,
-      expect.objectContaining({ reason: "close-press" }),
-    );
+    await step("Recover from initial 404 via Retry", async () => {
+      await expect(
+        await body.findByText("Unable to load Audit Run"),
+      ).toBeInTheDocument();
+      await userEvent.click(body.getByRole("button", { name: "Retry" }));
+      await expect(
+        await body.findByText("Category Scores"),
+      ).toBeInTheDocument();
+    });
+
+    await step("Close sheet via Close button", async () => {
+      await userEvent.click(body.getByRole("button", { name: "Close" }));
+      await expect(args.onOpenChange).toHaveBeenCalledTimes(1);
+      await expect(args.onOpenChange).toHaveBeenCalledWith(
+        false,
+        expect.objectContaining({ reason: "close-press" }),
+      );
+    });
   },
-};
+});

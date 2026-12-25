@@ -1,7 +1,7 @@
 import path from "node:path";
-import type { StorybookConfig } from "@storybook/nextjs-vite";
+import { defineMain } from "@storybook/nextjs-vite/node";
 
-const config: StorybookConfig = {
+export default defineMain({
   stories: ["../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
   addons: [
     "@storybook/addon-docs",
@@ -64,6 +64,4 @@ const config: StorybookConfig = {
       ],
     },
   ],
-};
-
-export default config;
+});

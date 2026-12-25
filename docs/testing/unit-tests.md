@@ -42,7 +42,7 @@ Supplement point assertions on normalizers, diff engines, and coverage calculato
 
 ## React hook unit tests (Vitest)
 
-Pure utilities and hooks in `apps/frontend/src/shared/lib/` and slice `model/` or `api/` segments use `*.unit.test.ts` with **zero JSX** (`renderHook` and `act` from `@testing-library/react`). Never create unit tests (`*.unit.test.ts` or `*.unit.test.tsx`) for UI components; test presentational UI strictly via [`stories.md`](stories.md).
+Pure helpers, utilities, and non-JSX hooks extracted from `apps/frontend/src/app/layouts/*`, slice `model/` or `api/` segments, `shared/lib/`, and `shared/ui/{shadcn,blocks}/*` use `*.unit.test.ts` with **zero JSX** (`renderHook` and `act` from `@testing-library/react`). Never create JSX unit tests (`*.test.tsx`) for presentational UI components; test rendered UI strictly via [`stories.md`](stories.md).
 
 ```ts
 const { result } = renderHook(() => useMobile());

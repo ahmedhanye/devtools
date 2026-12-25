@@ -1,6 +1,6 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
 import { Search } from "lucide-react";
-import { expect, userEvent, within } from "storybook/test";
+import preview from "#storybook/preview";
 import {
   InputGroup,
   InputGroupAddon,
@@ -9,46 +9,60 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "./input-group";
+import { expect, userEvent, within } from "storybook/test";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/InputGroup",
   component: InputGroup,
-} satisfies Meta<typeof InputGroup>;
+  subcomponents: {
+    InputGroupAddon,
+    InputGroupButton,
+    InputGroupInput,
+    InputGroupText,
+    InputGroupTextarea,
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const WithAddonAndButton: Story = {
-  render: () => (
-    <div className="flex max-w-sm flex-col gap-3">
-      <InputGroup>
-        <InputGroupAddon>
-          <Search />
-        </InputGroupAddon>
-        <InputGroupInput placeholder="Search URL..." aria-label="Search URL" />
-        <InputGroupAddon align="inline-end">
-          <InputGroupText>ms</InputGroupText>
-          <InputGroupButton>Clear</InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-      <InputGroup>
-        <InputGroupTextarea placeholder="Notes..." aria-label="Notes" />
-      </InputGroup>
-    </div>
-  ),
-  play: async ({ canvasElement }) => {
+export const Default = meta.story({
+  render: () => {
+    const [value, setValue] = useState("https://example.com");
+    return (
+      <div className="flex max-w-sm flex-col gap-3">
+        <InputGroup>
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            placeholder="Search URL..."
+            aria-label="Search URL"
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupText>ms</InputGroupText>
+            <InputGroupButton onClick={() => setValue("")}>
+              Clear
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <InputGroup>
+          <InputGroupTextarea placeholder="Notes..." aria-label="Notes" />
+        </InputGroup>
+      </div>
+    );
+  },
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("textbox", { name: "Search URL" });
-    const iconAddon = input.previousElementSibling;
-    if (iconAddon instanceof HTMLElement) {
-      await userEvent.click(iconAddon);
-    }
-    await expect(input).toHaveFocus();
-    await userEvent.click(canvas.getByRole("button", { name: "Clear" }));
+    await step("Clear input via addon button", async () => {
+      await expect(input).toHaveValue("https://example.com");
+      await userEvent.click(canvas.getByRole("button", { name: "Clear" }));
+      await expect(input).toHaveValue("");
+    });
   },
-};
+});
 
-export const TextareaWithAddon: Story = {
+export const TextareaWithAddon = meta.story({
   render: () => (
     <div className="flex max-w-sm flex-col gap-3">
       <InputGroup>
@@ -66,15 +80,12 @@ export const TextareaWithAddon: Story = {
       </InputGroup>
     </div>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const textarea = canvas.getByRole("textbox", { name: "Audit notes" });
-    const headerAddon = canvas
-      .getByText("Notes")
-      .closest("[data-slot='input-group-addon']");
-    if (headerAddon instanceof HTMLElement) {
-      await userEvent.click(headerAddon);
-    }
-    await expect(textarea).toHaveFocus();
+    await step("Focus textarea by clicking block-start label", async () => {
+      await userEvent.click(canvas.getByText("Notes"));
+      await expect(textarea).toHaveFocus();
+    });
   },
-};
+});

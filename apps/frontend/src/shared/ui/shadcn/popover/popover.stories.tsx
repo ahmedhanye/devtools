@@ -1,5 +1,5 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { chromaticDisableSnapshot } from "#storybook/modes";
+import preview from "#storybook/preview";
 import { Button } from "../button";
 import {
   Popover,
@@ -9,16 +9,24 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "./popover";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Popover",
   component: Popover,
-} satisfies Meta<typeof Popover>;
+  subcomponents: {
+    PopoverContent,
+    PopoverDescription,
+    PopoverHeader,
+    PopoverTitle,
+    PopoverTrigger,
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => (
     <Popover>
       <PopoverTrigger
@@ -34,30 +42,34 @@ export const Default: Story = {
       </PopoverContent>
     </Popover>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("button", { name: "Open Popover" });
-    await userEvent.click(trigger);
-
     const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(body.getByText("Filter URLs")).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
+    const trigger = canvas.getByRole("button", { name: "Open Popover" });
 
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(body.queryByText("Filter URLs")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
+    await step("Open popover", async () => {
+      await userEvent.click(trigger);
+      await waitFor(
+        async () => {
+          await expect(body.getByText("Filter URLs")).toBeVisible();
+        },
+        { timeout: 3000 },
+      );
+    });
+
+    await step("Dismiss popover with Escape", async () => {
+      await userEvent.keyboard("{Escape}");
+      await waitFor(
+        async () => {
+          await expect(body.queryByText("Filter URLs")).not.toBeInTheDocument();
+        },
+        { timeout: 3000 },
+      );
+    });
   },
-};
+});
 
-export const FlushPadding: Story = {
+export const FlushPadding = meta.story({
   render: () => (
     <Popover>
       <PopoverTrigger render={<Button variant="outline">Flush</Button>} />
@@ -77,4 +89,4 @@ export const FlushPadding: Story = {
       { timeout: 3000 },
     );
   },
-};
+});

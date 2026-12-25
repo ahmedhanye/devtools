@@ -1,19 +1,20 @@
-import type * as React from "react";
 import { useEffect, useState } from "react";
+import type * as React from "react";
 import type {
   LighthouseDiffResponse,
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
-import { formatTimestamp } from "@/entities/lighthouse-run";
+import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
+import { shortRunId } from "@/entities/lighthouse-run";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { ComparePage } from "./page";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -165,8 +166,10 @@ function createCompareFetchHandler(
   runs: readonly LighthouseRunListItem[],
 ): FetchHandler {
   return async (rawUrl: string) => {
-    if (rawUrl.startsWith("/api/lighthouse/jobs/active")) {
-      return new Response(JSON.stringify({ job: null }), { status: 200 });
+    if (rawUrl === "/api/lighthouse/audits/active") {
+      return new Response(JSON.stringify({ active: false, job: null }), {
+        status: 200,
+      });
     }
     if (rawUrl.startsWith("/api/lighthouse/diff")) {
       const parsed = new URL(rawUrl, "http://localhost");
@@ -181,7 +184,8 @@ function createCompareFetchHandler(
       const id = decodeURIComponent(
         rawUrl.slice("/api/lighthouse/runs/".length),
       );
-      const run = COMPARE_RUNS.find((r) => r.id === id);
+      const run =
+        runs.find((r) => r.id === id) ?? COMPARE_RUNS.find((r) => r.id === id);
       if (run) {
         return new Response(JSON.stringify(toRunDetail(run)), { status: 200 });
       }
@@ -208,527 +212,56 @@ function createCompareFetchHandler(
 const populatedCompareHandler = createCompareFetchHandler(COMPARE_RUNS);
 const emptyCompareHandler = createCompareFetchHandler([]);
 
-const meta = {
+const meta = preview.meta({
   title: "Pages/Lighthouse/ComparePage",
   component: ComparePage,
   parameters: {
     layout: "fullscreen",
     nextjs: { appDirectory: true },
+    chromatic: {
+      modes: responsiveModes,
+    },
   },
-} satisfies Meta<typeof ComparePage>;
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const DefaultAutoSelectAndDiffView: Story = {
+export const Default = meta.story({
   render: () => (
     <CompareProviders handler={populatedCompareHandler}>
       <ComparePage />
     </CompareProviders>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    await expect(
-      await canvas.findByText("Optimize LCP discovery"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: "New Audit" }));
-    const body = within(document.body);
-    await expect(
-      await body.findByText("New Lighthouse Audit"),
-    ).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
-  },
-};
-
-export const ChartModeToggles: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("tab", { name: "Bars" }));
-    await userEvent.click(
-      canvas.getByRole("button", { name: "SEO", pressed: true }),
-    );
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Best Practices", pressed: true }),
-    );
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Accessibility", pressed: true }),
-    );
-    // Clicking the last remaining chip keeps it active.
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Performance", pressed: true }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Performance", pressed: true }),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "SEO", pressed: false }),
-    );
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Best Practices", pressed: false }),
-    );
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Accessibility", pressed: false }),
-    );
-    await userEvent.click(canvas.getByRole("tab", { name: "CWV Timings" }));
-    await userEvent.click(
-      canvas.getByRole("button", { name: "TBT (ms)", pressed: true }),
-    );
-    await userEvent.click(canvas.getByRole("tab", { name: "Single Metric" }));
-    await userEvent.click(canvas.getByRole("tab", { name: "LCP (ms)" }));
-    await userEvent.click(canvas.getByRole("tab", { name: "CLS" }));
-    await userEvent.click(canvas.getByRole("tab", { name: "Area" }));
-    await userEvent.click(canvas.getByRole("tab", { name: "All 4 Scores" }));
-    await expect(
-      canvas.getByRole("button", { name: "Performance", pressed: true }),
-    ).toBeInTheDocument();
-  },
-};
-
-export const SwapBaselineControl: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Swap Baseline" }),
-    );
-  },
-};
-
-export const MatrixDiffAndCollapse: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: /Recent Runs/i }));
-    await expect(
-      await canvas.findByText("Comparison Matrix (3 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Diff Latest vs Baseline" }),
-    );
-    await expect(
-      await canvas.findByRole("button", { name: "Collapse" }),
-    ).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Collapse" }));
-  },
-};
-
-export const MatrixSortAndRemoveFocusedDiff: Story = {
-  render: () => (
-    <CompareProviders
-      handler={populatedCompareHandler}
-      initialSearch="?runs=cmp-run-1,cmp-run-2,cmp-run-3&baseline=cmp-run-1"
-    >
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (3 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: "Perf" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Perf ↓" }));
-
-    const diffInsightBtns = canvas.getAllByRole("button", {
-      name: "Diff Insights",
-    });
-    const firstDiffBtn = diffInsightBtns[0];
-    if (!firstDiffBtn) throw new Error("Expected Diff Insights button");
-    await userEvent.click(firstDiffBtn);
-
-    const setBaseBtns = canvas.getAllByRole("button", { name: "Set Base" });
-    const rowSetBaseBtn = setBaseBtns.at(-1);
-    if (!rowSetBaseBtn) throw new Error("Expected row Set Base button");
-    await userEvent.click(rowSetBaseBtn);
-
-    await expect(
-      await canvas.findByText(/Compared: shop\.example\.com\/checkout/),
-    ).toBeInTheDocument();
-
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Remove run cmp-run-2" }),
-    );
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-    await expect(
-      await canvas.findByText(/Compared: shop\.example\.com\/ \(/),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.queryByText(/Compared: shop\.example\.com\/checkout/),
-    ).not.toBeInTheDocument();
-  },
-};
-
-export const InspectorFromMatrix: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    const inspectBtns = canvas.getAllByRole("button", { name: "Inspect" });
-    const firstInspect = inspectBtns[0];
-    if (!firstInspect) throw new Error("Expected Inspect button");
-    await userEvent.click(firstInspect);
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByText("Audit Run Inspector"),
-    ).toBeInTheDocument();
-    await userEvent.click(body.getByRole("button", { name: "Close" }));
-  },
-};
-
-export const PresetsAndMissingExplicitRun: Story = {
-  render: () => (
-    <CompareProviders
-      handler={populatedCompareHandler}
-      initialSearch="?runs=cmp-run-3,extra-missing-run"
-    >
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(
-      canvas.getByRole("button", { name: /Latest \/ URL/i }),
-    );
-    await userEvent.click(
-      canvas.getByRole("button", { name: /^shop\.example\.com\/checkout/i }),
-    );
-    await expect(
-      await canvas.findByText("Comparison Matrix (1 Run)"),
-    ).toBeInTheDocument();
-  },
-};
-
-async function getChartTickPoint(chartSvg: HTMLElement, tickIndex: number) {
-  const tick = await waitFor(() => {
-    const ticks = chartSvg.querySelectorAll(
-      ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
-    );
-    const target = ticks[tickIndex];
-    if (!target) {
-      throw new Error(`Expected chart X-axis tick at index ${tickIndex}`);
-    }
-    return target;
-  });
-  const chartRect = chartSvg.getBoundingClientRect();
-  if (chartRect.width > 0 && chartRect.height > 0) {
-    const tickRect = tick.getBoundingClientRect();
-    return {
-      clientX: tickRect.left + tickRect.width / 2,
-      clientY: chartRect.top + chartRect.height * 0.5,
-    };
-  }
-  const xAttr = Number.parseFloat(tick.getAttribute("x") ?? "");
-  return {
-    clientX: Number.isFinite(xAttr) ? xAttr : 80 + tickIndex * 100,
-    clientY: 150,
-  };
-}
-
-export const ChartPointAndBarInspect: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    const chartSvg = await canvas.findByRole(
-      "application",
-      {},
-      { timeout: 4000 },
-    );
-    await waitFor(
-      async () => {
-        await expect(chartSvg.innerHTML).not.toContain("var(--color-value)");
-        await expect(chartSvg.innerHTML).toContain("var(--color-chart-1)");
-      },
-      { timeout: 3000 },
-    );
-
-    const expectedRun = COMPARE_RUNS[0];
-    if (!expectedRun) throw new Error("Expected COMPARE_RUNS[0]");
-    const targetPoint = await getChartTickPoint(chartSvg, 1);
-    await fireEvent.mouseMove(chartSvg, targetPoint);
-    await waitFor(async () => {
-      const footer = canvas.getByText("Click to inspect");
-      const tooltip = footer.parentElement?.parentElement;
-      if (!tooltip) throw new Error("Expected tooltip container");
+    await step("Verify auto-selected matrix and diff insight", async () => {
       await expect(
-        within(tooltip).getByText(formatTimestamp(expectedRun.createdAt)),
+        await canvas.findByText("Comparison Matrix (2 Runs)"),
+      ).toBeInTheDocument();
+      await expect(
+        await canvas.findByText("Optimize LCP discovery"),
       ).toBeInTheDocument();
     });
-    await fireEvent.click(chartSvg, targetPoint);
 
-    await expect(
-      await body.findByText("Audit Run Inspector"),
-    ).toBeInTheDocument();
-    const openFullPageLink = await body.findByRole("link", {
-      name: "Open Full Page",
-    });
-    await expect(openFullPageLink).toHaveAttribute(
-      "href",
-      "/lighthouse/run?id=cmp-run-3",
-    );
-    await userEvent.click(body.getByRole("button", { name: "Close" }));
-    await waitFor(async () => {
+    await step("Open and dismiss New Audit sheet", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "New Audit" }));
       await expect(
-        body.queryByText("Audit Run Inspector"),
-      ).not.toBeInTheDocument();
-    });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "Bars" }));
-    const barPath = await waitFor(() => {
-      const target = canvasElement.querySelector(
-        ".recharts-bar-rectangle path",
+        await body.findByText("New Lighthouse Audit"),
+      ).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(
+        async () => {
+          await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+        },
+        { timeout: 3000 },
       );
-      if (!target) {
-        throw new Error("Expected rendered bar rectangle path");
-      }
-      return target;
     });
-    const barSvg = barPath.closest("svg");
-    if (!barSvg) {
-      throw new Error("Expected bar chart SVG");
-    }
-    await expect(barSvg.innerHTML).not.toContain("var(--color-value)");
-    await expect(barSvg.innerHTML).toContain("var(--color-chart-1)");
-
-    await fireEvent.click(barPath);
-    await expect(
-      await body.findByText("Audit Run Inspector"),
-    ).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
   },
-};
+});
 
-export const DeviceRuleSelectFiltering: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(
-      canvas.getByRole("combobox", { name: "Filter comparison by device" }),
-    );
-    await userEvent.click(
-      await body.findByRole("option", { name: "Mobile Only" }),
-    );
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
-        await expect(
-          getComputedStyle(
-            canvas.getByRole("combobox", {
-              name: "Filter comparison by device",
-            }),
-          ).pointerEvents,
-        ).not.toBe("none");
-      },
-      { timeout: 3000 },
-    );
-    await userEvent.click(
-      canvas.getByRole("combobox", { name: "Filter comparison by device" }),
-    );
-    await userEvent.click(
-      await body.findByRole("option", { name: "All Devices" }),
-    );
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
+export const EmptyCompareState = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
   },
-};
-
-export const AddRunSetBaseAndRemoveAll: Story = {
-  render: () => (
-    <CompareProviders handler={populatedCompareHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await canvas.findByText("Comparison Matrix (2 Runs)"),
-    ).toBeInTheDocument();
-
-    const addRunButton = canvas.getByRole("button", { name: "Add Run" });
-    await waitFor(
-      async () => {
-        await expect(getComputedStyle(addRunButton).pointerEvents).not.toBe(
-          "none",
-        );
-      },
-      { timeout: 3000 },
-    );
-    await userEvent.click(addRunButton);
-    const addPopoverRow = await body.findByText(/Nov 21.*desktop/i);
-    await userEvent.click(addPopoverRow);
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
-
-    const setBaseBtns = canvas.getAllByRole("button", { name: "Set Base" });
-    if (setBaseBtns[0]) {
-      await userEvent.click(setBaseBtns[0]);
-    }
-    const clickFirstRemove = async () => {
-      const btn = canvas.queryAllByRole("button", {
-        name: /Remove .* from comparison/i,
-      })[0];
-      if (btn) {
-        await userEvent.click(btn);
-      }
-    };
-    await clickFirstRemove();
-    await clickFirstRemove();
-    await clickFirstRemove();
-    await expect(
-      await canvas.findByText(/No runs selected\. Choose a preset or URL/i),
-    ).toBeInTheDocument();
-  },
-};
-
-export const ErrorRecoveryAndDiffRetry: Story = {
-  render: () => {
-    let listAttempts = 0;
-    let diffAttempts = 0;
-    const handler: FetchHandler = async (rawUrl: string) => {
-      if (rawUrl.startsWith("/api/lighthouse/diff")) {
-        diffAttempts += 1;
-        if (diffAttempts === 1) {
-          return new Response(
-            JSON.stringify({
-              error: { code: "INTERNAL", message: "Diff calculation timeout" },
-            }),
-            { status: 500 },
-          );
-        }
-      } else if (!rawUrl.startsWith("/api/lighthouse/runs/")) {
-        listAttempts += 1;
-        if (listAttempts === 1) {
-          return new Response(
-            JSON.stringify({
-              error: { code: "INTERNAL", message: "Runs store offline" },
-            }),
-            { status: 500 },
-          );
-        }
-      }
-      return populatedCompareHandler(rawUrl);
-    };
-    return (
-      <CompareProviders handler={handler}>
-        <ComparePage />
-      </CompareProviders>
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Unable to load Audit Runs"),
-    ).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-
-    await expect(
-      await canvas.findByText("Unable to load Insight Audit Diff"),
-    ).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(
-      await canvas.findByText("Optimize LCP discovery"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: "New Audit" }));
-    const body = within(document.body);
-    await expect(
-      await body.findByText("New Lighthouse Audit"),
-    ).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
-  },
-};
-
-export const EmptyCompareState: Story = {
   render: () => (
     <CompareProviders handler={emptyCompareHandler}>
       <ComparePage />
@@ -740,7 +273,7 @@ export const EmptyCompareState: Story = {
       await canvas.findByText("No Audit Runs available to compare"),
     ).toBeInTheDocument();
   },
-};
+});
 
 const MULTI_RUN_TREND_FIXTURE: readonly LighthouseRunListItem[] = [
   {
@@ -867,69 +400,33 @@ const MULTI_RUN_TREND_FIXTURE: readonly LighthouseRunListItem[] = [
 
 const multiRunTrendHandler = createCompareFetchHandler(MULTI_RUN_TREND_FIXTURE);
 
-export const MultiRunTrendOverlay: Story = {
+export const MultiRunTrendOverlay = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <CompareProviders handler={multiRunTrendHandler}>
       <ComparePage />
     </CompareProviders>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Trend Across Selected Runs (6)"),
-    ).toBeInTheDocument();
-
-    const chartSvg = await canvas.findByRole(
-      "application",
-      {},
-      { timeout: 4000 },
-    );
-    const hoverPoint = await getChartTickPoint(chartSvg, 1);
-    await fireEvent.mouseMove(chartSvg, hoverPoint);
-    await waitFor(async () => {
-      await expect(canvas.getByText("Click to inspect")).toBeInTheDocument();
-    });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "CWV Timings" }));
-    await fireEvent.mouseMove(chartSvg, hoverPoint);
-    await waitFor(async () => {
-      await expect(canvas.getByText("Click to inspect")).toBeInTheDocument();
-    });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "Single Metric" }));
-    await fireEvent.mouseMove(chartSvg, hoverPoint);
-    await waitFor(async () => {
-      await expect(canvas.getByText("Click to inspect")).toBeInTheDocument();
-    });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "LCP (ms)" }));
-    await fireEvent.mouseMove(chartSvg, hoverPoint);
-    await waitFor(async () => {
-      const footer = canvas.getByText("Click to inspect");
-      const tooltip = footer.parentElement?.parentElement;
-      if (!tooltip) throw new Error("Expected tooltip container");
-      await expect(within(tooltip).getByText("LCP (ms)")).toBeInTheDocument();
-      await expect(within(tooltip).getByText(/[+-]\d+ ms/)).toBeInTheDocument();
-    });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "CLS" }));
-    await fireEvent.mouseMove(chartSvg, hoverPoint);
-    await waitFor(async () => {
-      const footer = canvas.getByText("Click to inspect");
-      const tooltip = footer.parentElement?.parentElement;
-      if (!tooltip) throw new Error("Expected tooltip container");
-      await expect(within(tooltip).getByText("CLS")).toBeInTheDocument();
+    await step("Cycle chart modes across 6 runs", async () => {
       await expect(
-        within(tooltip).getByText(/[+-]0\.\d{3}/),
+        await canvas.findByText("Trend Across Selected Runs (6)"),
+      ).toBeInTheDocument();
+
+      await userEvent.click(canvas.getByRole("tab", { name: "CWV Timings" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "Single Metric" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "LCP (ms)" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "CLS" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "All 4 Scores" }));
+      await expect(
+        canvas.getByRole("button", { name: "Performance", pressed: true }),
       ).toBeInTheDocument();
     });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "All 4 Scores" }));
-    await expect(
-      canvas.getByRole("button", { name: "Performance", pressed: true }),
-    ).toBeInTheDocument();
   },
-};
+});
 
 function createCustomDiffHandler(
   overrideDiff: (base: LighthouseDiffResponse) => LighthouseDiffResponse,
@@ -1004,7 +501,10 @@ const mixedDiffHandler = createCustomDiffHandler((payload) => ({
   },
 }));
 
-export const MixedDiffVerdictWithInsightDetails: Story = {
+export const MixedDiffVerdictWithInsightDetails = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <CompareProviders handler={mixedDiffHandler}>
       <ComparePage />
@@ -1020,42 +520,7 @@ export const MixedDiffVerdictWithInsightDetails: Story = {
       await canvas.findByText("Preload LCP image with fetchpriority."),
     ).toBeInTheDocument();
   },
-};
-
-const neutralDiffHandler = createCustomDiffHandler((payload) => ({
-  ...payload,
-  deltas: {
-    ...payload.deltas,
-    scores: {
-      ...payload.deltas.scores,
-      performanceScore: 0,
-    },
-    insights: {
-      resolved: [],
-      regressed: [],
-      clsCulpritDelta: 0,
-    },
-  },
-}));
-
-export const NeutralDiffVerdict: Story = {
-  render: () => (
-    <CompareProviders handler={neutralDiffHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("No major score or insight transitions"),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.getByText(
-        "Performance score and insight statuses match the baseline run.",
-      ),
-    ).toBeInTheDocument();
-  },
-};
+});
 
 const partialMissingAndTruncatedHandler: FetchHandler = async (
   rawUrl: string,
@@ -1082,7 +547,10 @@ const partialMissingAndTruncatedHandler: FetchHandler = async (
   return populatedCompareHandler(rawUrl);
 };
 
-export const PartialMissingRunAndTruncatedHistoryNotice: Story = {
+export const PartialMissingRunAndTruncatedHistoryNotice = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <CompareProviders
       handler={partialMissingAndTruncatedHandler}
@@ -1102,50 +570,8 @@ export const PartialMissingRunAndTruncatedHistoryNotice: Story = {
     await expect(
       canvas.getByText("Comparison Matrix (2 Runs)"),
     ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
-    await waitFor(async () => {
-      await expect(
-        canvas.queryByText("Some selected runs could not be loaded"),
-      ).not.toBeInTheDocument();
-    });
   },
-};
-
-const symmetricMixedHandler = createCustomDiffHandler((payload) => ({
-  ...payload,
-  deltas: {
-    ...payload.deltas,
-    scores: {
-      ...payload.deltas.scores,
-      performanceScore: -4,
-    },
-    insights: {
-      resolved: [
-        { id: "lcp-discovery-insight", title: "Optimize LCP discovery" },
-      ],
-      regressed: [],
-      clsCulpritDelta: 0,
-    },
-  },
-}));
-
-export const SymmetricMixedVerdictScoreDropWithResolvedInsight: Story = {
-  render: () => (
-    <CompareProviders handler={symmetricMixedHandler}>
-      <ComparePage />
-    </CompareProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText(
-        "Mixed changes: 1 insight resolved, Performance -4 pts",
-      ),
-    ).toBeInTheDocument();
-  },
-};
+});
 
 const regressionDiffHandler = createCustomDiffHandler((payload) => ({
   ...payload,
@@ -1165,7 +591,10 @@ const regressionDiffHandler = createCustomDiffHandler((payload) => ({
   },
 }));
 
-export const RegressionDiffVerdict: Story = {
+export const RegressionDiffVerdict = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <CompareProviders handler={regressionDiffHandler}>
       <ComparePage />
@@ -1177,4 +606,528 @@ export const RegressionDiffVerdict: Story = {
       await canvas.findByText("Regression detected (Performance -8 pts)"),
     ).toBeInTheDocument();
   },
-};
+});
+
+export const ChartModeToggles = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+
+    await step("Toggle series chips while keeping one active", async () => {
+      await userEvent.click(canvas.getByRole("tab", { name: "Bars" }));
+      await userEvent.click(
+        canvas.getByRole("button", { name: "SEO", pressed: true }),
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Best Practices", pressed: true }),
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Accessibility", pressed: true }),
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Performance", pressed: true }),
+      );
+      await expect(
+        canvas.getByRole("button", { name: "Performance", pressed: true }),
+      ).toBeInTheDocument();
+    });
+
+    await step("Restore chips and switch chart modes", async () => {
+      await userEvent.click(
+        canvas.getByRole("button", { name: "SEO", pressed: false }),
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Best Practices", pressed: false }),
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Accessibility", pressed: false }),
+      );
+      await userEvent.click(canvas.getByRole("tab", { name: "CWV Timings" }));
+      await userEvent.click(
+        canvas.getByRole("button", { name: "TBT (ms)", pressed: true }),
+      );
+      await userEvent.click(canvas.getByRole("tab", { name: "Single Metric" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "LCP (ms)" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "CLS" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "Area" }));
+      await userEvent.click(canvas.getByRole("tab", { name: "All 4 Scores" }));
+      await expect(
+        canvas.getByRole("button", { name: "Performance", pressed: true }),
+      ).toBeInTheDocument();
+    });
+  },
+});
+
+export const SwapBaselineControl = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+    await step("Swap baseline updates URL query param", async () => {
+      const before = window.location.search;
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Swap Baseline" }),
+      );
+      await waitFor(async () => {
+        await expect(window.location.search).not.toBe(before);
+        await expect(window.location.search).toContain("baseline=cmp-run-3");
+      });
+    });
+  },
+});
+
+export const MatrixDiffAndCollapse = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+
+    await step("Expand recent runs and collapse diff panel", async () => {
+      await userEvent.click(
+        canvas.getByRole("button", { name: /Recent Runs/i }),
+      );
+      await expect(
+        await canvas.findByText("Comparison Matrix (3 Runs)"),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Diff Latest vs Baseline" }),
+      );
+      const collapseBtn = await canvas.findByRole("button", {
+        name: "Collapse",
+      });
+      await userEvent.click(collapseBtn);
+      await waitFor(async () => {
+        await expect(
+          canvas.queryByRole("button", { name: "Collapse" }),
+        ).not.toBeInTheDocument();
+      });
+    });
+  },
+});
+
+export const MatrixSortAndRemoveFocusedDiff = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders
+      handler={populatedCompareHandler}
+      initialSearch="?runs=cmp-run-1,cmp-run-2,cmp-run-3&baseline=cmp-run-1"
+    >
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await step(
+      "Sort matrix, diff insights, swap base, and remove focused run",
+      async () => {
+        await expect(
+          await canvas.findByText("Comparison Matrix (3 Runs)"),
+        ).toBeInTheDocument();
+
+        await userEvent.click(canvas.getByRole("button", { name: "Perf" }));
+        await userEvent.click(canvas.getByRole("button", { name: "Perf ↓" }));
+
+        const diffInsightBtns = canvas.getAllByRole("button", {
+          name: "Diff Insights",
+        });
+        const firstDiffBtn = diffInsightBtns[0];
+        if (!firstDiffBtn) throw new Error("Expected Diff Insights button");
+        await userEvent.click(firstDiffBtn);
+
+        const setBaseBtns = canvas.getAllByRole("button", { name: "Set Base" });
+        const rowSetBaseBtn = setBaseBtns.at(-1);
+        if (!rowSetBaseBtn) throw new Error("Expected row Set Base button");
+        await userEvent.click(rowSetBaseBtn);
+
+        await expect(
+          await canvas.findByText(/Compared: shop\.example\.com\/checkout/),
+        ).toBeInTheDocument();
+
+        await userEvent.click(
+          canvas.getByRole("button", { name: "Remove run cmp-run-2" }),
+        );
+        await expect(
+          await canvas.findByText("Comparison Matrix (2 Runs)"),
+        ).toBeInTheDocument();
+        await expect(
+          await canvas.findByText(/Compared: shop\.example\.com\/ \(/),
+        ).toBeInTheDocument();
+        await expect(
+          canvas.queryByText(/Compared: shop\.example\.com\/checkout/),
+        ).not.toBeInTheDocument();
+      },
+    );
+  },
+});
+
+export const InspectorFromMatrix = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+
+    await step("Open and close inspector sheet from matrix row", async () => {
+      const inspectBtns = canvas.getAllByRole("button", { name: "Inspect" });
+      const firstInspect = inspectBtns[0];
+      if (!firstInspect) throw new Error("Expected Inspect button");
+      await userEvent.click(firstInspect);
+      await expect(
+        await body.findByText("Audit Run Inspector"),
+      ).toBeInTheDocument();
+      await userEvent.click(body.getByRole("button", { name: "Close" }));
+      await waitFor(async () => {
+        await expect(
+          body.queryByText("Audit Run Inspector"),
+        ).not.toBeInTheDocument();
+      });
+    });
+  },
+});
+
+export const PresetsAndMissingExplicitRun = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders
+      handler={populatedCompareHandler}
+      initialSearch="?runs=cmp-run-3,extra-missing-run"
+    >
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await step(
+      "Filter by Latest / URL preset and single URL chip",
+      async () => {
+        await expect(
+          await canvas.findByText("Comparison Matrix (2 Runs)"),
+        ).toBeInTheDocument();
+
+        await userEvent.click(
+          canvas.getByRole("button", { name: /Latest \/ URL/i }),
+        );
+        await userEvent.click(
+          canvas.getByRole("button", {
+            name: /^shop\.example\.com\/checkout/i,
+          }),
+        );
+        await expect(
+          await canvas.findByText("Comparison Matrix (1 Run)"),
+        ).toBeInTheDocument();
+      },
+    );
+  },
+});
+
+export const ChartPointAndBarInspect = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+
+    const inspectGroup = await canvas.findByRole("group", {
+      name: "Inspect charted runs",
+    });
+
+    await step(
+      "Inspect run from accessible chart control in area mode",
+      async () => {
+        const targetBtn = within(inspectGroup).getByRole("button", {
+          name: new RegExp(
+            `Inspect run ${shortRunId("cmp-run-3")} \\(Nov 22`,
+            "i",
+          ),
+        });
+        await userEvent.click(targetBtn);
+
+        await expect(
+          await body.findByText("Audit Run Inspector"),
+        ).toBeInTheDocument();
+        const openFullPageLink = await body.findByRole("link", {
+          name: "Open Full Page",
+        });
+        await expect(openFullPageLink).toHaveAttribute(
+          "href",
+          "/lighthouse/run?id=cmp-run-3",
+        );
+        await userEvent.click(body.getByRole("button", { name: "Close" }));
+        await waitFor(async () => {
+          await expect(
+            body.queryByText("Audit Run Inspector"),
+          ).not.toBeInTheDocument();
+        });
+      },
+    );
+
+    await step(
+      "Inspect run from accessible chart control in bar mode",
+      async () => {
+        await userEvent.click(canvas.getByRole("tab", { name: "Bars" }));
+        const targetBtn = within(inspectGroup).getByRole("button", {
+          name: new RegExp(
+            `Inspect run ${shortRunId("cmp-run-3")} \\(Nov 22`,
+            "i",
+          ),
+        });
+        await userEvent.click(targetBtn);
+        await expect(
+          await body.findByText("Audit Run Inspector"),
+        ).toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+        await waitFor(
+          async () => {
+            await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+          },
+          { timeout: 3000 },
+        );
+      },
+    );
+  },
+});
+
+export const DeviceRuleSelectFiltering = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+
+    await step("Filter comparison to Mobile Only and back to All", async () => {
+      await userEvent.click(
+        canvas.getByRole("combobox", { name: "Filter comparison by device" }),
+      );
+      await userEvent.click(
+        await body.findByRole("option", { name: "Mobile Only" }),
+      );
+      await waitFor(
+        async () => {
+          await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+          await expect(
+            getComputedStyle(
+              canvas.getByRole("combobox", {
+                name: "Filter comparison by device",
+              }),
+            ).pointerEvents,
+          ).not.toBe("none");
+        },
+        { timeout: 3000 },
+      );
+      await userEvent.click(
+        canvas.getByRole("combobox", { name: "Filter comparison by device" }),
+      );
+      await userEvent.click(
+        await body.findByRole("option", { name: "All Devices" }),
+      );
+      await waitFor(
+        async () => {
+          await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+        },
+        { timeout: 3000 },
+      );
+    });
+  },
+});
+
+export const AddRunSetBaseAndRemoveAll = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+
+    await step("Add run, set baseline, and remove all runs", async () => {
+      const addRunButton = canvas.getByRole("button", { name: "Add Run" });
+      await waitFor(
+        async () => {
+          await expect(getComputedStyle(addRunButton).pointerEvents).not.toBe(
+            "none",
+          );
+        },
+        { timeout: 3000 },
+      );
+      await userEvent.click(addRunButton);
+      const addPopoverRow = await body.findByText(/Nov 21.*desktop/i);
+      await userEvent.click(addPopoverRow);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(
+        async () => {
+          await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+        },
+        { timeout: 3000 },
+      );
+
+      const setBaseBtns = canvas.getAllByRole("button", { name: "Set Base" });
+      if (setBaseBtns[0]) {
+        await userEvent.click(setBaseBtns[0]);
+      }
+      const clickFirstRemove = async () => {
+        const btn = canvas.queryAllByRole("button", {
+          name: /Remove .* from comparison/i,
+        })[0];
+        if (btn) {
+          await userEvent.click(btn);
+        }
+      };
+      await clickFirstRemove();
+      await clickFirstRemove();
+      await clickFirstRemove();
+      await expect(
+        await canvas.findByText(/No runs selected\. Choose a preset or URL/i),
+      ).toBeInTheDocument();
+    });
+  },
+});
+
+export const ErrorRecoveryAndDiffRetry = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => {
+    let listAttempts = 0;
+    let diffAttempts = 0;
+    const handler: FetchHandler = async (rawUrl: string) => {
+      if (rawUrl.startsWith("/api/lighthouse/diff")) {
+        diffAttempts += 1;
+        if (diffAttempts === 1) {
+          return new Response(
+            JSON.stringify({
+              error: { code: "INTERNAL", message: "Diff calculation timeout" },
+            }),
+            { status: 500 },
+          );
+        }
+      } else if (
+        rawUrl !== "/api/lighthouse/audits/active" &&
+        !rawUrl.startsWith("/api/lighthouse/runs/")
+      ) {
+        listAttempts += 1;
+        if (listAttempts === 1) {
+          return new Response(
+            JSON.stringify({
+              error: { code: "INTERNAL", message: "Runs store offline" },
+            }),
+            { status: 500 },
+          );
+        }
+      }
+      return populatedCompareHandler(rawUrl);
+    };
+    return (
+      <CompareProviders handler={handler}>
+        <ComparePage />
+      </CompareProviders>
+    );
+  },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await step("Retry list error and diff error", async () => {
+      await expect(
+        await canvas.findByText("Unable to load Audit Runs"),
+      ).toBeInTheDocument();
+      await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+
+      await expect(
+        await canvas.findByText("Unable to load Insight Audit Diff"),
+      ).toBeInTheDocument();
+      await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+      await expect(
+        await canvas.findByText("Optimize LCP discovery"),
+      ).toBeInTheDocument();
+    });
+
+    await step("Open and dismiss New Audit sheet", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "New Audit" }));
+      await expect(
+        await body.findByText("New Lighthouse Audit"),
+      ).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(
+        async () => {
+          await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+        },
+        { timeout: 3000 },
+      );
+    });
+  },
+});

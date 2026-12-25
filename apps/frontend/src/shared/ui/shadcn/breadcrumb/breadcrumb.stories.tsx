@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import {
   Breadcrumb,
   BreadcrumbEllipsis,
@@ -9,15 +9,20 @@ import {
   BreadcrumbSeparator,
 } from "./breadcrumb";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Breadcrumb",
   component: Breadcrumb,
-} satisfies Meta<typeof Breadcrumb>;
+  subcomponents: {
+    BreadcrumbEllipsis,
+    BreadcrumbItem,
+    BreadcrumbLink,
+    BreadcrumbList,
+    BreadcrumbPage,
+    BreadcrumbSeparator,
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => (
     <Breadcrumb>
       <BreadcrumbList>
@@ -35,4 +40,4 @@ export const Default: Story = {
       </BreadcrumbList>
     </Breadcrumb>
   ),
-};
+});

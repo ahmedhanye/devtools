@@ -1,87 +1,113 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { useEffect } from "react";
+import preview from "#storybook/preview";
 import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
 import { ThemeSwitcher } from "./theme-switcher";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
-const meta = {
+function applyGlobalTheme(isDark: boolean) {
+  setThemeMode("system");
+  window.localStorage.removeItem(THEME_STORAGE_KEY);
+  document.documentElement.classList.toggle("dark", isDark);
+  document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+}
+
+function ThemeStoryGuard({
+  isDark,
+  children,
+}: {
+  isDark: boolean;
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    applyGlobalTheme(isDark);
+    return () => {
+      applyGlobalTheme(isDark);
+    };
+  }, [isDark]);
+
+  return children;
+}
+
+const meta = preview.meta({
   title: "Features/ThemeSwitcher",
   component: ThemeSwitcher,
   decorators: [
     (Story, context) => {
-      if (typeof window !== "undefined") {
-        const isDark = context.globals.theme === "dark";
-        setThemeMode("system");
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-        document.documentElement.classList.toggle("dark", isDark);
-        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
-      }
-      return <Story />;
+      const isDark = context.globals.theme === "dark";
+      return (
+        <ThemeStoryGuard isDark={isDark}>
+          <Story />
+        </ThemeStoryGuard>
+      );
     },
   ],
-} satisfies Meta<typeof ThemeSwitcher>;
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
-  play: async ({ canvasElement }) => {
+export const Default = meta.story({
+  play: async ({ canvasElement, globals, step }) => {
     const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("button", { name: "Change theme" });
-    await expect(trigger).toBeInTheDocument();
-
-    await userEvent.click(trigger);
-
     const body = within(canvasElement.ownerDocument.body);
-    const systemOption = await body.findByRole("menuitemradio", {
-      name: "System",
+    const trigger = canvas.getByRole("button", { name: "Change theme" });
+    const initialIsDark = globals.theme === "dark";
+
+    await step("Switch theme from System to Dark", async () => {
+      await expect(trigger).toBeInTheDocument();
+      await userEvent.click(trigger);
+      const systemOption = await body.findByRole("menuitemradio", {
+        name: "System",
+      });
+      await expect(systemOption).toHaveAttribute("aria-checked", "true");
+
+      const darkOption = body.getByRole("menuitemradio", { name: "Dark" });
+      await userEvent.click(darkOption);
+      await waitFor(async () => {
+        await expect(
+          body.queryByRole("menuitemradio", { name: "Dark" }),
+        ).not.toBeInTheDocument();
+      });
+      await expect(document.documentElement.classList.contains("dark")).toBe(
+        true,
+      );
+      await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     });
-    await expect(systemOption).toHaveAttribute("aria-checked", "true");
 
-    const darkOption = body.getByRole("menuitemradio", { name: "Dark" });
-    await userEvent.click(darkOption);
+    await step("Switch theme to Light and verify checked radio", async () => {
+      await userEvent.click(trigger);
+      const lightOption = await body.findByRole("menuitemradio", {
+        name: "Light",
+      });
+      await userEvent.click(lightOption);
+      await waitFor(async () => {
+        await expect(
+          body.queryByRole("menuitemradio", { name: "Light" }),
+        ).not.toBeInTheDocument();
+      });
+      await expect(document.documentElement.classList.contains("dark")).toBe(
+        false,
+      );
+      await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe(
+        "light",
+      );
 
-    await waitFor(async () => {
+      await userEvent.click(trigger);
       await expect(
-        body.queryByRole("menuitemradio", { name: "Dark" }),
-      ).not.toBeInTheDocument();
+        await body.findByRole("menuitemradio", { name: "Light" }),
+      ).toHaveAttribute("aria-checked", "true");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(async () => {
+        await expect(
+          body.queryByRole("menuitemradio", { name: "Light" }),
+        ).not.toBeInTheDocument();
+      });
     });
 
-    await expect(document.documentElement.classList.contains("dark")).toBe(
-      true,
-    );
-    await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
-
-    await userEvent.click(trigger);
-    const lightOption = await body.findByRole("menuitemradio", {
-      name: "Light",
-    });
-    await userEvent.click(lightOption);
-
-    await waitFor(async () => {
-      await expect(
-        body.queryByRole("menuitemradio", { name: "Light" }),
-      ).not.toBeInTheDocument();
-    });
-
-    await expect(document.documentElement.classList.contains("dark")).toBe(
-      false,
-    );
-    await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
-
-    await userEvent.click(trigger);
-    await expect(
-      await body.findByRole("menuitemradio", { name: "Light" }),
-    ).toHaveAttribute("aria-checked", "true");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(async () => {
-      await expect(
-        body.queryByRole("menuitemradio", { name: "Light" }),
-      ).not.toBeInTheDocument();
+    await step("Restore preview theme so snapshots match mode", async () => {
+      applyGlobalTheme(initialIsDark);
     });
   },
-};
+});
 
-export const Open: Story = {
+export const Open = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -96,4 +122,4 @@ export const Open: Story = {
       { timeout: 3000 },
     );
   },
-};
+});

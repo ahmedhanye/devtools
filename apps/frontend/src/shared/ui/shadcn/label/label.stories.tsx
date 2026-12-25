@@ -1,20 +1,21 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import { Input } from "../input";
 import { Label } from "./label";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Label",
   component: Label,
-} satisfies Meta<typeof Label>;
+  args: {
+    children: "Target URL",
+    htmlFor: "target-url",
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
-  render: () => (
+export const Default = meta.story({
+  render: (args) => (
     <div className="flex max-w-xs flex-col gap-2">
-      <Label htmlFor="target-url">Target URL</Label>
+      <Label {...args} />
       <Input id="target-url" placeholder="https://example.com/" />
     </div>
   ),
-};
+});

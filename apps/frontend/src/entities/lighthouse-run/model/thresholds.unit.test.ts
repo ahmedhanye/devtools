@@ -29,6 +29,7 @@ import {
   PROGRESS_STAGE_LABELS,
   PROGRESS_STAGE_ORDER,
   selectDefaultCompareSelection,
+  setDefaultTimestampTimeZone,
   shortRunId,
   shortUrlLabel,
   THROTTLING_METHOD_LABELS,
@@ -109,9 +110,30 @@ describe("lighthouse-run thresholds and formatting helpers", () => {
 
     expect(formatTimestamp("not-a-date")).toBe("not-a-date");
     expect(formatTimestamp("2026-11-22T10:30:00.000Z")).toContain("Nov");
+    expect(formatTimestamp("2026-11-22T02:30:00.000Z", "UTC")).toContain(
+      "Nov 22",
+    );
+    expect(
+      formatTimestamp("2026-11-22T02:30:00.000Z", "America/New_York"),
+    ).toContain("Nov 21");
 
     expect(formatShortTimestamp("not-a-date")).toBe("not-a-date");
     expect(formatShortTimestamp("2026-11-22T10:30:00.000Z")).toContain("Nov");
+    expect(formatShortTimestamp("2026-11-22T02:30:00.000Z", "UTC")).toBe(
+      "Nov 22, 02:30",
+    );
+
+    setDefaultTimestampTimeZone("UTC");
+    try {
+      expect(formatShortTimestamp("2026-11-22T02:30:00.000Z")).toBe(
+        "Nov 22, 02:30",
+      );
+      expect(
+        formatShortTimestamp("2026-11-22T02:30:00.000Z", "America/New_York"),
+      ).toBe("Nov 21, 21:30");
+    } finally {
+      setDefaultTimestampTimeZone(undefined);
+    }
 
     expect(shortUrlLabel("https://shop.example.com/")).toBe(
       "shop.example.com/",

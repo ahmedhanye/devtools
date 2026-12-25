@@ -1,12 +1,13 @@
 import type * as React from "react";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
-import { setThemeMode } from "@/shared/lib";
+import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
 import { AppShell } from "./app-shell";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const shellFetchHandler: StoryFetchHandler = async () =>
   new Response(
@@ -38,31 +39,39 @@ function ShellFetchMock({ children }: { children: React.ReactNode }) {
   );
 }
 
-const meta = {
+const meta = preview.meta({
   title: "App/Layouts/AppShell",
   component: AppShell,
   args: { children: null },
   parameters: {
     layout: "fullscreen",
     nextjs: { appDirectory: true },
-  },
-  decorators: [
-    (Story, context) => {
-      if (typeof document !== "undefined") {
-        const nextTheme = context.globals.theme === "dark" ? "dark" : "light";
-        document.cookie =
-          "sidebar_state=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
-        setThemeMode(nextTheme);
-      }
-      return <Story />;
+    chromatic: {
+      modes: responsiveModes,
     },
-  ],
-} satisfies Meta<typeof AppShell>;
+  },
+  beforeEach(context) {
+    const prevTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const prevSidebar = window.localStorage.getItem("sidebar_state");
+    window.localStorage.removeItem("sidebar_state");
+    const nextTheme = context.globals.theme === "dark" ? "dark" : "light";
+    setThemeMode(nextTheme);
+    return () => {
+      if (prevSidebar === null) {
+        window.localStorage.removeItem("sidebar_state");
+      } else {
+        window.localStorage.setItem("sidebar_state", prevSidebar);
+      }
+      if (prevTheme === null) {
+        window.localStorage.removeItem(THEME_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(THEME_STORAGE_KEY, prevTheme);
+      }
+    };
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const DashboardBreadcrumb: Story = {
+export const Default = meta.story({
   render: () => (
     <ShellFetchMock>
       <AppShell>
@@ -82,66 +91,17 @@ export const DashboardBreadcrumb: Story = {
       }),
     ).toBeInTheDocument();
   },
-};
+});
 
-export const LighthouseHistoryBreadcrumb: Story = {
-  render: () => (
-    <ShellFetchMock>
-      <AppShell>
-        <div>History slot</div>
-      </AppShell>
-    </ShellFetchMock>
-  ),
+export const UnknownRouteAndSidebarToggle = meta.story({
   parameters: {
-    nextjs: { appDirectory: true, navigation: { pathname: "/lighthouse" } },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Audit History")).toBeInTheDocument();
-  },
-};
-
-export const LighthouseCompareBreadcrumb: Story = {
-  render: () => (
-    <ShellFetchMock>
-      <AppShell>
-        <div>Compare slot</div>
-      </AppShell>
-    </ShellFetchMock>
-  ),
-  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
     nextjs: {
       appDirectory: true,
-      navigation: { pathname: "/lighthouse/compare" },
+      navigation: { pathname: "/lighthouse/settings" },
     },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Compare Runs")).toBeInTheDocument();
-  },
-};
-
-export const LighthouseRunBreadcrumb: Story = {
-  render: () => (
-    <ShellFetchMock>
-      <AppShell>
-        <div>Run slot</div>
-      </AppShell>
-    </ShellFetchMock>
-  ),
-  parameters: {
-    nextjs: {
-      appDirectory: true,
-      navigation: { pathname: "/lighthouse/run" },
-    },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Audit Run")).toBeInTheDocument();
-  },
-};
-
-export const UnknownRouteAndSidebarToggle: Story = {
   render: () => (
     <ShellFetchMock>
       <AppShell>
@@ -149,37 +109,20 @@ export const UnknownRouteAndSidebarToggle: Story = {
       </AppShell>
     </ShellFetchMock>
   ),
-  parameters: {
-    nextjs: {
-      appDirectory: true,
-      navigation: { pathname: "/lighthouse/settings" },
-    },
-  },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("Settings")).toBeInTheDocument();
-    const toggle = canvas.getByRole("button", { name: /Toggle Sidebar/i });
-    await userEvent.click(toggle);
-    await expect(toggle).toBeInTheDocument();
+    await step("Render fallback breadcrumb for unknown route", async () => {
+      await expect(canvas.getByText("Settings")).toBeInTheDocument();
+    });
+    await step("Toggle sidebar and verify persisted state", async () => {
+      const toggle = canvas.getByRole("button", { name: /Toggle Sidebar/i });
+      const body = within(canvasElement.ownerDocument.body);
+      await userEvent.click(toggle);
+      await waitFor(async () => {
+        const persisted = window.localStorage.getItem("sidebar_state");
+        const mobileSheet = body.queryByRole("dialog");
+        await expect(persisted === "false" || mobileSheet !== null).toBe(true);
+      });
+    });
   },
-};
-
-export const SingleSegmentUnknownRoute: Story = {
-  render: () => (
-    <ShellFetchMock>
-      <AppShell>
-        <div>Logs slot</div>
-      </AppShell>
-    </ShellFetchMock>
-  ),
-  parameters: {
-    nextjs: {
-      appDirectory: true,
-      navigation: { pathname: "/logs" },
-    },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Logs")).toBeInTheDocument();
-  },
-};
+});

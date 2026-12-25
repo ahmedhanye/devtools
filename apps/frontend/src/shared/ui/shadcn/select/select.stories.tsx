@@ -1,5 +1,5 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { desktopModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   Select,
   SelectContent,
@@ -10,14 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./select";
-
-const meta = {
-  title: "Shared/Shadcn/Select",
-  component: Select,
-} satisfies Meta<typeof Select>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const THROTTLING_ITEMS = {
   simulate: "Simulate (Lantern)",
@@ -25,8 +18,8 @@ const THROTTLING_ITEMS = {
   provided: "Provided (Unthrottled)",
 } as const;
 
-export const Default: Story = {
-  render: () => (
+function renderThrottlingSelect() {
+  return (
     <Select defaultValue="simulate" items={THROTTLING_ITEMS}>
       <SelectTrigger className="w-48" aria-label="Throttling method">
         <SelectValue />
@@ -41,29 +34,54 @@ export const Default: Story = {
         </SelectGroup>
       </SelectContent>
     </Select>
-  ),
-  play: async ({ canvasElement }) => {
+  );
+}
+
+const meta = preview.meta({
+  title: "Shared/Shadcn/Select",
+  component: Select,
+  subcomponents: {
+    SelectContent,
+    SelectGroup,
+    SelectItem,
+    SelectLabel,
+    SelectSeparator,
+    SelectTrigger,
+    SelectValue,
+  },
+});
+
+export const Default = meta.story({
+  render: renderThrottlingSelect,
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("combobox", {
       name: "Throttling method",
     });
-    await userEvent.click(trigger);
-
     const body = within(canvasElement.ownerDocument.body);
-    const option = await body.findByRole("option", { name: "DevTools (CDP)" });
-    await userEvent.click(option);
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
-    await expect(trigger).toHaveTextContent("DevTools (CDP)");
-  },
-};
 
-export const Open: Story = {
-  render: Default.render,
+    await step("Open menu and select DevTools option", async () => {
+      await userEvent.click(trigger);
+      const option = await body.findByRole("option", {
+        name: "DevTools (CDP)",
+      });
+      await userEvent.click(option);
+    });
+
+    await step("Verify menu closes and value updates", async () => {
+      await waitFor(
+        async () => {
+          await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+        },
+        { timeout: 3000 },
+      );
+      await expect(trigger).toHaveTextContent("DevTools (CDP)");
+    });
+  },
+});
+
+export const Open = meta.story({
+  render: renderThrottlingSelect,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("combobox", {
@@ -76,4 +94,15 @@ export const Open: Story = {
       await body.findByRole("option", { name: "DevTools (CDP)" }),
     ).toBeInTheDocument();
   },
-};
+});
+
+export const PseudoStates = meta.story({
+  parameters: {
+    chromatic: { modes: desktopModes },
+    pseudo: {
+      hover: '[role="combobox"]',
+      focusVisible: '[role="combobox"]',
+    },
+  },
+  render: renderThrottlingSelect,
+});

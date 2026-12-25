@@ -251,29 +251,50 @@ const SHORT_TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
   hour12: false,
 };
 
+let defaultTimestampTimeZone: string | undefined;
+
+/**
+ * Overrides the default IANA time zone used by timestamp formatters.
+ * Production leaves this unset (`undefined`) to follow the host time zone;
+ * Storybook pins `"UTC"` for deterministic snapshots.
+ */
+export function setDefaultTimestampTimeZone(
+  timeZone: string | undefined,
+): void {
+  defaultTimestampTimeZone = timeZone;
+}
+
 function formatIsoDate(
   isoString: string,
   options: Intl.DateTimeFormatOptions,
+  timeZone?: string,
 ): string {
   const parsed = new Date(isoString);
   if (Number.isNaN(parsed.getTime())) {
     return isoString;
   }
-  return parsed.toLocaleString("en-US", options);
+  const resolvedTimeZone = timeZone ?? defaultTimestampTimeZone;
+  return parsed.toLocaleString(
+    "en-US",
+    resolvedTimeZone ? { ...options, timeZone: resolvedTimeZone } : options,
+  );
 }
 
 /**
  * Formats an ISO timestamp for audit lists and detail headers.
  */
-export function formatTimestamp(isoString: string): string {
-  return formatIsoDate(isoString, TIMESTAMP_OPTIONS);
+export function formatTimestamp(isoString: string, timeZone?: string): string {
+  return formatIsoDate(isoString, TIMESTAMP_OPTIONS, timeZone);
 }
 
 /**
  * Formats a compact chart axis timestamp from an ISO string.
  */
-export function formatShortTimestamp(isoString: string): string {
-  return formatIsoDate(isoString, SHORT_TIMESTAMP_OPTIONS);
+export function formatShortTimestamp(
+  isoString: string,
+  timeZone?: string,
+): string {
+  return formatIsoDate(isoString, SHORT_TIMESTAMP_OPTIONS, timeZone);
 }
 
 /**

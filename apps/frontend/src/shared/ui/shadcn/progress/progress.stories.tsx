@@ -1,29 +1,33 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import { Progress, ProgressLabel, ProgressValue } from "./progress";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Progress",
   component: Progress,
-  args: { value: 0 },
-} satisfies Meta<typeof Progress>;
+  subcomponents: { ProgressLabel, ProgressValue },
+  argTypes: {
+    value: {
+      control: { type: "range", min: 0, max: 100, step: 1 },
+    },
+  },
+  args: { value: 67 },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
-  render: () => (
-    <Progress value={67} className="max-w-sm">
+export const Default = meta.story({
+  render: (args) => (
+    <Progress {...args} className="max-w-sm">
       <ProgressLabel>Analyzing audit batch</ProgressLabel>
       <ProgressValue />
     </Progress>
   ),
-};
+});
 
-export const Complete: Story = {
-  render: () => (
-    <Progress value={100} className="max-w-sm">
+export const Complete = meta.story({
+  args: { value: 100 },
+  render: (args) => (
+    <Progress {...args} className="max-w-sm">
       <ProgressLabel>Audit complete</ProgressLabel>
       <ProgressValue />
     </Progress>
   ),
-};
+});

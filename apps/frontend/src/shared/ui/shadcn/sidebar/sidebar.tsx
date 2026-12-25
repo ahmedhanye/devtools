@@ -5,7 +5,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { PanelLeftIcon } from "lucide-react";
-import { cn, useIsMobile } from "@/shared/lib";
+import { cn, useIsMobile, type LocalStorageStore } from "@/shared/lib";
 import { Button } from "@/shared/ui/shadcn/button";
 import { Input } from "@/shared/ui/shadcn/input";
 import { Separator } from "@/shared/ui/shadcn/separator";
@@ -22,8 +22,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/ui/shadcn/tooltip";
+import { sidebarStorageStore } from "./sidebar-storage";
 
-const SIDEBAR_STORAGE_KEY = "sidebar_state";
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
@@ -53,6 +53,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  storageStore = sidebarStorageStore,
   className,
   style,
   children,
@@ -61,25 +62,18 @@ function SidebarProvider({
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  storageStore?: LocalStorageStore<boolean | null>;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
 
-  // This is the internal state of the sidebar.
-  // We use openProp and setOpenProp for control from outside the component.
+  const storedOpen = React.useSyncExternalStore(
+    storageStore.subscribe,
+    storageStore.getSnapshot,
+    storageStore.getServerSnapshot,
+  );
   const [_open, _setOpen] = React.useState(defaultOpen);
-
-  React.useEffect(() => {
-    try {
-      const stored = localStorage.getItem(SIDEBAR_STORAGE_KEY);
-      if (stored !== null) {
-        _setOpen(stored === "true");
-      }
-    } catch {
-      // Fallback to defaultOpen on error (e.g., SecurityError in private browsing)
-    }
-  }, []);
-  const open = openProp ?? _open;
+  const open = openProp ?? storedOpen ?? _open;
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value;
@@ -88,16 +82,9 @@ function SidebarProvider({
       } else {
         _setOpen(openState);
       }
-
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(SIDEBAR_STORAGE_KEY, String(openState));
-        } catch {
-          // Ignore write errors
-        }
-      }
+      storageStore.setValue(openState);
     },
-    [setOpenProp, open],
+    [setOpenProp, open, storageStore],
   );
 
   // Helper to toggle the sidebar.

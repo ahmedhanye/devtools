@@ -1,14 +1,15 @@
-import type * as React from "react";
 import { useEffect, useState } from "react";
+import type * as React from "react";
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { RunPage } from "./page";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -180,50 +181,56 @@ const expiredJobHandler: FetchHandler = async () =>
 const noopHandler: FetchHandler = async () =>
   new Response(null, { status: 404 });
 
-const meta = {
+const meta = preview.meta({
   title: "Pages/Lighthouse/RunPage",
   component: RunPage,
   parameters: {
     layout: "fullscreen",
     nextjs: { appDirectory: true },
+    chromatic: {
+      modes: responsiveModes,
+    },
   },
-} satisfies Meta<typeof RunPage>;
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const RunDetailAndTabSync: Story = {
+export const Default = meta.story({
   render: () => (
     <RunProviders handler={detailHandler} initialSearch="?id=run-detail-1">
       <RunPage />
     </RunProviders>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("https://shop.example.com/"),
-    ).toBeInTheDocument();
+    await step("Verify compare link and tab query-param sync", async () => {
+      await expect(
+        await canvas.findByText("https://shop.example.com/"),
+      ).toBeInTheDocument();
 
-    const compareLink = canvas.getByRole("link", { name: "Compare Run" });
-    await waitFor(async () => {
-      await expect(compareLink).toHaveAttribute(
-        "href",
-        "/lighthouse/compare?runs=run-prev-0%2Crun-detail-1&baseline=run-prev-0",
-      );
+      const compareLink = canvas.getByRole("link", { name: "Compare Run" });
+      await waitFor(async () => {
+        await expect(compareLink).toHaveAttribute(
+          "href",
+          "/lighthouse/compare?runs=run-prev-0%2Crun-detail-1&baseline=run-prev-0",
+        );
+      });
+
+      await userEvent.click(canvas.getByRole("tab", { name: "HTML Report" }));
+      await expect(
+        await canvas.findByText("HTML Report Artifact unavailable"),
+      ).toBeInTheDocument();
+      await expect(window.location.search).toContain("tab=report");
+
+      await userEvent.click(canvas.getByRole("tab", { name: "Audit Summary" }));
+      await expect(window.location.search).toBe("?id=run-detail-1");
     });
-
-    await userEvent.click(canvas.getByRole("tab", { name: "HTML Report" }));
-    await expect(
-      await canvas.findByText("HTML Report Artifact unavailable"),
-    ).toBeInTheDocument();
-    await expect(window.location.search).toContain("tab=report");
-
-    await userEvent.click(canvas.getByRole("tab", { name: "Audit Summary" }));
-    await expect(window.location.search).toBe("?id=run-detail-1");
   },
-};
+});
 
-export const LiveJobStreamsToCompleteDetail: Story = {
+export const LiveJobStreamsToCompleteDetail = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <RunProviders
       handler={activeStreamHandler}
@@ -232,63 +239,70 @@ export const LiveJobStreamsToCompleteDetail: Story = {
       <RunPage />
     </RunProviders>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const targetLink = await canvas.findByRole("link", {
-      name: "shop.example.com",
-    });
-    await expect(targetLink).toHaveAttribute(
-      "href",
-      "https://shop.example.com/",
+    await step(
+      "Stream live progress and complete into detail view",
+      async () => {
+        const targetLink = await canvas.findByRole("link", {
+          name: "shop.example.com",
+        });
+        await expect(targetLink).toHaveAttribute(
+          "href",
+          "https://shop.example.com/",
+        );
+        await expect(
+          canvas.queryByText(/Live Audit Job/),
+        ).not.toBeInTheDocument();
+
+        const source = MockEventSource.instances[0];
+        if (!source) throw new Error("Expected MockEventSource instance");
+
+        source.emit(
+          "progress",
+          new MessageEvent("progress", {
+            data: JSON.stringify({
+              jobId: "job-stream-1",
+              status: "running",
+              stage: "analyzing",
+              message: "Analyzing traces",
+              runIndex: 1,
+              totalRuns: 3,
+              timestamp: "2026-11-22T02:00:05.000Z",
+            }),
+          }),
+        );
+
+        await expect(
+          await canvas.findByText(/Analyzing traces \(Iteration 2 of 3\)/),
+        ).toBeInTheDocument();
+
+        const iter1Toggle = canvas.getByRole("button", {
+          name: /Iteration 1 of 3/i,
+        });
+        await userEvent.click(iter1Toggle);
+        await expect(iter1Toggle).toHaveAttribute("aria-expanded", "true");
+
+        source.emit(
+          "complete",
+          new MessageEvent("complete", {
+            data: JSON.stringify({
+              jobId: "job-stream-1",
+              status: "completed",
+              runId: "run-detail-1",
+              run: SAMPLE_DETAIL,
+            }),
+          }),
+        );
+
+        await expect(
+          await canvas.findByText("Category Scores", {}, { timeout: 4000 }),
+        ).toBeInTheDocument();
+        await expect(window.location.search).toBe("?id=run-detail-1");
+      },
     );
-    await expect(canvas.queryByText(/Live Audit Job/)).not.toBeInTheDocument();
-
-    const source = MockEventSource.instances[0];
-    if (!source) throw new Error("Expected MockEventSource instance");
-
-    source.emit(
-      "progress",
-      new MessageEvent("progress", {
-        data: JSON.stringify({
-          jobId: "job-stream-1",
-          status: "running",
-          stage: "analyzing",
-          message: "Analyzing traces",
-          runIndex: 1,
-          totalRuns: 3,
-          timestamp: "2026-11-22T02:00:05.000Z",
-        }),
-      }),
-    );
-
-    await expect(
-      await canvas.findByText(/Analyzing traces \(Iteration 2 of 3\)/),
-    ).toBeInTheDocument();
-
-    const iter1Toggle = canvas.getByRole("button", {
-      name: /Iteration 1 of 3/i,
-    });
-    await userEvent.click(iter1Toggle);
-    await expect(iter1Toggle).toHaveAttribute("aria-expanded", "true");
-
-    source.emit(
-      "complete",
-      new MessageEvent("complete", {
-        data: JSON.stringify({
-          jobId: "job-stream-1",
-          status: "completed",
-          runId: "run-detail-1",
-          run: SAMPLE_DETAIL,
-        }),
-      }),
-    );
-
-    await expect(
-      await canvas.findByText("Category Scores", {}, { timeout: 4000 }),
-    ).toBeInTheDocument();
-    await expect(window.location.search).toBe("?id=run-detail-1");
   },
-};
+});
 
 const polledDisconnectHandler: FetchHandler = async (rawUrl) => {
   if (rawUrl === "/api/lighthouse/audits/active") {
@@ -342,7 +356,10 @@ async function exhaustStreamRetries(retryIndex = 0): Promise<void> {
   await exhaustStreamRetries(retryIndex + 1);
 }
 
-export const MountWithPolledProgressAndStreamDisconnect: Story = {
+export const MountWithPolledProgressAndStreamDisconnect = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <RunProviders
       handler={polledDisconnectHandler}
@@ -351,42 +368,54 @@ export const MountWithPolledProgressAndStreamDisconnect: Story = {
       <RunPage />
     </RunProviders>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText(/Navigating page \(Iteration 2 of 3\)/),
-    ).toBeInTheDocument();
+    await step(
+      "Render polled progress and verify ticking elapsed timer",
+      async () => {
+        await expect(
+          await canvas.findByText(/Navigating page \(Iteration 2 of 3\)/),
+        ).toBeInTheDocument();
 
-    const iter2Toggle = canvas.getByRole("button", {
-      name: /Iteration 2 of 3/i,
-    });
-    await expect(iter2Toggle).toHaveAttribute("aria-expanded", "true");
+        const iter2Toggle = canvas.getByRole("button", {
+          name: /Iteration 2 of 3/i,
+        });
+        await expect(iter2Toggle).toHaveAttribute("aria-expanded", "true");
 
-    await waitFor(async () => {
-      await expect(canvas.queryByText("0.0s")).not.toBeInTheDocument();
-    });
+        await waitFor(async () => {
+          await expect(canvas.queryByText("0.0s")).not.toBeInTheDocument();
+        });
+      },
+    );
 
-    await exhaustStreamRetries();
-
-    await expect(
-      await canvas.findByText(
-        "Live stream disconnected",
-        {},
-        { timeout: 4000 },
-      ),
-    ).toBeInTheDocument();
-    const reconnectBtn = canvas.getByRole("button", { name: "Reconnect" });
-    await userEvent.click(reconnectBtn);
-    await waitFor(async () => {
-      await expect(
-        canvas.queryByText("Live stream disconnected"),
-      ).not.toBeInTheDocument();
-      await expect(MockEventSource.instances.length).toBe(6);
-    });
+    await step(
+      "Exhaust stream retries and display disconnect banner",
+      async () => {
+        await exhaustStreamRetries();
+        await expect(
+          await canvas.findByText(
+            "Live stream disconnected",
+            {},
+            { timeout: 4000 },
+          ),
+        ).toBeInTheDocument();
+        const reconnectBtn = canvas.getByRole("button", { name: "Reconnect" });
+        await userEvent.click(reconnectBtn);
+        await waitFor(async () => {
+          await expect(
+            canvas.queryByText("Live stream disconnected"),
+          ).not.toBeInTheDocument();
+          await expect(MockEventSource.instances.length).toBe(6);
+        });
+      },
+    );
   },
-};
+});
 
-export const LiveJobSseError: Story = {
+export const LiveJobSseError = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <RunProviders handler={activeStreamHandler} initialSearch="?job=job-fail-1">
       <RunPage />
@@ -394,8 +423,11 @@ export const LiveJobSseError: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const source = MockEventSource.instances[0];
-    if (!source) throw new Error("Expected MockEventSource instance");
+    const source = await waitFor(() => {
+      const instance = MockEventSource.instances[0];
+      if (!instance) throw new Error("Expected MockEventSource instance");
+      return instance;
+    });
 
     source.emit(
       "error",
@@ -415,9 +447,12 @@ export const LiveJobSseError: Story = {
       await canvas.findByText("Audit Job Failed (AUDIT_FAILED)"),
     ).toBeInTheDocument();
   },
-};
+});
 
-export const ExpiredJobFallback: Story = {
+export const ExpiredJobFallback = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <RunProviders handler={expiredJobHandler} initialSearch="?job=job-gone-1">
       <RunPage />
@@ -425,17 +460,23 @@ export const ExpiredJobFallback: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const source = MockEventSource.instances[0];
-    if (!source) throw new Error("Expected MockEventSource instance");
+    const source = await waitFor(() => {
+      const instance = MockEventSource.instances[0];
+      if (!instance) throw new Error("Expected MockEventSource instance");
+      return instance;
+    });
 
     source.emit("error", new Event("error"));
     await expect(
       await canvas.findByText("Audit Job not found or expired"),
     ).toBeInTheDocument();
   },
-};
+});
 
-export const MissingQueryParams: Story = {
+export const MissingQueryParams = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <RunProviders handler={noopHandler} initialSearch="">
       <RunPage />
@@ -447,9 +488,29 @@ export const MissingQueryParams: Story = {
       await canvas.findByText("No Audit Run or Audit Job selected"),
     ).toBeInTheDocument();
   },
-};
+});
 
-export const RunDetailWithHtmlReportTab: Story = {
+const MOCK_REPORT_SRC_DOC = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lighthouse Report Preview</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 24px; color: #1c1917; background: #faf8f4; }
+      h1 { font-size: 18px; margin: 0 0 8px; }
+      p { font-size: 13px; color: #57534e; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Lighthouse Report (Static Preview)</h1>
+    <p>Sandboxed standalone HTML report fixture for https://shop.example.com/ (Performance 91).</p>
+  </body>
+</html>`;
+
+export const RunDetailWithHtmlReportTab = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => {
     const detailWithReport: LighthouseRunDetail = {
       ...SAMPLE_DETAIL,
@@ -461,17 +522,14 @@ export const RunDetailWithHtmlReportTab: Story = {
         handler={makeDetailHandler(detailWithReport)}
         initialSearch="?id=run-report-1&tab=report"
       >
-        <RunPage />
+        <RunPage reportSrcDoc={MOCK_REPORT_SRC_DOC} />
       </RunProviders>
     );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const frame = await canvas.findByTitle("Lighthouse HTML Report");
-    await expect(frame).toHaveAttribute(
-      "src",
-      "/api/lighthouse/runs/run-report-1/report",
-    );
+    await expect(frame).toHaveAttribute("srcdoc", MOCK_REPORT_SRC_DOC);
     await expect(frame).toHaveAttribute(
       "sandbox",
       "allow-scripts allow-popups allow-downloads",
@@ -487,9 +545,13 @@ export const RunDetailWithHtmlReportTab: Story = {
       ),
     ).toBe(true);
   },
-};
+});
 
-export const TransientSseDropRecoversAndCompletes: Story = {
+export const TransientSseDropRecoversAndCompletes = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
   render: () => {
     let jobActive = true;
     const handler: FetchHandler = async (rawUrl) => {
@@ -537,53 +599,57 @@ export const TransientSseDropRecoversAndCompletes: Story = {
       </RunProviders>
     );
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const targetLink = await canvas.findByRole("link", {
-      name: "shop.example.com",
-    });
-    await expect(targetLink).toHaveAttribute(
-      "href",
-      "https://shop.example.com/pricing?plan=pro",
-    );
-    await expect(
-      await canvas.findByText("/pricing?plan=pro"),
-    ).toBeInTheDocument();
+    await step("Recover from transient SSE drop and complete", async () => {
+      const targetLink = await canvas.findByRole("link", {
+        name: "shop.example.com",
+      });
+      await expect(targetLink).toHaveAttribute(
+        "href",
+        "https://shop.example.com/pricing?plan=pro",
+      );
+      await expect(
+        await canvas.findByText("/pricing?plan=pro"),
+      ).toBeInTheDocument();
 
-    const firstSource = MockEventSource.instances[0];
-    if (!firstSource) throw new Error("Expected initial MockEventSource");
-    firstSource.emit("error", new Event("error"));
+      const firstSource = MockEventSource.instances[0];
+      if (!firstSource) throw new Error("Expected initial MockEventSource");
+      firstSource.emit("error", new Event("error"));
 
-    const recoverySource = await waitFor(() => {
-      const next = MockEventSource.instances[1];
-      if (!next) throw new Error("Expected recovery MockEventSource");
-      return next;
-    });
-    await expect(
-      canvas.queryByText("Audit Job not found or expired"),
-    ).not.toBeInTheDocument();
+      const recoverySource = await waitFor(() => {
+        const next = MockEventSource.instances[1];
+        if (!next) throw new Error("Expected recovery MockEventSource");
+        return next;
+      });
+      await expect(
+        canvas.queryByText("Audit Job not found or expired"),
+      ).not.toBeInTheDocument();
 
-    recoverySource.emit(
-      "complete",
-      new MessageEvent("complete", {
-        data: JSON.stringify({
-          jobId: "job-recover-1",
-          status: "completed",
-          runId: "run-detail-1",
-          run: SAMPLE_DETAIL,
+      recoverySource.emit(
+        "complete",
+        new MessageEvent("complete", {
+          data: JSON.stringify({
+            jobId: "job-recover-1",
+            status: "completed",
+            runId: "run-detail-1",
+            run: SAMPLE_DETAIL,
+          }),
         }),
-      }),
-    );
+      );
 
-    await expect(
-      await canvas.findByText("Category Scores", {}, { timeout: 4000 }),
-    ).toBeInTheDocument();
-    await expect(window.location.search).toBe("?id=run-detail-1");
+      await expect(
+        await canvas.findByText("Category Scores", {}, { timeout: 4000 }),
+      ).toBeInTheDocument();
+      await expect(window.location.search).toBe("?id=run-detail-1");
+    });
   },
-};
+});
 
-export const RunErrorRetryAndRerun: Story = {
+export const RunErrorRetryAndRerun = meta.story({
   parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
     nextjs: {
       appDirectory: true,
       navigation: { pathname: "/lighthouse/run" },
@@ -663,34 +729,36 @@ export const RunErrorRetryAndRerun: Story = {
       </RunProviders>
     );
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(
-      await canvas.findByText("Unable to load Audit Run"),
-    ).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(
-      await canvas.findByText("https://shop.example.com/"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: "Re-run" }));
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByText("New Lighthouse Audit"),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      await body.findByRole("button", { name: "Run Lighthouse Audit" }),
-    );
-    const rerunTargetLink = await canvas.findByRole("link", {
-      name: "shop.example.com",
+    await step("Retry failed run fetch and launch re-run", async () => {
+      await expect(
+        await canvas.findByText("Unable to load Audit Run"),
+      ).toBeInTheDocument();
+      await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+      await expect(
+        await canvas.findByText("https://shop.example.com/"),
+      ).toBeInTheDocument();
+
+      await userEvent.click(canvas.getByRole("button", { name: "Re-run" }));
+      await expect(
+        await body.findByText("New Lighthouse Audit"),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        await body.findByRole("button", { name: "Run Lighthouse Audit" }),
+      );
+      const rerunTargetLink = await canvas.findByRole("link", {
+        name: "shop.example.com",
+      });
+      await expect(rerunTargetLink).toHaveAttribute(
+        "href",
+        "https://shop.example.com/",
+      );
+      await expect(window.location.search).toBe("?job=job-rerun-1");
     });
-    await expect(rerunTargetLink).toHaveAttribute(
-      "href",
-      "https://shop.example.com/",
-    );
-    await expect(window.location.search).toBe("?job=job-rerun-1");
   },
-};
+});
 
 const switchJobHandler: FetchHandler = async (rawUrl: string) => {
   if (rawUrl === "/api/lighthouse/audits/active") {
@@ -720,63 +788,72 @@ const switchJobHandler: FetchHandler = async (rawUrl: string) => {
   return detailHandler(rawUrl);
 };
 
-export const SwitchJobResetsPreviousError: Story = {
+export const SwitchJobResetsPreviousError = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <RunProviders handler={switchJobHandler} initialSearch="?job=job-fail-1">
       <RunPage />
     </RunProviders>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const firstSource = await waitFor(() => {
-      const src = MockEventSource.instances[0];
-      if (!src) throw new Error("Expected first MockEventSource");
-      return src;
-    });
+    await step(
+      "Emit error on first job then switch job query param",
+      async () => {
+        const firstSource = await waitFor(() => {
+          const src = MockEventSource.instances[0];
+          if (!src) throw new Error("Expected first MockEventSource");
+          return src;
+        });
 
-    firstSource.emit(
-      "error",
-      new MessageEvent("error", {
-        data: JSON.stringify({
-          jobId: "job-fail-1",
-          status: "failed",
-          error: {
-            code: "NAVIGATION_FAILED",
-            message: "Old job navigation failed",
-          },
-        }),
-      }),
+        firstSource.emit(
+          "error",
+          new MessageEvent("error", {
+            data: JSON.stringify({
+              jobId: "job-fail-1",
+              status: "failed",
+              error: {
+                code: "NAVIGATION_FAILED",
+                message: "Old job navigation failed",
+              },
+            }),
+          }),
+        );
+
+        await expect(
+          await canvas.findByText("Old job navigation failed"),
+        ).toBeInTheDocument();
+
+        updateNativeSearchParams("?job=job-next-2", { replace: true });
+
+        const secondSource = await waitFor(() => {
+          const src = MockEventSource.instances[1];
+          if (!src) throw new Error("Expected second MockEventSource");
+          return src;
+        });
+
+        secondSource.emit(
+          "progress",
+          new MessageEvent("progress", {
+            data: JSON.stringify({
+              jobId: "job-next-2",
+              stage: "navigating",
+              message: "Navigating new target URL",
+              runIndex: 0,
+              totalRuns: 1,
+            }),
+          }),
+        );
+
+        await waitFor(async () => {
+          await expect(
+            canvas.queryByText("Old job navigation failed"),
+          ).not.toBeInTheDocument();
+        });
+      },
     );
-
-    await expect(
-      await canvas.findByText("Old job navigation failed"),
-    ).toBeInTheDocument();
-
-    updateNativeSearchParams("?job=job-next-2", { replace: true });
-
-    const secondSource = await waitFor(() => {
-      const src = MockEventSource.instances[1];
-      if (!src) throw new Error("Expected second MockEventSource");
-      return src;
-    });
-
-    secondSource.emit(
-      "progress",
-      new MessageEvent("progress", {
-        data: JSON.stringify({
-          jobId: "job-next-2",
-          stage: "navigating",
-          message: "Navigating new target URL",
-          runIndex: 0,
-          totalRuns: 1,
-        }),
-      }),
-    );
-
-    await waitFor(async () => {
-      await expect(
-        canvas.queryByText("Old job navigation failed"),
-      ).not.toBeInTheDocument();
-    });
   },
-};
+});

@@ -128,7 +128,7 @@
             "paths": [
               {
                 "name": "@storybook/react",
-                "message": "Import Meta and StoryObj from \"@storybook/nextjs-vite\" instead."
+                "message": "Use CSF Factories via \"#storybook/preview\" (preview.meta / meta.story) or definePreview from \"@storybook/nextjs-vite\" instead."
               },
               {
                 "name": "@testing-library/react",
@@ -201,7 +201,6 @@
         "storybook/csf-component": "error",
         "storybook/default-exports": "error",
         "storybook/hierarchy-separator": "warn",
-        "storybook/meta-satisfies-type": "error",
         "storybook/no-redundant-story-name": "error",
         "storybook/no-renderer-packages": "error",
         "storybook/prefer-pascal-case": "error",
