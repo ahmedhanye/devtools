@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import type * as React from "react";
 import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
 import preview from "#storybook/preview";
@@ -40,18 +39,23 @@ function ShellFetchMock({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ShellStorageGuard({
-  theme,
-  children,
-}: {
-  theme: "light" | "dark";
-  children: React.ReactNode;
-}) {
-  useEffect(() => {
+const meta = preview.meta({
+  title: "App/Layouts/AppShell",
+  component: AppShell,
+  args: { children: null },
+  parameters: {
+    layout: "fullscreen",
+    nextjs: { appDirectory: true },
+    chromatic: {
+      modes: responsiveModes,
+    },
+  },
+  beforeEach(context) {
     const prevTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
     const prevSidebar = window.localStorage.getItem("sidebar_state");
     window.localStorage.removeItem("sidebar_state");
-    setThemeMode(theme);
+    const nextTheme = context.globals.theme === "dark" ? "dark" : "light";
+    setThemeMode(nextTheme);
     return () => {
       if (prevSidebar === null) {
         window.localStorage.removeItem("sidebar_state");
@@ -64,32 +68,7 @@ function ShellStorageGuard({
         window.localStorage.setItem(THEME_STORAGE_KEY, prevTheme);
       }
     };
-  }, [theme]);
-
-  return children;
-}
-
-const meta = preview.meta({
-  title: "App/Layouts/AppShell",
-  component: AppShell,
-  args: { children: null },
-  parameters: {
-    layout: "fullscreen",
-    nextjs: { appDirectory: true },
-    chromatic: {
-      modes: responsiveModes,
-    },
   },
-  decorators: [
-    (Story, context) => {
-      const nextTheme = context.globals.theme === "dark" ? "dark" : "light";
-      return (
-        <ShellStorageGuard theme={nextTheme}>
-          <Story />
-        </ShellStorageGuard>
-      );
-    },
-  ],
 });
 
 export const Default = meta.story({

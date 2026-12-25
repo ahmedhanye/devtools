@@ -83,6 +83,17 @@ const TOOLTIP_PREVIEW_PAYLOAD = [
   },
 ];
 
+const SINGLE_VARIANT_PAYLOAD = [
+  {
+    graphicalItemId: "a11y-single-item",
+    name: "accessibility",
+    dataKey: "accessibility",
+    value: 96,
+    color: "var(--color-chart-2)",
+    payload: { accessibility: "accessibility" },
+  },
+];
+
 const LEGEND_PREVIEW_PAYLOAD = [
   { value: "score", dataKey: "score", color: "var(--color-chart-1)" },
   {
@@ -92,19 +103,65 @@ const LEGEND_PREVIEW_PAYLOAD = [
   },
 ];
 
+function formatTooltipTitle(val: unknown) {
+  const text =
+    typeof val === "string" || typeof val === "number" ? String(val) : "";
+  return <span>{`Run: ${text}`}</span>;
+}
+
+function formatCustomRow(value: unknown, name: unknown) {
+  const nameText =
+    typeof name === "string" || typeof name === "number" ? String(name) : "";
+  const valText =
+    typeof value === "string" || typeof value === "number" ? String(value) : "";
+  return <span>{`${nameText}=${valText}`}</span>;
+}
+
 export const TooltipAndLegend = meta.story({
   render: () => (
     <ChartContainer
       config={CHART_CONFIG}
-      className="aspect-auto h-40 w-full max-w-sm"
+      className="aspect-auto w-full max-w-sm"
     >
       <div className="flex w-full flex-col items-start gap-3 p-2">
         <ChartTooltipContent
           active
+          indicator="dot"
           label="score"
           payload={TOOLTIP_PREVIEW_PAYLOAD}
         />
-        <ChartLegendContent payload={LEGEND_PREVIEW_PAYLOAD} />
+        <ChartTooltipContent
+          active
+          indicator="line"
+          label="accessibility"
+          payload={SINGLE_VARIANT_PAYLOAD}
+        />
+        <ChartTooltipContent
+          active
+          indicator="dashed"
+          labelKey="accessibility"
+          nameKey="accessibility"
+          labelFormatter={formatTooltipTitle}
+          payload={SINGLE_VARIANT_PAYLOAD}
+        />
+        <ChartTooltipContent
+          active
+          hideIndicator
+          label="score"
+          payload={SINGLE_VARIANT_PAYLOAD}
+        />
+        <ChartTooltipContent
+          active
+          hideLabel
+          hideIndicator
+          formatter={formatCustomRow}
+          payload={SINGLE_VARIANT_PAYLOAD}
+        />
+        <ChartLegendContent
+          verticalAlign="top"
+          payload={LEGEND_PREVIEW_PAYLOAD}
+        />
+        <ChartLegendContent hideIcon payload={LEGEND_PREVIEW_PAYLOAD} />
       </div>
     </ChartContainer>
   ),

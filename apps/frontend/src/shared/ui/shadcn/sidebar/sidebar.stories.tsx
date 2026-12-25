@@ -164,12 +164,15 @@ export const InteractiveToggle = meta.story({
   render: () => <SampleSidebar defaultOpen />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
+    const sidebar = canvasElement.querySelector('[data-slot="sidebar"]');
     const trigger = canvas.getByRole("button", { name: "Toggle Sidebar" });
 
     await step("Collapse sidebar and verify persistence", async () => {
+      await expect(sidebar).toHaveAttribute("data-state", "expanded");
       await expect(trigger).toBeInTheDocument();
       await userEvent.click(trigger);
       await waitFor(async () => {
+        await expect(sidebar).toHaveAttribute("data-state", "collapsed");
         await expect(window.localStorage.getItem("sidebar_state")).toBe(
           "false",
         );
@@ -179,6 +182,7 @@ export const InteractiveToggle = meta.story({
     await step("Expand sidebar and verify persistence", async () => {
       await userEvent.click(trigger);
       await waitFor(async () => {
+        await expect(sidebar).toHaveAttribute("data-state", "expanded");
         await expect(window.localStorage.getItem("sidebar_state")).toBe("true");
       });
     });

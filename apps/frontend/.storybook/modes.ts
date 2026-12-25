@@ -57,8 +57,11 @@ export const themeModes = {
 
 /**
  * Chromatic modes for responsive layout suites (mobile + desktop x light + dark).
+ * Disables inherited `light`/`dark` modes from `preview.ts` to avoid mode stacking.
  */
 export const responsiveModes = {
+  light: { disable: true },
+  dark: { disable: true },
   mobileLight: allModes.mobileLight,
   mobileDark: allModes.mobileDark,
   desktopLight: allModes.desktopLight,
@@ -66,9 +69,14 @@ export const responsiveModes = {
 } as const;
 
 /**
- * Chromatic modes for desktop-only variants inside responsive layout suites.
+ * Chromatic modes for desktop-only variants inside responsive or global suites.
+ * Disables inherited `light`/`dark` and mobile modes to avoid mode stacking.
  */
 export const desktopModes = {
+  light: { disable: true },
+  dark: { disable: true },
+  mobileLight: { disable: true },
+  mobileDark: { disable: true },
   desktopLight: allModes.desktopLight,
   desktopDark: allModes.desktopDark,
 } as const;

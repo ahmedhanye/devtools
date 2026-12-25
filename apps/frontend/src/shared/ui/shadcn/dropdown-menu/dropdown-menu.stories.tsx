@@ -67,20 +67,27 @@ export const Default = meta.story({
 
     await step("Open menu and navigate with arrow keys", async () => {
       await userEvent.click(trigger);
+      const refreshItem = await body.findByRole("menuitem", {
+        name: "Refresh",
+      });
       await waitFor(
         async () => {
-          await expect(
-            body.getByRole("menuitem", { name: "Refresh" }),
-          ).toBeVisible();
+          await expect(refreshItem).toBeVisible();
+        },
+        { timeout: 3000 },
+      );
+      const deleteItem = body.getByRole("menuitem", { name: "Delete" });
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(
+        async () => {
+          await expect(refreshItem).toHaveFocus();
         },
         { timeout: 3000 },
       );
       await userEvent.keyboard("{ArrowDown}");
       await waitFor(
         async () => {
-          await expect(
-            body.getByRole("menuitem", { name: "Delete" }),
-          ).toBeVisible();
+          await expect(deleteItem).toHaveFocus();
         },
         { timeout: 3000 },
       );
