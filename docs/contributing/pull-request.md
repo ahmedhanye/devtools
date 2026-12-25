@@ -51,18 +51,36 @@ For `just pr wait`, see [Waiting for checks](push.md#waiting-for-checks).
 
 ## Description visuals and evidence
 
-Skip preambles, keep prose brief, and use canonical domain terms from [`GLOSSARY.md`](../../GLOSSARY.md).
+Skip preambles, keep prose brief, and use canonical domain terms from [`GLOSSARY.md`](../../GLOSSARY.md). Keep pull request descriptions to the three template sections (`## Summary`, `## Evidence`, and `## Merge Danger`) with no extra top-level headings.
 
 ### Summary visuals
 
-Pick the smallest view that makes the change clear next to the sentence it supports:
+Write `## Summary` as 1 short opening paragraph, 1 compact `diff` or `text` fence, and `Closes #<issue>` (or `Part of #<issue>` on intermediate stack layers). Omit Mermaid diagrams and trailing bulleted changelogs:
 
 | Change shape                                      | Preferred fence | What to show                                                                                    |
 | :------------------------------------------------ | :-------------- | :---------------------------------------------------------------------------------------------- |
 | Delta inside an existing tree, component, or flow | ` ```diff `     | Prefix added lines with `+` and removed lines with `-` while keeping minimal unchanged context. |
 | New file layout or broad module responsibility    | ` ```text `     | Shallow file tree with short `#` responsibility comments.                                       |
 | New UI hierarchy or runtime call path             | ` ```text `     | Component tree (with file or package boundaries), call tree, or short pseudocode.               |
-| Multi-component interaction or data flow          | ` ```mermaid `  | Focused `sequenceDiagram` or `flowchart`.                                                       |
+
+Example `## Summary`:
+
+````markdown
+## Summary
+
+Migrate the workflow helper scripts from TypeScript to zero-dependency Python 3 behind `justfile` and `workflow.config.json`, remove redundant script wrappers in favor of CI step timeouts, and streamline contributor docs.
+
+```diff
+- package.json (workflow script entrypoints)
++ justfile (pinned via mise.toml)
++ workflow.config.json (repo-specific setup and PR rules)
+  scripts/workflow/
+-   {issue-helper,pull-request}/*.ts
++   {issue-helper,pull-request}/*.py
+```
+
+Closes #233
+````
 
 ### Evidence
 
@@ -82,16 +100,6 @@ Keep `## Evidence` strictly to **Before** and **After** on separate lines, with 
 
 - **Door.** Mark `two-way` when the PR is cheap to revert cleanly. Mark `one-way` for destructive or hard-to-reverse changes (database migrations, removed public APIs, breaking wire contracts) and state the rationale.
 - **Blast radius.** State the concrete scope of impact (affected consumers, layout shift, CLI flags, or CI workflows).
-
-### Sensory verification
-
-Automate all deterministic checks; reserve a sensory verification section at the end of the PR description for visual, typography, or unmocked credential checks:
-
-| Domain                         | Deterministic automated checks                                                                                                     | Sensory verification                                                                                |
-| :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| **CLI (`apps/cli`)**           | Exit codes, `stdout`/`stderr` separation, `--json` schema conformance, signal teardown, temp-dir side effects, `bun run smoke:bin` | Ergonomics of interactive TTY prompts, readability of `--help` copy for new users                   |
-| **Frontend (`apps/frontend`)** | ARIA roles, DOM visibility, Portable Story `play()` interactions, `react-doctor`, `steiger`, Next.js build                         | Visual hierarchy, typography spacing, responsive feel across zoom levels, real screen-reader pacing |
-| **Docs (`site`)**              | Link integrity, Fumadocs query symmetry, `/llms.txt` and search routes, MDX build                                                  | Narrative flow, diagram legibility, editorial clarity                                               |
 
 ## Single pull requests
 
