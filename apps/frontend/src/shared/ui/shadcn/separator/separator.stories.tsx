@@ -1,7 +1,7 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import { Separator } from "./separator";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Separator",
   component: Separator,
   argTypes: {
@@ -10,12 +10,12 @@ const meta = {
       options: ["horizontal", "vertical"],
     },
   },
-} satisfies Meta<typeof Separator>;
+  args: {
+    orientation: "horizontal",
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Horizontal: Story = {
+export const Default = meta.story({
   render: (args) => (
     <div className="w-80 space-y-4">
       <div>
@@ -30,9 +30,9 @@ export const Horizontal: Story = {
       </div>
     </div>
   ),
-};
+});
 
-export const Vertical: Story = {
+export const Vertical = meta.story({
   args: {
     orientation: "vertical",
   },
@@ -45,4 +45,4 @@ export const Vertical: Story = {
       <div>Item 3</div>
     </div>
   ),
-};
+});

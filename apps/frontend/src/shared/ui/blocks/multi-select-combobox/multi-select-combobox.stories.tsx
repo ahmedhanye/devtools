@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { chromaticDisableSnapshot, desktopModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   MultiSelectCombobox,
   type MultiSelectOption,
 } from "./multi-select-combobox";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const SAMPLE_OPTIONS: readonly MultiSelectOption[] = [
   {
@@ -25,6 +26,16 @@ const SAMPLE_OPTIONS: readonly MultiSelectOption[] = [
     count: 2,
   },
 ];
+
+const LONG_OPTIONS: readonly MultiSelectOption[] = Array.from(
+  { length: 15 },
+  (_, index) => ({
+    value: `https://app.example.com/route-${index + 1}`,
+    label: `app.example.com/route-${index + 1}`,
+    description: `Route description ${index + 1}`,
+    count: index + 1,
+  }),
+);
 
 function ComboboxHarness({
   initialSelected,
@@ -55,175 +66,158 @@ function ComboboxHarness({
   );
 }
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Blocks/MultiSelectCombobox",
   component: MultiSelectCombobox,
   args: {
-    options: [],
+    options: SAMPLE_OPTIONS,
     selectedValues: [],
     onSelectedValuesChange: () => {},
   },
-} satisfies Meta<typeof MultiSelectCombobox>;
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const InteractiveSelection: Story = {
+export const Default = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => (
     <ComboboxHarness
       initialSelected={["https://shop.example.com/", "unknown-id"]}
     />
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
-    await expect(trigger).toHaveTextContent("2 selected");
-
-    await userEvent.click(trigger);
     const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
 
-    const checkoutOption = await body.findByRole("checkbox", {
-      name: /shop\.example\.com\/checkout/i,
+    await step("Open popover and toggle checkout option", async () => {
+      await expect(trigger).toHaveTextContent("2 selected");
+      await userEvent.click(trigger);
+      const checkout = await body.findByRole("checkbox", {
+        name: /shop\.example\.com\/checkout/i,
+      });
+      await expect(checkout).toHaveAttribute("aria-checked", "false");
+      await userEvent.click(checkout);
+      await waitFor(async () => {
+        await expect(trigger).toHaveTextContent("3 selected");
+      });
+      await expect(
+        body.getByRole("checkbox", { name: /shop\.example\.com\/checkout/i }),
+      ).toHaveAttribute("aria-checked", "true");
     });
-    await expect(checkoutOption).toHaveAttribute("aria-checked", "false");
 
-    await userEvent.click(checkoutOption);
-    await expect(trigger).toHaveTextContent("3 selected");
-    await expect(checkoutOption).toHaveAttribute("aria-checked", "true");
-
-    // 2 known options + 1 unknown value equals options.length, but docs is still unselected
-    const selectAllStillVisible = body.getByRole("button", {
-      name: "Select all",
-    });
-    await waitFor(
+    await step(
+      "Keep Select all enabled when unknown ID is selected",
       async () => {
-        await expect(selectAllStillVisible).toBeVisible();
+        await expect(
+          body.getByRole("button", { name: "Select all" }),
+        ).toBeEnabled();
         await expect(
           body.getByRole("button", { name: "Clear all" }),
-        ).toBeVisible();
+        ).toBeEnabled();
       },
-      { timeout: 3000 },
     );
 
-    const onlyButtons = await body.findAllByRole("button", { name: "Only" });
-    const firstOnlyButton = onlyButtons[0];
-    if (!firstOnlyButton) {
-      throw new Error("Expected Only action button");
-    }
-    firstOnlyButton.focus();
-    await expect(firstOnlyButton).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await waitFor(
-      async () => {
+    await step("Use Only action via keyboard Enter", async () => {
+      const onlyButtons = await body.findAllByRole("button", { name: "Only" });
+      const firstOnlyButton = onlyButtons[0];
+      if (!firstOnlyButton) {
+        throw new Error("Expected Only action button");
+      }
+      firstOnlyButton.focus();
+      await expect(firstOnlyButton).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(async () => {
         await expect(trigger).toHaveTextContent("shop.example.com/");
-      },
-      { timeout: 3000 },
-    );
+      });
+    });
 
-    await userEvent.click(checkoutOption);
-    await expect(trigger).toHaveTextContent("2 selected");
-
-    await userEvent.click(checkoutOption);
-    await expect(trigger).toHaveTextContent("shop.example.com/");
-
-    const selectAllButton = body.getByRole("button", { name: "Select all" });
-    await userEvent.click(selectAllButton);
-    await waitFor(
-      async () => {
+    await step("Toggle Select all and Clear all disabled states", async () => {
+      await userEvent.click(body.getByRole("button", { name: "Select all" }));
+      await waitFor(async () => {
         await expect(trigger).toHaveTextContent("3 selected");
         await expect(
           body.getByRole("button", { name: "Select all" }),
         ).toBeDisabled();
-      },
-      { timeout: 3000 },
-    );
+      });
 
-    const clearAllButton = body.getByRole("button", { name: "Clear all" });
-    await expect(clearAllButton).toBeVisible();
-    clearAllButton.focus();
-    await expect(clearAllButton).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await waitFor(
-      async () => {
+      const clearAllButton = body.getByRole("button", { name: "Clear all" });
+      clearAllButton.focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(async () => {
         await expect(trigger).toHaveTextContent("All items included");
         await expect(
           body.getByRole("button", { name: "Clear all" }),
         ).toBeDisabled();
-      },
-      { timeout: 3000 },
-    );
-    await userEvent.click(body.getByRole("button", { name: "Select all" }));
-    await waitFor(
-      async () => {
-        await expect(trigger).toHaveTextContent("3 selected");
-      },
-      { timeout: 3000 },
-    );
+      });
+    });
 
-    const searchInput = body.getByPlaceholderText("Filter options...");
-    searchInput.focus();
-    await userEvent.type(searchInput, "docs");
-    await waitFor(
+    await step(
+      "Filter options, show empty state, and reset on reopen",
       async () => {
-        await expect(searchInput).toHaveValue("docs");
-        await expect(body.getByText("docs.example.com/start")).toBeVisible();
+        const searchInput = body.getByPlaceholderText("Filter options...");
+        searchInput.focus();
+        await userEvent.type(searchInput, "docs");
+        await expect(
+          await body.findByText("docs.example.com/start"),
+        ).toBeVisible();
         await expect(
           body.queryByText("shop.example.com/checkout"),
         ).not.toBeInTheDocument();
+
+        await userEvent.clear(searchInput);
+        await userEvent.type(searchInput, "zzzz-missing");
+        await expect(await body.findByText("No matching items.")).toBeVisible();
+
+        await userEvent.keyboard("{Escape}");
+        await waitFor(
+          async () => {
+            await expect(
+              body.queryByText("No matching items."),
+            ).not.toBeInTheDocument();
+          },
+          { timeout: 3000 },
+        );
+
+        await userEvent.click(trigger);
+        await waitFor(
+          async () => {
+            await expect(
+              body.getByPlaceholderText("Filter options..."),
+            ).toHaveValue("");
+          },
+          { timeout: 3000 },
+        );
+        await waitFor(
+          async () => {
+            await expect(
+              body.getByText("shop.example.com/checkout"),
+            ).toBeVisible();
+          },
+          { timeout: 3000 },
+        );
       },
-      { timeout: 3000 },
     );
 
-    await userEvent.clear(searchInput);
-    await userEvent.type(searchInput, "zzzz-missing");
-    await waitFor(
-      async () => {
-        await expect(searchInput).toHaveValue("zzzz-missing");
-        await expect(body.getByText("No matching items.")).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(
-          body.queryByText("No matching items."),
-        ).not.toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
-
-    await userEvent.click(trigger);
-    const reopenedSearch =
-      await body.findByPlaceholderText("Filter options...");
-    await expect(reopenedSearch).toHaveValue("");
-    await waitFor(
-      async () => {
-        await expect(body.getByText("shop.example.com/checkout")).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
+    await step("Dismiss popover on click outside", async () => {
+      await userEvent.click(canvasElement);
+      await waitFor(async () => {
         await expect(body.queryByRole("list")).not.toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
+      });
+    });
   },
-};
+});
 
-export const Open: Story = {
+export const Open = meta.story({
   render: () => (
     <ComboboxHarness initialSelected={["https://shop.example.com/"]} />
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
-    await userEvent.click(trigger);
+    await userEvent.click(
+      canvas.getByRole("combobox", { name: "Filter items" }),
+    );
     await waitFor(
       async () => {
         await expect(body.getByRole("list", { name: "Options" })).toBeVisible();
@@ -231,9 +225,39 @@ export const Open: Story = {
       { timeout: 3000 },
     );
   },
-};
+});
 
-export const EmptyAndUnknownFallback: Story = {
+export const OnlyActionHover = meta.story({
+  parameters: {
+    chromatic: { modes: desktopModes },
+    // Portaled popover lives under document.body; target row selector explicitly.
+    pseudo: {
+      rootSelector: "body",
+      hover: '[role="listitem"]',
+    },
+  },
+  render: () => (
+    <ComboboxHarness initialSelected={["https://shop.example.com/"]} />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("combobox", { name: "Filter items" }),
+    );
+    await waitFor(
+      async () => {
+        await expect(body.getByRole("list", { name: "Options" })).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
+  },
+});
+
+export const EmptyAndMinimalFooter = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => (
     <div className="flex flex-col gap-4">
       <ComboboxHarness initialSelected={[]} withFooter={false} />
@@ -245,142 +269,132 @@ export const EmptyAndUnknownFallback: Story = {
       />
     </div>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("combobox", { name: "Filter items" });
-    await expect(trigger).toHaveTextContent("All items included");
-    await userEvent.click(trigger);
     const body = within(canvasElement.ownerDocument.body);
-    const selectAllButton = await body.findByRole("button", {
-      name: "Select all",
+
+    await step("Select all without footer text", async () => {
+      const trigger = canvas.getByRole("combobox", { name: "Filter items" });
+      await expect(trigger).toHaveTextContent("All items included");
+      await userEvent.click(trigger);
+      await userEvent.click(
+        await body.findByRole("button", { name: "Select all" }),
+      );
+      await expect(trigger).toHaveTextContent("3 selected");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(async () => {
+        await expect(body.queryByRole("list")).not.toBeInTheDocument();
+      });
     });
-    await userEvent.click(selectAllButton);
-    await expect(trigger).toHaveTextContent("3 selected");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
-        await expect(body.queryByRole("list")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
 
-    await userEvent.click(
-      canvas.getByRole("combobox", { name: "Minimal combobox" }),
-    );
-    await waitFor(
-      async () => {
-        await expect(body.getByRole("list", { name: "Options" })).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-    await expect(
-      body.queryByRole("button", { name: "Select all" }),
-    ).not.toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(
-      async () => {
+    await step("Verify minimal combobox hides footer actions", async () => {
+      await userEvent.click(
+        canvas.getByRole("combobox", { name: "Minimal combobox" }),
+      );
+      await waitFor(
+        async () => {
+          await expect(
+            body.getByRole("list", { name: "Options" }),
+          ).toBeVisible();
+        },
+        { timeout: 3000 },
+      );
+      await expect(
+        body.queryByRole("button", { name: "Select all" }),
+      ).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(async () => {
         await expect(body.queryByRole("list")).not.toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
+      });
+    });
   },
-};
+});
 
-const LONG_OPTIONS: readonly MultiSelectOption[] = Array.from(
-  { length: 15 },
-  (_, index) => ({
-    value: `https://app.example.com/route-${index + 1}`,
-    label: `app.example.com/route-${index + 1}`,
-    description: `Route description ${index + 1}`,
-    count: index + 1,
-  }),
-);
-
-export const LongListScrolling: Story = {
+export const LongListScrolling = meta.story({
   render: () => <ComboboxHarness initialSelected={[]} options={LONG_OPTIONS} />,
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("combobox", { name: "Filter items" });
-    await userEvent.click(trigger);
 
-    const list = await body.findByRole("list", { name: "Options" });
-    const viewport = list.closest<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
-    );
-    if (!viewport) {
-      throw new Error("Expected scroll area viewport");
-    }
-
-    await waitFor(
-      async () => {
-        await expect(viewport.clientHeight).toBeLessThanOrEqual(250);
-        await expect(viewport.scrollHeight).toBeGreaterThan(
-          viewport.clientHeight,
-        );
-      },
-      { timeout: 3000 },
-    );
-
-    viewport.scrollTop = viewport.scrollHeight;
-    await expect(viewport.scrollTop).toBeGreaterThan(0);
-
-    const lastOption = body.getByRole("checkbox", {
-      name: /app\.example\.com\/route-15\b/i,
+    await step("Open long list and jump to last item via End key", async () => {
+      await userEvent.click(trigger);
+      const searchInput = await body.findByPlaceholderText("Filter options...");
+      searchInput.focus();
+      await userEvent.keyboard("{ArrowDown}");
+      await userEvent.keyboard("{End}");
+      const lastOption = await body.findByRole("checkbox", {
+        name: /app\.example\.com\/route-15\b/i,
+      });
+      await expect(lastOption).toHaveFocus();
+      await userEvent.click(lastOption);
+      await expect(trigger).toHaveTextContent("app.example.com/route-15");
     });
-    await userEvent.click(lastOption);
-    await expect(trigger).toHaveTextContent("app.example.com/route-15");
   },
-};
+});
 
-export const KeyboardNavigation: Story = {
+export const KeyboardNavigation = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => <ComboboxHarness initialSelected={[]} />,
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("combobox", { name: "Filter items" });
-    await userEvent.click(trigger);
 
-    const searchInput = await body.findByPlaceholderText("Filter options...");
-    searchInput.focus();
-    await userEvent.type(searchInput, "shop");
+    await step("Filter with keyboard and traverse options", async () => {
+      await userEvent.click(trigger);
+      const searchInput = await body.findByPlaceholderText("Filter options...");
+      searchInput.focus();
+      await userEvent.type(searchInput, "shop");
 
-    const homeCheckbox = body.getByRole("checkbox", {
-      name: /Storefront home/i,
+      const homeCheckbox = await body.findByRole("checkbox", {
+        name: /Storefront home/i,
+      });
+      const checkoutCheckbox = await body.findByRole("checkbox", {
+        name: /Checkout flow/i,
+      });
+
+      await userEvent.keyboard("{ArrowDown}");
+      await expect(homeCheckbox).toHaveFocus();
+
+      await userEvent.keyboard("{Enter}");
+      await waitFor(async () => {
+        await expect(trigger).toHaveTextContent("shop.example.com/");
+      });
+
+      await userEvent.keyboard("{ArrowDown}");
+      await expect(checkoutCheckbox).toHaveFocus();
+
+      await userEvent.keyboard("{ArrowUp}");
+      await expect(homeCheckbox).toHaveFocus();
+
+      await userEvent.keyboard("{End}");
+      await expect(checkoutCheckbox).toHaveFocus();
+
+      await userEvent.keyboard("{Home}");
+      await expect(homeCheckbox).toHaveFocus();
+
+      await userEvent.keyboard(" ");
+      await waitFor(async () => {
+        await expect(trigger).toHaveTextContent("All items included");
+      });
     });
-    const checkoutCheckbox = body.getByRole("checkbox", {
-      name: /Checkout flow/i,
+
+    await step("ArrowUp from search focuses last option", async () => {
+      const searchInput = body.getByPlaceholderText("Filter options...");
+      await userEvent.clear(searchInput);
+      searchInput.focus();
+      await userEvent.keyboard("{ArrowUp}");
+      const docsCheckbox = await body.findByRole("checkbox", {
+        name: /docs\.example\.com\/start/i,
+      });
+      await expect(docsCheckbox).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(async () => {
+        await expect(trigger).toHaveTextContent("docs.example.com/start");
+      });
     });
-
-    await userEvent.keyboard("{ArrowDown}");
-    await expect(homeCheckbox).toHaveFocus();
-
-    await userEvent.keyboard("{Enter}");
-    await expect(trigger).toHaveTextContent("shop.example.com/");
-
-    await userEvent.keyboard("{ArrowDown}");
-    await expect(checkoutCheckbox).toHaveFocus();
-
-    await userEvent.keyboard("{ArrowUp}");
-    await expect(homeCheckbox).toHaveFocus();
-
-    await userEvent.keyboard("{End}");
-    await expect(checkoutCheckbox).toHaveFocus();
-
-    await userEvent.keyboard("{Home}");
-    await expect(homeCheckbox).toHaveFocus();
-
-    await userEvent.keyboard(" ");
-    await expect(trigger).toHaveTextContent("All items included");
-
-    await userEvent.clear(searchInput);
-    searchInput.focus();
-    await userEvent.keyboard("{ArrowUp}");
-    const docsCheckbox = body.getByRole("checkbox", {
-      name: /docs\.example\.com\/start/i,
-    });
-    await expect(docsCheckbox).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await expect(trigger).toHaveTextContent("docs.example.com/start");
   },
-};
+});

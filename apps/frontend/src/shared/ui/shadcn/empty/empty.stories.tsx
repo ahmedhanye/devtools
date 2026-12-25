@@ -1,5 +1,5 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { FolderOpen } from "lucide-react";
+import preview from "#storybook/preview";
 import { Button } from "../button";
 import {
   Empty,
@@ -10,16 +10,19 @@ import {
   EmptyTitle,
 } from "./empty";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Empty",
   component: Empty,
-} satisfies Meta<typeof Empty>;
+  subcomponents: {
+    EmptyContent,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+  },
+});
 
-export default meta;
-
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => (
     <Empty>
       <EmptyHeader>
@@ -30,9 +33,9 @@ export const Default: Story = {
       </EmptyHeader>
     </Empty>
   ),
-};
+});
 
-export const WithIconAndAction: Story = {
+export const WithIconAndAction = meta.story({
   render: () => (
     <Empty>
       <EmptyHeader>
@@ -49,4 +52,4 @@ export const WithIconAndAction: Story = {
       </EmptyContent>
     </Empty>
   ),
-};
+});

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import preview from "#storybook/preview";
 import { OptionSelect } from "./option-select";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const ITEMS = {
   all: "All Options",
@@ -33,40 +33,43 @@ function OptionSelectHarness({ withLabel }: { withLabel: boolean }) {
   );
 }
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Blocks/OptionSelect",
   component: OptionSelect,
   args: {
-    value: "",
-    items: {},
-    options: [],
+    id: "default-mode",
+    label: "Mode",
+    value: "all",
+    items: ITEMS,
+    options: OPTIONS,
+    triggerClassName: "w-48",
     onValueChange: () => {},
   },
-} satisfies Meta<typeof OptionSelect>;
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const LabeledAndStandalone: Story = {
+export const Default = meta.story({
   render: () => (
     <div className="flex flex-col gap-4">
       <OptionSelectHarness withLabel />
       <OptionSelectHarness withLabel={false} />
     </div>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
     const comboboxes = canvas.getAllByRole("combobox");
     const first = comboboxes[0];
     if (!first) throw new Error("Expected combobox");
-    await userEvent.click(first);
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      await body.findByRole("option", { name: "Fast Mode" }),
-    );
-    await waitFor(async () => {
-      await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+
+    await step("Select Fast Mode from labeled dropdown", async () => {
+      await userEvent.click(first);
+      await userEvent.click(
+        await body.findByRole("option", { name: "Fast Mode" }),
+      );
+      await waitFor(async () => {
+        await expect(body.queryByRole("listbox")).not.toBeInTheDocument();
+      });
+      await expect(first).toHaveTextContent("Fast Mode");
     });
-    await expect(first).toHaveTextContent("Fast Mode");
   },
-};
+});

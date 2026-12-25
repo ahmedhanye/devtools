@@ -1,5 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import preview from "#storybook/preview";
 import {
   Command,
   CommandDialog,
@@ -11,16 +10,24 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "./command";
+import { expect, userEvent, within } from "storybook/test";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Command",
   component: Command,
-} satisfies Meta<typeof Command>;
+  subcomponents: {
+    CommandDialog,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList,
+    CommandSeparator,
+    CommandShortcut,
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => (
     <Command className="max-w-xs rounded-lg border shadow-md">
       <CommandInput placeholder="Filter URLs..." />
@@ -37,17 +44,19 @@ export const Default: Story = {
       </CommandList>
     </Command>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByPlaceholderText("Filter URLs...");
-    await userEvent.type(input, "nonexistent");
-    await expect(canvas.getByText("No matching URL.")).toBeVisible();
-    await userEvent.clear(input);
-    await expect(canvas.getByText("example.com")).toBeVisible();
+    await step("Filter to empty state and restore", async () => {
+      await userEvent.type(input, "nonexistent");
+      await expect(canvas.getByText("No matching URL.")).toBeVisible();
+      await userEvent.clear(input);
+      await expect(canvas.getByText("example.com")).toBeVisible();
+    });
   },
-};
+});
 
-export const InDialog: Story = {
+export const InDialog = meta.story({
   render: () => (
     <CommandDialog open>
       <Command>
@@ -61,13 +70,15 @@ export const InDialog: Story = {
       </Command>
     </CommandDialog>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
-    await expect(await body.findByText("Open History")).toBeVisible();
-    const input = body.getByPlaceholderText("Search...");
-    await userEvent.type(input, "missing");
-    await expect(body.getByText("No matching command.")).toBeVisible();
-    await userEvent.clear(input);
-    await expect(body.getByText("Open History")).toBeVisible();
+    await step("Filter inside command dialog", async () => {
+      await expect(await body.findByText("Open History")).toBeVisible();
+      const input = body.getByPlaceholderText("Search...");
+      await userEvent.type(input, "missing");
+      await expect(body.getByText("No matching command.")).toBeVisible();
+      await userEvent.clear(input);
+      await expect(body.getByText("Open History")).toBeVisible();
+    });
   },
-};
+});

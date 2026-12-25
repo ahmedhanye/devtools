@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import {
   Table,
   TableBody,
@@ -10,15 +10,21 @@ import {
   TableRow,
 } from "./table";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Table",
   component: Table,
-} satisfies Meta<typeof Table>;
+  subcomponents: {
+    TableBody,
+    TableCaption,
+    TableCell,
+    TableFooter,
+    TableHead,
+    TableHeader,
+    TableRow,
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => (
     <Table>
       <TableCaption>Recent Lighthouse Audit Runs</TableCaption>
@@ -44,4 +50,4 @@ export const Default: Story = {
       </TableFooter>
     </Table>
   ),
-};
+});

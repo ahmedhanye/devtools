@@ -1,15 +1,13 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import { ScrollArea, ScrollBar } from "./scroll-area";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/ScrollArea",
   component: ScrollArea,
-} satisfies Meta<typeof ScrollArea>;
+  subcomponents: { ScrollBar },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Vertical: Story = {
+export const Default = meta.story({
   render: () => (
     <ScrollArea className="h-40 w-64 rounded-md border p-3">
       <div className="flex flex-col gap-2 text-sm">
@@ -21,9 +19,9 @@ export const Vertical: Story = {
       </div>
     </ScrollArea>
   ),
-};
+});
 
-export const Horizontal: Story = {
+export const Horizontal = meta.story({
   render: () => (
     <ScrollArea className="w-64 rounded-md border p-3">
       <div className="flex gap-4 text-sm whitespace-nowrap">
@@ -36,4 +34,4 @@ export const Horizontal: Story = {
       <ScrollBar orientation="horizontal" />
     </ScrollArea>
   ),
-};
+});

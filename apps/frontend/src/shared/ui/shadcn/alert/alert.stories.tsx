@@ -1,19 +1,26 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { AlertCircle, CheckCircle2, Info, TriangleAlert } from "lucide-react";
+import preview from "#storybook/preview";
 import { Button } from "../button";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "./alert";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Alert",
   component: Alert,
-} satisfies Meta<typeof Alert>;
+  subcomponents: { AlertAction, AlertDescription, AlertTitle },
+  argTypes: {
+    variant: {
+      control: "select",
+      options: ["default", "info", "success", "warning", "destructive"],
+    },
+  },
+  args: {
+    variant: "default",
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
-  render: () => (
-    <Alert className="max-w-md">
+export const Default = meta.story({
+  render: (args) => (
+    <Alert {...args} className="max-w-md">
       <Info />
       <AlertTitle>Audit summary ready</AlertTitle>
       <AlertDescription>
@@ -21,11 +28,12 @@ export const Default: Story = {
       </AlertDescription>
     </Alert>
   ),
-};
+});
 
-export const WarningWithAction: Story = {
-  render: () => (
-    <Alert variant="warning" className="max-w-md">
+export const WarningWithAction = meta.story({
+  args: { variant: "warning" },
+  render: (args) => (
+    <Alert {...args} className="max-w-md">
       <TriangleAlert />
       <AlertTitle>Audit Job already active</AlertTitle>
       <AlertDescription>
@@ -38,11 +46,12 @@ export const WarningWithAction: Story = {
       </AlertAction>
     </Alert>
   ),
-};
+});
 
-export const Destructive: Story = {
-  render: () => (
-    <Alert variant="destructive" className="max-w-md">
+export const Destructive = meta.story({
+  args: { variant: "destructive" },
+  render: (args) => (
+    <Alert {...args} className="max-w-md">
       <AlertCircle />
       <AlertTitle>Audit failed</AlertTitle>
       <AlertDescription>
@@ -50,9 +59,9 @@ export const Destructive: Story = {
       </AlertDescription>
     </Alert>
   ),
-};
+});
 
-export const InfoAndSuccess: Story = {
+export const InfoAndSuccess = meta.story({
   render: () => (
     <div className="flex max-w-md flex-col gap-3">
       <Alert variant="info">
@@ -71,4 +80,4 @@ export const InfoAndSuccess: Story = {
       </Alert>
     </div>
   ),
-};
+});

@@ -1,5 +1,9 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import {
+  chromaticDisableSnapshot,
+  desktopModes,
+  responsiveModes,
+} from "#storybook/modes";
+import preview from "#storybook/preview";
 import { TooltipProvider } from "../tooltip";
 import {
   Sidebar,
@@ -18,6 +22,7 @@ import {
   SidebarSeparator,
   SidebarTrigger,
 } from "./sidebar";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 function clearSidebarStorage(Story: React.ComponentType) {
   if (typeof window !== "undefined") {
@@ -29,15 +34,6 @@ function clearSidebarStorage(Story: React.ComponentType) {
   }
   return <Story />;
 }
-
-const meta = {
-  title: "Shared/Shadcn/Sidebar",
-  component: Sidebar,
-  decorators: [clearSidebarStorage],
-} satisfies Meta<typeof Sidebar>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
 
 function SampleSidebar({
   defaultOpen = true,
@@ -91,15 +87,48 @@ function SampleSidebar({
   );
 }
 
-export const Default: Story = {
+const meta = preview.meta({
+  title: "Shared/Shadcn/Sidebar",
+  component: Sidebar,
+  subcomponents: {
+    SidebarContent,
+    SidebarFooter,
+    SidebarGroup,
+    SidebarGroupContent,
+    SidebarGroupLabel,
+    SidebarHeader,
+    SidebarInset,
+    SidebarMenu,
+    SidebarMenuButton,
+    SidebarMenuItem,
+    SidebarMenuSkeleton,
+    SidebarProvider,
+    SidebarSeparator,
+    SidebarTrigger,
+  },
+  decorators: [clearSidebarStorage],
+  parameters: {
+    chromatic: {
+      modes: responsiveModes,
+    },
+  },
+});
+
+export const Default = meta.story({
   render: () => <SampleSidebar defaultOpen />,
-};
+});
 
-export const Collapsed: Story = {
+export const Collapsed = meta.story({
+  // Mobile Collapsed renders the same closed Sheet as mobile Default; snapshot desktop only.
+  parameters: {
+    chromatic: {
+      modes: desktopModes,
+    },
+  },
   render: () => <SampleSidebar defaultOpen={false} collapsible="icon" />,
-};
+});
 
-export const Loading: Story = {
+export const Loading = meta.story({
   render: () => (
     <TooltipProvider>
       <SidebarProvider defaultOpen>
@@ -126,22 +155,32 @@ export const Loading: Story = {
       </SidebarProvider>
     </TooltipProvider>
   ),
-};
+});
 
-export const InteractiveToggle: Story = {
-  render: () => <SampleSidebar defaultOpen />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const sidebar = canvasElement.querySelector('[data-slot="sidebar"]');
-    await expect(sidebar).toHaveAttribute("data-state", "expanded");
-
-    const trigger = canvas.getByRole("button", { name: "Toggle Sidebar" });
-    await expect(trigger).toBeInTheDocument();
-
-    await userEvent.click(trigger);
-    await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-
-    await userEvent.click(trigger);
-    await expect(sidebar).toHaveAttribute("data-state", "expanded");
+export const InteractiveToggle = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
   },
-};
+  render: () => <SampleSidebar defaultOpen />,
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: "Toggle Sidebar" });
+
+    await step("Collapse sidebar and verify persistence", async () => {
+      await expect(trigger).toBeInTheDocument();
+      await userEvent.click(trigger);
+      await waitFor(async () => {
+        await expect(window.localStorage.getItem("sidebar_state")).toBe(
+          "false",
+        );
+      });
+    });
+
+    await step("Expand sidebar and verify persistence", async () => {
+      await userEvent.click(trigger);
+      await waitFor(async () => {
+        await expect(window.localStorage.getItem("sidebar_state")).toBe("true");
+      });
+    });
+  },
+});

@@ -1,3 +1,10 @@
+:root {
+  --font-geist-sans:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-geist-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-jetbrains-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+
 [data-storybook-shell-theme="light"] {
   color: #2e3338;
 }
@@ -9,4 +16,19 @@
 .docs-story {
   background-color: var(--background);
   color: var(--foreground);
+}
+
+/* Pause continuous keyframe animations in Chromatic snapshots and reduced-motion runs. */
+.isChromatic .animate-spin,
+.isChromatic .animate-pulse {
+  animation-play-state: paused !important;
+  animation-delay: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin,
+  .animate-pulse {
+    animation-play-state: paused !important;
+    animation-delay: 0s !important;
+  }
 }

@@ -1,16 +1,15 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { desktopModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
+import { expect, userEvent, within } from "storybook/test";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Tabs",
   component: Tabs,
-} satisfies Meta<typeof Tabs>;
+  subcomponents: { TabsContent, TabsList, TabsTrigger },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => (
     <Tabs defaultValue="summary" className="w-80">
       <TabsList>
@@ -21,15 +20,17 @@ export const Default: Story = {
       <TabsContent value="report">Report viewer panel</TabsContent>
     </Tabs>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const reportTab = canvas.getByRole("tab", { name: "HTML Report" });
-    await userEvent.click(reportTab);
-    await expect(canvas.getByText("Report viewer panel")).toBeVisible();
+    await step("Switch to HTML Report tab", async () => {
+      await userEvent.click(reportTab);
+      await expect(canvas.getByText("Report viewer panel")).toBeVisible();
+    });
   },
-};
+});
 
-export const LineVariant: Story = {
+export const LineVariant = meta.story({
   render: () => (
     <Tabs defaultValue="area">
       <TabsList variant="line">
@@ -40,9 +41,9 @@ export const LineVariant: Story = {
       <TabsContent value="bar">Bar chart mode</TabsContent>
     </Tabs>
   ),
-};
+});
 
-export const Vertical: Story = {
+export const Vertical = meta.story({
   render: () => (
     <Tabs defaultValue="summary" orientation="vertical" className="w-80">
       <TabsList>
@@ -53,16 +54,38 @@ export const Vertical: Story = {
       <TabsContent value="report">Report viewer panel</TabsContent>
     </Tabs>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("tablist")).toHaveAttribute(
-      "aria-orientation",
-      "vertical",
-    );
-    const summaryTab = canvas.getByRole("tab", { name: "Audit Summary" });
-    const reportTab = canvas.getByRole("tab", { name: "HTML Report" });
-    await userEvent.click(summaryTab);
-    await userEvent.keyboard("{ArrowDown}");
-    await expect(reportTab).toHaveFocus();
+    await step("Navigate vertical tabs with ArrowDown", async () => {
+      await expect(canvas.getByRole("tablist")).toHaveAttribute(
+        "aria-orientation",
+        "vertical",
+      );
+      const summaryTab = canvas.getByRole("tab", { name: "Audit Summary" });
+      const reportTab = canvas.getByRole("tab", { name: "HTML Report" });
+      await userEvent.click(summaryTab);
+      await userEvent.keyboard("{ArrowDown}");
+      await expect(reportTab).toHaveFocus();
+    });
   },
-};
+});
+
+export const PseudoStates = meta.story({
+  parameters: {
+    chromatic: { modes: desktopModes },
+    pseudo: {
+      hover: '[role="tab"]',
+      focusVisible: '[role="tab"]',
+    },
+  },
+  render: () => (
+    <Tabs defaultValue="summary" className="w-80">
+      <TabsList>
+        <TabsTrigger value="summary">Audit Summary</TabsTrigger>
+        <TabsTrigger value="report">HTML Report</TabsTrigger>
+      </TabsList>
+      <TabsContent value="summary">Summary metrics panel</TabsContent>
+      <TabsContent value="report">Report viewer panel</TabsContent>
+    </Tabs>
+  ),
+});

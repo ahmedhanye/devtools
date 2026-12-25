@@ -1,6 +1,5 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Circle, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
-import { expect, userEvent, within } from "storybook/test";
+import preview from "#storybook/preview";
 import {
   Trace,
   TraceCollapsible,
@@ -11,16 +10,23 @@ import {
   TraceLine,
   TraceTitle,
 } from "./trace";
+import { expect, userEvent, within } from "storybook/test";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Trace",
   component: Trace,
-} satisfies Meta<typeof Trace>;
+  subcomponents: {
+    TraceCollapsible,
+    TraceCollapsibleContent,
+    TraceCollapsibleTrigger,
+    TraceDescription,
+    TraceIcon,
+    TraceLine,
+    TraceTitle,
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => (
     <Trace className="max-w-md">
       <TraceLine>
@@ -50,9 +56,9 @@ export const Default: Story = {
       </TraceLine>
     </Trace>
   ),
-};
+});
 
-export const NestedCollapsible: Story = {
+export const NestedCollapsible = meta.story({
   render: () => (
     <Trace className="max-w-md">
       <TraceCollapsible>
@@ -84,12 +90,14 @@ export const NestedCollapsible: Story = {
       </TraceCollapsible>
     </Trace>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", { name: /Iteration 1 of 3/i });
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(trigger);
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await expect(canvas.getByText("Launch Headless Chrome")).toBeVisible();
+    await step("Expand nested iteration trace", async () => {
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(trigger);
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(canvas.getByText("Launch Headless Chrome")).toBeVisible();
+    });
   },
-};
+});

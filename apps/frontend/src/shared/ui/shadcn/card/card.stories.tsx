@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import preview from "#storybook/preview";
 import { Button } from "../button";
 import {
   Card,
@@ -10,17 +10,31 @@ import {
   CardTitle,
 } from "./card";
 
-const meta = {
+const meta = preview.meta({
   title: "Shared/Shadcn/Card",
   component: Card,
-} satisfies Meta<typeof Card>;
+  subcomponents: {
+    CardAction,
+    CardContent,
+    CardDescription,
+    CardFooter,
+    CardHeader,
+    CardTitle,
+  },
+  argTypes: {
+    size: {
+      control: "select",
+      options: ["default", "sm"],
+    },
+  },
+  args: {
+    size: "default",
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
-  render: () => (
-    <Card className="w-96">
+export const Default = meta.story({
+  render: (args) => (
+    <Card {...args} className="w-96">
       <CardHeader>
         <CardTitle>Card Title</CardTitle>
         <CardDescription>Card description and metadata.</CardDescription>
@@ -40,11 +54,12 @@ export const Default: Story = {
       </CardFooter>
     </Card>
   ),
-};
+});
 
-export const Small: Story = {
-  render: () => (
-    <Card size="sm" className="w-80">
+export const Small = meta.story({
+  args: { size: "sm" },
+  render: (args) => (
+    <Card {...args} className="w-80">
       <CardHeader>
         <CardTitle>Compact Card</CardTitle>
         <CardDescription>Small size variant</CardDescription>
@@ -54,4 +69,4 @@ export const Small: Story = {
       </CardContent>
     </Card>
   ),
-};
+});

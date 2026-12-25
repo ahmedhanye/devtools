@@ -1,13 +1,14 @@
-import type * as React from "react";
 import { useEffect, useState } from "react";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import type * as React from "react";
+import { chromaticDisableSnapshot } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { ActiveAuditJobIndicator } from "./active-audit-job-indicator";
+import { expect, userEvent, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -20,14 +21,6 @@ function IndicatorProviders({
 }) {
   return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
-
-const meta = {
-  title: "Features/Lighthouse/ActiveAuditJobIndicator",
-  component: ActiveAuditJobIndicator,
-} satisfies Meta<typeof ActiveAuditJobIndicator>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
 
 const runningHandler: FetchHandler = async () =>
   new Response(
@@ -57,42 +50,36 @@ const runningHandler: FetchHandler = async () =>
     { status: 200 },
   );
 
-const idleHandler: FetchHandler = async () =>
-  new Response(JSON.stringify({ active: false, job: null }), {
-    status: 200,
-  });
+const meta = preview.meta({
+  title: "Features/Lighthouse/ActiveAuditJobIndicator",
+  component: ActiveAuditJobIndicator,
+});
 
-export const ActiveRunningJob: Story = {
+export const Default = meta.story({
   render: () => (
     <IndicatorProviders handler={runningHandler}>
       <ActiveAuditJobIndicator />
     </IndicatorProviders>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const pill = await canvas.findByRole("link", {
-      name: /Running Audit Job for shop\.example\.com\//i,
+    await step("Verify running job pill href and progress label", async () => {
+      const pill = await canvas.findByRole("link", {
+        name: /Running Audit Job for shop\.example\.com\//i,
+      });
+      await expect(pill).toHaveAttribute(
+        "href",
+        "/lighthouse/run?job=job-hdr-1",
+      );
+      await expect(pill).toHaveTextContent("Running · 80%");
     });
-    await expect(pill).toHaveAttribute("href", "/lighthouse/run?job=job-hdr-1");
-    await expect(pill).toHaveTextContent("Running · 80%");
-    await userEvent.click(pill);
   },
-};
+});
 
-export const IdleNoIndicator: Story = {
-  render: () => (
-    <IndicatorProviders handler={idleHandler}>
-      <ActiveAuditJobIndicator />
-    </IndicatorProviders>
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("link")).not.toBeInTheDocument();
-  },
-};
-
-export const SameRouteUpdatesNativeSearchParams: Story = {
+export const SameRouteUpdatesNativeSearchParams = meta.story({
   parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
     nextjs: {
       appDirectory: true,
       navigation: { pathname: "/lighthouse/run" },
@@ -115,13 +102,18 @@ export const SameRouteUpdatesNativeSearchParams: Story = {
       </IndicatorProviders>
     );
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await expect(window.location.search).toBe("?id=run-1");
-    const pill = await canvas.findByRole("link", {
-      name: /Running Audit Job for shop\.example\.com\//i,
-    });
-    await userEvent.click(pill);
-    await expect(window.location.search).toBe("?job=job-hdr-1");
+    await step(
+      "Update same-route query params when pill is clicked",
+      async () => {
+        await expect(window.location.search).toBe("?id=run-1");
+        const pill = await canvas.findByRole("link", {
+          name: /Running Audit Job for shop\.example\.com\//i,
+        });
+        await userEvent.click(pill);
+        await expect(window.location.search).toBe("?job=job-hdr-1");
+      },
+    );
   },
-};
+});

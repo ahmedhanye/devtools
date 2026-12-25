@@ -1,11 +1,23 @@
-import type { Preview } from "@storybook/nextjs-vite";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/jetbrains-mono";
+import addonA11y from "@storybook/addon-a11y";
+import addonDocs from "@storybook/addon-docs";
+import addonVitest from "@storybook/addon-vitest";
+import { definePreview } from "@storybook/nextjs-vite";
+import addonPseudoStates from "storybook-addon-pseudo-states";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
-import { ShellDocsContainer } from "./docs-container";
-import { withPreviewTheme } from "./preview-theme";
+import { setDefaultTimestampTimeZone } from "../src/entities/lighthouse-run";
 import "../src/app/globals.css";
+import { ShellDocsContainer } from "./docs-container";
+import { STORYBOOK_VIEWPORTS, themeModes } from "./modes";
+import { withPreviewTheme } from "./preview-theme";
 import "./storybook.css";
 
-const preview: Preview = {
+setDefaultTimestampTimeZone("UTC");
+
+export default definePreview({
+  addons: [addonDocs(), addonA11y(), addonVitest(), addonPseudoStates()],
   tags: ["autodocs"],
   globalTypes: {
     theme: {
@@ -29,6 +41,11 @@ const preview: Preview = {
     backgrounds: {
       disable: true,
     },
+    chromatic: {
+      diffThreshold: 0.063,
+      pauseAnimationAtEnd: true,
+      modes: themeModes,
+    },
     nextjs: {
       appDirectory: true,
     },
@@ -42,7 +59,10 @@ const preview: Preview = {
       },
     },
     viewport: {
-      options: INITIAL_VIEWPORTS,
+      options: {
+        ...STORYBOOK_VIEWPORTS,
+        ...INITIAL_VIEWPORTS,
+      },
     },
     docs: {
       container: ShellDocsContainer,
@@ -58,6 +78,4 @@ const preview: Preview = {
       },
     },
   },
-};
-
-export default preview;
+});

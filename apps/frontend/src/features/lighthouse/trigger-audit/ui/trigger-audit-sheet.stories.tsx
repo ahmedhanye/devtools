@@ -1,13 +1,14 @@
-import type * as React from "react";
 import { useEffect, useState } from "react";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import type * as React from "react";
+import { chromaticDisableSnapshot } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
 import { TriggerAuditSheet } from "./trigger-audit-sheet";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -66,21 +67,6 @@ function makeRunningJob(id = "job-active-1") {
   };
 }
 
-const meta = {
-  title: "Features/Lighthouse/TriggerAuditSheet",
-  component: TriggerAuditSheet,
-  args: {
-    open: true,
-    onOpenChange: fn(),
-  },
-  parameters: {
-    nextjs: { appDirectory: true },
-  },
-} satisfies Meta<typeof TriggerAuditSheet>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
-
 const interactiveTriggerHandler: FetchHandler = async (url, init) => {
   if (url === "/api/lighthouse/audits/active") {
     return new Response(JSON.stringify({ active: false, job: null }), {
@@ -119,10 +105,20 @@ const activeJobHandler: FetchHandler = async (url) => {
   return new Response(null, { status: 404 });
 };
 
-export const InteractiveTrigger: Story = {
+const meta = preview.meta({
+  title: "Features/Lighthouse/TriggerAuditSheet",
+  component: TriggerAuditSheet,
   args: {
     open: true,
     onOpenChange: fn(),
+  },
+  parameters: {
+    nextjs: { appDirectory: true },
+  },
+});
+
+export const Default = meta.story({
+  args: {
     onJobStarted: fn(),
   },
   render: (args) => (
@@ -134,57 +130,57 @@ export const InteractiveTrigger: Story = {
       />
     </StoryProviders>
   ),
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
     const submitButton = await body.findByRole("button", {
       name: "Run Lighthouse Audit",
     });
 
-    await userEvent.click(submitButton);
-    await expect(
-      await body.findByText("Target URL is required"),
-    ).toBeInTheDocument();
+    await step("Validate required URL and category fields", async () => {
+      await userEvent.click(submitButton);
+      await expect(
+        await body.findByText("Target URL is required"),
+      ).toBeInTheDocument();
 
-    const presetBtn = await body.findByRole("button", {
-      name: "shop.example.com/",
+      const presetBtn = await body.findByRole("button", {
+        name: "shop.example.com/",
+      });
+      await userEvent.click(presetBtn);
+      await expect(body.getByLabelText("Target URL")).toHaveValue(
+        "https://shop.example.com/",
+      );
+
+      await userEvent.click(body.getByRole("button", { name: /Desktop/i }));
+      await userEvent.click(body.getByText("Performance"));
+      await userEvent.click(body.getByText("Accessibility"));
+      await userEvent.click(body.getByText("Best Practices"));
+      await userEvent.click(body.getByText("SEO"));
+      await userEvent.click(submitButton);
+      await expect(
+        await body.findByText("Select at least one audit category"),
+      ).toBeInTheDocument();
     });
-    await userEvent.click(presetBtn);
-    await expect(body.getByLabelText("Target URL")).toHaveValue(
-      "https://shop.example.com/",
-    );
 
-    const urlInput = body.getByLabelText("Target URL");
-    await userEvent.type(urlInput, "x");
-    await userEvent.type(urlInput, "{backspace}");
-
-    const desktopButton = body.getByRole("button", { name: /Desktop/i });
-    await userEvent.click(desktopButton);
-
-    await userEvent.click(body.getByText("Performance"));
-    await userEvent.click(body.getByText("Accessibility"));
-    await userEvent.click(body.getByText("Best Practices"));
-    await userEvent.click(body.getByText("SEO"));
-    await userEvent.click(submitButton);
-    await expect(
-      await body.findByText("Select at least one audit category"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(body.getByText("Performance"));
-    await userEvent.click(submitButton);
-    await waitFor(async () => {
-      await expect(args.onJobStarted).toHaveBeenCalledTimes(1);
+    await step("Re-select category and submit audit job", async () => {
+      await userEvent.click(body.getByText("Performance"));
+      await userEvent.click(submitButton);
+      await waitFor(async () => {
+        await expect(args.onJobStarted).toHaveBeenCalledTimes(1);
+      });
+      await expect(args.onJobStarted).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "job-created-1" }),
+      );
+      await expect(args.onOpenChange).toHaveBeenCalledWith(false);
     });
-    await expect(args.onJobStarted).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "job-created-1" }),
-    );
-    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
   },
-};
+});
 
-export const SubmitNavigatesAndHandlesErrors: Story = {
+export const SubmitNavigatesAndHandlesErrors = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
   args: {
-    open: true,
-    onOpenChange: fn(),
     initialUrl: "https://shop.example.com/",
   },
   render: (args) => {
@@ -235,44 +231,53 @@ export const SubmitNavigatesAndHandlesErrors: Story = {
       </StoryProviders>
     );
   },
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
     const submitButton = await body.findByRole("button", {
       name: "Run Lighthouse Audit",
     });
 
-    await userEvent.click(
-      body.getByRole("combobox", { name: "Throttling Method" }),
-    );
-    await userEvent.click(
-      await body.findByRole("option", { name: "DevTools (CDP)" }),
-    );
-
-    await userEvent.click(
-      body.getByRole("combobox", { name: "Batch Iterations" }),
-    );
-    await userEvent.click(
-      await body.findByRole("option", { name: "3 iterations (Median)" }),
-    );
-
-    await userEvent.click(submitButton);
-    await expect(
-      await body.findByText("Runner temporarily busy"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(submitButton);
-    await expect(
-      await body.findByText("Locked without job id"),
-    ).toBeInTheDocument();
-
-    await userEvent.click(submitButton);
-    await waitFor(async () => {
-      await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+    await step("Select throttling and iteration presets", async () => {
+      await userEvent.click(
+        body.getByRole("combobox", { name: "Throttling Method" }),
+      );
+      await userEvent.click(
+        await body.findByRole("option", { name: "DevTools (CDP)" }),
+      );
+      await userEvent.click(
+        body.getByRole("combobox", { name: "Batch Iterations" }),
+      );
+      await userEvent.click(
+        await body.findByRole("option", { name: "3 iterations (Median)" }),
+      );
     });
-  },
-};
 
-export const Conflict409OnSubmit: Story = {
+    await step(
+      "Handle 500, 409 without job id, and eventual success",
+      async () => {
+        await userEvent.click(submitButton);
+        await expect(
+          await body.findByText("Runner temporarily busy"),
+        ).toBeInTheDocument();
+
+        await userEvent.click(submitButton);
+        await expect(
+          await body.findByText("Locked without job id"),
+        ).toBeInTheDocument();
+
+        await userEvent.click(submitButton);
+        await waitFor(async () => {
+          await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+        });
+      },
+    );
+  },
+});
+
+export const Conflict409OnSubmit = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
+  },
   render: () => {
     const onOpenChange = fn();
     let activeNow = false;
@@ -335,12 +340,11 @@ export const Conflict409OnSubmit: Story = {
       body.getByRole("button", { name: "Audit Job Active..." }),
     ).toBeDisabled();
   },
-};
+});
 
-export const ActiveJobAlreadyRunning: Story = {
-  args: {
-    open: true,
-    onOpenChange: fn(),
+export const ActiveJobAlreadyRunning = meta.story({
+  parameters: {
+    docs: { story: { inline: false } },
   },
   render: (args) => (
     <StoryProviders handler={activeJobHandler}>
@@ -361,18 +365,16 @@ export const ActiveJobAlreadyRunning: Story = {
       expect.anything(),
     );
   },
-};
+});
 
-export const SameRouteBlockerAlertUpdatesSearchParams: Story = {
+export const SameRouteBlockerAlertUpdatesSearchParams = meta.story({
   parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
     nextjs: {
       appDirectory: true,
       navigation: { pathname: "/lighthouse/run" },
     },
-  },
-  args: {
-    open: true,
-    onOpenChange: fn(),
   },
   render: (args) => {
     const [prevHref] = useState(() => {
@@ -391,22 +393,24 @@ export const SameRouteBlockerAlertUpdatesSearchParams: Story = {
       </StoryProviders>
     );
   },
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
-    const liveLink = await body.findByRole("link", {
-      name: "View live progress",
-    });
-    const modifiedEvent = new MouseEvent("click", {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true,
-    });
-    liveLink.dispatchEvent(modifiedEvent);
-    await expect(window.location.search).toBe("?id=run-1");
-    await expect(args.onOpenChange).not.toHaveBeenCalled();
+    await step("Preserve URL on ctrl-click and navigate on click", async () => {
+      const liveLink = await body.findByRole("link", {
+        name: "View live progress",
+      });
+      const modifiedEvent = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      });
+      liveLink.dispatchEvent(modifiedEvent);
+      await expect(window.location.search).toBe("?id=run-1");
+      await expect(args.onOpenChange).not.toHaveBeenCalled();
 
-    await userEvent.click(liveLink);
-    await expect(window.location.search).toBe("?job=job-live-42");
-    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+      await userEvent.click(liveLink);
+      await expect(window.location.search).toBe("?job=job-live-42");
+      await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+    });
   },
-};
+});

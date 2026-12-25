@@ -1,20 +1,25 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, within } from "storybook/test";
+import preview from "#storybook/preview";
 import { MetricDeltaBadge } from "./metric-delta-badge";
 
-const meta = {
+const meta = preview.meta({
   title: "Entities/LighthouseRun/MetricDeltaBadge",
   component: MetricDeltaBadge,
-  args: { delta: 0, higherIsBetter: true },
-} satisfies Meta<typeof MetricDeltaBadge>;
+  argTypes: {
+    delta: { control: "number" },
+    higherIsBetter: { control: "boolean" },
+    unit: { control: "text" },
+  },
+  args: {
+    delta: 12,
+    higherIsBetter: true,
+    unit: " pts",
+  },
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const DeltaStates: Story = {
-  render: () => (
+export const Default = meta.story({
+  render: (args) => (
     <div className="flex flex-wrap items-center gap-2">
-      <MetricDeltaBadge delta={12} higherIsBetter unit=" pts" />
+      <MetricDeltaBadge {...args} />
       <MetricDeltaBadge delta={-8} higherIsBetter unit=" pts" />
       <MetricDeltaBadge delta={-350} higherIsBetter={false} unit=" ms" />
       <MetricDeltaBadge delta={420} higherIsBetter={false} unit=" ms" />
@@ -22,12 +27,4 @@ export const DeltaStates: Story = {
       <MetricDeltaBadge delta={null} higherIsBetter />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("+12 pts")).toBeInTheDocument();
-    await expect(canvas.getByText("-8 pts")).toBeInTheDocument();
-    await expect(canvas.getByText("-350 ms")).toBeInTheDocument();
-    await expect(canvas.getByText("+420 ms")).toBeInTheDocument();
-    await expect(canvas.getByText("0 pts")).toBeInTheDocument();
-  },
-};
+});

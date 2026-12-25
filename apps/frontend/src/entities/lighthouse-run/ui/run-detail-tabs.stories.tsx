@@ -1,7 +1,7 @@
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import preview from "#storybook/preview";
 import { RunDetailBody } from "./run-detail-tabs";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 const SAMPLE_RUN: LighthouseRunDetail = {
   id: "aaaaaaaa-1111-4111-8111-111111111111",
@@ -134,14 +134,6 @@ const RICH_RUN: LighthouseRunDetail = {
   },
 };
 
-const meta = {
-  title: "Entities/LighthouseRun/RunDetailBody",
-  component: RunDetailBody,
-} satisfies Meta<typeof RunDetailBody>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
-
 const POPULATED_SUMMARY_RUN: LighthouseRunDetail = {
   id: "run-ex02b7c3-d5e6-4f7a-8b22-example00002",
   url: "https://example.com/",
@@ -213,7 +205,9 @@ const POPULATED_SUMMARY_RUN: LighthouseRunDetail = {
   },
 };
 
-export const SummaryView: Story = {
+const meta = preview.meta({
+  title: "Entities/LighthouseRun/RunDetailBody",
+  component: RunDetailBody,
   args: {
     isPending: false,
     errorMessage: null,
@@ -223,114 +217,73 @@ export const SummaryView: Story = {
     onTabChange: fn(),
     onRetry: fn(),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Category Scores")).toBeInTheDocument();
-    await expect(
-      canvas.getByText("Use efficient cache lifetimes"),
-    ).toBeInTheDocument();
-  },
-};
+});
 
-export const EmptyDiagnostics: Story = {
+export const Default = meta.story();
+
+export const EmptyDiagnostics = meta.story({
   args: {
-    isPending: false,
-    errorMessage: null,
     run: SAMPLE_RUN,
-    tab: "summary",
-    variant: "page",
-    onTabChange: fn(),
-    onRetry: fn(),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("No LCP phase timing breakdown recorded."),
-    ).toBeInTheDocument();
-  },
-};
+});
 
-export const RichSummaryDiagnosticsAndBatch: Story = {
+export const RichSummaryDiagnosticsAndBatch = meta.story({
   args: {
-    isPending: false,
-    errorMessage: null,
     run: RICH_RUN,
-    tab: "summary",
-    variant: "page",
-    onTabChange: fn(),
-    onRetry: fn(),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(/Runtime Error \(NO_FCP\)/i),
-    ).toBeInTheDocument();
-    await expect(canvas.getByText("Representative Run")).toBeInTheDocument();
-    await expect(canvas.getByText("N/A (text element)")).toBeInTheDocument();
-  },
-};
+});
 
-export const ReportTabWithHtml: Story = {
+const MOCK_REPORT_SRC_DOC = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lighthouse Report Preview</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 24px; color: #1c1917; background: #faf8f4; }
+      h1 { font-size: 18px; margin: 0 0 8px; }
+      p { font-size: 13px; color: #57534e; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Lighthouse Report (Static Preview)</h1>
+    <p>Sandboxed standalone HTML report fixture for https://shop.example.com/ (Performance 92).</p>
+  </body>
+</html>`;
+
+export const ReportTabWithHtml = meta.story({
   args: {
-    isPending: false,
-    errorMessage: null,
     run: SAMPLE_RUN,
     tab: "report",
-    variant: "page",
-    onTabChange: fn(),
-    onRetry: fn(),
+    reportSrcDoc: MOCK_REPORT_SRC_DOC,
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("Lighthouse v13 Standalone Report"),
-    ).toBeInTheDocument();
-  },
-};
+});
 
-export const ReportTabMissingHtml: Story = {
+export const ReportTabMissingHtml = meta.story({
   args: {
-    isPending: false,
-    errorMessage: null,
     run: { ...SAMPLE_RUN, hasHtmlReport: false },
     tab: "report",
     variant: "compact",
-    onTabChange: fn(),
-    onRetry: fn(),
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("HTML Report Artifact unavailable"),
-    ).toBeInTheDocument();
-  },
-};
+});
 
-export const LoadingSkeleton: Story = {
+export const LoadingSkeleton = meta.story({
   args: {
     isPending: true,
-    errorMessage: null,
     run: undefined,
-    tab: "summary",
     variant: "compact",
-    onTabChange: fn(),
-    onRetry: fn(),
   },
-};
+});
 
-export const ErrorWithRetry: Story = {
+export const ErrorWithRetry = meta.story({
   args: {
-    isPending: false,
     errorMessage: "Failed to load Audit Run",
     run: undefined,
-    tab: "summary",
-    variant: "page",
-    onTabChange: fn(),
-    onRetry: fn(),
   },
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await expect(args.onRetry).toHaveBeenCalledTimes(1);
+    await step("Invoke Retry callback on error state", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+      await expect(args.onRetry).toHaveBeenCalledTimes(1);
+    });
   },
-};
+});

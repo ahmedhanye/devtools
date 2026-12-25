@@ -1,10 +1,11 @@
-import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
+import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { DashboardPage } from "./page";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 function createDashboardHandler(
   healthHandler: () => Promise<Response>,
@@ -40,11 +41,14 @@ function renderWithHealth(healthHandler: () => Promise<Response>) {
   );
 }
 
-const meta = {
-  title: "Pages/Dashboard/Page",
+const meta = preview.meta({
+  title: "Pages/Dashboard/DashboardPage",
   component: DashboardPage,
   parameters: {
     layout: "fullscreen",
+    chromatic: {
+      modes: responsiveModes,
+    },
   },
   decorators: [
     (Story) => (
@@ -53,12 +57,9 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof DashboardPage>;
+});
 
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Default: Story = {
+export const Default = meta.story({
   render: () => renderWithHealth(async () => createHealthResponse("ok")),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -66,9 +67,9 @@ export const Default: Story = {
       await expect(canvas.getByText("Loopback Daemon Online")).toBeVisible();
     });
   },
-};
+});
 
-export const DaemonDegraded: Story = {
+export const DaemonDegraded = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
@@ -79,9 +80,9 @@ export const DaemonDegraded: Story = {
       await expect(canvas.getByText("Loopback Daemon Degraded")).toBeVisible();
     });
   },
-};
+});
 
-export const DaemonOffline: Story = {
+export const DaemonOffline = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
@@ -93,18 +94,42 @@ export const DaemonOffline: Story = {
       await expect(canvas.getByText("Loopback Daemon Offline")).toBeVisible();
     });
   },
-};
+});
 
-export const OpenTriggerAuditSheet: Story = {
+export const OpenTriggerAuditSheet = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => renderWithHealth(async () => createHealthResponse("ok")),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const body = within(document.body);
-    await userEvent.click(canvas.getByRole("button", { name: /new audit/i }));
-    await waitFor(async () => {
-      await expect(
-        body.getByRole("heading", { name: /new lighthouse audit/i }),
-      ).toBeVisible();
+    const body = within(canvasElement.ownerDocument.body);
+
+    await step("Open sheet from New Audit button and dismiss", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: /new audit/i }));
+      await waitFor(async () => {
+        await expect(
+          body.getByRole("heading", { name: /new lighthouse audit/i }),
+        ).toBeVisible();
+      });
+      await userEvent.keyboard("{Escape}");
+      await waitFor(async () => {
+        await expect(
+          body.queryByRole("heading", { name: /new lighthouse audit/i }),
+        ).not.toBeInTheDocument();
+      });
+    });
+
+    await step("Open sheet from Configure Run button", async () => {
+      const configureBtn = await canvas.findByRole("button", {
+        name: /configure run/i,
+      });
+      await userEvent.click(configureBtn);
+      await waitFor(async () => {
+        await expect(
+          body.getByRole("heading", { name: /new lighthouse audit/i }),
+        ).toBeVisible();
+      });
     });
   },
-};
+});
