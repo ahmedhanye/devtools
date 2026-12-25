@@ -36,23 +36,30 @@ afterEach(async () => {
 
 ## 3. In-memory SQLite database handles (`packages/db`)
 
-Use `using handle = openDb({ memory: true })` to verify lazy schema initialization, rollback on throwing `handle.write()` transactions, nested savepoints, and handle disposal with zero disk side effects:
+Use `createManagedDatabase({ memory: true })` (disposed via `await managed.dispose()`) or `Database.live({ memory: true })` inside `Effect.scoped` to verify lazy schema initialization, rollback on throwing `db.write()` transactions, guarded nested savepoints, and scope disposal with zero disk side effects:
 
 ```ts
-using handle = openDb({ memory: true });
-expect(() =>
-  handle.write((tx) => {
-    tx.insert(systemMetadata)
-      .values({ key: "k", value: "v", updatedAt: new Date() })
-      .run();
-    throw new Error("Abort");
-  }),
-).toThrow("Abort");
-
-const row = handle.read((db) =>
-  db.select().from(systemMetadata).where(eq(systemMetadata.key, "k")).get(),
-);
-expect(row).toBeUndefined();
+const managed = createManagedDatabase({ memory: true });
+try {
+  await expect(
+    Effect.runPromise(
+      managed.db.write((tx) => {
+        tx.insert(systemMetadata)
+          .values({ key: "k", value: "v", updatedAt: new Date() })
+          .run();
+        throw new Error("Abort");
+      }),
+    ),
+  ).rejects.toThrow("Abort");
+  const row = await Effect.runPromise(
+    managed.db.read((db) =>
+      db.select().from(systemMetadata).where(eq(systemMetadata.key, "k")).get(),
+    ),
+  );
+  expect(row).toBeUndefined();
+} finally {
+  await managed.dispose();
+}
 ```
 
 - **Reference suite:** `packages/db/tests/db.integration.test.ts`.
@@ -60,5 +67,5 @@ expect(row).toBeUndefined();
 ## 4. Cross-package adapter and store seams (`packages/browser`, `packages/lighthouse`)
 
 - **Injectable external seams.** Inject fake probes, HTTP fetchers, or Chrome launch/iteration ports at adapter boundaries (`packages/browser/src/detector.ts`, `packages/browser/src/installer.ts`, `packages/lighthouse/src/application/execute-batch.ts`, `packages/lighthouse/src/infra/runtime/iteration.ts`) rather than downloading browser archives or launching real Chrome during integration runs.
-- **Store round-trips.** Exercise `createLighthouseStore({ db, artifactsDir })` over `using db = openDb({ memory: true })` (`insertRun`, `getRun`, `listRunsWithTotal`, `diffRuns`, `resolveReportHtmlPath`, `persistBatch`) against an isolated `:memory:` database and temporary `artifactsDir` to verify short-ID prefix range lookups, warm Audit Summaries, and cold Report Artifact rollback on failure.
+- **Store round-trips.** Exercise `createLighthouseStore({ db, artifactsDir })` over `createManagedDatabase({ memory: true })` (`insertRun`, `getRun`, `listRunsWithTotal`, `diffRuns`, `resolveReportHtmlPath`, `persistBatch`) against an isolated `:memory:` database and temporary `artifactsDir` to verify short-ID prefix range lookups, warm Audit Summaries, and cold Report Artifact rollback on failure.
 - **Reference suites:** `packages/browser/tests/detector.integration.test.ts`, `packages/browser/tests/installer.integration.test.ts`, `packages/lighthouse/tests/runner.integration.test.ts`, `packages/lighthouse/tests/runs.integration.test.ts`.

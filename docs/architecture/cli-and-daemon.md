@@ -34,8 +34,8 @@ Commander registers metadata synchronously so `--help` completes without importi
 `apps/cli/src/index.ts` exports in-process entrypoints decoupled from the executable wrapper:
 
 - **`createProgram()`** builds the Commander tree without calling `parse()`, wiring `createLazyLighthouseStore()` and forwarding `signal`.
-- **`runCli(argv)`** creates a scoped LIFO teardown, attaches host signals, hands signal ownership to `onDaemonStarted` for `devtools web`, and closes any opened `DbHandle` in `finally`.
-- **`startDaemon(options)`** mounts `createApp` (`/api/*`), defers `api.shutdown()`, binds `Bun.serve()` via `bindManagedServer`, and returns `.stop()`, `.port`, `.hostname`, and `.staticDir`.
+- **`runCli(argv)`** creates a scoped LIFO teardown, attaches host signals, shares a single `ManagedDatabase` runtime across preflight upgrades and subcommands, hands lifecycle ownership to `web` via `onDaemonStarted`, and runs `await teardown.run()` in `finally` when no daemon took over.
+- **`startDaemon(options)`** mounts `createApp` (`/api/*`), defers `api.shutdown()`, binds `Bun.serve()` via `bindManagedServer`, asynchronously registers/removes its daemon PID record via `Effect` + `BunDbPlatformLayer`, and returns `.stop()`, `.port`, `.hostname`, and `.staticDir`.
 
 Command slices export injectable handlers (`runBrowserStatusCommand`, `runBrowserInstallCommand`, `registerLighthouseCommands`, `runLighthouse*Command`, `createLighthouseCliContext`, `runWebCommand`) for in-process testing. In `devtools web`, `handlePortPromptError` (`apps/cli/src/commands/web/command.ts`) catches `ExitPromptError` or an aborted `signal` during port conflict prompts so `Ctrl+C` exits with `130`.
 
@@ -49,14 +49,14 @@ sequenceDiagram
   participant Daemon as "apps/cli (startDaemon)"
   participant Teardown as "@devtools/core/node (Teardown)"
   participant API as "apps/api (createApp)"
-  participant DB as "@devtools/db (DbHandle)"
+  participant DB as "@devtools/db (Database)"
   participant UI as "apps/frontend (Static Assets)"
 
   User->>CLI: devtools web --port 4000
   CLI->>CLI: onDaemonStarted() detaches CLI signals
   CLI->>Daemon: startDaemon({ port, host, staticDir, signal })
   Daemon->>API: createApp({ basePath: "/api", signal, env })
-  API->>DB: openDb({ env }) (lazy, zero disk I/O until query)
+  API->>DB: createManagedDatabase({ env }) (lazy, zero disk I/O until query)
   Daemon->>Teardown: defer api.shutdown() then bindManagedServer()
   Daemon-->>User: Listening on http://127.0.0.1:4000
   User->>Daemon: GET /api/lighthouse/runs
@@ -81,7 +81,7 @@ sequenceDiagram
 1. **Host process boundary and signal abort.** Intercepts `SIGINT` and `SIGTERM`, aborting `teardown.signal` immediately so `POST /api/lighthouse/audits` rejects new jobs with `503` (a second signal force-exits with `130` or `143`).
 2. **Ingress stop.** Runs `server.stop(true)` (`bindManagedServer`) to stop accepting connections and close open sockets.
 3. **Active work drain.** Awaits `api.shutdown()` (`AuditJobManager.shutdown()`) to cancel running Chromium audits and close SSE streams.
-4. **Database close.** Closes any composition-root `DbHandle` (`ownedDb.close()`, or `lazyStore.closeStore()` outside `try`). See [Persistence architecture](persistence.md) for `DbHandle` lifecycle rules.
+4. **Database dispose.** Disposes the single composition-root `ManagedDatabase` runtime (`await ownedDb.dispose()`, or `await lazyStore.closeStore()` via `teardown`). See [Persistence architecture](persistence.md) for scoped `Database` lifecycle rules.
 
 `startDaemon().stop()` returns without exiting the process. Signal-driven shutdown exits `0` for long-running servers (`130` or `143` for short-lived CLI commands), or `1` if any teardown step throws.
 

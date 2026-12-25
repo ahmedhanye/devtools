@@ -36,4 +36,4 @@ Exit `0` on success or clean signal shutdown, and non-zero (`1`, or `130` / `143
 
 - Support `--port 0` on local service commands for OS-assigned ephemeral ports.
 - Handle `SIGINT` and `SIGTERM` exclusively through per-instance `createTeardown()` scopes and `attachHostSignals` from `@devtools/core/node` per [Scoped LIFO teardown](../architecture/cli-and-daemon.md#scoped-lifo-teardown).
-- Always run `ctx.closeStore()` inside `finally` before calling `ctx.exit()` in Lighthouse commands so database handles close cleanly before process exit, and suppress `exit(1)` on aborted cancel signals (`ExitPromptError` or `signal.aborted`) so `main.ts` exits `130`.
+- Dispose the composition-root `ManagedDatabase` runtime once via `teardown` in `apps/cli/src/app/main.ts` (or `postAction` in standalone `createProgram()` callers, and `web` teardown when a daemon borrows the preflight-opened service) rather than duplicating `closeStore()` inside Lighthouse subcommands, and suppress `exit(1)` on aborted cancel signals (`ExitPromptError` or `signal.aborted`) so `main.ts` exits `130`.
