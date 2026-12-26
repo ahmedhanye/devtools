@@ -11,8 +11,8 @@ description: "Write, organize, and update Engineering Docs. Use when writing, re
   - **Keep one source of truth.** Record each contract, table, or diagram once and link elsewhere. Point to repository-relative paths (`path/to/file.ext#L10-L25`), exported symbols (`ClassName.method`), and live config files instead of pasting files; keep inline snippets to 5 to 12 lines.
   - **Use canonical vocabulary.** Reuse exact terms from `GLOSSARY.md` and replace `_Avoid_` synonyms. Reserve Title Case for glossary terms and proper nouns.
 - **Structure and hygiene.**
-  - **Keep root hubs thin.** Root `*.md` files act as hub-and-spoke maps with core invariants and a `When to read` table linking `docs/**` topic guides. Leave zero orphan files under `docs/**`.
-  - **Co-locate and split cleanly.** Group a contract's rules and edge cases under one searchable heading; split past ~150 lines or when workflows diverge. Update every incoming link and `#heading` anchor on rename, split, move, or delete.
+  - **Keep root hubs thin.** Root `*.md` files act as routing-first hub-and-spoke maps with a front-loaded `Read when` table linking `docs/**` topic guides and minimal cross-cutting invariants. Leave zero orphan files under `docs/**`.
+  - **Co-locate and split cleanly.** Group a contract's rules and edge cases under one searchable heading; split when workflows diverge or a guide passes ~150 lines or ~8 KB of dense prose. Break multi-sentence wall-of-text bullets into scannable bullets or tables. Update every incoming link and `#heading` anchor on rename, split, move, or delete.
 - **Visuals and structured data.**
   - Put CLI commands, flags, env vars, folder responsibilities, status codes, schemas, and matrices in Markdown tables.
   - Use language-tagged fenced code blocks, task lists (`- [ ]`, `- [x]`), `#heading` anchors, footnotes for secondary citations, `<details>` only for optional reference details, and GFM alerts sparingly (never nested or stacked).

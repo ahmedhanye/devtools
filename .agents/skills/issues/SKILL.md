@@ -3,7 +3,7 @@ name: issues
 description: Draft, split, and publish outcome-focused Specs, Tickets, and issues. Use when creating, editing, splitting, triaging, or closing issues or managing a backlog.
 ---
 
-- **Repository conventions.** Read `CONTRIBUTING.md` before drafting or publishing so issue templates, native types, live labels, milestones, hierarchy links, comment or edit rules, and repository issue tooling match the project.
+- **Repository conventions.** Use `CONTRIBUTING.md` to locate and read only the issue-tracking guide before drafting or publishing (check milestone/release guidance only when assigning milestones to committed release Specs) so templates, native types, live labels, milestones, hierarchy links, comment or edit rules, and repository issue tooling match the project.
 - **Outcome and external-contract boundary.** Separate durable issue definitions from execution planning.
   - **Include.** Concrete user or system problem, observable expected outcomes, verifiable acceptance criteria, explicit non-goals, and hard external contracts such as public CLI flags, routes, status codes, schema compatibility, or invariants.
   - **Defer to execution.** Leave out internal file paths, module or helper names, internal data structures, step-by-step code recipes, and standard lint, test, or build checks covered by `TESTING.md` or `CODING_STANDARDS.md`.

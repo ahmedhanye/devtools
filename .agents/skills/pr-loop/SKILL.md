@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 ## Workflow
 
-1. **Resolve scope and guard entry.** Read `CONTRIBUTING.md`, then inspect the active branch, remote tracking state, open pull request, and stack state using the documented workflow. Halt in chat without mutating state if the working tree is dirty, no open pull request exists for the branch, or local `HEAD` differs from the pull request's remote head.
+1. **Resolve scope and guard entry.** Use `CONTRIBUTING.md` to locate and read only the pull-request context, check-wait, and review-comments guides (skip commit, issue, release, and stacked-PR guides unless needed). Inspect the active branch, remote tracking state, open pull request, and stack state using the documented workflow. Halt in chat without mutating state if the working tree is dirty, no open pull request exists for the branch, or local `HEAD` differs from the pull request's remote head.
 2. **Wait for checks and triage findings.** Keep step 2 read-only. Run the documented check-wait workflow once per cycle.
    - Treat remaining author-last threads after check-wait finishes as non-blocking warnings rather than blockers.
    - **Green.** When all triggered checks pass, the pull request has no merge conflicts, no `CHANGES_REQUESTED` review remains, and zero unanswered threads remain, mark the pull request green and proceed to step 5, or advance upstack in a stack.

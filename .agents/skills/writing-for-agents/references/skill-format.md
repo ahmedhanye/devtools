@@ -33,14 +33,15 @@ Every non-vendor skill uses one of two archetypes:
 Move worker-only playbooks, conditional branches, nested-skipped templates, and >5-line report schemas into `references/` (never as root sibling `.md` files). Keep 1 to 3 line deltas inline, and reuse repeated internal steps via intra-file step references.
 
 - **Conditional references.** State only when to read the file (`<Condition>: references/x.md` or `If doing X, read references/x.md`) without restating its contents.
+- **Parent-skill delta only.** Put only branch-specific rules in `references/*.md` without restating steps or guardrails already in the parent `SKILL.md`.
 - **Worker playbooks.** Pass via a short (2 to 4 line) ` ```text ` prompt block instructing the worker to read `.agents/skills/<name>/references/<file>.md` with `<placeholders>`.
 
 ## Shared contracts
 
 - Link sibling skills and shared contracts (such as [human-report](../../human-report/SKILL.md) or [agent-notes](../../agent-notes/SKILL.md)) directly without restating them.
   - State only the calling skill's target filename or path, unique sections or fields, and any load-bearing override or wiring cue.
-  - Shared coordinator and worker orchestration rules live in `.agents/rules/orchestration.md`; skills do not link or restate them.
-- Reserve "return X" contracts for worker boundaries (such as path-only returns in `.agents/rules/orchestration.md`). Inline nested skills run in the same agent context, so `Nested invocation` notes should only state which user-facing prompts or final delivery steps to skip (and any non-delivery work to keep).
+  - Keep only cross-skill coordinator and worker invariants in `.agents/rules/orchestration.md`; keep single-skill lifecycle and stage-transition rules inside the owning skill, and omit links to or restatements of `.agents/rules/orchestration.md` from skills.
+- Reserve "return X" contracts for worker boundaries (such as path-only returns in `.agents/rules/orchestration.md`). Inline nested skills run in the same agent context, so `Nested invocation` notes should only skip redundant final delivery or chat-summary steps (and note any non-delivery work to keep), keeping blocking user-confirmation gates intact.
 
 ## Bundled scripts in `scripts/`
 
@@ -59,7 +60,8 @@ Treat skills listed in `skills-lock.json` as read-only until the user asks to mo
 Write skills to work unchanged in any repository using standard root hub docs, `.github/` templates, and `.scratch/`. Keep project-specific paths, workspace names, and toolchain commands in root docs, `AGENTS.md`, or optional scoped rules.
 
 - **Skill boundary.** Keep human-first repository docs as the single source of truth for repository-specific policies. Author workflow skills for portable agent orchestration and methodology skills for general engineering craft.
-- **Allowed direct references.** Link only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/`, `.agents/`, skill-local `references/` and `scripts/`, and `.scratch/`.
+- **Allowed direct references.** Link only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/`, portable core skills under `.agents/skills/`, skill-local `references/` and `scripts/`, and `.scratch/`.
+  - Keep repo-specific toolchain and vendor skill links out of portable workflow skills; document repo-specific tools in root docs instead.
   - Leave nested `docs/` subpaths exclusively to `writing-docs` and `writing-for-agents`.
-- **Just-in-time doc reads.** Load strictly required root docs inside the step, conditional branch, or worker playbook that uses them rather than eagerly at the top of `SKILL.md`.
+- **Just-in-time doc reads.** Never bulk-read multiple root hubs upfront. Route via the relevant root hub's routing table inside the step, conditional branch, or worker playbook that needs it, opening only the matching topic guide(s) or sections.
 - **Runtime discovery over hardcoded layout.** Discover directory layouts, internal package names, concrete artifact filenames, and task script names from root docs, project manifests, and `git` at runtime. Use illustrative prose examples only when every operational step adapts to the active repository.

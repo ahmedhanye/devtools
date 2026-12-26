@@ -5,7 +5,7 @@ Checklist for advising on production code quality or refactoring.
 ## Scope focus
 
 - Prioritize production runtime code that directly affects behavior. Exclude tests, generated files, and non-production build or helper scripts unless the user explicitly scopes them.
-- Inspect project manifests, linter and static-analysis configs, and debt baselines alongside `CODING_STANDARDS.md` and `REVIEW.md`.
+- Inspect project manifests, linter and static-analysis configs, and debt baselines. Use `CODING_STANDARDS.md` to read only the standards guides matching the scoped languages and layers, and check `REVIEW.md` only for static-analyzer or debt-baseline rules.
 - Run existing read-only linters and static analyzers (complexity, duplication, dead code, suppressions) inside investigation workers, and read scoped production files, inline comments, docblocks, and suppression comments in full.
 
 ## Evaluation lenses

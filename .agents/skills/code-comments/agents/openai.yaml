@@ -1,5 +1,3 @@
 interface:
   display_name: "Code Comments"
   short_description: "Write code comments that explain why and prune noise"
-policy:
-  allow_implicit_invocation: false
