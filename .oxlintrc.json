@@ -152,7 +152,25 @@
       }
     },
     {
-      "files": ["apps/cli/**", "apps/api/**", "scripts/**"],
+      "files": ["apps/cli/**", "apps/api/**"],
+      "plugins": ["node"],
+      "rules": {
+        "unicorn/no-process-exit": "deny",
+        "node/no-path-concat": "deny",
+        "node/handle-callback-err": "deny"
+      }
+    },
+    {
+      "files": [
+        "**/apps/cli/src/app/main.ts",
+        "**/apps/api/src/app/server-cli.ts"
+      ],
+      "rules": {
+        "unicorn/no-process-exit": "off"
+      }
+    },
+    {
+      "files": ["scripts/**"],
       "plugins": ["node"],
       "rules": {
         "node/no-path-concat": "deny",
