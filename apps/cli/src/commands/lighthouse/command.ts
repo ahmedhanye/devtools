@@ -1,5 +1,5 @@
 import type { EnvMap } from "@devtools/core";
-import type { OutputPort } from "@devtools/core/node";
+import type { ExitPort, OutputPort } from "@devtools/core/node";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { InvalidArgumentError, Option, type Command } from "commander";
 import type {
@@ -23,7 +23,7 @@ export interface LighthouseCommandHandlers {
   }) => Promise<LighthouseStore> | LighthouseStore;
   signal?: AbortSignal;
   output?: OutputPort;
-  exit?: (code: number) => void;
+  exit: ExitPort;
   env?: EnvMap;
   runAudit?: (
     url: string,
@@ -49,11 +49,8 @@ export interface LighthouseCommandHandlers {
 
 function buildActionDeps(
   handlers: LighthouseCommandHandlers,
-): LighthouseAuditCommandDeps | undefined {
+): LighthouseAuditCommandDeps {
   const { openStore, signal, output, exit } = handlers;
-  if (!openStore && !signal && !output && !exit) {
-    return undefined;
-  }
   return { openStore, signal, output, exit };
 }
 
@@ -72,13 +69,6 @@ function resolveSubcommandOptions<TOpts extends { env?: EnvMap }>(
   return mergeEnvOption({ ...cmd.parent?.opts(), ...options }, env);
 }
 
-async function runWithOptionalDeps<TDeps>(
-  run: (deps?: TDeps) => Promise<void>,
-  deps: TDeps | undefined,
-): Promise<void> {
-  await (deps ? run(deps) : run());
-}
-
 function collectRules(val: string, memo: string[] = []): string[] {
   memo.push(val);
   return memo;
@@ -89,12 +79,12 @@ function collectRules(val: string, memo: string[] = []): string[] {
  * on the Commander program using lazy dynamic imports inside action handlers.
  *
  * @param program - Root Commander `Command` instance.
- * @param handlers - Optional action handler overrides for hermetic testing.
+ * @param handlers - Host seams (including required `exit`) and optional action handler overrides.
  * @returns Configured `lighthouse` subcommand instance.
  */
 export function registerLighthouseCommands(
   program: Command,
-  handlers: LighthouseCommandHandlers = {},
+  handlers: LighthouseCommandHandlers,
 ): Command {
   const sharedDeps = buildActionDeps(handlers);
 
@@ -159,10 +149,7 @@ export function registerLighthouseCommands(
         const runAudit =
           handlers.runAudit ??
           (await import("./audit")).runLighthouseAuditCommand;
-        await runWithOptionalDeps(
-          (d) => runAudit(url, mergeEnvOption(options, handlers.env), d),
-          sharedDeps,
-        );
+        await runAudit(url, mergeEnvOption(options, handlers.env), sharedDeps);
       },
     );
 
@@ -193,8 +180,8 @@ export function registerLighthouseCommands(
     .action(async (options: LighthouseListCommandOptions, cmd: Command) => {
       const runList =
         handlers.runList ?? (await import("./list")).runLighthouseListCommand;
-      await runWithOptionalDeps(
-        (d) => runList(resolveSubcommandOptions(options, cmd, handlers.env), d),
+      await runList(
+        resolveSubcommandOptions(options, cmd, handlers.env),
         sharedDeps,
       );
     });
@@ -214,14 +201,10 @@ export function registerLighthouseCommands(
       ) => {
         const runDiff =
           handlers.runDiff ?? (await import("./diff")).runLighthouseDiffCommand;
-        await runWithOptionalDeps(
-          (d) =>
-            runDiff(
-              id1,
-              id2,
-              resolveSubcommandOptions(options, cmd, handlers.env),
-              d,
-            ),
+        await runDiff(
+          id1,
+          id2,
+          resolveSubcommandOptions(options, cmd, handlers.env),
           sharedDeps,
         );
       },
@@ -240,13 +223,9 @@ export function registerLighthouseCommands(
       ) => {
         const runOpen =
           handlers.runOpen ?? (await import("./open")).runLighthouseOpenCommand;
-        await runWithOptionalDeps(
-          (d) =>
-            runOpen(
-              id,
-              resolveSubcommandOptions(options, cmd, handlers.env),
-              d,
-            ),
+        await runOpen(
+          id,
+          resolveSubcommandOptions(options, cmd, handlers.env),
           sharedDeps,
         );
       },

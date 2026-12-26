@@ -80,6 +80,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
       await runBrowserStatusCommand(
         { json: true, signal: controller.signal },
         {
+          exit: () => {},
           getBrowserStatus: async (opts) => {
             capturedSignal = opts?.signal;
             return {
@@ -160,6 +161,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
         {
           isStderrTTY: true,
           isStdoutTTY: false,
+          exit: () => {},
           getBrowserStatus: async () => ({
             found: true,
             path: "/path/to/chrome",
@@ -183,6 +185,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
         {
           isStderrTTY: false,
           isStdoutTTY: true,
+          exit: () => {},
           getBrowserStatus: async () => ({
             found: true,
             path: "/path/to/chrome",
@@ -248,6 +251,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
         { path: "/mock/cache/dir" },
         {
           isStderrTTY: false,
+          exit: () => {},
           writeStderr: (chunk) => stderrProgress.push(chunk),
           installBrowser: async (opts) => {
             opts?.onProgress?.(0, 0);
@@ -288,6 +292,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
         {
           isStderrTTY: true,
           isStdoutTTY: false,
+          exit: () => {},
           writeStderr: () => {},
           installBrowser: async () => ({
             executablePath: "/path/to/chrome",
@@ -313,6 +318,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
         {
           isStderrTTY: false,
           isStdoutTTY: true,
+          exit: () => {},
           writeStderr: () => {},
           installBrowser: async () => ({
             executablePath: "/path/to/chrome",
@@ -342,6 +348,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
       { path: "/mock/cache/dir" },
       {
         isTTY: true,
+        exit: () => {},
         writeStderr: (chunk: string) => stderrChunks.push(chunk),
         installBrowser: async (opts) => {
           opts?.onProgress?.(1, 100);
@@ -499,6 +506,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
       await runBrowserInstallCommand(
         { path: "/mock/cache/dir", env: { CUSTOM_VAR: "test" } },
         {
+          exit: () => {},
           installBrowser: async (opts) => {
             capturedOptions = opts;
             return {
@@ -534,6 +542,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
           env: { DEVTOOLS_BROWSERS_DIR: "/custom/env" },
         },
         {
+          exit: () => {},
           getBrowserStatus: async (opts) => {
             capturedOptions = opts;
             return {
@@ -557,7 +566,8 @@ describe("CLI Browser Command Surface (Unit)", () => {
     }
   });
 
-  test("runBrowserStatusCommand falls back to process.exit when deps.exit is undefined", async () => {
+  test("runBrowserStatusCommand invokes injected exit(1) without calling process.exit", async () => {
+    const exitCodes: number[] = [];
     const exitSpy = spyOn(process, "exit").mockImplementation(
       (() => {}) as never,
     );
@@ -565,6 +575,9 @@ describe("CLI Browser Command Surface (Unit)", () => {
       await runBrowserStatusCommand(
         { json: true },
         {
+          exit: (code) => {
+            exitCodes.push(code);
+          },
           getBrowserStatus: async () => ({
             found: false,
             code: "BROWSER_NOT_FOUND",
@@ -572,13 +585,15 @@ describe("CLI Browser Command Surface (Unit)", () => {
           }),
         },
       );
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(exitCodes).toEqual([1]);
+      expect(exitSpy).not.toHaveBeenCalled();
     } finally {
       exitSpy.mockRestore();
     }
   });
 
-  test("runBrowserInstallCommand falls back to process.exit when deps.exit is undefined", async () => {
+  test("runBrowserInstallCommand invokes injected exit(1) without calling process.exit", async () => {
+    const exitCodes: number[] = [];
     const exitSpy = spyOn(process, "exit").mockImplementation(
       (() => {}) as never,
     );
@@ -588,12 +603,16 @@ describe("CLI Browser Command Surface (Unit)", () => {
       await runBrowserInstallCommand(
         {},
         {
+          exit: (code) => {
+            exitCodes.push(code);
+          },
           installBrowser: async () => {
             throw new Error("Download failure");
           },
         },
       );
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(exitCodes).toEqual([1]);
+      expect(exitSpy).not.toHaveBeenCalled();
     } finally {
       console.error = origError;
       exitSpy.mockRestore();
@@ -607,6 +626,7 @@ describe("CLI Browser Command Surface (Unit)", () => {
     let installCalledWithOptions: BrowserInstallOptions | undefined;
 
     registerBrowserCommands(program, {
+      exit: () => {},
       runBrowserStatusCommand: async (opts) => {
         statusCalledWithOptions = opts;
       },
@@ -684,6 +704,35 @@ describe("CLI Browser Command Surface (Unit)", () => {
     expect(installEnv).toBe(env);
     expect(installOutput).toBe(output);
     expect(installExit).toBe(exit);
+
+    // Explicit options.env overrides deps.env
+    const explicitEnv = { NO_COLOR: "0" };
+    const browserCmd = program.commands.find((c) => c.name() === "browser")!;
+    const statusCmd = browserCmd.commands.find((c) => c.name() === "status")!;
+    statusCmd.hook("preAction", () => {
+      statusCmd.setOptionValue("env", explicitEnv);
+    });
+    await program.parseAsync(["node", "devtools", "browser", "status"]);
+    expect(statusEnv).toBe(explicitEnv);
+
+    // Omitting output and signal leaves them absent from forwarded options/deps
+    const minimalProgram = new Command();
+    minimalProgram.name("devtools");
+    let hasSignalKey = true;
+    let hasOutputKey = true;
+    let hasEnvKey = true;
+    registerBrowserCommands(minimalProgram, {
+      exit,
+      runBrowserStatusCommand: async (opts, deps) => {
+        hasSignalKey = opts !== undefined && "signal" in opts;
+        hasEnvKey = opts !== undefined && "env" in opts;
+        hasOutputKey = "output" in deps;
+      },
+    });
+    await minimalProgram.parseAsync(["node", "devtools", "browser", "status"]);
+    expect(hasSignalKey).toBe(false);
+    expect(hasEnvKey).toBe(false);
+    expect(hasOutputKey).toBe(false);
   });
 
   test("runBrowserInstallCommand forwards AbortSignal and skips exit(1) when aborted", async () => {

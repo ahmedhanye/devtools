@@ -33,7 +33,7 @@ describe("CLI Lighthouse Command Integration", () => {
   test("lighthouse --help outputs complete option and subcommand help", () => {
     const program = new Command();
     program.name("devtools");
-    registerLighthouseCommands(program);
+    registerLighthouseCommands(program, { exit: () => {} });
     const { getOutput } = setupCommandForTesting(program);
 
     try {
@@ -55,7 +55,7 @@ describe("CLI Lighthouse Command Integration", () => {
   test("lighthouse list --help outputs list command options", () => {
     const program = new Command();
     program.name("devtools");
-    registerLighthouseCommands(program);
+    registerLighthouseCommands(program, { exit: () => {} });
     const { getOutput } = setupCommandForTesting(program);
 
     try {
@@ -75,7 +75,7 @@ describe("CLI Lighthouse Command Integration", () => {
   test("lighthouse diff --help outputs diff command options and arguments", () => {
     const program = new Command();
     program.name("devtools");
-    registerLighthouseCommands(program);
+    registerLighthouseCommands(program, { exit: () => {} });
     const { getOutput } = setupCommandForTesting(program);
 
     try {
@@ -94,7 +94,7 @@ describe("CLI Lighthouse Command Integration", () => {
   test("lighthouse open --help outputs open command options and arguments", () => {
     const program = new Command();
     program.name("devtools");
-    registerLighthouseCommands(program);
+    registerLighthouseCommands(program, { exit: () => {} });
     const { getOutput } = setupCommandForTesting(program);
 
     try {
@@ -111,7 +111,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     let helpCalled = false;
-    const lhCmd = registerLighthouseCommands(program);
+    const lhCmd = registerLighthouseCommands(program, { exit: () => {} });
     lhCmd.outputHelp = () => {
       helpCalled = true;
     };
@@ -127,6 +127,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runAudit: async (url, opts) => {
         capturedUrl = url;
         capturedOpts = opts;
@@ -162,6 +163,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runAudit: async () => {},
     });
     const { getOutput } = setupCommandForTesting(program);
@@ -186,6 +188,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runAudit: async () => {},
     });
     const { getOutput } = setupCommandForTesting(program);
@@ -228,6 +231,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runList: async (opts) => {
         listCalled = true;
         capturedOpts = opts;
@@ -247,6 +251,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runList: async () => {},
     });
     const { getOutput } = setupCommandForTesting(program);
@@ -270,6 +275,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runList: async () => {},
     });
     const { getOutput } = setupCommandForTesting(program);
@@ -295,6 +301,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runDiff: async (id1, id2) => {
         diffCalled = true;
         capturedId1 = id1;
@@ -319,6 +326,7 @@ describe("CLI Lighthouse Command Integration", () => {
     const program = new Command();
     program.name("devtools");
     registerLighthouseCommands(program, {
+      exit: () => {},
       runOpen: async (id) => {
         openCalled = true;
         capturedId = id;
@@ -352,19 +360,19 @@ describe("CLI Lighthouse Command Integration", () => {
       exit,
       runAudit: async (_url, opts, deps) => {
         seenEnvs.push(opts?.env);
-        seenDeps.push(deps as Record<string, unknown>);
+        seenDeps.push(deps as unknown as Record<string, unknown>);
       },
       runList: async (opts, deps) => {
         seenEnvs.push(opts?.env);
-        seenDeps.push(deps as Record<string, unknown>);
+        seenDeps.push(deps as unknown as Record<string, unknown>);
       },
       runDiff: async (_id1, _id2, opts, deps) => {
         seenEnvs.push(opts?.env);
-        seenDeps.push(deps as Record<string, unknown>);
+        seenDeps.push(deps as unknown as Record<string, unknown>);
       },
       runOpen: async (_id, opts, deps) => {
         seenEnvs.push(opts?.env);
-        seenDeps.push(deps as Record<string, unknown>);
+        seenDeps.push(deps as unknown as Record<string, unknown>);
       },
     });
 

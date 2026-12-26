@@ -412,28 +412,28 @@ function resolveReleaseBaseUrl(
   return stripTrailingSlashes(raw);
 }
 
-function resolveIoPorts(env: EnvMap, deps?: UpdateCommandDeps) {
+function resolveIoPorts(env: EnvMap, deps: UpdateCommandDeps) {
   return {
-    log: deps?.log ?? console.log,
-    error: deps?.error ?? console.error,
-    exit: deps?.exit ?? ((code: number) => process.exit(code)),
+    log: deps.log ?? console.log,
+    error: deps.error ?? console.error,
+    exit: deps.exit,
     pc: getColors({
       env,
-      isTTY: deps?.isTTY ?? isStreamTTY(process.stderr),
+      isTTY: deps.isTTY ?? isStreamTTY(process.stderr),
     }),
   };
 }
 
 function resolveUpdateContext(
   options: UpdateCommandOptions,
-  deps?: UpdateCommandDeps,
+  deps: UpdateCommandDeps,
 ) {
-  const env = options.env ?? deps?.env ?? process.env;
+  const env = options.env ?? deps.env ?? process.env;
   return {
     ...resolveIoPorts(env, deps),
     env,
-    currentVersion: deps?.currentVersion ?? APP_VERSION,
-    fetchFn: deps?.fetch ?? globalThis.fetch,
+    currentVersion: deps.currentVersion ?? APP_VERSION,
+    fetchFn: deps.fetch ?? globalThis.fetch,
     releaseBaseUrl: resolveReleaseBaseUrl(deps, env),
   };
 }
@@ -474,13 +474,13 @@ function handleUpdateFailure(
  */
 export async function runUpdateCommand(
   options: UpdateCommandOptions = {},
-  deps?: UpdateCommandDeps,
+  deps: UpdateCommandDeps,
 ): Promise<UpdateCommandResult> {
   const ctx = resolveUpdateContext(options, deps);
-  const daemonRunning = await (deps?.checkLiveDaemon ?? (() => false))(ctx.env);
+  const daemonRunning = await (deps.checkLiveDaemon ?? (() => false))(ctx.env);
   const ownership = inspectBinaryOwnership({
     force: options.force,
-    deps: deps?.ownership,
+    deps: deps.ownership,
   });
   const base = {
     currentVersion: ctx.currentVersion,
@@ -511,7 +511,7 @@ export async function runUpdateCommand(
     emitResult(result, options, ctx.log, ctx.error, ctx.pc);
     return result;
   } catch (err) {
-    return handleUpdateFailure(err, base, options, ctx, deps?.signal);
+    return handleUpdateFailure(err, base, options, ctx, deps.signal);
   }
 }
 
@@ -529,7 +529,7 @@ const UPDATE_CLI_FLAGS: ReadonlyArray<readonly [string, string]> = [
  */
 export function registerUpdateCommand(
   program: Command,
-  deps?: UpdateCommandDeps,
+  deps: UpdateCommandDeps,
 ): Command {
   const cmd = program
     .command("update")
@@ -539,7 +539,7 @@ export function registerUpdateCommand(
   }
   return cmd.action(async (options: UpdateCommandOptions) => {
     const mergedOptions =
-      deps?.env && !options.env ? { ...options, env: deps.env } : options;
+      deps.env && !options.env ? { ...options, env: deps.env } : options;
     await runUpdateCommand(mergedOptions, deps);
   });
 }

@@ -1,5 +1,5 @@
 import type { EnvMap } from "@devtools/core";
-import type { OutputPort } from "@devtools/core/node";
+import type { ExitPort, OutputPort } from "@devtools/core/node";
 import type {
   LighthouseIterationExecutor,
   LighthouseStore,
@@ -92,7 +92,7 @@ export interface LighthouseCliContextDeps {
   log?: (chunk: string) => void;
   error?: (chunk: string) => void;
   writeStderr?: (chunk: string) => void;
-  exit?: (code: number) => void;
+  exit: ExitPort;
   isStderrTTY?: boolean;
   isStdoutTTY?: boolean;
   isTTY?: boolean;

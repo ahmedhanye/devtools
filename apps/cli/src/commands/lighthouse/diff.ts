@@ -23,7 +23,7 @@ export async function runLighthouseDiffCommand(
   id1: string,
   id2: string,
   options: LighthouseDiffCommandOptions = {},
-  deps?: LighthouseDiffCommandDeps,
+  deps: LighthouseDiffCommandDeps,
 ): Promise<void> {
   const ctx = createLighthouseCliContext(options, deps);
   const { pc, log, error, exit } = ctx;

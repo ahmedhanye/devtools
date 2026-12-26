@@ -54,7 +54,7 @@ function validateListOptions(
  */
 export async function runLighthouseListCommand(
   options: LighthouseListCommandOptions = {},
-  deps?: LighthouseListCommandDeps,
+  deps: LighthouseListCommandDeps,
 ): Promise<void> {
   const ctx = createLighthouseCliContext(options, deps);
 
