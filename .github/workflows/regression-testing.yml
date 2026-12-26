@@ -75,6 +75,7 @@ jobs:
               - 'packages/lighthouse/**'
               - 'package.json'
               - 'bun.lock'
+              - 'bunfig.toml'
               - 'mise.toml'
               - 'tsconfig*.json'
               - '.oxlintrc.json'
@@ -280,10 +281,6 @@ jobs:
         if: needs.prepare-binary.result != 'failure' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true')
         run: bun scripts/verify-site/verify-site.ts
 
-      - name: Build Storybook static production bundle
-        if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.frontend == 'true'
-        run: bunx turbo run build-storybook --filter=@devtools/frontend
-
       - name: Download compiled CLI binary and frontend export
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code == 'true'
         uses: actions/download-artifact@v8.0.2
@@ -296,6 +293,79 @@ jobs:
         run: |
           chmod +x dist/devtools
           bun scripts/verify-bin/verify-bin.ts --bin dist/devtools --with-lighthouse
+
+  storybook-chromatic:
+    name: Storybook & Chromatic
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || github.event_name == 'pull_request'
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check Chromatic project token availability
+        id: token
+        env:
+          CHROMATIC_PROJECT_TOKEN: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+        run: |
+          if [ -n "$CHROMATIC_PROJECT_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: needs.changes.outputs.frontend == 'true' || (github.event_name == 'pull_request' && steps.token.outputs.present == 'true')
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun environment
+        if: needs.changes.outputs.frontend == 'true'
+        uses: $/.github/actions/setup-bun
+
+      - name: Restore Turborepo cache
+        if: needs.changes.outputs.frontend == 'true'
+        uses: actions/cache@v6.1.0
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-storybook-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-storybook-${{ hashFiles('bun.lock') }}-
+            turbo-${{ runner.os }}-storybook-
+
+      - name: Build Storybook static production bundle
+        if: needs.changes.outputs.frontend == 'true'
+        run: bunx turbo run build-storybook --filter=@devtools/frontend
+
+      - name: Run Chromatic visual regression tests
+        if: needs.changes.outputs.frontend == 'true' && steps.token.outputs.present == 'true'
+        uses: chromaui/action@v19.0.3
+        with:
+          projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+          workingDir: apps/frontend
+          storybookBaseDir: apps/frontend
+          storybookBuildDir: storybook-static
+          exitZeroOnChanges: true
+          autoAcceptChanges: "main"
+
+      - name: Skip Chromatic visual regression upload (token not configured)
+        if: needs.changes.outputs.frontend == 'true' && steps.token.outputs.present != 'true'
+        run: echo "::notice::CHROMATIC_PROJECT_TOKEN is not configured; skipping Chromatic visual regression upload."
+
+      - name: Report skipped Chromatic check for non-frontend PR
+        if: needs.changes.outputs.frontend != 'true' && github.event_name == 'pull_request' && steps.token.outputs.present == 'true'
+        uses: chromaui/action@v19.0.3
+        with:
+          projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+          workingDir: apps/frontend
+          storybookBaseDir: apps/frontend
+          skip: true
+
+      - name: Skip Chromatic skip check (token not configured)
+        if: needs.changes.outputs.frontend != 'true' && github.event_name == 'pull_request' && steps.token.outputs.present != 'true'
+        run: echo "::notice::CHROMATIC_PROJECT_TOKEN is not configured; skipping Chromatic skip check."
 
   test-workspace:
     name: Test Workspace & Scripts
