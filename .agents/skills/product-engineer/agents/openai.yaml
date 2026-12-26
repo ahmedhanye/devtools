@@ -1,5 +1,0 @@
-interface:
-  display_name: "Product Engineer"
-  short_description: "Shape features, triage backlogs, plan roadmaps, and explore product directions"
-policy:
-  allow_implicit_invocation: false
