@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/ahmedhanye/devtools/compare/v0.1.0...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* **frontend:** revamp web app UI design system ([#215](https://github.com/ahmedhanye/devtools/issues/215)) ([a1a5f41](https://github.com/ahmedhanye/devtools/commit/a1a5f415038ba8ea73696055533d4cd0b3d54c5e))
+
 ## 0.1.0 (2026-12-13)
 
 
