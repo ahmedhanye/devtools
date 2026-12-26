@@ -243,7 +243,15 @@ function registerSubcommands(
     signal,
     signals,
     output,
-    exit = () => {},
+    exit = (code: number) => {
+      if (code !== 0) {
+        throw new CommanderError(
+          code,
+          "COMMAND_EXIT",
+          `Command exited with code ${code}`,
+        );
+      }
+    },
     onDaemonStarted,
     env,
   } = deps ?? {};

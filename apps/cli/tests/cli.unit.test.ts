@@ -1198,4 +1198,70 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("standalone createProgram default exit throws CommanderError on non-zero exit and returns normally on 0", async () => {
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-default-exit-"));
+    try {
+      const failOutput = createBufferOutput();
+      const failProgram = createProgram({ output: failOutput, env: {} });
+      let caught: unknown;
+      try {
+        await failProgram.parseAsync([
+          "node",
+          "devtools",
+          "browser",
+          "status",
+          "--chrome-path",
+          "/nonexistent-path",
+        ]);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(CommanderError);
+      expect((caught as CommanderError).exitCode).toBe(1);
+      expect((caught as CommanderError).code).toBe("COMMAND_EXIT");
+      expect((caught as CommanderError).message).toBe(
+        "Command exited with code 1",
+      );
+      expect(failOutput.stderr.join("\n")).toContain("/nonexistent-path");
+      expect(exitSpy).not.toHaveBeenCalled();
+
+      const reportPath = join(tmpDir, "report.html");
+      writeFileSync(reportPath, "<html></html>");
+      const notUsed = async () => {
+        throw new Error("not used");
+      };
+      const okOutput = createBufferOutput();
+      const okProgram = createProgram({
+        output: okOutput,
+        env: { CI: "true" },
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: () => tmpDir,
+          ensureReady: async () => {},
+          insertRun: notUsed,
+          listRuns: async () => [],
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async () => ({ htmlReportPath: reportPath }) as never,
+          findPreviousRun: async () => null,
+          diffRuns: notUsed,
+          resolveReportHtmlPath: notUsed,
+          persistBatch: notUsed,
+          runAudit: notUsed,
+        }),
+      });
+      await expect(
+        okProgram.parseAsync(["node", "devtools", "lighthouse", "open", "r1"]),
+      ).resolves.toBeDefined();
+      expect(okOutput.stdout.join("\n")).toContain(`file://${reportPath}`);
+      expect(exitSpy).not.toHaveBeenCalled();
+    } finally {
+      exitSpy.mockRestore();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
