@@ -36,14 +36,14 @@ Match the components registered in [`page.tsx`](src/app/docs/[[...slug]]/page.ts
 ## Navigation, links, and `llms.txt`
 
 - **Sync navigation manifests.** Update `site/content/docs/meta.json` and nested folder manifests such as [`features/lighthouse/meta.json`](content/docs/features/lighthouse/meta.json) whenever adding, renaming, moving, or deleting a page so every file is listed and no entry points to a missing page.
-- **Use `/docs/...` internal links.** Link between pages with `/docs/...` routes and `#heading` anchors. [`docs-llms.ts`](src/lib/docs-llms.ts) rewrites `/docs/...` links into absolute site URLs when generating `llms.txt` and `llms-full.txt`.
+- **No internal links drift.** Link between pages with `/docs/...` routes and `#heading` anchors; [`docs-llms.ts`](src/lib/docs-llms.ts) rewrites them into absolute URLs for `llms.txt` and `llms-full.txt`.
 
 ## Authoring rules
 
-- **Organize around user journeys.** Structure pages by task progression: overview, installation, quickstart, updating, feature guides, troubleshooting, and reference. End setup and workflow pages with direct next-step links.
-- **Keep every command runnable.** Include all prerequisites, shell `PATH` activation (such as `export PATH=...`), and a verification command right where a first-time user runs it. Document OS or architecture caveats and recovery steps for common failures.
-- **Structure reference data in tables.** Put CLI commands, flags, defaults, environment variables, config keys, and exit codes in Markdown tables.
-- **Maintain fence and path hygiene.** Verify every code fence closes cleanly and keep local machine paths out of tracked files.
+- **Task-ordered pages.** Progress through overview, installation, quickstart, updating, feature guides, troubleshooting, and reference; end setup/workflow pages with next-step links.
+- **Runnable commands.** Include prerequisites, `PATH` activation (`export PATH=...`), verification checks, OS/arch caveats, and common recovery steps right where run.
+- **Tables for reference data.** Put commands, flags, defaults, env vars, config keys, and exit codes in Markdown tables.
+- **Fence and path hygiene.** Close every code fence and keep local machine paths out of tracked files.
 
 ## Development and verification
 

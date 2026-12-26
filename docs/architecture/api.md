@@ -11,11 +11,10 @@ Route topology, loopback security boundaries, SSE streaming, and HTTP status and
 | `apps/api/src/shared/`  | Canonical error envelope helpers (`http/`) and all-verb loopback guard (`security/`).                             | `apps/api/src/shared/{http,security}/` |
 | `apps/api/src/index.ts` | Curated public exports (`createApp`, `startServer`, `bindManagedServer`, `AppType`).                              | `apps/api/src/index.ts`                |
 
-`createApp(options?: CreateAppOptions)` in `apps/api/src/app/create-app.ts` returns a Hono app extended with `.shutdown()`:
+`createApp(options?: CreateAppOptions)` (`apps/api/src/app/create-app.ts`) returns a Hono app with `.shutdown()`:
 
-- **Lazy composition-root wiring.** When neither `store` nor `db` is supplied, `createApp` creates a lazy `ManagedDatabase` via `createManagedDatabase({ env })`, wires `createLighthouseStore({ db })`, and disposes the runtime in `app.shutdown()` after draining active audits.
-- **DB-free route modules.** `apps/api/src/modules/*` never import `@devtools/db`, letting the Daemon mount `/api/*` in-process and enabling socketless `app.request()` tests with `:memory:` stores and fake audit runners. See [Persistence architecture](persistence.md) for scoped `Database` ownership.
-- **Shared server binding.** `startServer` (`apps/api/src/app/server.ts`) and `startDaemon` (`apps/cli/src/daemon/daemon.ts`) both use `bindManagedServer` for scoped LIFO cleanup (`server.stop(true)`, `app.shutdown()`, `ownedDb.dispose()` / `Scope.close`), running `teardown.run(error).catch(() => {})` on bind failure before rethrowing.
+- **Lazy composition-root wiring.** When neither `store` nor `db` is supplied, `createApp` opens a lazy `ManagedDatabase` via `createManagedDatabase({ env })`, wires `createLighthouseStore({ db })`, and disposes it in `app.shutdown()` after draining audits. See [Dependency boundaries](monorepo.md#dependency-boundaries) and [Persistence architecture](persistence.md).
+- **Shared server binding.** `startServer` (`apps/api/src/app/server.ts`) and `startDaemon` (`apps/cli/src/daemon/daemon.ts`) both use `bindManagedServer` for scoped LIFO teardown (`server.stop(true)`, `app.shutdown()`, `ownedDb.dispose()` / `Scope.close`), running `teardown.run(error).catch(() => {})` on bind failure before rethrowing.
 
 ## Request and SSE lifecycle
 
@@ -36,7 +35,7 @@ flowchart LR
 In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/routes.ts`):
 
 - If a retained terminal job expires between `hasJob(jobId)` and `subscribe(jobId, ...)`, the handler calls `cleanup()` immediately so the connection does not hang.
-- The route sets `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so dev rewrites and proxies flush SSE frames without buffering.
+- Sets `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` so dev rewrites and proxies flush SSE frames without buffering.
 
 ## Mounted routes and SSE transport
 
@@ -54,17 +53,17 @@ In `GET /api/lighthouse/audits/:jobId/stream` (`apps/api/src/modules/lighthouse/
 ## Loopback security boundary
 
 > [!CAUTION]
-> Never bind the API or Daemon to `0.0.0.0` by default. Loopback middleware in `apps/api/src/shared/security/middleware.ts` enforces peer IP, `Host`, `Origin`, and `Sec-Fetch-Site` checks across **all** `/api/*` verbs (including `GET`, SSE streams, and `report.html`).
+> Never bind the API or Daemon to `0.0.0.0` by default. `apps/api/src/shared/security/middleware.ts` enforces peer IP, `Host`, `Origin`, and `Sec-Fetch-Site` checks across all `/api/*` verbs (including `GET`, SSE streams, and `report.html`).
 
 1. **Interface binding.** Listens on `127.0.0.1`, `localhost`, or `[::1]` unless explicitly overridden.
-2. **Socket peer verification.** Checks `server.requestIP(req)` for IPv4, IPv6, IPv4-mapped `[::ffff:127.0.0.1]`, or container-local host NAT when running under `Bun.serve`.
-3. **DNS rebinding protection (`Host`).** Rejects any non-loopback `Host` header with `403 Forbidden`.
-4. **CORS, `Origin`, and `Sec-Fetch-Site`.** Allows only loopback origins (`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`, `http://[::ffff:127.0.0.1]:*`), rejects opaque `"null"` origins (including sandboxed report iframes), and denies `Sec-Fetch-Site: cross-site` across all HTTP methods.
-5. **Mutating content-type guard.** Requires `Content-Type: application/json` on `POST`, `PUT`, `DELETE`, and `PATCH` payloads (`415 Unsupported Media Type` otherwise).
+2. **Socket peer verification.** Checks `server.requestIP(req)` for IPv4, IPv6, IPv4-mapped `[::ffff:127.0.0.1]`, or container-local host NAT under `Bun.serve`.
+3. **DNS rebinding protection (`Host`).** Rejects non-loopback `Host` headers with `403 Forbidden`.
+4. **CORS, `Origin`, and `Sec-Fetch-Site`.** Allows only loopback origins (`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`, `http://[::ffff:127.0.0.1]:*`), rejects opaque `"null"` origins, and denies `Sec-Fetch-Site: cross-site` across all methods.
+5. **Mutating content-type guard.** Requires `Content-Type: application/json` on `POST`, `PUT`, `DELETE`, and `PATCH` (`415 Unsupported Media Type` otherwise).
 
 ## HTTP status and error contracts
 
-Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ERROR_CODES`) and shared helpers (`STRICT_DECODE_OPTIONS`, `IsoDateTimeStringSchema`, `extractSchemaIssues`) live in `packages/core/src/`, HTTP validation flattening (`flattenSchemaError`, `FlattenedSchemaError`) lives in `apps/api/src/shared/http/error-envelope.ts`, and domain DTO and SSE schemas live in `@devtools/lighthouse/schemas` per [ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md) and [ADR 0004](../adr/0004-lighthouse-daemon-api-isolation-and-sse.md).
+Shared schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ERROR_CODES`) and helpers (`STRICT_DECODE_OPTIONS`, `IsoDateTimeStringSchema`, `extractSchemaIssues`) live in `packages/core/src/`, validation flattening (`flattenSchemaError`, `FlattenedSchemaError`) lives in `apps/api/src/shared/http/error-envelope.ts`, and domain DTO/SSE schemas live in `@devtools/lighthouse/schemas` ([ADR 0003](../adr/0003-lighthouse-audit-isolation-and-tiered-storage.md), [ADR 0004](../adr/0004-lighthouse-daemon-api-isolation-and-sse.md)).
 
 | Status | `API_ERROR_CODES`        | When returned                                                                    |
 | :----- | :----------------------- | :------------------------------------------------------------------------------- |
@@ -80,4 +79,4 @@ Cross-cutting schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `API_ER
 | `500`  | `INTERNAL_ERROR`         | Unhandled server exception.                                                      |
 | `503`  | `SERVICE_UNAVAILABLE`    | Server shutting down (rejects new Audit Jobs) or backing dependency unavailable. |
 
-For Hono route authoring rules and error envelope examples, see [HTTP API standards](../coding-standards/api.md).
+For Hono route authoring and error envelopes, see [HTTP API standards](../coding-standards/api.md).
