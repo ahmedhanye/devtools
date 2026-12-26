@@ -8,6 +8,14 @@ default:
 branches-clean *args:
     @python3 scripts/workflow/branch-cleanup/branch_cleanup.py "$@"
 
+# Configure recommended repo-local Git defaults
+git-setup:
+    git config fetch.prune true
+    git config remote.pushDefault origin
+    git config push.autoSetupRemote true
+    git config rerere.enabled true
+    git config rerere.autoupdate true
+
 # Inspect, create, edit, close, or link GitHub issues
 issue *args:
     @python3 scripts/workflow/issue-helper/issue_helper.py "$@"
