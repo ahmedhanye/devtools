@@ -7,7 +7,7 @@
 
 ## Execution boundaries
 
-- **Non-interactive CLIs.** Pass non-interactive flags (`--yes`, `-y`, `--no-interactive`, `--short`), check `--help` before using `--json` (`gh pr view`/`edit` need explicit `--json` or `just pr update` on `gh 2.46.0`), set `PAGER=cat` (or `git --no-pager`), and avoid TTY waits.
+- **Non-interactive CLIs.** Pass non-interactive flags (`--yes`, `-y`, `--no-interactive`, `--short`), check `--help` before using `--json` (`gh pr view` needs explicit `--json` on `gh 2.46.0`; `gh pr edit` has no `--json` option, so patch PR metadata via `just pr update`), set `PAGER=cat` (or `git --no-pager`), and avoid TTY waits.
 - **Timeouts and async probes.** Wrap inline scripts, server probes, and network CLIs in timeouts with env vars before `timeout` (`PAGER=cat timeout 20s <cmd>`, `curl --max-time`). Use `fetch` or async spawns instead of sync subprocesses against an in-process server.
 - **Search and log hygiene.** Exclude `*.map` or pass `--max-columns` when searching dependency dirs. Do not re-read unchanged files, filter verbose output, and read saved logs instead of re-running truncated commands.
 - **Path portability.** Use repo-relative paths in tracked files, docs, commits, and symbol refs. Reserve absolute machine paths and `file://` URIs for chat, session artifacts, and `.scratch/` notes.

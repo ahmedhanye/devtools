@@ -22,7 +22,7 @@ Configured in [`release-please-config.json`](../../release-please-config.json):
 
 ## Release pull request workflow
 
-Release Please maintains a draft release PR (`chore(main): release X.Y.Z`) with `"draft": true` and `"force-tag-creation": true`. When approved to run, [`.github/workflows/release-verify.yml`](../../.github/workflows/release-verify.yml) tests all 4 native targets outside the repository. Merging the Release PR triggers [`.github/workflows/release.yml`](../../.github/workflows/release.yml) to:
+Release Please maintains an open release PR (`chore(main): release X.Y.Z`); `"draft": true` creates the resulting GitHub Release in draft mode (with `"force-tag-creation": true` creating the Git tag before the draft release is published). When approved to run, [`.github/workflows/release-verify.yml`](../../.github/workflows/release-verify.yml) tests all 4 native targets outside the repository. Merging the Release PR triggers [`.github/workflows/release.yml`](../../.github/workflows/release.yml) to:
 
 1. Create the Git release tag and draft GitHub Release.
 2. Compile standalone binaries on `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, and `macos-15-intel` (ad-hoc `codesign` on macOS), package `.tar.gz` archives (`devtools-linux-x64.tar.gz`, `devtools-linux-arm64.tar.gz`, `devtools-darwin-arm64.tar.gz`, `devtools-darwin-x64.tar.gz`), and verify each archive externally.

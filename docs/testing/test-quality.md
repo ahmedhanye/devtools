@@ -19,7 +19,7 @@ Prohibited test anti-patterns, false-positive guards, plan-first mutation testin
 
 - **Behavioral counts.** Exact counts encoding a contract (spawn counts, stream/reconnect counts, pagination limits) are not Anti-pattern #2.
 - **CLI `--help` output.** Asserting command descriptions and flags in `apps/cli/tests/cli.e2e.test.ts` checks a public CLI contract, not Anti-pattern #1.
-- **Interactive vs. stateless stories.** Stateful components need `play()`; stateless components need render stories only ([`stories.md`](stories.md)).
+- **Interactive vs. static stories.** Interactive behavior (pointer, keyboard, focus, and async flows) needs `play()` regardless of state ownership; static presentation needs render-only stories ([`stories.md`](stories.md)).
 - **Barrel checks and self-checks.** Check full files and sibling suites before flagging `index.unit.test.ts` barrel checks or `scripts/**/*.unit.test.ts` self-checks.
 - **Duplication triage.** Ignore idiomatic boilerplate in `fallow:dupes` per [`REVIEW.md`](../../REVIEW.md#handling-fallowcheck-failures).
 

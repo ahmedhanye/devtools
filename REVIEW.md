@@ -4,14 +4,14 @@ Path-scoped verification commands, hook behavior, and Fallow baseline rules for 
 
 ## Verification matrix
 
-| Changed files                                                                                        | Command                                                                                          |
-| :--------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
-| Docs or agent instructions (`*.md`, `docs/**`, `site/README.md`, `.agents/**`)                       | `bun run lint:docs && bun run format:check`                                                      |
-| Product Docs (`site/content/docs/**`)                                                                | `bun run lint:docs && bun run format:check && bunx turbo run build test --filter=@devtools/site` |
-| Code, config, or workflows                                                                           | `bun run verify`                                                                                 |
-| GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)                                          | `bun run lint:workflows` (run in addition to `bun run verify`)                                   |
-| Dependencies or lockfiles (`package.json`, `bun.lock`, `bunfig.toml`, `mise.toml`, `*/package.json`) | `bun install --frozen-lockfile && bun run verify`                                                |
-| Before opening a pull request                                                                        | `bun run verify:check && bun run lint:workflows` (auto-run by `just pr create`)                  |
+| Changed files                                                                                                                                             | Command                                                                                          |
+| :-------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| Docs or agent instructions (`*.md`, `docs/**`, `site/README.md`, `.agents/**`)                                                                            | `bun run lint:docs && bun run format:check`                                                      |
+| Product Docs (`site/content/docs/**`)                                                                                                                     | `bun run lint:docs && bun run format:check && bunx turbo run build test --filter=@devtools/site` |
+| Code, config, or workflows                                                                                                                                | `bun run verify`                                                                                 |
+| GitHub workflows or shell scripts (`.github/**`, `**/*.sh`)                                                                                               | `bun run lint:workflows` (run in addition to `bun run verify`)                                   |
+| Dependencies or lockfiles (`package.json`, `bun.lock`, `bunfig.toml`, `mise.toml`, `apps/*/package.json`, `packages/*/package.json`, `site/package.json`) | `bun install --frozen-lockfile && bun run verify`                                                |
+| Before opening a pull request                                                                                                                             | `bun run verify:check && bun run lint:workflows` (auto-run by `just pr create`)                  |
 
 - **Workflow action locks:** Local `verify:actions-lock` runs `--verify-local` offline; CI runs `--verify` remotely.
 - **Dependency audits:** Optionally run `bun run audit` locally for production advisories; PRs run `actions/dependency-review-action`, `bunfig.toml` enforces a 7-day `minimumReleaseAge`, and Dependabot covers `main`.

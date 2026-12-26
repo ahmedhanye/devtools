@@ -31,7 +31,7 @@ flowchart LR
 `apps/frontend/next.config.ts` sets `output: "export"` and `pageExtensions: ["next.tsx", "next.ts"]`:
 
 - `bun --filter @devtools/frontend build` outputs static HTML, CSS, and client JS to `apps/frontend/out` (caching incrementally in `.next/`).
-- `startDaemon` (`apps/cli/src/daemon/daemon.ts`) serves `apps/frontend/out` on `/*` and mounts `@devtools/api` on `/api/*`.
+- `startDaemon` (`apps/cli/src/daemon/daemon.ts`) serves `apps/frontend/out` as the default workspace static asset directory on `/*` and mounts `@devtools/api` on `/api/*`; see [Request multiplexing and port resolution](cli-and-daemon.md#request-multiplexing-and-port-resolution) for the static asset resolution order.
 - Entity routes use flat static paths with query parameters (`?id=`, `?job=`, `?tab=`, `?runs=`, `?baseline=`) instead of dynamic `[id]` segments ([ADR 0007](../adr/0007-static-export-query-param-routing.md)).
 - Browser fetches, SSE `EventSource`, and `<iframe sandbox="allow-scripts allow-popups allow-downloads">` report URLs use relative `/api/*` paths. `apps/frontend` imports only `@devtools/core` and `@devtools/lighthouse/schemas` ([Dependency boundaries](monorepo.md#dependency-boundaries)).
 

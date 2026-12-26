@@ -19,15 +19,15 @@ Authoring rules for Feature-Sliced Design (FSD) v2.1 slices, React 19 patterns, 
 
 ### `ui/` segment layout
 
-Each UI `.tsx` exports one component. Slice `ui/` folders omit `ui/index.ts` (exports live in slice root `index.ts`). For `*.stories.tsx` colocation and testing rules, see [Storybook component testing](../testing/stories.md).
+Each UI `.tsx` exports one component. Slice `ui/` folders omit `ui/index.ts` (exports live in slice root `index.ts`). Colocated `*.stories.tsx` files are also allowed in `ui/` (and folder roots); see [Storybook component testing](../testing/stories.md) for colocation and testing rules.
 
-| Location                            | Allowed files in `ui/` (or folder root)                                 | Internal sub-sections                                                                                                  |
-| :---------------------------------- | :---------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| `app/layouts/<layout>/`             | `<layout>.tsx`, optional `<layout>-*.ts`, `*.unit.test.ts`, `index.ts`  | JSX sub-renderers inside `<layout>.tsx`; pure branching/navigation helpers in co-located `.ts` with `*.unit.test.ts`   |
-| `pages/<slice>/ui/`                 | `page.tsx`                                                              | JSX sub-renderers inside `page.tsx`; pure logic and hooks in `pages/<slice>/model/` with `*.unit.test.ts`              |
-| `features/<slice>/ui/`              | `<feature>.tsx`                                                         | JSX sub-renderers inside `<feature>.tsx`; pure logic and hooks in `features/<slice>/model/` with `*.unit.test.ts`      |
-| `entities/<slice>/ui/`              | Publicly exported `<component>.tsx`                                     | JSX sub-renderers inside the owning component; pure logic and hooks in `entities/<slice>/model/` with `*.unit.test.ts` |
-| `shared/ui/{shadcn,blocks}/<name>/` | `<name>.tsx`, optional `<name>.variants.ts`, `*-helpers.ts`, `index.ts` | JSX sub-renderers inside `<name>.tsx`; pure helpers and non-JSX hooks in co-located `.ts` with `*.unit.test.ts`        |
+| Location                            | Allowed files in `ui/` (or folder root; plus colocated `*.stories.tsx`)                   | Internal sub-sections                                                                                                  |
+| :---------------------------------- | :---------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `app/layouts/<layout>/`             | `<layout>.tsx`, optional `<layout>-*.ts`, `*.unit.test.ts`, `index.ts`                    | JSX sub-renderers inside `<layout>.tsx`; pure branching/navigation helpers in co-located `.ts` with `*.unit.test.ts`   |
+| `pages/<slice>/ui/`                 | `page.tsx`                                                                                | JSX sub-renderers inside `page.tsx`; pure logic and hooks in `pages/<slice>/model/` with `*.unit.test.ts`              |
+| `features/<slice>/ui/`              | `<feature>.tsx`                                                                           | JSX sub-renderers inside `<feature>.tsx`; pure logic and hooks in `features/<slice>/model/` with `*.unit.test.ts`      |
+| `entities/<slice>/ui/`              | Publicly exported `<component>.tsx`                                                       | JSX sub-renderers inside the owning component; pure logic and hooks in `entities/<slice>/model/` with `*.unit.test.ts` |
+| `shared/ui/{shadcn,blocks}/<name>/` | `<name>.tsx`, optional `<name>.variants.ts`, `*-helpers.ts`, `*.unit.test.ts`, `index.ts` | JSX sub-renderers inside `<name>.tsx`; pure helpers and non-JSX hooks in co-located `.ts` with `*.unit.test.ts`        |
 
 ## React 19 and design system
 

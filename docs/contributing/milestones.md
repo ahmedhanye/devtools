@@ -30,11 +30,11 @@ Avoid parallel feature milestones unless maintaining a stable release line (such
 
 Release Please ignores GitHub Milestones and computes SemVer bumps from merged commits on `main`:
 
-| Mechanism            | Direction                  | Trigger                                     | Answers                                                                 |
-| :------------------- | :------------------------- | :------------------------------------------ | :---------------------------------------------------------------------- |
-| **GitHub Milestone** | Forward-looking planning   | Maintainer assigns Specs                    | What must finish before we cut the next release?                        |
-| **Release Please**   | Backward-looking packaging | Merged `feat:` and `fix:` commits on `main` | Given what landed on `main`, what is the next SemVer tag and changelog? |
+| Mechanism            | Direction                  | Trigger                                                          | Answers                                                                 |
+| :------------------- | :------------------------- | :--------------------------------------------------------------- | :---------------------------------------------------------------------- |
+| **GitHub Milestone** | Forward-looking planning   | Maintainer assigns Specs                                         | What must finish before we cut the next release?                        |
+| **Release Please**   | Backward-looking packaging | Merged `feat:`, `fix:`, `perf:`, and `revert:` commits on `main` | Given what landed on `main`, what is the next SemVer tag and changelog? |
 
-1. **Patch releases (`vX.Y.Z+1`) from `main`.** A `fix:` commit opens a patch Release PR only before the first `feat:` for the next minor merges to `main`.
+1. **Patch releases (`vX.Y.Z+1`) from `main`.** Runtime `fix:`, `perf:`, and `revert:` commits open a patch Release PR only before the first `feat:` for the next minor merges to `main`.
 2. **Pre-1.0 breaking changes (`feat!:`).** With `"bump-minor-pre-major": true` in [`release-please-config.json`](../../release-please-config.json), breaking changes during `0.x` bump minor rather than jumping to `1.0.0`.
 3. **Manual version overrides.** Graduating to `v1.0.0` without a breaking change is the sole exception to the empty squash-body rule in [Single pull requests](pull-request.md#single-pull-requests): squash-merge a PR touching at least one non-excluded path with `--body "Release-As: 1.0.0"`.
