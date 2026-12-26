@@ -11,4 +11,4 @@ Include only sections that add concrete value:
   - For <=7 slices: an ordered slice table (`# | Slice | Kind | Scope boundary | Depends on`); for >7 slices: `# | Slice | Depends on` (keeping scope boundaries in the issue blocks below). For triage, use a disposition table (`Action | Count | Scope`).
 - **Domain doc follow-ups (optional).** Compact bullets listing needed `GLOSSARY.md` or ADR updates deferred from this planning run.
 - **Issue preview (when tracker writes or local drafts are planned).** Place below `---` using `preview.md` formatting for any closures warning block, large-batch grouping headings, and verbatim issue blocks. Omit the top summary, count table, and Mermaid graph from this section because **Plan** covers them above `---`.
-- **Discovery links (optional).** One collapsed `<details><summary>Discovery links</summary>` block at the end listing clickable links to investigation reports and any grilling rounds.
+- **Discovery links (optional).** One collapsed `<details><summary>Discovery links</summary>` block at the end listing clickable links to investigation reports, `grilling_summary_<topic>.md`, and any grilling rounds.
