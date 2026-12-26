@@ -1,3 +1,4 @@
+import type { ExitPort } from "@devtools/core/node";
 import {
   runServerCli,
   type ServerCliDeps,
@@ -5,16 +6,31 @@ import {
 } from "./server";
 
 /**
+ * Optional dependency overrides accepted by {@link executeServerMain}.
+ */
+export type ServerMainDeps = Omit<ServerCliDeps, "exit"> & {
+  /** Override process exit handler (`process.exit` by default). */
+  exit?: ExitPort;
+};
+
+const defaultExit: ExitPort = (code) => {
+  process.exit(code);
+};
+
+/**
  * Starts the API server CLI when executed as the primary module entrypoint.
  */
 export function executeServerMain(
   isMain: boolean,
-  deps?: ServerCliDeps,
-): ServerInstance | undefined {
+  deps?: ServerMainDeps,
+): Promise<ServerInstance | undefined> | undefined {
   if (!isMain) {
     return undefined;
   }
-  return runServerCli(deps);
+  return runServerCli({
+    ...deps,
+    exit: deps?.exit ?? defaultExit,
+  });
 }
 
-executeServerMain(import.meta.main);
+void executeServerMain(import.meta.main);

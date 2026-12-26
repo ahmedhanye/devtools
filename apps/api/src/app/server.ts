@@ -199,8 +199,8 @@ export interface ServerCliDeps {
   signals?: SignalSourcePort;
   /** Override stdout/stderr output port (`createConsoleOutput()` by default). */
   output?: OutputPort;
-  /** Override process exit handler. */
-  exit?: ExitPort;
+  /** Process exit handler invoked on startup failures and signal shutdown. */
+  exit: ExitPort;
 }
 
 interface StartupErrorShape {
@@ -247,14 +247,16 @@ function formatServerStartupError(
 /**
  * Boots the standalone HTTP server application using environment configuration and registers process signal handlers.
  *
- * @param deps - Optional dependency injection seams for hermetic in-process testing.
- * @returns Active {@link ServerInstance} handle or `undefined` if startup failed.
+ * @param deps - Host dependency injection seams (including required `exit`).
+ * @returns Promise resolving to the active {@link ServerInstance} handle or `undefined` if startup failed.
  */
-export function runServerCli(deps?: ServerCliDeps): ServerInstance | undefined {
-  const resolveConfig = deps?.resolveConfig ?? resolveServerConfig;
-  const start = deps?.start ?? startServer;
-  const output = deps?.output ?? createConsoleOutput();
-  const exit: ExitPort = deps?.exit ?? ((code) => process.exit(code));
+export async function runServerCli(
+  deps: ServerCliDeps,
+): Promise<ServerInstance | undefined> {
+  const resolveConfig = deps.resolveConfig ?? resolveServerConfig;
+  const start = deps.start ?? startServer;
+  const output = deps.output ?? createConsoleOutput();
+  const exit = deps.exit;
   const teardown = createTeardown();
 
   let config: { host: string; port: number } | undefined;
@@ -271,7 +273,7 @@ export function runServerCli(deps?: ServerCliDeps): ServerInstance | undefined {
         output.writeStdout("Shutting down server...");
         await teardown.run();
       },
-      signals: deps?.signals,
+      signals: deps.signals,
       output,
       exit,
       exitCodeOnSignal: 0,
@@ -290,6 +292,7 @@ export function runServerCli(deps?: ServerCliDeps): ServerInstance | undefined {
       },
     };
   } catch (err: unknown) {
+    await teardown.run(err).catch(() => {});
     const formatted = formatServerStartupError(err, config?.port);
     if ("raw" in formatted) {
       const detail =
