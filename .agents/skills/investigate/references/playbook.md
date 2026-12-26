@@ -9,7 +9,7 @@
 2. **Inspect, search, and reproduce.**
    - Start wide (manifests, configs, callers, git history, installed types), then run parallel targeted queries across the codebase and external primary sources.
    - Use read-only tools: web search, upstream docs, source inspection, static analyzers, CLI `--help`/`--rules`, and minimal read-only reproductions or targeted tests to confirm behavior.
-   - Load root docs (`ARCHITECTURE.md`, `CODING_STANDARDS.md`, `GLOSSARY.md`, `TESTING.md`, `REVIEW.md`) on demand when scope touches repo rules or design decisions.
+   - When scope touches repo rules or design decisions, follow root index routing tables (`ARCHITECTURE.md`, `CODING_STANDARDS.md`, `TESTING.md`, `REVIEW.md`, `GLOSSARY.md`) to open only the matching topic guide or section.
 3. **Verify provenance and keep reads scoped.** Prefer primary artifacts over blogs or aggregators, verify exact URLs, and flag or discard stale versions. Read targeted line ranges in large files and full files only for scoped code or configs under audit. Ignore earlier `.scratch/investigate/` files unless asked to update them.
 4. **Separate proven facts from open gaps.** Stop searching once every discovery question or hypothesis is corroborated by direct evidence or remaining gaps are explicitly bounded. Back every finding with exact `path:line` anchors, command outputs, or primary-source URLs, and list anything that could not be reproduced or verified as an open gap.
 

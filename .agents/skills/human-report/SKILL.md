@@ -19,3 +19,4 @@ disable-model-invocation: true
 
 - Apply [unslop](../unslop/SKILL.md) to all prose, keeping tracker identifiers and version strings (`#123`, `PR #123`, `v1.2`) intact.
 - Calling skill templates or format rules take precedence over these defaults.
+- **Scope boundary.** Apply this skill only to local session artifacts and chat reports.

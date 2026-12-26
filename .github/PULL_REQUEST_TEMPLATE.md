@@ -1,10 +1,9 @@
 ## Summary
 
-<!-- Pick the smallest view that makes the change clear (see docs/contributing/pull-request.md#description-visuals-and-evidence):
-     - Prefer ```diff for file-layout, component-tree, call-tree, or control-flow deltas
-     - Use ```text for new shallow file trees, component trees, call trees, or pseudocode
-     - Use ```mermaid for multi-component interaction or data flow
-     Skip preambles and omit commit mechanics or CLI commands. -->
+<!-- Write 1 short opening paragraph, 1 compact ```diff (preferred for deltas) or ```text (for new layouts or call trees) block, and Closes #<issue> (or Part of #<issue>).
+     Keep the PR body to ## Summary, ## Evidence, and ## Merge Danger only.
+     Omit Mermaid diagrams, trailing bulleted changelogs, preambles, commit mechanics, and CLI commands.
+     See docs/contributing/pull-request.md#description-visuals-and-evidence. -->
 
 Closes #<issue>
 

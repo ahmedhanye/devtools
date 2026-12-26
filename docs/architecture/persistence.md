@@ -1,6 +1,6 @@
 # Persistence and database architecture
 
-Embedded SQLite foundation, scoped Effect `Database` service ownership, idle-close fibers, WAL concurrency, lazy schema initialization, and multi-environment path resolution for `packages/db`.
+Embedded SQLite foundation, scoped Effect `Database` service ownership, idle-close fibers, WAL concurrency, and path resolution for `packages/db`.
 
 ## Module responsibilities
 
@@ -31,26 +31,32 @@ flowchart TD
   Idle -. "Subsequent read/write before Scope.close" .-> File
 ```
 
-- **Ownership split (`DatabaseService` vs. `Scope` / `ManagedDatabase`).** `Database.layer(options)` and `Database.live(options)` return a scoped `DatabaseService` (`path`, `ensureReady`, `read`, `write`) without a `close()` method. Imperative composition roots (`apps/cli`, `apps/api`) use `createManagedDatabase(options)` (`{ db, dispose }`) backed by one `ManagedRuntime`.
-- **Lazy open and scoped idle-close fiber.** File-backed services defer opening SQLite until first access. After 30 seconds of inactivity (configured via `idleTimeoutMs`; disabled for `0` or `:memory:`), a fiber forked into the service `Scope` (`Effect.forkIn(scope)` + `Clock.sleep`) sets `PRAGMA busy_timeout = 0` so `PRAGMA optimize` skips under external writers, then calls `sqlite.close(true)` to clean up `-wal`/`-shm` sidecars. Closing the `Scope` interrupts the idle fiber and closes any active connection.
-- **Sync-only callbacks and savepoints.** `DevtoolsDb` aliases `BaseSQLiteDatabase<"sync", void, typeof schema>` so Drizzle connections and `SQLiteTransaction` callbacks share one type with zero casts. `SyncOnly<T>` rejects `async`, `PromiseLike`, and `{ then(...) }` thenables at compile time. Nested savepoint rollback/release runs inside `try/catch` so secondary rollback errors never mask the primary failure.
-- **Statically bundled schema.** `packages/db/src/migrator.ts` statically imports `packages/db/drizzle/*.sql` (`with { type: "text" }`) and `drizzle/meta/_journal.json` (`with { type: "json" }`) so standalone binaries initialize and upgrade tables without external SQL files.
-- **Single-pass inspection, zero-file reads & backup-backed upgrades.** `inspectDatabase()` classifies `missing`, `empty`, `current`, `outdated`, `newer`, `foreign`, `diverged`, `corrupt`, `path_error`, `locked`, and `unwritable` states via `effect/FileSystem` and `effect/Path`. Verified `initialInspection` results are threaded into `openPhysicalConnection()` to avoid duplicate inspections. Read-only queries (`Database.read`) on `missing` or 0-byte `empty` databases serve cached, lazily initialized `Database.deserialize(bytes, { readonly: true, strict: true })` snapshots with zero disk writes. Before applying forward migrations on an `outdated` database, `initializeBaselineSchema()` verifies no live peer `devtools web` PID (`daemon.pid !== process.pid`) is recorded in `daemons/<pid>-<id>.json`, creates a backup via parameterized `VACUUM INTO ?` into `~/.devtools/backups/` (`0o600`, retaining the 5 most recent), toggles `PRAGMA foreign_keys = OFF` outside `BEGIN IMMEDIATE`, verifies `PRAGMA foreign_key_check` before commit, and restores `ON` in `finally`. Incompatible databases fail with typed `DatabaseCompatibilityError` reasons (`Effect.catchReason`/`Effect.catchReasons`/`Effect.unwrapReason`).
+- **Ownership split.** `Database.layer(options)` and `Database.live(options)` return a scoped `DatabaseService` (`path`, `ensureReady`, `read`, `write`) with no `close()` method. Composition roots (`apps/cli`, `apps/api`) use `createManagedDatabase(options)` (`{ db, dispose }`) backed by one `ManagedRuntime`.
+- **Lazy open and idle-close fiber.** File-backed services defer opening until first access. After 30 seconds idle (`idleTimeoutMs`; disabled for `0` or `:memory:`), a fiber forked via `Effect.forkIn(scope)` + `Clock.sleep` sets `PRAGMA busy_timeout = 0` (so `PRAGMA optimize` skips under external writers) and calls `sqlite.close(true)` to clean `-wal`/`-shm` sidecars. Closing the `Scope` interrupts the fiber and closes any active connection.
+- **Sync-only callbacks and savepoints.** `DevtoolsDb` aliases `BaseSQLiteDatabase<"sync", void, typeof schema>` so connections and `SQLiteTransaction` share one type with zero casts. `SyncOnly<T>` rejects `async`, `PromiseLike`, and `{ then(...) }` at compile time. Nested savepoint rollback/release runs in `try/catch` so secondary errors never mask primary failures.
+- **Statically bundled schema.** `packages/db/src/migrator.ts` statically imports `packages/db/drizzle/*.sql` (`with { type: "text" }`) and `drizzle/meta/_journal.json` (`with { type: "json" }`) so standalone binaries need no external SQL files.
+
+## Preflight inspection and backup-backed upgrades
+
+- **Single-pass inspection.** `inspectDatabase()` classifies `missing`, `empty`, `current`, `outdated`, `newer`, `foreign`, `diverged`, `corrupt`, `path_error`, `locked`, and `unwritable` states via `effect/FileSystem` and `effect/Path`. Verified `initialInspection` results pass straight into `openPhysicalConnection()` to avoid duplicate checks.
+- **Zero-file reads.** `Database.read` on `missing` or 0-byte `empty` databases serves cached, lazily initialized `Database.deserialize(bytes, { readonly: true, strict: true })` snapshots with zero disk writes.
+- **Backup-backed forward migrations.** Before migrating an `outdated` DB, `initializeBaselineSchema()` confirms no live peer `devtools web` PID (`daemon.pid !== process.pid`) exists in `daemons/<pid>-<id>.json`, writes a parameterized `VACUUM INTO ?` backup into `~/.devtools/backups/` (`0o600`, retaining last 5), sets `PRAGMA foreign_keys = OFF` outside `BEGIN IMMEDIATE`, runs `PRAGMA foreign_key_check` before commit, and restores `ON` in `finally`.
+- **Typed compatibility errors.** Incompatible databases fail with `DatabaseCompatibilityError` reasons handled via `Effect.catchReason`, `Effect.catchReasons`, or `Effect.unwrapReason`.
 
 ## SQLite concurrency pragmas (ADR 0001)
 
-Per [ADR 0001](../adr/0001-embedded-database-foundation.md), file-backed connections apply these pragmas on open (in-memory databases skip WAL and `synchronous`):
+Per [ADR 0001](../adr/0001-embedded-database-foundation.md), file-backed connections apply these pragmas on open (in-memory DBs skip WAL and `synchronous`):
 
-| Pragma         | Value    | Purpose                                                                      |
-| :------------- | :------- | :--------------------------------------------------------------------------- |
-| `journal_mode` | `WAL`    | Allows concurrent readers alongside one active writer without read blocking. |
-| `synchronous`  | `NORMAL` | Preserves crash safety in WAL mode without per-commit `fsync` stalls.        |
-| `foreign_keys` | `ON`     | Enforces referential integrity at the SQLite engine level.                   |
-| `busy_timeout` | `5000`   | Waits up to 5 seconds on lock contention before raising `SQLITE_BUSY`.       |
+| Pragma         | Value    | Purpose                                                                |
+| :------------- | :------- | :--------------------------------------------------------------------- |
+| `journal_mode` | `WAL`    | Concurrent readers alongside one active writer without read blocking.  |
+| `synchronous`  | `NORMAL` | Crash safety in WAL mode without per-commit `fsync` stalls.            |
+| `foreign_keys` | `ON`     | Engine-level referential integrity.                                    |
+| `busy_timeout` | `5000`   | Waits up to 5 seconds on lock contention before raising `SQLITE_BUSY`. |
 
 ## Multi-environment path resolution
 
-`packages/db/src/config.ts` consumes `@devtools/core/node` (`findWorkspaceRoot`, `isStandaloneRuntime`) with injectable `env`, `cwd`, `memory`, and `isStandalone` configuration seams:
+`packages/db/src/config.ts` consumes `@devtools/core/node` (`findWorkspaceRoot`, `isStandaloneRuntime`) with injectable `env`, `cwd`, `memory`, and `isStandalone` seams:
 
 | Priority | Condition                                                  | Resolved target                                 |
 | :------: | :--------------------------------------------------------- | :---------------------------------------------- |
@@ -60,7 +66,4 @@ Per [ADR 0001](../adr/0001-embedded-database-foundation.md), file-backed connect
 |    4     | `isStandaloneRuntime()` or `NODE_ENV === "production"`     | `~/.devtools/devtools.db`                       |
 |    5     | Local workspace development (fallback)                     | `<workspace_root or cwd>/.devtools/devtools.db` |
 
-> [!TIP]
-> Pass `Database.live({ memory: true })` (with `Effect.scoped`) or `createManagedDatabase({ memory: true })` (disposed with `await managed.dispose()`) in tests for isolated in-memory databases with zero disk I/O.
-
-For the 3-tier `lighthouse_runs` schema implemented in `packages/db/src/schema/lighthouse.ts`, see [Performance auditing architecture](lighthouse.md#3-tier-storage-architecture).
+For the 3-tier `lighthouse_runs` schema, see [Performance auditing architecture](lighthouse.md#3-tier-storage-architecture). For `:memory:` test patterns, see [Integration testing](../testing/integration-tests.md).

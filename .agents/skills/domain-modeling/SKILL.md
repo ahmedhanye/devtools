@@ -5,7 +5,7 @@ description: Define domain terms, GLOSSARY.md entries, and ADRs. Use when settli
 
 ## Workflow
 
-1. **Load domain sources.** Read `GLOSSARY.md` (repository root) and `ARCHITECTURE.md` (which indexes system-wide ADRs).
+1. **Load domain sources.** Read `GLOSSARY.md` when defining or checking domain terminology, and read `ARCHITECTURE.md` (opening only ADRs covering the target area) when checking or drafting ADRs.
 2. **Challenge and test terms during discussion.**
    - Call out terms conflicting with `GLOSSARY.md` immediately and ask which meaning holds.
    - Propose precise canonical terms when language is vague or overloaded.

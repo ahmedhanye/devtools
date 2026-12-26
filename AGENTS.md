@@ -1,19 +1,19 @@
 ## Context
 
-- **Documentation.** Read the relevant guide and its linked guides before acting: `TESTING.md` for tests, `CODING_STANDARDS.md` for code and APIs, `REVIEW.md` for verification and diffs, `ARCHITECTURE.md` for system design, and `CONTRIBUTING.md` for git, issue, and PR workflows.
-- **Domain vocabulary and ADRs.** Check `GLOSSARY.md` for canonical naming and `docs/adr/` (indexed in `ARCHITECTURE.md`) for settled architectural decisions.
-- **Effect v4 docs.** Read the installed package docs under `packages/core/node_modules/effect/` (`AGENTS.md`, `ai-docs/`, `src/`).
-- **Verify premises.** Treat unverified claims and proposed approaches as working hypotheses. Check them against code and docs (or delegate code checks when an active workflow uses workers), call out flawed premises or simpler alternatives directly, and proceed when reasoning holds.
+- **Selective doc routing.** Use root hub indexes (`ARCHITECTURE.md`, `CODING_STANDARDS.md`, `TESTING.md`, `REVIEW.md`, `CONTRIBUTING.md`) to open only the topic guide(s) or sections matching the active task. Never preload unrelated hubs or linked guides.
+- **Vocabulary and ADRs.** Open `GLOSSARY.md` only when naming or updating domain terms, and open only the `docs/adr/` files covering the active area (indexed in `ARCHITECTURE.md`).
+- **Effect v4 docs.** Read installed package docs under `packages/core/node_modules/effect/` (`AGENTS.md`, `ai-docs/`, `src/`).
+- **Verify premises.** Treat unverified claims and proposed approaches as hypotheses. Check them against live code and docs (or delegate checks when using workers), flag flawed premises or simpler alternatives directly, and proceed when reasoning holds.
 
 ## Execution boundaries
 
-- **Non-interactive CLIs.** Pass non-interactive flags (`--yes`, `-y`, `--no-interactive`, `--short`), use `--json` only when supported by the command's `--help`, set `PAGER=cat` (or `git --no-pager <subcmd>`), and avoid TTY waits.
-- **Timeouts and async probes.** Wrap inline scripts, server probes, and network CLIs in explicit timeouts, placing env vars before `timeout` (`PAGER=cat timeout 20s <cmd>`, `curl --max-time`). Use `fetch` or async child spawns instead of sync child processes against an in-process server on the same event loop.
-- **Search and log hygiene.** Pass `--max-columns` or exclude `*.map` when searching dependency dirs. Read saved log files instead of re-running commands when output is truncated.
+- **Non-interactive CLIs.** Pass non-interactive flags (`--yes`, `-y`, `--no-interactive`, `--short`), check `--help` before using `--json` (`gh pr view` needs explicit `--json` on `gh 2.46.0`; `gh pr edit` has no `--json` option, so patch PR metadata via `just pr update`), set `PAGER=cat` (or `git --no-pager`), and avoid TTY waits.
+- **Timeouts and async probes.** Wrap inline scripts, server probes, and network CLIs in timeouts with env vars before `timeout` (`PAGER=cat timeout 20s <cmd>`, `curl --max-time`). Use `fetch` or async spawns instead of sync subprocesses against an in-process server.
+- **Search and log hygiene.** Exclude `*.map` or pass `--max-columns` when searching dependency dirs. Do not re-read unchanged files, filter verbose output, and read saved logs instead of re-running truncated commands.
 - **Path portability.** Use repo-relative paths in tracked files, docs, commits, and symbol refs. Reserve absolute machine paths and `file://` URIs for chat, session artifacts, and `.scratch/` notes.
-- **Temp files.** Write to `.scratch/` only when designated. Keep ad-hoc scripts in the session scratch directory or inline without leaving untracked repo files.
+- **Temp files.** Write to `.scratch/` only when designated. Keep ad-hoc scripts in the session scratch directory or inline with no untracked repo files.
 - **Orchestration rules.** Read `.agents/rules/orchestration.md` before running skills or delegating workers if your runtime does not auto-load `.agents/rules/`.
-- **Secrets.** Never commit credentials. Store runtime secrets in gitignored `.env` files, and use scanner ignore directives per `CODING_STANDARDS.md` on fake test fixtures.
-- **Git and GitHub writes.** Keep `git` and `gh` read-only during ordinary code or doc work. Require an explicit request, an invoked workflow that authorizes them, or confirmation before writes, and ask before destructive or protection-altering actions (`git reset --hard`, `git push --force`, branch deletion, ruleset edits).
-- **Package manager.** Use `bun` and `bunx` for installs and scripts. Run workspace-scoped probes via `bun --cwd <workspace> -e ...` (or from the workspace directory) rather than root `bun -e`, and search isolated deps under `node_modules/.bun/`.
-- **Verification gate.** Run canonical verification per `REVIEW.md` to exit `0` before reporting any code, config, or workflow change complete; report any non-zero exit as blocked.
+- **Secrets.** Never commit credentials. Keep runtime secrets in gitignored `.env` files, and annotate fake test fixtures per `CODING_STANDARDS.md`.
+- **Git and GitHub writes.** Keep `git` and `gh` read-only during ordinary code or doc work unless explicitly requested or authorized by an invoked workflow. Ask before destructive or protection-altering actions (`git reset --hard`, `git push --force`, branch deletion, ruleset edits).
+- **Package manager.** Use `bun` and `bunx`. Run workspace probes via `bun --cwd <workspace> -e ...` (not root `bun -e`) and search isolated deps under `node_modules/.bun/`.
+- **Verification gate.** Run canonical verification per `REVIEW.md` to exit `0` before reporting code, config, or workflow changes complete; report non-zero exits as blocked.

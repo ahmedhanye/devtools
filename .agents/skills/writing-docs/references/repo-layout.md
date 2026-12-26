@@ -25,6 +25,6 @@ Create root hubs only for areas that exist in the repository:
 
 ## Bootstrapping rules
 
-1. **Start thin.** Keep each root file as a short overview, core invariants, and a `When to read` routing table.
-2. **Split on growth.** Move details into `docs/<topic>/<guide>.md` when a guide grows past ~150 lines or serves distinct workflows.
+1. **Start thin.** Keep each root file as a short overview, a front-loaded `Read when` routing table, and minimal cross-cutting invariants.
+2. **Split on growth.** Move details into `docs/<topic>/<guide>.md` when workflows diverge or a guide passes ~150 lines or ~8 KB of dense prose. Break dense wall-of-text bullets into scannable bullets or tables.
 3. **Link every leaf.** Ensure every file under `docs/` is reachable from a root hub or parent guide so zero orphan documents exist.
