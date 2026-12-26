@@ -32,6 +32,16 @@ Apply these checks before flagging a test during review:
 
 When a `*.unit.test.ts` file mocks three or more internal modules to simulate a workflow, promote it to a `*.integration.test.ts` suite per [`integration-tests.md`](integration-tests.md).
 
+## Plan-first mutation testing
+
+From the repository root, run a zero-execution plan first to inspect mutant scope and test mapping before executing mutants:
+
+```bash
+bunx fallow mutation <target-src> --allow-dirty --plan
+```
+
+Run bounded mutations against unit-covered and integration-covered files using the same positional paths and `--allow-dirty` (adding `--max-mutants <N>` or `--mutants-per-line <N>` on large diffs), then triage surviving or uncovered mutants using the table below.
+
 ## Safe test refactoring workflow
 
 1. **Triage.** Read production public seams before judging tests. Classify findings against the anti-patterns and false-positive guards above.
