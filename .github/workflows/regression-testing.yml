@@ -31,6 +31,8 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      storybook: ${{ steps.filter.outputs.storybook }}
+      react_doctor: ${{ steps.filter.outputs.react_doctor }}
       site: ${{ steps.filter.outputs.site }}
       scripts: ${{ steps.filter.outputs.scripts }}
     steps:
@@ -45,6 +47,7 @@ jobs:
         id: filter
         uses: dorny/paths-filter@v4.0.3
         with:
+          predicate-quantifier: some-with-excludes
           filters: |
             code:
               - 'apps/**'
@@ -71,17 +74,39 @@ jobs:
               - 'commitlint.config.mjs'
             frontend:
               - 'apps/frontend/**'
-              - 'packages/core/**'
-              - 'packages/lighthouse/**'
-              - 'package.json'
+              - '!apps/frontend/.oxlintrc.json'
+              - '!apps/frontend/.fallowrc.json'
+              - 'packages/core/package.json'
+              - 'packages/core/src/**'
+              - '!packages/core/src/node/**'
+              - 'packages/lighthouse/package.json'
+              - 'packages/lighthouse/src/contracts/**'
               - 'bun.lock'
-              - 'bunfig.toml'
               - 'mise.toml'
               - 'tsconfig*.json'
-              - '.oxlintrc.json'
-              - '.oxfmtrc.json'
+            storybook:
+              - 'apps/frontend/**'
+              - '!apps/frontend/**/*.test.ts'
+              - '!apps/frontend/**/*.spec.ts'
+              - '!apps/frontend/vitest.config.ts'
+              - '!apps/frontend/vitest.setup.ts'
+              - '!apps/frontend/steiger.config.js'
+              - '!apps/frontend/.oxlintrc.json'
+              - '!apps/frontend/.fallowrc.json'
+              - '!apps/frontend/components.json'
+              - '!apps/frontend/turbo.json'
+              - 'packages/core/package.json'
+              - 'packages/core/src/**'
+              - '!packages/core/src/node/**'
+              - 'packages/lighthouse/package.json'
+              - 'packages/lighthouse/src/contracts/**'
+              - 'bun.lock'
+              - 'mise.toml'
+              - 'tsconfig*.json'
+            react_doctor:
               - 'doctor.config.json'
-              - 'turbo.json'
+              - 'apps/frontend/.oxlintrc.json'
+              - 'package.json'
             site:
               - 'site/**'
               - 'mise.toml'
@@ -162,7 +187,7 @@ jobs:
         run: bun run verify:security-diff
 
       - name: Scan React design regressions (React Doctor)
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.site == 'true'
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.react_doctor == 'true'
         run: bun run react-doctor:design
 
   typecheck:
@@ -298,7 +323,7 @@ jobs:
     name: Storybook & Chromatic
     runs-on: ubuntu-latest
     needs: changes
-    if: needs.changes.outputs.frontend == 'true' || github.event_name == 'pull_request'
+    if: needs.changes.outputs.storybook == 'true'
     timeout-minutes: 15
     permissions:
       contents: read
@@ -315,18 +340,15 @@ jobs:
           fi
 
       - name: Checkout repository
-        if: needs.changes.outputs.frontend == 'true' || (github.event_name == 'pull_request' && steps.token.outputs.present == 'true')
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Bun environment
-        if: needs.changes.outputs.frontend == 'true'
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        if: needs.changes.outputs.frontend == 'true'
         uses: actions/cache@v6.1.0
         with:
           path: .turbo
@@ -336,11 +358,10 @@ jobs:
             turbo-${{ runner.os }}-storybook-
 
       - name: Build Storybook static production bundle
-        if: needs.changes.outputs.frontend == 'true'
         run: bunx turbo run build-storybook --filter=@devtools/frontend
 
       - name: Run Chromatic visual regression tests
-        if: needs.changes.outputs.frontend == 'true' && steps.token.outputs.present == 'true'
+        if: steps.token.outputs.present == 'true'
         uses: chromaui/action@v19.0.3
         with:
           projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
@@ -351,21 +372,8 @@ jobs:
           autoAcceptChanges: "main"
 
       - name: Skip Chromatic visual regression upload (token not configured)
-        if: needs.changes.outputs.frontend == 'true' && steps.token.outputs.present != 'true'
+        if: steps.token.outputs.present != 'true'
         run: echo "::notice::CHROMATIC_PROJECT_TOKEN is not configured; skipping Chromatic visual regression upload."
-
-      - name: Report skipped Chromatic check for non-frontend PR
-        if: needs.changes.outputs.frontend != 'true' && github.event_name == 'pull_request' && steps.token.outputs.present == 'true'
-        uses: chromaui/action@v19.0.3
-        with:
-          projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
-          workingDir: apps/frontend
-          storybookBaseDir: apps/frontend
-          skip: true
-
-      - name: Skip Chromatic skip check (token not configured)
-        if: needs.changes.outputs.frontend != 'true' && github.event_name == 'pull_request' && steps.token.outputs.present != 'true'
-        run: echo "::notice::CHROMATIC_PROJECT_TOKEN is not configured; skipping Chromatic skip check."
 
   test-workspace:
     name: Test Workspace & Scripts
