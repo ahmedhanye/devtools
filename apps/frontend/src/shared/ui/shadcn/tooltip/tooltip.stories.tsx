@@ -9,6 +9,24 @@ import {
 } from "./tooltip";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
+async function hoverToOpenTooltip(
+  trigger: HTMLElement,
+  body: ReturnType<typeof within>,
+  expectedText: string,
+) {
+  // Retry hover until Base UI's passive useEffect attaches mouseenter (delay={0} skips onMouseMove).
+  await waitFor(
+    async () => {
+      if (!body.queryByText(expectedText)) {
+        await userEvent.unhover(trigger);
+        await userEvent.hover(trigger);
+      }
+      await expect(body.getByText(expectedText)).toBeVisible();
+    },
+    { timeout: 3000 },
+  );
+}
+
 const meta = preview.meta({
   title: "Shared/Shadcn/Tooltip",
   component: Tooltip,
@@ -51,17 +69,11 @@ export const Bottom = meta.story({
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.hover(
-      canvas.getByRole("button", { name: "Bottom Tooltip" }),
-    );
     const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(
-          body.getByText("Positioned below the trigger"),
-        ).toBeVisible();
-      },
-      { timeout: 3000 },
+    await hoverToOpenTooltip(
+      canvas.getByRole("button", { name: "Bottom Tooltip" }),
+      body,
+      "Positioned below the trigger",
     );
   },
 });
@@ -88,10 +100,7 @@ export const InteractiveHover = meta.story({
     });
 
     await step("Open tooltip on hover", async () => {
-      await userEvent.hover(trigger);
-      await expect(
-        await body.findByText("Interactive Tooltip Content"),
-      ).toBeInTheDocument();
+      await hoverToOpenTooltip(trigger, body, "Interactive Tooltip Content");
     });
 
     await step("Dismiss tooltip with Escape", async () => {
@@ -154,13 +163,11 @@ export const Open = meta.story({
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("button", {
-      name: "Interactive Hover Target",
-    });
-    await userEvent.hover(trigger);
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByText("Interactive Tooltip Content"),
-    ).toBeInTheDocument();
+    await hoverToOpenTooltip(
+      canvas.getByRole("button", { name: "Interactive Hover Target" }),
+      body,
+      "Interactive Tooltip Content",
+    );
   },
 });

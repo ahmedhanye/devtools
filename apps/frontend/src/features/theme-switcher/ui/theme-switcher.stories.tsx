@@ -65,10 +65,18 @@ export const Default = meta.story({
           body.queryByRole("menuitemradio", { name: "Dark" }),
         ).not.toBeInTheDocument();
       });
-      await expect(document.documentElement.classList.contains("dark")).toBe(
-        true,
+      // Wait for startViewTransition's async callback in top-level windows (Chromatic / iframe.html).
+      await waitFor(
+        async () => {
+          await expect(
+            document.documentElement.classList.contains("dark"),
+          ).toBe(true);
+          await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe(
+            "dark",
+          );
+        },
+        { timeout: 3000 },
       );
-      await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     });
 
     await step("Switch theme to Light and verify checked radio", async () => {
@@ -82,11 +90,16 @@ export const Default = meta.story({
           body.queryByRole("menuitemradio", { name: "Light" }),
         ).not.toBeInTheDocument();
       });
-      await expect(document.documentElement.classList.contains("dark")).toBe(
-        false,
-      );
-      await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe(
-        "light",
+      await waitFor(
+        async () => {
+          await expect(
+            document.documentElement.classList.contains("dark"),
+          ).toBe(false);
+          await expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe(
+            "light",
+          );
+        },
+        { timeout: 3000 },
       );
 
       await userEvent.click(trigger);
