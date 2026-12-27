@@ -55,7 +55,7 @@ function formatAuditOutput(
 export async function runLighthouseAuditCommand(
   url: string,
   options: LighthouseAuditCommandOptions = {},
-  deps?: LighthouseAuditCommandDeps,
+  deps: LighthouseAuditCommandDeps,
 ): Promise<void> {
   const ctx = createLighthouseCliContext(options, deps);
   const { pc, log, writeStderr, exit } = ctx;

@@ -91,15 +91,15 @@ export async function defaultSpawnOpener(
  * @param deps - Injected dependencies for hermetic testing.
  */
 export async function runLighthouseOpenCommand(
-  id?: string,
+  id: string | undefined,
   options: LighthouseOpenCommandOptions = {},
-  deps?: LighthouseOpenCommandDeps,
+  deps: LighthouseOpenCommandDeps,
 ): Promise<void> {
   const ctx = createLighthouseCliContext(options, deps);
   const { pc, pcStdout, log, error, exit } = ctx;
-  const fileExists = deps?.fileExists ?? fs.existsSync;
-  const isHeadless = deps?.isHeadless ?? defaultIsHeadless;
-  const spawnOpener = deps?.spawnOpener ?? defaultSpawnOpener;
+  const fileExists = deps.fileExists ?? fs.existsSync;
+  const isHeadless = deps.isHeadless ?? defaultIsHeadless;
+  const spawnOpener = deps.spawnOpener ?? defaultSpawnOpener;
 
   const store = await connectRequiredLighthouseStore(ctx);
   if (!store) {

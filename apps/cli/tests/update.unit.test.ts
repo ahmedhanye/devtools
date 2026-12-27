@@ -9,6 +9,7 @@ import {
   parseSha256Sums,
   registerUpdateCommand,
   resolveReleaseAssetName,
+  runUpdateCommand,
 } from "../src/commands/update";
 
 describe("devtools update ownership guard and helpers (Unit)", () => {
@@ -205,7 +206,7 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
         },
         log: (msg) => logs.push(msg),
         error: () => {},
-        exit: (code = 1) => exitCodes.push(code),
+        exit: (code) => exitCodes.push(code),
       });
 
       await program.parseAsync([
@@ -222,6 +223,64 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
       );
       expect(logs.length).toBeGreaterThan(0);
       expect(JSON.parse(logs[0]!).status).toBe("up_to_date");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("defaults daemonRunning to false when checkLiveDaemon is omitted and prefers options.env over deps.env", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-update-opts-"));
+    try {
+      const binPath = join(tmpDir, "devtools");
+      writeFileSync(binPath, "bin");
+      const fetchedUrls: string[] = [];
+
+      const result = await runUpdateCommand(
+        {
+          check: true,
+          json: true,
+          env: {
+            DEVTOOLS_RELEASE_BASE_URL: "https://options.example.test/releases",
+          },
+        },
+        {
+          env: {
+            DEVTOOLS_RELEASE_BASE_URL: "https://deps.example.test/releases",
+          },
+          currentVersion: APP_VERSION,
+          ownership: {
+            isStandalone: true,
+            execPath: binPath,
+            realpath: (p) => p,
+            exists: () => false,
+            checkWritable: () => true,
+          },
+          fetch: async (input) => {
+            fetchedUrls.push(
+              typeof input === "string"
+                ? input
+                : input instanceof URL
+                  ? input.toString()
+                  : input.url,
+            );
+            return new Response(null, {
+              status: 302,
+              headers: {
+                location: `https://options.example.test/releases/tag/v${APP_VERSION}`,
+              },
+            });
+          },
+          log: () => {},
+          error: () => {},
+          exit: () => {},
+        },
+      );
+
+      expect(result.daemonRunning).toBe(false);
+      expect(result.status).toBe("up_to_date");
+      expect(fetchedUrls[0]).toBe(
+        "https://options.example.test/releases/latest",
+      );
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

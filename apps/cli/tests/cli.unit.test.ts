@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database as BunSqliteDatabase } from "bun:sqlite";
-import { Command } from "commander";
+import { Command, CommanderError } from "commander";
 import { APP_VERSION } from "@devtools/core";
 import {
   createBufferOutput,
@@ -80,7 +80,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           // Avoid hanging on @inquirer/prompts when test runner executes inside a PTY
           confirm: async () => false,
           output,
-          exit: (code = 1) => {
+          exit: (code) => {
             exitCodes.push(code);
           },
         },
@@ -112,7 +112,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           confirm: async () => true,
           output,
           signals,
-          exit: (code = 1) => {
+          exit: (code) => {
             exitCodes.push(code);
           },
         },
@@ -166,7 +166,10 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     const origLog = console.log;
     console.log = () => {};
     try {
-      const instance = await runWebCommand({ port: 0, host: "127.0.0.1" });
+      const instance = await runWebCommand(
+        { port: 0, host: "127.0.0.1" },
+        { exit: () => {} },
+      );
       expect(instance).toBeDefined();
       expect(process.listenerCount("SIGINT")).toBe(beforeSigint + 1);
       expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm + 1);
@@ -254,7 +257,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           NODE_ENV: "test",
         },
       },
-      { output, signals },
+      { output, signals, exit: () => {} },
     );
     expect(instance).toBeDefined();
     expect(instance?.hostname).toBe("127.0.0.1");
@@ -500,6 +503,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       {
         output,
         signals,
+        exit: () => {},
         getDb: () => fakeDb,
         disposeDb: async () => {
           order.push("disposeDb");
@@ -802,23 +806,31 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
 
   test("registerWebCommand dispatches parsed options and env seam to injected runWebCommand seam", async () => {
     const defaultProgram = new Command();
-    expect(registerWebCommand(defaultProgram).name()).toBe("web");
+    expect(registerWebCommand(defaultProgram, { exit: () => {} }).name()).toBe(
+      "web",
+    );
 
     const program = new Command();
     const env = { PORT: "4123" };
-    const calls: Array<
-      | {
-          port?: number;
-          host?: string;
-          staticDir?: string;
-          env?: Record<string, string | undefined>;
-        }
-      | undefined
-    > = [];
-    registerWebCommand(program, {
+    const output = createBufferOutput();
+    const controller = new AbortController();
+    const calls: Array<{
+      opts?: {
+        port?: number;
+        host?: string;
+        staticDir?: string;
+        env?: Record<string, string | undefined>;
+      };
+      output?: unknown;
+      signal?: AbortSignal;
+    }> = [];
+    const webCmd = registerWebCommand(program, {
       env,
-      runWebCommand: async (opts) => {
-        calls.push(opts);
+      output,
+      signal: controller.signal,
+      exit: () => {},
+      runWebCommand: async (opts, deps) => {
+        calls.push({ opts, output: deps.output, signal: deps.signal });
         return undefined;
       },
     });
@@ -836,17 +848,39 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       { from: "user" },
     );
     expect(calls).toEqual([
-      { port: 4123, host: "127.0.0.1", staticDir: "/tmp/w", env },
+      {
+        opts: { port: 4123, host: "127.0.0.1", staticDir: "/tmp/w", env },
+        output,
+        signal: controller.signal,
+      },
+    ]);
+
+    calls.length = 0;
+    const explicitEnv = { PORT: "4999" };
+    webCmd.hook("preAction", () => {
+      webCmd.setOptionValue("env", explicitEnv);
+    });
+    await program.parseAsync(["web", "--port", "4999"], { from: "user" });
+    expect(calls).toEqual([
+      {
+        opts: {
+          port: 4999,
+          env: explicitEnv,
+        },
+        output,
+        signal: controller.signal,
+      },
     ]);
   });
 
-  test("runWebCommand falls back to process.exit(1) when deps.exit is omitted", async () => {
+  test("runWebCommand invokes injected exit(1) without calling process.exit on rejected conflict", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       routes: { "/": new Response("occupied") },
     });
     const output = createBufferOutput();
+    const exitCodes: number[] = [];
     const exitSpy = spyOn(process, "exit").mockImplementation(
       (() => undefined) as never,
     );
@@ -857,13 +891,217 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         {
           confirm: async () => false,
           output,
+          exit: (code) => {
+            exitCodes.push(code);
+          },
         },
       );
       expect(result).toBeUndefined();
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(exitCodes).toEqual([1]);
+      expect(exitSpy).not.toHaveBeenCalled();
     } finally {
       exitSpy.mockRestore();
       await blocker.stop(true);
+    }
+  });
+
+  test("runCli propagates output capture, deferred teardown, and single exit to nested subcommands", async () => {
+    const events: string[] = [];
+    const origCreateLazy = programModule.createLazyLighthouseStore;
+    const storeSpy = spyOn(
+      programModule,
+      "createLazyLighthouseStore",
+    ).mockImplementation((env) => {
+      const inner = origCreateLazy(env);
+      return {
+        ...inner,
+        closeStore: async () => {
+          await inner.closeStore();
+          events.push("closeStore");
+        },
+      };
+    });
+    const processExitSpy = spyOn(process, "exit").mockImplementation(((
+      code?: number,
+    ) => {
+      events.push(`process.exit:${code}`);
+      return undefined;
+    }) as never);
+
+    try {
+      const helpOutput = createBufferOutput();
+      await runCli(["bun", "devtools", "lighthouse", "--help"], {
+        signals: createMemorySignalSource(),
+        output: helpOutput,
+        exit: (code) => {
+          events.push(`exit:${code}`);
+        },
+      });
+      expect(events).toEqual(["closeStore", "exit:0"]);
+      expect(helpOutput.stdout.join("\n")).toContain(
+        "Usage: devtools lighthouse",
+      );
+      expect(helpOutput.stderr.join("\n")).toBe("");
+      expect(processExitSpy).not.toHaveBeenCalled();
+
+      events.length = 0;
+      const errOutput = createBufferOutput();
+      await runCli(["bun", "devtools", "browser", "status", "--unknown-flag"], {
+        signals: createMemorySignalSource(),
+        output: errOutput,
+        exit: (code) => {
+          events.push(`exit:${code}`);
+        },
+      });
+      expect(events).toEqual(["closeStore", "exit:1"]);
+      expect(errOutput.stderr.join("\n")).toContain(
+        "unknown option '--unknown-flag'",
+      );
+      expect(processExitSpy).not.toHaveBeenCalled();
+    } finally {
+      processExitSpy.mockRestore();
+      storeSpy.mockRestore();
+    }
+  });
+
+  test("standalone createProgram preflight throws CommanderError without calling process.exit", async () => {
+    const tmpDir = mkdtempSync(
+      join(tmpdir(), "devtools-cli-standalone-preflight-"),
+    );
+    const dbPath = join(tmpDir, "corrupt.db");
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+    const consoleErrSpy = spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      writeFileSync(dbPath, "corrupted bytes");
+      const program = createProgram({ env: { DEVTOOLS_DB_PATH: dbPath } });
+      let caught: unknown;
+      try {
+        await program.parseAsync(["node", "devtools", "lighthouse", "list"]);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(CommanderError);
+      expect((caught as CommanderError).code).toBe("DATABASE_PREFLIGHT_FAILED");
+      expect((caught as CommanderError).exitCode).toBe(1);
+      expect(exitSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrSpy.mockRestore();
+      exitSpy.mockRestore();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("runCli and executeCliMain fall back to process.exit when deps is omitted", async () => {
+    const origArgv = process.argv;
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+    const stderrSpy = spyOn(process.stderr, "write").mockImplementation(
+      () => true,
+    );
+
+    try {
+      await runCli(["bun", "devtools", "--unknown-flag"]);
+      expect(exitSpy).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+
+      exitSpy.mockClear();
+      process.argv = ["bun", "devtools", "--unknown-flag"];
+      await executeCliMain(true);
+      expect(exitSpy).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      process.argv = origArgv;
+      stderrSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  });
+
+  test("runCli runs deferred teardown before process.exit on Commander and preflight errors when deps.exit is omitted", async () => {
+    const events: string[] = [];
+    const origCreateLazy = programModule.createLazyLighthouseStore;
+    const storeSpy = spyOn(
+      programModule,
+      "createLazyLighthouseStore",
+    ).mockImplementation((env) => {
+      const inner = origCreateLazy(env);
+      return {
+        ...inner,
+        closeStore: async () => {
+          await inner.closeStore();
+          events.push("closeStore");
+        },
+      };
+    });
+    const exitSpy = spyOn(process, "exit").mockImplementation(((
+      code?: number,
+    ) => {
+      events.push(`process.exit:${code}`);
+      return undefined;
+    }) as never);
+
+    try {
+      await runCli(["bun", "devtools", "--help"], {
+        signals: createMemorySignalSource(),
+        output: createBufferOutput(),
+      });
+      expect(events).toEqual(["closeStore", "process.exit:0"]);
+
+      events.length = 0;
+      await runCli(["bun", "devtools", "--unknown-flag"], {
+        signals: createMemorySignalSource(),
+        output: createBufferOutput(),
+      });
+      expect(events).toEqual(["closeStore", "process.exit:1"]);
+    } finally {
+      exitSpy.mockRestore();
+      storeSpy.mockRestore();
+    }
+
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-preflight-exit-"));
+    const dbPath = join(tmpDir, "corrupt.db");
+    try {
+      const corruptDb = new BunSqliteDatabase(dbPath, { create: true });
+      corruptDb.exec("CREATE TABLE unrelated_table (id INTEGER PRIMARY KEY)");
+      corruptDb.close(true);
+
+      const preflightEvents: string[] = [];
+      const preflightStoreSpy = spyOn(
+        programModule,
+        "createLazyLighthouseStore",
+      ).mockImplementation((env) => {
+        const inner = origCreateLazy(env);
+        return {
+          ...inner,
+          closeStore: async () => {
+            await inner.closeStore();
+            preflightEvents.push("closeStore");
+          },
+        };
+      });
+      const preflightExitSpy = spyOn(process, "exit").mockImplementation(((
+        code?: number,
+      ) => {
+        preflightEvents.push(`process.exit:${code}`);
+        return undefined;
+      }) as never);
+
+      try {
+        await runCli(["bun", "devtools", "lighthouse", "list"], {
+          env: { DEVTOOLS_DB_PATH: dbPath },
+          signals: createMemorySignalSource(),
+          output: createBufferOutput(),
+        });
+        expect(preflightEvents).toEqual(["closeStore", "process.exit:1"]);
+      } finally {
+        preflightExitSpy.mockRestore();
+        preflightStoreSpy.mockRestore();
+      }
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
@@ -956,6 +1194,144 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         exitSpy.mockRestore();
       }
     } finally {
+      storeSpy.mockRestore();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("standalone createProgram default exit throws CommanderError on non-zero exit and returns normally on 0", async () => {
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-default-exit-"));
+    try {
+      const failOutput = createBufferOutput();
+      const failProgram = createProgram({ output: failOutput, env: {} });
+      let caught: unknown;
+      try {
+        await failProgram.parseAsync([
+          "node",
+          "devtools",
+          "browser",
+          "status",
+          "--chrome-path",
+          "/nonexistent-path",
+        ]);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(CommanderError);
+      expect((caught as CommanderError).exitCode).toBe(1);
+      expect((caught as CommanderError).code).toBe("COMMAND_EXIT");
+      expect((caught as CommanderError).message).toBe(
+        "Command exited with code 1",
+      );
+      expect(failOutput.stderr.join("\n")).toContain("/nonexistent-path");
+      expect(exitSpy).not.toHaveBeenCalled();
+
+      const reportPath = join(tmpDir, "report.html");
+      writeFileSync(reportPath, "<html></html>");
+      const notUsed = async () => {
+        throw new Error("not used");
+      };
+      const okOutput = createBufferOutput();
+      const okProgram = createProgram({
+        output: okOutput,
+        env: { CI: "true" },
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: () => tmpDir,
+          ensureReady: async () => {},
+          insertRun: notUsed,
+          listRuns: async () => [],
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async () => ({ htmlReportPath: reportPath }) as never,
+          findPreviousRun: async () => null,
+          diffRuns: notUsed,
+          resolveReportHtmlPath: notUsed,
+          persistBatch: notUsed,
+          runAudit: notUsed,
+        }),
+      });
+      await expect(
+        okProgram.parseAsync(["node", "devtools", "lighthouse", "open", "r1"]),
+      ).resolves.toBeDefined();
+      expect(okOutput.stdout.join("\n")).toContain(`file://${reportPath}`);
+      expect(exitSpy).not.toHaveBeenCalled();
+    } finally {
+      exitSpy.mockRestore();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("standalone createProgram disposes fallbackStore when parseAsync rejects on non-zero exit", async () => {
+    const tmpDir = mkdtempSync(
+      join(tmpdir(), "devtools-cli-standalone-dispose-"),
+    );
+    const dbPath = join(tmpDir, "devtools.db");
+    const seed = new BunSqliteDatabase(dbPath, { create: true });
+    await Effect.runPromise(
+      initializeBaselineSchema(seed).pipe(Effect.provide(BunDbPlatformLayer)),
+    );
+    seed.close(true);
+
+    let closeStoreCalls = 0;
+    let activeDbAtClose = false;
+    let walExistedBeforeClose = false;
+    let shmExistedBeforeClose = false;
+    const origCreateLazy = programModule.createLazyLighthouseStore;
+    const storeSpy = spyOn(
+      programModule,
+      "createLazyLighthouseStore",
+    ).mockImplementation((env) => {
+      const inner = origCreateLazy(env);
+      return {
+        ...inner,
+        closeStore: async () => {
+          closeStoreCalls += 1;
+          activeDbAtClose = inner.getActiveDb() !== undefined;
+          walExistedBeforeClose = existsSync(`${dbPath}-wal`);
+          shmExistedBeforeClose = existsSync(`${dbPath}-shm`);
+          await inner.closeStore();
+        },
+      };
+    });
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+
+    try {
+      const program = createProgram({
+        output: createBufferOutput(),
+        env: { DEVTOOLS_DB_PATH: dbPath },
+      });
+      let caught: unknown;
+      try {
+        await program.parseAsync([
+          "node",
+          "devtools",
+          "lighthouse",
+          "diff",
+          "missing1",
+          "missing2",
+        ]);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(CommanderError);
+      expect((caught as CommanderError).exitCode).toBe(1);
+      expect((caught as CommanderError).code).toBe("COMMAND_EXIT");
+      expect(closeStoreCalls).toBe(1);
+      expect(activeDbAtClose).toBe(true);
+      expect(walExistedBeforeClose).toBe(true);
+      expect(shmExistedBeforeClose).toBe(true);
+      expect(existsSync(`${dbPath}-wal`)).toBe(false);
+      expect(existsSync(`${dbPath}-shm`)).toBe(false);
+      expect(exitSpy).not.toHaveBeenCalled();
+    } finally {
+      exitSpy.mockRestore();
       storeSpy.mockRestore();
       rmSync(tmpDir, { recursive: true, force: true });
     }

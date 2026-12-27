@@ -243,7 +243,15 @@ function registerSubcommands(
     signal,
     signals,
     output,
-    exit,
+    exit = (code: number) => {
+      if (code !== 0) {
+        throw new CommanderError(
+          code,
+          "COMMAND_EXIT",
+          `Command exited with code ${code}`,
+        );
+      }
+    },
     onDaemonStarted,
     env,
   } = deps ?? {};
@@ -293,8 +301,7 @@ function reportPreflightError(err: unknown, deps?: CreateProgramDeps): never {
   } else {
     console.error(pc.red(message));
   }
-  const exit = deps?.exit ?? ((code: number) => process.exit(code));
-  exit(1);
+  deps?.exit?.(1);
   throw new CommanderError(1, "DATABASE_PREFLIGHT_FAILED", message);
 }
 
@@ -349,6 +356,31 @@ export function createProgram(deps?: CreateProgramDeps): Command {
       if (actionCommand.name() !== "web") {
         await fallbackStore.closeStore();
       }
+    });
+    // Commander skips postAction on rejection, so dispose fallbackStore here.
+    const parseAsync = program.parseAsync.bind(program);
+    program.parseAsync = async (argv, parseOptions) => {
+      try {
+        return await parseAsync(argv, parseOptions);
+      } catch (err) {
+        await fallbackStore.closeStore();
+        throw err;
+      }
+    };
+  }
+
+  if (deps?.output) {
+    const out = deps.output;
+    program.configureOutput({
+      writeOut: (str) => out.writeStdout(str.trimEnd()),
+      writeErr: (str) => out.writeStderr(str.trimEnd()),
+    });
+  }
+  if (deps?.exit) {
+    const exit = deps.exit;
+    program.exitOverride((err) => {
+      exit(err.exitCode);
+      throw err;
     });
   }
 

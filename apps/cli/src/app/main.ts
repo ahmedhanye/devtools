@@ -12,6 +12,10 @@ import { createLazyLighthouseStore, createProgram } from "./program";
 
 const pc = getColors();
 
+const defaultExit: ExitPort = (code) => {
+  process.exit(code);
+};
+
 /**
  * Parses CLI arguments and dispatches the matched command, displaying help when invoked with no subcommand.
  *
@@ -37,25 +41,19 @@ export async function runCli(
   });
   teardown.defer(() => commandSettled);
 
+  const exit: ExitPort = deps?.exit ?? defaultExit;
   const signalHandle = attachHostSignals({
     onShutdown: (signal) => teardown.run(new Error(`Received ${signal}`)),
     signals: deps?.signals,
     output: deps?.output,
-    exit: deps?.exit,
+    exit,
   });
 
-  const invokeExit: ExitPort = (code) => {
-    if (deps?.exit) {
-      deps.exit(code);
-      return;
-    }
-    process.exit(code);
-  };
   let daemonStarted = false;
   let deferredExitCode: number | undefined;
   const deferExit: ExitPort = (code) => {
     if (daemonStarted) {
-      invokeExit(code);
+      exit(code);
       return;
     }
     deferredExitCode ??= code;
@@ -77,25 +75,12 @@ export async function runCli(
         signalHandle.detach();
       },
     });
-    if (deps?.output) {
-      const out = deps.output;
-      program.configureOutput({
-        writeOut: (str) => out.writeStdout(str.trimEnd()),
-        writeErr: (str) => out.writeStderr(str.trimEnd()),
-      });
-    }
-    if (deps?.exit) {
-      program.exitOverride((err) => {
-        deferExit(err.exitCode);
-        throw err;
-      });
-    }
 
     await (argv.length <= 2
       ? Promise.resolve(program.outputHelp())
       : program.parseAsync(argv));
   } catch (err) {
-    if (!(err instanceof CommanderError && deps?.exit)) {
+    if (!(err instanceof CommanderError)) {
       throw err;
     }
   } finally {
@@ -107,7 +92,7 @@ export async function runCli(
   }
 
   if (deferredExitCode !== undefined) {
-    invokeExit(deferredExitCode);
+    exit(deferredExitCode);
   }
 }
 
@@ -133,7 +118,7 @@ export function executeCliMain(
   const writeFatal = output
     ? (msg: string) => output.writeStderr(msg)
     : (msg: string) => console.error(msg);
-  const exit: ExitPort = deps?.exit ?? ((code) => process.exit(code));
+  const exit: ExitPort = deps?.exit ?? defaultExit;
   return runCli(deps?.argv, deps).catch((err) => {
     writeFatal(pc.red(String(err)));
     exit(1);

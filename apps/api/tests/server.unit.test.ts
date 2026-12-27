@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { RuntimeConfigError } from "@devtools/core";
 import {
   createBufferOutput,
@@ -102,7 +102,7 @@ describe("runServerCli", () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
 
-    const instance = runServerCli({
+    const instance = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
         server: {
@@ -136,11 +136,11 @@ describe("runServerCli", () => {
     expect(output.stderr).toEqual([]);
   });
 
-  test("catches RuntimeConfigError and issue-shaped config errors, logs single-line diagnostic, and exits 1", () => {
+  test("catches RuntimeConfigError and issue-shaped config errors, logs single-line diagnostic, and exits 1", async () => {
     let exitCode: number | undefined;
     const output = createBufferOutput();
 
-    const res = runServerCli({
+    const res = await runServerCli({
       resolveConfig: () => {
         return resolveServerConfig({ env: { PORT: "99999" } });
       },
@@ -158,7 +158,7 @@ describe("runServerCli", () => {
 
     const hostOutput = createBufferOutput();
     let hostExitCode: number | undefined;
-    runServerCli({
+    await runServerCli({
       resolveConfig: () => resolveServerConfig({ env: { HOST: "" } }),
       output: hostOutput,
       exit: (code) => {
@@ -172,7 +172,7 @@ describe("runServerCli", () => {
 
     const issuesOutput = createBufferOutput();
     let issuesExitCode: number | undefined;
-    runServerCli({
+    await runServerCli({
       resolveConfig: () => {
         // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error schema throw test
         throw { issues: [{ message: "custom schema failure" }] };
@@ -188,11 +188,11 @@ describe("runServerCli", () => {
     );
   });
 
-  test("catches EADDRINUSE conflict by code or message, logs actionable message with port, and exits 1", () => {
+  test("catches EADDRINUSE conflict by code or message, logs actionable message with port, and exits 1", async () => {
     let exitCode: number | undefined;
     const output = createBufferOutput();
 
-    const res = runServerCli({
+    const res = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => {
         throw Object.assign(new Error("bind failure"), { code: "EADDRINUSE" });
@@ -211,7 +211,7 @@ describe("runServerCli", () => {
 
     const msgOutput = createBufferOutput();
     let msgExitCode: number | undefined;
-    const msgRes = runServerCli({
+    const msgRes = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4001 }),
       start: () => {
         throw new Error("socket address already in use");
@@ -228,11 +228,11 @@ describe("runServerCli", () => {
     );
   });
 
-  test("catches generic unexpected error, logs failure, and exits 1", () => {
+  test("catches generic unexpected error, logs failure, and exits 1", async () => {
     let exitCode: number | undefined;
     const output = createBufferOutput();
 
-    const res = runServerCli({
+    const res = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => {
         throw new Error("unexpected disk failure");
@@ -248,7 +248,7 @@ describe("runServerCli", () => {
     expect(output.stderr[0]).toContain("Failed to start server:");
     expect(output.stderr[0]).toContain("unexpected disk failure");
 
-    const rawRes = runServerCli({
+    const rawRes = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => {
         // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error throw test
@@ -263,13 +263,43 @@ describe("runServerCli", () => {
     expect(output.stderr[1]).toContain("raw-startup-string");
   });
 
+  test("awaits teardown before calling exit(1) when a post-start step throws", async () => {
+    const events: string[] = [];
+    const output = createBufferOutput();
+    output.writeStdout = () => {
+      throw new Error("stdout failed after bind");
+    };
+
+    const res = await runServerCli({
+      resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
+      start: () => ({
+        server: {
+          hostname: "127.0.0.1",
+        } as unknown as ServerInstance["server"],
+        port: 4000,
+        stop: async () => {
+          await Bun.sleep(5);
+          events.push("stop");
+        },
+      }),
+      output,
+      exit: (code) => {
+        events.push(`exit:${code}`);
+      },
+    });
+
+    expect(res).toBeUndefined();
+    expect(events).toEqual(["stop", "exit:1"]);
+    expect(output.stderr[0]).toContain("stdout failed after bind");
+  });
+
   test("binds to process signal source by default and detaches on stop()", async () => {
     const beforeSigint = process.listenerCount("SIGINT");
     const beforeSigterm = process.listenerCount("SIGTERM");
     const output = createBufferOutput();
     let stopped = false;
 
-    const instance = runServerCli({
+    const instance = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 0 }),
       start: () => ({
         server: {
@@ -281,13 +311,14 @@ describe("runServerCli", () => {
         },
       }),
       output,
+      exit: () => {},
     });
 
     expect(instance).toBeDefined();
     expect(process.listenerCount("SIGINT")).toBe(beforeSigint + 1);
     expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm + 1);
 
-    await instance!.stop();
+    await instance?.stop();
     expect(stopped).toBe(true);
     expect(process.listenerCount("SIGINT")).toBe(beforeSigint);
     expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm);
@@ -303,7 +334,7 @@ describe("runServerCli", () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
 
-    runServerCli({
+    await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
         server: {
@@ -342,7 +373,7 @@ describe("runServerCli", () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
 
-    runServerCli({
+    await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
         server: {
@@ -373,7 +404,7 @@ describe("runServerCli", () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
 
-    runServerCli({
+    await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
         server: {
@@ -400,13 +431,13 @@ describe("runServerCli", () => {
     );
   });
 
-  test("executeServerMain only runs CLI when isMain is true", () => {
+  test("executeServerMain only runs CLI when isMain is true", async () => {
     expect(executeServerMain(false)).toBeUndefined();
 
     const exitCodes: number[] = [];
     const output = createBufferOutput();
     const signals = createMemorySignalSource();
-    const res = executeServerMain(true, {
+    const res = await executeServerMain(true, {
       resolveConfig: () => ({ host: "127.0.0.1", port: 4123 }),
       start: () => ({
         server: {
@@ -427,6 +458,49 @@ describe("runServerCli", () => {
     expect(exitCodes).toEqual([]);
   });
 
+  test("executeServerMain falls back to process.exit(1) when deps.exit is omitted", async () => {
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+    const output = createBufferOutput();
+    try {
+      const res = await executeServerMain(true, {
+        resolveConfig: () => ({ host: "127.0.0.1", port: 4123 }),
+        start: () => {
+          throw new Error("startup boom");
+        },
+        output,
+      });
+      expect(res).toBeUndefined();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(output.stderr[0]).toContain("startup boom");
+    } finally {
+      exitSpy.mockRestore();
+    }
+  });
+
+  test("executeServerMain falls back to process.exit(1) when deps is omitted", async () => {
+    const origPort = process.env.PORT;
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+    const consoleErrSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      process.env.PORT = "invalid";
+      const res = await executeServerMain(true);
+      expect(res).toBeUndefined();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      if (origPort === undefined) {
+        delete process.env.PORT;
+      } else {
+        process.env.PORT = origPort;
+      }
+      consoleErrSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  });
+
   test("isolates independent runServerCli scopes, forwards teardown signal to start(), and prints banner only on OS signals", async () => {
     const output1 = createBufferOutput();
     const output2 = createBufferOutput();
@@ -439,7 +513,7 @@ describe("runServerCli", () => {
     let capturedSignal1: AbortSignal | undefined;
     let capturedSignal2: AbortSignal | undefined;
 
-    const cli1 = runServerCli({
+    const cli1 = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4201 }),
       start: (opts) => {
         capturedSignal1 = opts?.signal;
@@ -458,7 +532,7 @@ describe("runServerCli", () => {
       exit: (code) => exitCodes1.push(code),
     });
 
-    const cli2 = runServerCli({
+    const cli2 = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4202 }),
       start: (opts) => {
         capturedSignal2 = opts?.signal;
@@ -483,7 +557,7 @@ describe("runServerCli", () => {
     expect(capturedSignal2?.aborted).toBe(false);
 
     // Manual stop detaches listeners cleanly and skips signal banner
-    await cli2!.stop();
+    await cli2?.stop();
     expect(capturedSignal2?.aborted).toBe(true);
     expect(capturedSignal1?.aborted).toBe(false);
     expect(stopCount1).toBe(0);

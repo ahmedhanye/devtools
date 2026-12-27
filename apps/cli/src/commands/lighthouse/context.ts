@@ -31,8 +31,8 @@ function resolveOutputStream(
   return fallback;
 }
 
-function resolveLighthouseIoPorts(deps?: LighthouseCliContextDeps) {
-  const { log, error, writeStderr, exit, output } = deps ?? {};
+function resolveLighthouseIoPorts(deps: LighthouseCliContextDeps) {
+  const { log, error, writeStderr, exit, output } = deps;
   return {
     log: resolveOutputStream(log, output, "writeStdout", console.log),
     error: resolveOutputStream(error, output, "writeStderr", console.error),
@@ -43,11 +43,7 @@ function resolveLighthouseIoPorts(deps?: LighthouseCliContextDeps) {
       (chunk: string) => process.stderr.write(chunk),
     ),
     exit: (code = 1) => {
-      if (exit) {
-        exit(code);
-        return;
-      }
-      process.exit(code);
+      exit(code);
     },
   };
 }
@@ -57,17 +53,17 @@ function resolveLighthouseIoPorts(deps?: LighthouseCliContextDeps) {
  * for Lighthouse CLI commands.
  *
  * @param options - Command options carrying optional `env` seam.
- * @param deps - Optional injected dependencies for hermetic testing.
+ * @param deps - Injected dependencies including the required `exit` port.
  * @returns Initialized {@link LighthouseCliContext}.
  */
 export function createLighthouseCliContext(
   options: { env?: EnvMap } = {},
-  deps?: LighthouseCliContextDeps,
+  deps: LighthouseCliContextDeps,
 ): LighthouseCliContext {
   const isStderrTTY =
-    deps?.isStderrTTY ?? deps?.isTTY ?? isStreamTTY(process.stderr);
+    deps.isStderrTTY ?? deps.isTTY ?? isStreamTTY(process.stderr);
   const isStdoutTTY =
-    deps?.isStdoutTTY ?? deps?.isTTY ?? isStreamTTY(process.stdout);
+    deps.isStdoutTTY ?? deps.isTTY ?? isStreamTTY(process.stdout);
   const pc = getColors({
     env: options.env,
     isTTY: isStderrTTY,
@@ -82,7 +78,7 @@ export function createLighthouseCliContext(
     pcStdout,
     ...resolveLighthouseIoPorts(deps),
     openStore: async () => {
-      if (!deps?.openStore) {
+      if (!deps.openStore) {
         throw new Error(
           "openStore dependency is required in Lighthouse CLI context",
         );

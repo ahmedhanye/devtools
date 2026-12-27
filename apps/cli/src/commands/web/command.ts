@@ -3,6 +3,7 @@ import {
   attachHostSignals,
   createConsoleOutput,
   createTeardown,
+  type ExitPort,
   type OutputPort,
   type SignalSourcePort,
 } from "@devtools/core/node";
@@ -37,8 +38,8 @@ export interface WebCommandDeps {
   confirm?: (opts: { message: string; default?: boolean }) => Promise<boolean>;
   /** Override next available port discovery. */
   findNextAvailablePort?: typeof findNextAvailablePort;
-  /** Override process exit handler for programmatic and hermetic testing. */
-  exit?: (code: number) => void;
+  /** Process exit handler invoked on failures and signal shutdown. */
+  exit: ExitPort;
   /** Override signal source port (`process` by default). */
   signals?: SignalSourcePort;
   /** Override stdout/stderr output port (`createConsoleOutput()` by default). */
@@ -57,16 +58,8 @@ export interface WebCommandDeps {
   signal?: AbortSignal;
 }
 
-function exitProcess(code = 1, deps?: WebCommandDeps): void {
-  if (deps?.exit) {
-    deps.exit(code);
-    return;
-  }
-  process.exit(code);
-}
-
-function checkInteractive(deps?: WebCommandDeps): boolean {
-  if (deps && deps.isInteractive) {
+function checkInteractive(deps: WebCommandDeps): boolean {
+  if (deps.isInteractive) {
     return deps.isInteractive();
   }
   return isStreamTTY(process.stdin) && isStreamTTY(process.stdout);
@@ -75,14 +68,14 @@ function checkInteractive(deps?: WebCommandDeps): boolean {
 function handlePortPromptError(
   error: unknown,
   output: OutputPort,
-  deps?: WebCommandDeps,
+  deps: WebCommandDeps,
 ): null {
   const isPromptCancel =
-    deps?.signal?.aborted === true ||
+    deps.signal?.aborted === true ||
     (error instanceof Error && error.name === "ExitPromptError");
   if (isPromptCancel) {
-    if (!deps?.signal?.aborted) {
-      exitProcess(130, deps);
+    if (!deps.signal?.aborted) {
+      deps.exit(130);
     }
     return null;
   }
@@ -91,7 +84,7 @@ function handlePortPromptError(
       `Error: Interactive port conflict prompt failed: ${error instanceof Error ? error.message : String(error)}`,
     ),
   );
-  exitProcess(1, deps);
+  deps.exit(1);
   return null;
 }
 
@@ -99,9 +92,9 @@ async function promptPortChange(
   targetPort: number,
   nextPort: number,
   output: OutputPort,
-  deps?: WebCommandDeps,
+  deps: WebCommandDeps,
 ): Promise<number | null> {
-  const confirm = deps?.confirm ?? (await import("@inquirer/prompts")).confirm;
+  const confirm = deps.confirm ?? (await import("@inquirer/prompts")).confirm;
   try {
     const accepted = await confirm({
       message: `Port ${targetPort} is in use. Would you like to use available port ${nextPort} instead?`,
@@ -109,7 +102,7 @@ async function promptPortChange(
     });
     if (!accepted) {
       output.writeStderr(pc.yellow("Aborted server start."));
-      exitProcess(1, deps);
+      deps.exit(1);
       return null;
     }
     return nextPort;
@@ -126,7 +119,7 @@ async function resolvePortConflict(
   targetPort: number,
   targetHost: string,
   output: OutputPort,
-  deps?: WebCommandDeps,
+  deps: WebCommandDeps,
 ): Promise<number | null> {
   if (!checkInteractive(deps)) {
     output.writeStderr(
@@ -134,12 +127,11 @@ async function resolvePortConflict(
         `Port ${targetPort} is already in use. Use --port <port> or set PORT=<port> to specify a different port.`,
       ),
     );
-    exitProcess(1, deps);
+    deps.exit(1);
     return null;
   }
 
-  const findNext =
-    (deps && deps.findNextAvailablePort) || findNextAvailablePort;
+  const findNext = deps.findNextAvailablePort || findNextAvailablePort;
   const nextPort = findNext(targetPort, targetHost);
   if (!nextPort) {
     output.writeStderr(
@@ -147,15 +139,15 @@ async function resolvePortConflict(
         `Port ${targetPort} is in use and no available port was found in range.`,
       ),
     );
-    exitProcess(1, deps);
+    deps.exit(1);
     return null;
   }
 
   return promptPortChange(targetPort, nextPort, output, deps);
 }
 
-async function disposeBorrowedDb(deps?: WebCommandDeps): Promise<void> {
-  if (deps?.disposeDb) {
+async function disposeBorrowedDb(deps: WebCommandDeps): Promise<void> {
+  if (deps.disposeDb) {
     await deps.disposeDb();
   }
 }
@@ -164,7 +156,7 @@ async function resolveTargetPortOrExit(
   targetPort: number,
   targetHost: string,
   output: OutputPort,
-  deps?: WebCommandDeps,
+  deps: WebCommandDeps,
 ): Promise<number | null> {
   if (targetPort === 0 || isPortAvailable(targetPort, targetHost)) {
     return targetPort;
@@ -176,7 +168,7 @@ async function resolveTargetPortOrExit(
     output,
     {
       ...deps,
-      exit: (code = 1) => {
+      exit: (code) => {
         deferredExitCode = code;
       },
     },
@@ -184,7 +176,7 @@ async function resolveTargetPortOrExit(
   if (resolvedPort === null) {
     await disposeBorrowedDb(deps);
     if (deferredExitCode !== undefined) {
-      exitProcess(deferredExitCode, deps);
+      deps.exit(deferredExitCode);
     }
     return null;
   }
@@ -196,14 +188,14 @@ async function resolveTargetPortOrExit(
  * loopback daemon, and registering graceful `SIGINT` / `SIGTERM` shutdown handlers.
  *
  * @param options - Parsed CLI options for port, host, and static asset directory.
- * @param deps - Optional dependency injection seams for testing interactive conflict flows.
+ * @param deps - Dependency injection seams including the required `exit` port.
  * @returns Running {@link DaemonInstance} when startup succeeds.
  */
 export async function runWebCommand(
   options: WebCommandOptions = {},
-  deps?: WebCommandDeps,
+  deps: WebCommandDeps,
 ): Promise<DaemonInstance | undefined> {
-  const output = deps?.output ?? createConsoleOutput();
+  const output = deps.output ?? createConsoleOutput();
   const { resolveDaemonConfig, startDaemon } = await import("../../daemon");
   let config: ReturnType<typeof resolveDaemonConfig>;
   try {
@@ -212,7 +204,7 @@ export async function runWebCommand(
     await disposeBorrowedDb(deps);
     const message = err instanceof Error ? err.message : String(err);
     output.writeStderr(pc.red(message));
-    exitProcess(1, deps);
+    deps.exit(1);
     return undefined;
   }
 
@@ -229,13 +221,13 @@ export async function runWebCommand(
   }
 
   const teardown = createTeardown();
-  const borrowedDb = deps?.getDb?.();
-  if (borrowedDb && deps?.disposeDb) {
+  const borrowedDb = deps.getDb?.();
+  if (borrowedDb && deps.disposeDb) {
     const disposeDb = deps.disposeDb;
     // Register DB disposal before daemon stop so LIFO tears down HTTP and API first.
     teardown.defer(() => disposeDb());
   }
-  const doStartDaemon = deps?.startDaemon ?? startDaemon;
+  const doStartDaemon = deps.startDaemon ?? startDaemon;
 
   let instance: DaemonInstance;
   try {
@@ -251,7 +243,7 @@ export async function runWebCommand(
     await teardown.run(err).catch(() => {});
     const message = err instanceof Error ? err.message : String(err);
     output.writeStderr(pc.red(message));
-    exitProcess(1, deps);
+    deps.exit(1);
     return undefined;
   }
 
@@ -271,13 +263,13 @@ export async function runWebCommand(
     ),
   );
 
-  deps?.onDaemonStarted?.();
+  deps.onDaemonStarted?.();
 
   const signalHandle = attachHostSignals({
     onShutdown: () => teardown.run(),
-    signals: deps?.signals,
+    signals: deps.signals,
     output,
-    exit: deps?.exit,
+    exit: deps.exit,
     exitCodeOnSignal: 0,
     forceExitOnSecondSignal: true,
     formatFirstSignalMessage: (signal) =>
@@ -297,23 +289,13 @@ export async function runWebCommand(
   };
 }
 
-/**
- * Registers the `devtools web` subcommand on a root Commander program.
- *
- * @param program - Root Commander `Command` instance.
- * @param deps - Optional action handler and host-seam overrides for hermetic testing.
- * @returns Configured `web` subcommand instance.
- */
 function buildWebCommandDeps(
-  deps?: WebCommandDeps & {
+  deps: WebCommandDeps & {
     runWebCommand?: typeof runWebCommand;
     env?: EnvMap;
   },
-): WebCommandDeps | undefined {
-  if (!deps) {
-    return undefined;
-  }
-  const webDeps: WebCommandDeps = {
+): WebCommandDeps {
+  return {
     signals: deps.signals,
     output: deps.output,
     exit: deps.exit,
@@ -322,19 +304,23 @@ function buildWebCommandDeps(
     disposeDb: deps.disposeDb,
     signal: deps.signal,
   };
-  return Object.values(webDeps).some((value) => value !== undefined)
-    ? webDeps
-    : undefined;
 }
 
+/**
+ * Registers the `devtools web` subcommand on a root Commander program.
+ *
+ * @param program - Root Commander `Command` instance.
+ * @param deps - Host seams (including required `exit`) and optional action handler override.
+ * @returns Configured `web` subcommand instance.
+ */
 export function registerWebCommand(
   program: Command,
-  deps?: WebCommandDeps & {
+  deps: WebCommandDeps & {
     runWebCommand?: typeof runWebCommand;
     env?: EnvMap;
   },
 ): Command {
-  const doWeb = deps?.runWebCommand ?? runWebCommand;
+  const doWeb = deps.runWebCommand ?? runWebCommand;
   const webDeps = buildWebCommandDeps(deps);
 
   return program
@@ -351,7 +337,7 @@ export function registerWebCommand(
     .option("-s, --static-dir <path>", "Static asset directory")
     .action(async (options: WebCommandOptions) => {
       const mergedOptions =
-        deps?.env && !options.env ? { ...options, env: deps.env } : options;
-      await (webDeps ? doWeb(mergedOptions, webDeps) : doWeb(mergedOptions));
+        deps.env && !options.env ? { ...options, env: deps.env } : options;
+      await doWeb(mergedOptions, webDeps);
     });
 }

@@ -1,4 +1,5 @@
 import type { EnvMap } from "@devtools/core";
+import type { ExitPort } from "@devtools/core/node";
 import type { OwnershipCheckDeps } from "./ownership";
 
 /**
@@ -19,7 +20,7 @@ export interface UpdateCommandDeps {
   readonly signal?: AbortSignal;
   readonly log?: (chunk: string) => void;
   readonly error?: (chunk: string) => void;
-  readonly exit?: (code: number) => void;
+  readonly exit: ExitPort;
   readonly isTTY?: boolean;
   readonly env?: EnvMap;
 }

@@ -4,34 +4,22 @@ import type {
   installBrowser as InstallBrowserFn,
 } from "@devtools/browser";
 import type { EnvMap } from "@devtools/core";
-import type { OutputPort } from "@devtools/core/node";
+import type { ExitPort, OutputPort } from "@devtools/core/node";
 import type { Command } from "commander";
 import { createStreamColors } from "../../shared/terminal";
 
-function createExitHandler(
-  exitFn?: (code: number) => void,
-): (code?: number) => void {
-  return (code = 1) => {
-    if (exitFn) {
-      exitFn(code);
-      return;
-    }
-    process.exit(code);
-  };
-}
-
-function createBrowserIoPorts(deps?: {
-  exit?: (code: number) => void;
+function createBrowserIoPorts(deps: {
+  exit: ExitPort;
   output?: OutputPort;
   writeStderr?: (chunk: string) => void;
 }) {
-  const output = deps?.output;
+  const output = deps.output;
   return {
-    exit: createExitHandler(deps?.exit),
+    exit: deps.exit,
     log: output ? (msg: string) => output.writeStdout(msg) : console.log,
     error: output ? (msg: string) => output.writeStderr(msg) : console.error,
     writeStderr:
-      deps?.writeStderr ??
+      deps.writeStderr ??
       (output
         ? (chunk: string) => output.writeStderr(chunk)
         : (chunk: string) => process.stderr.write(chunk)),
@@ -71,14 +59,14 @@ export interface BrowserInstallOptions {
  * in either human-readable or `--json` format and exiting with code `1` if unresolved.
  *
  * @param options - Parsed CLI status options.
- * @param deps - Optional injected `getBrowserStatus` implementation and exit seam for unit testing.
+ * @param deps - Host seams (including required `exit`) and optional `getBrowserStatus` override.
  */
 export async function runBrowserStatusCommand(
   options: BrowserStatusOptions = {},
-  deps?: {
+  deps: {
     getBrowserStatus?: typeof GetBrowserStatusFn;
     output?: OutputPort;
-    exit?: (code: number) => void;
+    exit: ExitPort;
     isStderrTTY?: boolean;
     isStdoutTTY?: boolean;
     isTTY?: boolean;
@@ -87,7 +75,7 @@ export async function runBrowserStatusCommand(
   const { exit, log, error } = createBrowserIoPorts(deps);
 
   const doStatus =
-    deps?.getBrowserStatus ??
+    deps.getBrowserStatus ??
     (await import("@devtools/browser")).getBrowserStatus;
   const status: BrowserStatus = await doStatus({
     chromePath: options.chromePath,
@@ -146,18 +134,18 @@ function createDownloadProgressReporter(
  * into the managed browser cache and reporting progress to `stderr`.
  *
  * @param options - Parsed CLI install options.
- * @param deps - Optional injected dependencies and streams for testing.
+ * @param deps - Host seams (including required `exit`) and optional injected dependencies and streams.
  */
 export async function runBrowserInstallCommand(
   options: BrowserInstallOptions = {},
-  deps?: {
+  deps: {
     installBrowser?: typeof InstallBrowserFn;
     output?: OutputPort;
     isTTY?: boolean;
     isStderrTTY?: boolean;
     isStdoutTTY?: boolean;
     writeStderr?: (chunk: string) => void;
-    exit?: (code: number) => void;
+    exit: ExitPort;
   },
 ): Promise<void> {
   const { exit, log, error, writeStderr } = createBrowserIoPorts(deps);
@@ -166,7 +154,7 @@ export async function runBrowserInstallCommand(
     deps,
   );
   const doInstall =
-    deps?.installBrowser ?? (await import("@devtools/browser")).installBrowser;
+    deps.installBrowser ?? (await import("@devtools/browser")).installBrowser;
 
   error(
     pcStderr.cyan(
@@ -207,17 +195,17 @@ export async function runBrowserInstallCommand(
  * Registers the `devtools browser` subcommand hierarchy (`status` and `install`) on a Commander program.
  *
  * @param program - Root Commander `Command` instance.
- * @param deps - Optional dependency injection seam for testing command actions.
+ * @param deps - Host seams (including required `exit`) and optional command action overrides.
  * @returns Configured `browser` subcommand instance.
  */
 export function registerBrowserCommands(
   program: Command,
-  deps?: {
+  deps: {
     runBrowserStatusCommand?: typeof runBrowserStatusCommand;
     runBrowserInstallCommand?: typeof runBrowserInstallCommand;
     signal?: AbortSignal;
     output?: OutputPort;
-    exit?: (code: number) => void;
+    exit: ExitPort;
     env?: EnvMap;
   },
 ): Command {
@@ -227,30 +215,27 @@ export function registerBrowserCommands(
       "Manage and inspect local browser provisioning for audit tools",
     );
 
-  const doStatus = deps?.runBrowserStatusCommand ?? runBrowserStatusCommand;
-  const doInstall = deps?.runBrowserInstallCommand ?? runBrowserInstallCommand;
-  const hasHostDeps = Boolean(deps?.exit || deps?.output);
-  const hostDeps = hasHostDeps
-    ? {
-        ...(deps?.exit ? { exit: deps.exit } : {}),
-        ...(deps?.output ? { output: deps.output } : {}),
-      }
-    : undefined;
+  const doStatus = deps.runBrowserStatusCommand ?? runBrowserStatusCommand;
+  const doInstall = deps.runBrowserInstallCommand ?? runBrowserInstallCommand;
+  const hostDeps = {
+    exit: deps.exit,
+    ...(deps.output ? { output: deps.output } : {}),
+  };
   const dispatchAction = async <
     TOpts extends { signal?: AbortSignal; env?: EnvMap },
   >(
     options: TOpts,
     run: (
       opts: TOpts,
-      actionDeps?: { exit?: (code: number) => void; output?: OutputPort },
+      actionDeps: { exit: ExitPort; output?: OutputPort },
     ) => Promise<void>,
   ) => {
     const mergedOptions: TOpts = {
       ...options,
-      ...(deps?.signal ? { signal: deps.signal } : {}),
-      ...(deps?.env && !options.env ? { env: deps.env } : {}),
+      ...(deps.signal ? { signal: deps.signal } : {}),
+      ...(deps.env && !options.env ? { env: deps.env } : {}),
     };
-    await (hostDeps ? run(mergedOptions, hostDeps) : run(mergedOptions));
+    await run(mergedOptions, hostDeps);
   };
 
   browser
