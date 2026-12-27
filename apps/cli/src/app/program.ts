@@ -357,6 +357,16 @@ export function createProgram(deps?: CreateProgramDeps): Command {
         await fallbackStore.closeStore();
       }
     });
+    // Commander skips postAction on rejection, so dispose fallbackStore here.
+    const parseAsync = program.parseAsync.bind(program);
+    program.parseAsync = async (argv, parseOptions) => {
+      try {
+        return await parseAsync(argv, parseOptions);
+      } catch (err) {
+        await fallbackStore.closeStore();
+        throw err;
+      }
+    };
   }
 
   if (deps?.output) {

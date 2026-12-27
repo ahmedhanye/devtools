@@ -1264,4 +1264,76 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("standalone createProgram disposes fallbackStore when parseAsync rejects on non-zero exit", async () => {
+    const tmpDir = mkdtempSync(
+      join(tmpdir(), "devtools-cli-standalone-dispose-"),
+    );
+    const dbPath = join(tmpDir, "devtools.db");
+    const seed = new BunSqliteDatabase(dbPath, { create: true });
+    await Effect.runPromise(
+      initializeBaselineSchema(seed).pipe(Effect.provide(BunDbPlatformLayer)),
+    );
+    seed.close(true);
+
+    let closeStoreCalls = 0;
+    let activeDbAtClose = false;
+    let walExistedBeforeClose = false;
+    let shmExistedBeforeClose = false;
+    const origCreateLazy = programModule.createLazyLighthouseStore;
+    const storeSpy = spyOn(
+      programModule,
+      "createLazyLighthouseStore",
+    ).mockImplementation((env) => {
+      const inner = origCreateLazy(env);
+      return {
+        ...inner,
+        closeStore: async () => {
+          closeStoreCalls += 1;
+          activeDbAtClose = inner.getActiveDb() !== undefined;
+          walExistedBeforeClose = existsSync(`${dbPath}-wal`);
+          shmExistedBeforeClose = existsSync(`${dbPath}-shm`);
+          await inner.closeStore();
+        },
+      };
+    });
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
+    );
+
+    try {
+      const program = createProgram({
+        output: createBufferOutput(),
+        env: { DEVTOOLS_DB_PATH: dbPath },
+      });
+      let caught: unknown;
+      try {
+        await program.parseAsync([
+          "node",
+          "devtools",
+          "lighthouse",
+          "diff",
+          "missing1",
+          "missing2",
+        ]);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(CommanderError);
+      expect((caught as CommanderError).exitCode).toBe(1);
+      expect((caught as CommanderError).code).toBe("COMMAND_EXIT");
+      expect(closeStoreCalls).toBe(1);
+      expect(activeDbAtClose).toBe(true);
+      expect(walExistedBeforeClose).toBe(true);
+      expect(shmExistedBeforeClose).toBe(true);
+      expect(existsSync(`${dbPath}-wal`)).toBe(false);
+      expect(existsSync(`${dbPath}-shm`)).toBe(false);
+      expect(exitSpy).not.toHaveBeenCalled();
+    } finally {
+      exitSpy.mockRestore();
+      storeSpy.mockRestore();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
