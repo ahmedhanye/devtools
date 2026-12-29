@@ -4,16 +4,16 @@ Embedded SQLite foundation, scoped Effect `Database` service ownership, idle-clo
 
 ## Module responsibilities
 
-| Path                            | Responsibility                                                                                                                              | Entrypoint                          |
-| :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------- |
-| `packages/db/drizzle/`          | Versioned Drizzle SQL migration files and `meta/_journal.json`.                                                                             | Statically bundled by `migrator.ts` |
-| `packages/db/src/schema/`       | Drizzle tables (`system.ts` for `system_metadata`, `lighthouse.ts` for `lighthouse_runs`, `schema.ts` aggregator).                          | `packages/db/src/schema/schema.ts`  |
-| `packages/db/src/client.ts`     | Scoped Effect `Database` service (`Database.layer`, `Database.live`, `createManagedDatabase`), idle-close fiber, `SyncOnly<T>`, savepoints. | `packages/db/src/index.ts`          |
-| `packages/db/src/errors.ts`     | `DatabaseCompatibilityError` (9 typed `Schema.TaggedError` reasons), `DatabaseClosedError`, and `resolveBackupDir`.                         | `packages/db/src/index.ts`          |
-| `packages/db/src/config.ts`     | Multi-environment path resolution (sync `resolveDatabaseTargetPath` for `drizzle.config.ts`; Effect `resolveDatabasePath`).                 | `packages/db/src/index.ts`          |
-| `packages/db/src/inspector.ts`  | Side-effect-free Effect `inspectDatabase()` classification over `FileSystem`/`Path` and `DatabaseAccessMode` preflight.                     | `packages/db/src/index.ts`          |
-| `packages/db/src/daemon-pid.ts` | Schema-validated `daemons/<pid>-<id>.json` PID tracking and stale-PID cleanup via Effect `FileSystem`/`Path`.                               | `packages/db/src/index.ts`          |
-| `packages/db/src/migrator.ts`   | Bundled SHA-256 SQL lazy schema initialization, parameterized `VACUUM INTO ?` hot backups (last 5), and FK-safe upgrades.                   | `packages/db/src/index.ts`          |
+| Path                            | Responsibility                                                                                                                                                                                                                   | Entrypoint                          |
+| :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
+| `packages/db/drizzle/`          | Versioned Drizzle SQL migration files and `meta/_journal.json`.                                                                                                                                                                  | Statically bundled by `migrator.ts` |
+| `packages/db/src/schema/`       | Drizzle tables (`system.ts` for `system_metadata`, `lighthouse.ts` for `lighthouse_runs`, `schema.ts` aggregator).                                                                                                               | `packages/db/src/schema/schema.ts`  |
+| `packages/db/src/client.ts`     | Scoped Effect `Database` service (`Database.layer`, `Database.live`, `createManagedDatabase`), idle-close fiber, `SyncOnly<T>`, savepoints.                                                                                      | `packages/db/src/index.ts`          |
+| `packages/db/src/errors.ts`     | `DatabaseCompatibilityError` (9 typed `Schema.TaggedError` reasons), `DatabaseClosedError`, and `BunPath`-based `resolveBackupDir`.                                                                                              | `packages/db/src/index.ts`          |
+| `packages/db/src/config.ts`     | Multi-environment path resolution over `ConfigProvider.fromEnvRecord` and `FileSystem.realPath` (`resolveInitialDatabasePath`, `resolveDatabaseTargetPathEffect`, async `resolveDatabaseTargetPath`, and `resolveDatabasePath`). | `packages/db/src/index.ts`          |
+| `packages/db/src/inspector.ts`  | Side-effect-free Effect `inspectDatabase()` classification over `FileSystem`/`Path` and `DatabaseAccessMode` preflight.                                                                                                          | `packages/db/src/index.ts`          |
+| `packages/db/src/daemon-pid.ts` | Schema-validated `daemons/<pid>-<id>.json` PID tracking and stale-PID cleanup via Effect `FileSystem`/`Path`.                                                                                                                    | `packages/db/src/index.ts`          |
+| `packages/db/src/migrator.ts`   | Bundled SHA-256 SQL lazy schema initialization, parameterized `VACUUM INTO ?` hot backups (last 5), and FK-safe upgrades.                                                                                                        | `packages/db/src/index.ts`          |
 
 ## Scoped Effect service and idle-close lifecycle
 
@@ -56,7 +56,7 @@ Per [ADR 0001](../adr/0001-embedded-database-foundation.md), file-backed connect
 
 ## Multi-environment path resolution
 
-`packages/db/src/config.ts` consumes `@devtools/core/node` (`findWorkspaceRoot`, `isStandaloneRuntime`) with injectable `env`, `cwd`, `memory`, and `isStandalone` seams:
+`packages/db/src/config.ts` consumes `@devtools/core/node` (`findWorkspaceRootEffect`, `isStandaloneRuntime`, `readOptionalEnvStrings`, `normalizeOptionalEnvString`) with injectable `env`, `cwd`, `memory`, and `isStandalone` seams (`drizzle.config.ts` computes its local URL directly without importing `src/config.ts`):
 
 | Priority | Condition                                                  | Resolved target                                 |
 | :------: | :--------------------------------------------------------- | :---------------------------------------------- |

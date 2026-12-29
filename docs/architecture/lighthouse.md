@@ -6,15 +6,15 @@ Direct in-process Lighthouse execution with `AbortSignal` cancellation, Represen
 
 `packages/lighthouse/package.json` exposes concern-based subpaths instead of a root barrel:
 
-| Subpath                            | Source location                          | Responsibility                                                                                |
-| :--------------------------------- | :--------------------------------------- | :-------------------------------------------------------------------------------------------- |
-| `@devtools/lighthouse/schemas`     | `packages/lighthouse/src/contracts/`     | Browser-safe Effect v4 Schema DTOs and SSE event contracts (`schemas.ts`).                    |
-| `@devtools/lighthouse/contracts`   | `packages/lighthouse/src/contracts/`     | Actionable errors (`AuditCancelledError`, `WorkerExecutionError`) and domain models.          |
-| `@devtools/lighthouse/domain`      | `packages/lighthouse/src/domain/`        | Pure `AbortSignal` guard, pairwise `diff`, Euclidean `median`, and LHR `normalizer`.          |
-| `@devtools/lighthouse/application` | `packages/lighthouse/src/application/`   | Pure multi-run batch orchestration (`execute-batch.ts`) and single-flight `AuditJobManager`.  |
-| `@devtools/lighthouse/config`      | `packages/lighthouse/src/config/`        | Artifact directory resolution and symlink confinement (`artifacts-config.ts`).                |
-| `@devtools/lighthouse/serializers` | `packages/lighthouse/src/serializers.ts` | API and CLI response mapping with symlink-confined report paths.                              |
-| `@devtools/lighthouse/wiring`      | `packages/lighthouse/src/wiring.ts`      | `createLighthouseStore`, `createAuditJobManager`, and `executeLighthouseBatch` over `infra/`. |
+| Subpath                            | Source location                          | Responsibility                                                                                   |
+| :--------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `@devtools/lighthouse/schemas`     | `packages/lighthouse/src/contracts/`     | Browser-safe Effect v4 Schema DTOs and SSE event contracts (`schemas.ts`).                       |
+| `@devtools/lighthouse/contracts`   | `packages/lighthouse/src/contracts/`     | `Schema.TaggedError` errors (`AuditCancelledError`, `WorkerExecutionError`) and models.          |
+| `@devtools/lighthouse/domain`      | `packages/lighthouse/src/domain/`        | Pure `AbortSignal` / Effect abort guards, pairwise `diff`, Euclidean `median`, and `normalizer`. |
+| `@devtools/lighthouse/application` | `packages/lighthouse/src/application/`   | Effect-native batch orchestration (`execute-batch.ts`) and scoped `AuditJobManager`.             |
+| `@devtools/lighthouse/config`      | `packages/lighthouse/src/config/`        | `FileSystem`/`Path` artifact resolution and symlink confinement (`artifacts-config.ts`).         |
+| `@devtools/lighthouse/serializers` | `packages/lighthouse/src/serializers.ts` | Async API and CLI response mapping with symlink-confined report paths.                           |
+| `@devtools/lighthouse/wiring`      | `packages/lighthouse/src/wiring.ts`      | `LighthouseService`, `LighthouseServiceLive`, Effect entrypoints, and thin Promise adapters.     |
 
 Internal persistence (`infra/persistence/`) and Chrome adapters (`infra/runtime/`) stay private behind `wiring.ts`.
 
@@ -41,7 +41,7 @@ sequenceDiagram
         Browser->>Chrome: launch on port 0 (ignoreDefaultFlags, handleSIGINT: false)
         Iter->>Chrome: run programmatic Lighthouse audit
         Chrome-->>Iter: Lighthouse Result (LHR and JSON)
-        Iter->>Browser: session.kill() (finally block)
+        Iter->>Browser: Scope / Effect.acquireRelease finalizer teardown
         Iter-->>Batch: SingleIterationResult
     end
     Batch->>Batch: select Representative Run and normalize Audit Summary
@@ -54,11 +54,11 @@ sequenceDiagram
 
 ### Execution lifecycle guarantees
 
-1. **In-process execution (ADR 0005).** `executeIteration` (`packages/lighthouse/src/infra/runtime/iteration.ts`) runs inside the active runtime with no `Bun.spawn` worker scripts. `loadLighthouseRuntime()` enables the virtual FS shim only when `isStandaloneRuntime()` is true.
-2. **Progress milestones and HTML rendering.** `executeIteration` streams `navigating` and `analyzing` milestones from `lighthouse-logger`. `executeBatchWithPorts` yields a macrotask so SSE flushes `generating_report` before rendering the standalone HTML report once.
-3. **Borrowed `DatabaseService` and rollback safety (ADR 0006).** `createLighthouseStore({ db })` borrows a caller-owned `DatabaseService` ([Persistence architecture](persistence.md)). `persistBatch` cleans up artifact writes on failure; `listRunsWithTotal` and `diffRuns` use `BEGIN DEFERRED` snapshot transactions.
-4. **Domain-owned single-flight jobs.** `createAuditJobManager` (`packages/lighthouse/src/application/job-manager.ts`) manages single-flight Audit Job state, progress replay, 5-minute terminal retention, and `AbortSignal` shutdown so `apps/api` stays a thin adapter.
-5. **Batch-once browser resolution and cancellation.** `executeLighthouseBatch` resolves Chromium once per batch on `port: 0`, propagates `signal?: AbortSignal` through discovery, launch (`handleSIGINT: false`), and persistence, and always calls `session.kill()` in `finally`.
+1. **In-process execution (ADR 0005).** `executeIterationEffect` (`packages/lighthouse/src/infra/runtime/iteration.ts`) runs inside the active runtime with no `Bun.spawn` worker scripts and emits `devtools.lighthouse.*` spans. `loadLighthouseRuntime()` enables the synchronous `node:fs` virtual FS shim (`packages/lighthouse/src/infra/runtime/virtual-fs.ts`, the sole `node:fs` exemption in backend packages) only when `isStandaloneRuntime()` is true.
+2. **Progress milestones and HTML rendering.** `executeIterationEffect` streams `navigating` and `analyzing` milestones from `lighthouse-logger` with `Effect.acquireRelease` listener cleanup. `executeBatchWithPortsEffect` yields a macrotask so SSE flushes `generating_report` before rendering the standalone HTML report once.
+3. **Borrowed `DatabaseService` and rollback safety (ADR 0006).** `createLighthouseStore({ db })` borrows a caller-owned `DatabaseService` ([Persistence architecture](persistence.md)). `persistBatch` uses `Effect.FileSystem`/`Path` with `Effect.catchCause` rollback on typed failures and defects; `listRunsWithTotal` and `diffRuns` use `BEGIN DEFERRED` snapshot transactions.
+4. **Domain-owned single-flight jobs.** `createAuditJobManagerWithPortsEffect` (`packages/lighthouse/src/application/job-manager.ts`) manages single-flight Audit Job state, progress replay, `Effect.sleep` 5-minute terminal retention (tested with `TestClock`), and `AbortSignal` shutdown so `apps/api` stays a thin adapter.
+5. **Batch-once browser resolution and cancellation.** `executeLighthouseBatchEffect` resolves Chromium once per batch on `port: 0`, propagates `signal?: AbortSignal` through discovery, scoped `launchBrowserSessionEffect` (`handleSIGINT: false`), and persistence, and closes Chrome sessions via `Scope` finalizers.
 
 ## Representative Run selection
 

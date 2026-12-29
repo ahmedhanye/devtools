@@ -7,6 +7,7 @@ Compiler baselines, type hygiene, Effect v4 Schema boundary validation, and erro
 All workspaces inherit [`tsconfig.base.json`](../../tsconfig.base.json):
 
 - **Strict checks.** `noUncheckedIndexedAccess` types indexed accesses as `T | undefined`, requiring guards. `verbatimModuleSyntax` enforces type-only imports.
+- **Exact optional properties.** `exactOptionalPropertyTypes: true` is enabled in `packages/core`, `packages/db`, `packages/browser`, and `packages/lighthouse`; include `| undefined` on optional properties when callers forward `T | undefined` values or conditionally spread them.
 - **Erasable syntax.** `erasableSyntaxOnly` is enabled globally and overridden to `false` only in `apps/api`, `apps/cli`, and `packages/lighthouse`.
 
 ## Type hygiene and imports
@@ -45,9 +46,9 @@ export type ExampleConfig = typeof ExampleConfigSchema.Type;
 
 - Decode with `STRICT_DECODE_OPTIONS` from `@devtools/core` (`{ onExcessProperty: "error", errors: "all" }`).
 - Use `Schema.Finite` or `Schema.Int` instead of `Schema.Number`, `IsoDateTimeStringSchema` for RFC 3339 UTC datetimes, and `Schema.optionalKey` to reject explicit `undefined`.
-- In `apps/frontend`, import only the 8 stable schema subpaths: `effect/Schema`, `effect/SchemaIssue`, `effect/SchemaAST`, `effect/SchemaGetter`, `effect/SchemaTransformation`, `effect/SchemaParser`, `effect/StandardSchema`, `effect/JsonSchema`.
+- In `apps/frontend` and `@devtools/core` root (`.`, excluding `packages/core/src/node/**`), import only the 8 stable schema subpaths: `effect/Schema`, `effect/SchemaIssue`, `effect/SchemaAST`, `effect/SchemaGetter`, `effect/SchemaTransformation`, `effect/SchemaParser`, `effect/StandardSchema`, `effect/JsonSchema`.
 - Live examples: `packages/core/src/config.ts`, `packages/core/src/schema.ts`, `packages/lighthouse/src/contracts/schemas.ts`.
 
 ## Error handling and causes
 
-Throw `Error` or domain subclasses (`BrowserNotFoundError`, `InvalidPortError`, `WorkerExecutionError`) with `{ cause: error }`. Never throw strings, numbers, or plain objects.
+Throw `Error` or domain `Schema.TaggedError` subclasses (`RuntimeConfigError`, `DatabaseCompatibilityError`, `BrowserNotFoundError`, `WorkerExecutionError`, `AuditCancelledError`) preserving `instanceof`, `_tag`, `.code`, `.exitCode`, and `{ cause: error }`. Never throw strings, numbers, or plain objects.

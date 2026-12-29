@@ -13,19 +13,34 @@ See [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries) f
 ## Configuration seams
 
 > [!IMPORTANT]
-> Oxlint denies `node/no-process-env` across `packages/**/src/**`, allowing `process.env` reads only in the config modules exempted in [`.oxlintrc.json`](../../.oxlintrc.json).
+> Oxlint denies `node/no-process-env` across `packages/**/src/**` with zero config-file exemptions. Never call ambient `ConfigProvider.fromEnv()`; always pass an explicit `env` map through `@devtools/core/node`.
 
-Centralize environment reads in one config module per package with an injectable `options.env` seam:
+Build configuration providers with `createEnvConfigProvider(env)` (`ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })`) or read optional trimmed strings via `readOptionalEnvStrings(env, keys)` from `packages/core/src/node/config.ts`:
 
 ```ts
 export interface ResolveConfigOptions {
-  env?: EnvMap;
-  cwd?: () => string;
-  isStandalone?: boolean;
+  env?: EnvMap | undefined;
+  cwd?: (() => string) | undefined;
+  isStandalone?: boolean | undefined;
 }
 ```
 
-Live examples: `packages/db/src/config.ts`, `packages/browser/src/config.ts`, `packages/lighthouse/src/config/artifacts-config.ts`.
+- **Server settings fail on blanks.** `loadRuntimeConfig` fails with `RuntimeConfigError` when `HOST`, `PORT`, or `DEVTOOLS_STATIC_DIR` is `""` or whitespace-only, while allowing port `0`.
+- **Path and discovery fallbacks.** DB, browser, and Lighthouse config modules treat empty or whitespace-only path/discovery values as unset fallbacks via `normalizeOptionalEnvString`.
+- **Composition-root forwarding.** `apps/api` and `apps/cli` pass `env ?? process.env` explicitly into package entrypoints because packages never read `process.env` implicitly.
+- **Live examples.** `packages/core/src/node/config.ts`, `packages/db/src/config.ts`, `packages/browser/src/config.ts`, `packages/lighthouse/src/config/artifacts-config.ts`.
+
+## Observability conventions
+
+Backend Effect runtimes stay silent by default so CLI `--json` and `--agent` stdout output and human stderr output stay clean:
+
+| Variable              | Default    | Allowed values                                                    |
+| :-------------------- | :--------- | :---------------------------------------------------------------- |
+| `DEVTOOLS_LOG_LEVEL`  | `"None"`   | `All`, `Fatal`, `Error`, `Warn`, `Info`, `Debug`, `Trace`, `None` |
+| `DEVTOOLS_LOG_FORMAT` | `"pretty"` | `pretty`, `json`, `logfmt`                                        |
+
+- Route opt-in logs strictly to stderr via `createObservabilityLayer(config)` (`packages/core/src/node/observability.ts`), which sets `Logger.LogToStderr` to `true` and binds JSON/logfmt formatters with `Logger.withConsoleError`.
+- Format `effect/Tracer` span names with `formatSpanName` under canonical namespaces (`devtools.browser.*`, `devtools.lighthouse.*`, `devtools.db.*`) and keep span attributes bounded-cardinality.
 
 ## Workspace setup
 

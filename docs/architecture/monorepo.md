@@ -26,14 +26,14 @@ graph TD
   Lighthouse --> DB
 ```
 
-All packages and apps also depend on `packages/core` (browser-safe schemas and errors) and, for Node/Bun hosts, `@devtools/core/node` (`packages/core/src/node/`, providing teardown, signals, and workspace discovery).
+All packages and apps also depend on `packages/core` (browser-safe schemas and errors) and, for Node/Bun hosts, `@devtools/core/node` (`packages/core/src/node/`, providing teardown, signals, workspace discovery, Effect config providers, and stderr observability helpers).
 
 ## Dependency boundaries
 
 Workspace imports are enforced by `bun run boundaries` (`turbo boundaries`) and `linker = "isolated"` in [`bunfig.toml`](../../bunfig.toml). Intra-package zones are enforced by `bun run fallow:arch` via [`.fallowrc.json`](../../.fallowrc.json):
 
 1. **Unidirectional package hierarchy.** `packages/*` never import from `apps/*` or `site/`.
-2. **Browser-safe vs. Node/Bun subpaths.** `@devtools/core` (`.`) and `@devtools/lighthouse/schemas` avoid Node/Bun APIs so `apps/frontend` imports only pure Effect v4 schemas. Oxlint (`apps/frontend/.oxlintrc.json`) and Fallow (`bannedDependencies` in `.fallowrc.json`) block `effect`, `effect/schema`, `effect/Result`, runtime subpaths, and `@effect/*` in `apps/frontend`.
+2. **Browser-safe vs. Node/Bun subpaths.** `@devtools/core` (`.`) and `@devtools/lighthouse/schemas` avoid Node/Bun APIs so `apps/frontend` imports only pure Effect v4 schemas. Oxlint (`.oxlintrc.json`, `apps/frontend/.oxlintrc.json`) and Fallow (`bannedDependencies` in `.fallowrc.json`) restrict both `apps/frontend` and `@devtools/core` root (`packages/core/src/**` excluding `src/node/**`) to the 8 stable schema subpaths, blocking runtime subpaths and `@effect/*` transitively.
 3. **Composition-root database ownership.** Only `apps/cli/src/app/**`, `apps/cli/src/daemon/**`, and `apps/api/src/app/**` own `@devtools/db` `ManagedDatabase` / Effect `Scope` lifecycles. API routes consume `LighthouseStore`, and Lighthouse CLI commands receive stores via `openStore` rather than `DatabaseService` directly.
 4. **Isolated sibling apps.** `apps/api` and `apps/frontend` never cross-import source files. `apps/cli` mounts `@devtools/api` in-process and serves pre-built `apps/frontend/out` static assets.
 5. **Internal workspace layering.** `packages/lighthouse` separates `contracts/`, `domain/`, `application/`, `config/`, and `infra/` behind subpath exports. `apps/api` and `apps/cli` isolate vertical slices behind `index.ts` barrels; `apps/frontend` enforces FSD v2.1 via `bun run lint:fsd`.
