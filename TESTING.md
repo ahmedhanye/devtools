@@ -7,18 +7,18 @@ Test philosophy, isolation invariants, and level routing across the DevTools mon
 | Guide                                                        | Read when                                                                               |
 | :----------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
 | [Unit testing](docs/testing/unit-tests.md)                   | Writing `*.unit.test.ts` for schemas, errors, seam-pair branches, invariants, or hooks. |
-| [Integration testing](docs/testing/integration-tests.md)     | Writing `*.integration.test.ts` for Hono routes, Daemons, `:memory:` SQLite, or stores. |
+| [Integration testing](docs/testing/integration-tests.md)     | Writing `*.integration.test.ts` for HTTP routes, Daemons, `:memory:` SQLite, or stores. |
 | [End-to-end testing](docs/testing/e2e-tests.md)              | Writing `*.e2e.test.ts` for `Bun.spawn` CLI binaries, streams, or signal teardown.      |
 | [Storybook component testing](docs/testing/stories.md)       | Writing CSF Factories `*.stories.tsx`, `play()` tests, a11y checks, or `.storybook/`.   |
 | [Test quality and refactoring](docs/testing/test-quality.md) | Checking anti-patterns, false-positive guards, overmocked units, or mutation testing.   |
 
 ## Test level separation and file naming
 
-| Test level                    | Target pattern                   | Script                       | Scope                                                                                          |
-| :---------------------------- | :------------------------------- | :--------------------------- | :--------------------------------------------------------------------------------------------- |
-| **White-box (Unit)**          | `*.unit.test.ts`, `test_*.py`    | `test:unit`, `test:workflow` | Pure functions, helpers, schemas, errors, non-JSX hooks (`renderHook`), `scripts/`, coverage.  |
-| **Gray-box (Integration)**    | `*.integration.test.ts`          | `test:integration`           | Socketless Hono routes, ephemeral Daemons (`port: 0`), `:memory:` SQLite, adapters, loaders.   |
-| **Black-box (E2E & Stories)** | `*.e2e.test.ts`, `*.stories.tsx` | `test:e2e`                   | `Bun.spawn` CLI executables, rendered UI and portable stories (`play()`), binary smoke checks. |
+| Test level                    | Target pattern                   | Script                       | Scope                                                                                             |
+| :---------------------------- | :------------------------------- | :--------------------------- | :------------------------------------------------------------------------------------------------ |
+| **White-box (Unit)**          | `*.unit.test.ts`, `test_*.py`    | `test:unit`, `test:workflow` | Pure functions, helpers, schemas, errors, non-JSX hooks (`renderHook`), `scripts/`, coverage.     |
+| **Gray-box (Integration)**    | `*.integration.test.ts`          | `test:integration`           | Portless Effect HTTP routes, ephemeral Daemons (`port: 0`), `:memory:` SQLite, adapters, loaders. |
+| **Black-box (E2E & Stories)** | `*.e2e.test.ts`, `*.stories.tsx` | `test:e2e`                   | `Bun.spawn` CLI executables, rendered UI and portable stories (`play()`), binary smoke checks.    |
 
 **Single-level file rule.** Place one test level per file using its matching suffix; keep unit, integration, and E2E suites separate.
 
@@ -26,5 +26,5 @@ Test philosophy, isolation invariants, and level routing across the DevTools mon
 
 - **Behavioral scope.** Static tools (`tsc --noEmit`, `oxlint`, `fallow`, `steiger`, `react-doctor`) enforce structure; runtime tests cover observable behavior, schemas, state transitions, and failure paths using vertical TDD cycles.
 - **100% diff coverage.** Pull requests require 100% LCOV line coverage on modified executable JS/TS lines ([REVIEW.md](REVIEW.md)). See [`verify-diff-coverage.ts`](scripts/verify-diff-coverage/verify-diff-coverage.ts) for exemptions; Python workflow scripts use `bun run test:workflow` (`just test-workflow`).
-- **Hermetic resources.** Tests run concurrently with zero shared mutable state: ephemeral `port: 0`, `:memory:` SQLite, socketless `app.request()`, and `fs.mkdtempSync()` temp dirs.
+- **Hermetic resources.** Tests run concurrently with zero shared mutable state: ephemeral `port: 0`, `:memory:` SQLite, portless `executeApiRequest()`, and `fs.mkdtempSync()` temp dirs.
 - **Seam-pair rule.** Centralize env reads in `config.ts` ([Configuration seams](docs/coding-standards/packages.md#configuration-seams)), accept optional seams for runtime branches (`isTTY`, `process.platform`, `process.getuid`, signals, `spawnCommand`), forward the full seam object, and test both injected and omitted-argument paths ([Unit testing](docs/testing/unit-tests.md#3-seam-pair-pattern-for-configuration-seams)).

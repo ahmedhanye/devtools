@@ -6,7 +6,7 @@ Authoring rules, direct source exports, configuration seams, and workspace setup
 
 See [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries) for workspace topology and `.fallowrc.json` zones. Inside `packages/*`:
 
-- **Framework-free.** Omit React, Next.js, and Hono.
+- **Framework-free.** Omit React, Next.js, and HTTP server frameworks (`effect/http`, `@effect/platform-bun`).
 - **No process orchestration.** Keep packages as programmatic libraries; leave concurrency and supervision to `apps/api` and `apps/cli` ([ADR 0005](../adr/0005-in-process-lighthouse-execution.md)).
 - **Direct source exports.** Point `package.json` `exports` to `./src/*.ts` (not `dist/`) with `"sideEffects": false` on pure packages. Consumers import only public subpaths, never internal `src/` paths.
 
@@ -40,7 +40,7 @@ Backend Effect runtimes stay silent by default so CLI `--json` and `--agent` std
 | `DEVTOOLS_LOG_FORMAT` | `"pretty"` | `pretty`, `json`, `logfmt`                                        |
 
 - Route opt-in logs strictly to stderr via `createObservabilityLayer(config)` or `createObservabilityLayerFromEnv(env?)` (`packages/core/src/node/observability.ts`), which defaults to silent mode when `env` is omitted, sets `Logger.LogToStderr` to `true`, and binds JSON/logfmt formatters with `Logger.withConsoleError`.
-- Backend runtime adapters mount `createObservabilityLayerFromEnv(env)` directly; app-level composition roots (`apps/api`, `apps/cli`) wire runtime logging in follow-up slices `#203` and `#204`.
+- Backend runtime adapters mount `createObservabilityLayerFromEnv(env)` directly, `apps/api` wires `createObservabilityLayer(resolveObservabilityConfig(hostEnv))` in `createAppEffect`, and `apps/cli` wires runtime logging in follow-up slice `#204`.
 - Format `effect/Tracer` span names with `formatSpanName` under canonical namespaces (`devtools.browser.*`, `devtools.lighthouse.*`, `devtools.db.*`) and keep span attributes bounded-cardinality.
 
 ## Workspace setup

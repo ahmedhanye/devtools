@@ -14,7 +14,7 @@ See [README.md](../../README.md#workspaces) for workspace packages. Outside work
 
 ```mermaid
 graph TD
-  CLI["apps/cli<br/>(CLI and Daemon)"] --> API["apps/api<br/>(Hono HTTP API)"]
+  CLI["apps/cli<br/>(CLI and Daemon)"] --> API["apps/api<br/>(Effect HTTP API)"]
   CLI --> Browser["packages/browser<br/>(Chromium Waterfall)"]
   CLI --> Lighthouse["packages/lighthouse<br/>(Audit Engine and Store)"]
   CLI --> DB["packages/db<br/>(SQLite Handle)"]

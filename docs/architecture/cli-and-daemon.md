@@ -35,7 +35,7 @@ Commander registers metadata synchronously so `--help` avoids importing heavy pa
 
 - **`createProgram()`** builds the Commander tree without calling `parse()`, wiring `createLazyLighthouseStore()` and forwarding `signal`.
 - **`runCli(argv)`** creates a scoped LIFO teardown, attaches host signals, shares one `ManagedDatabase` runtime across preflight upgrades and subcommands, hands ownership to `web` via `onDaemonStarted`, and runs `await teardown.run()` in `finally` when no daemon took over.
-- **`startDaemon(options)`** mounts `createApp` (`/api/*`) via `bindManagedServer` (see [HTTP API architecture](api.md)), registers/removes its daemon PID record via `Effect` + `BunDbPlatformLayer`, and returns `.stop()`, `.port`, `.hostname`, and `.staticDir`.
+- **`startDaemon(options)`** composes `createAppEffect` (`/api/*`) and `serveManagedHttpEffect` inside one Effect `Scope` (see [HTTP API architecture](api.md)), registers/removes its daemon PID record via `Effect` + `BunDbPlatformLayer`, and returns `.stop()`, `.port`, `.hostname`, and `.staticDir`.
 
 Command slices export injectable handlers (`runBrowserStatusCommand`, `runBrowserInstallCommand`, `registerLighthouseCommands`, `runLighthouse*Command`, `createLighthouseCliContext`, `runWebCommand`) for in-process testing. In `devtools web`, `handlePortPromptError` (`apps/cli/src/commands/web/command.ts`) catches `ExitPromptError` or an aborted `signal` so `Ctrl+C` exits `130`.
 
@@ -47,41 +47,42 @@ sequenceDiagram
   participant User as Developer / Shell
   participant CLI as "apps/cli (runCli / runWebCommand)"
   participant Daemon as "apps/cli (startDaemon)"
-  participant Teardown as "@devtools/core/node (Teardown)"
-  participant API as "apps/api (createApp)"
+  participant Scope as "Effect Scope (LIFO)"
+  participant API as "apps/api (createAppEffect)"
   participant DB as "@devtools/db (Database)"
   participant UI as "apps/frontend (Static Assets)"
 
   User->>CLI: devtools web --port 4000
   CLI->>CLI: onDaemonStarted() detaches CLI signals
   CLI->>Daemon: startDaemon({ port, host, staticDir, signal })
-  Daemon->>API: createApp({ basePath: "/api", signal, env })
+  Daemon->>Scope: register removeDaemonInfo finalizer
+  Daemon->>API: createAppEffect({ basePath: "/api", signal, env })
   API->>DB: createManagedDatabase({ env }) (lazy, zero disk I/O until query)
-  Daemon->>Teardown: defer api.shutdown() then bindManagedServer()
+  Daemon->>Scope: serveManagedHttpEffect() (prefix dispatch /api vs static)
   Daemon-->>User: Listening on http://127.0.0.1:4000
   User->>Daemon: GET /api/lighthouse/runs
-  Daemon->>API: api.fetch(req, { server })
+  Daemon->>API: api.httpEffect
   API->>DB: lazy open + read (30 s idle-close)
   API-->>User: 200 OK
   User->>Daemon: GET /
-  Daemon->>UI: Serve index.html and static chunks
+  Daemon->>UI: serveStaticAsset() via HttpServerResponse.fromWeb
   UI-->>User: 200 OK
 ```
 
 ### Request multiplexing and port resolution
 
-- **API routes (`/api/*`).** Handled in-process by `createApp()`, forwarding `{ server }` bindings for socket peer IP checks and SSE timeout disabling (`server.timeout(req, 0)`).
-- **Static assets (`/*`).** `serveStaticAsset` checks `--static-dir`, `DEVTOOLS_STATIC_DIR`, embedded `/$bunfs/root/out`, then local `apps/frontend/out`. Path traversal (`../`) returns `403 Forbidden`; `*.html` uses `Cache-Control: no-cache`; `/_next/static/*` uses `Cache-Control: public, max-age=31536000, immutable`.
+- **API routes (`/api` and `/api/*`).** Dispatched by URL prefix to `api.httpEffect` before routing so unknown `/api/*` paths return JSON `404` instead of `404.html`, with `idleTimeout: 0` keeping SSE streams open and `BunServerRequest.remoteAddress`/`peerAddress` supplying peer IPs.
+- **Static assets (`/*`).** Dispatched to `serveStaticAsset` wrapped via `HttpServerResponse.fromWeb`, checking `--static-dir`, `DEVTOOLS_STATIC_DIR`, embedded `/$bunfs/root/out`, then local `apps/frontend/out`. Path traversal (`../`) returns `403 Forbidden`; `*.html` uses `Cache-Control: no-cache`; `/_next/static/*` uses `Cache-Control: public, max-age=31536000, immutable`.
 - **Port binding and PID record.** Defaults to `4000` (or `PORT`); `--port 0` binds an ephemeral port (`daemon.port`). `startDaemon` writes `<pid>-<id>.json` via `writeDaemonInfo` in `daemons/` beside the SQLite DB (`resolveDaemonPidPath`, cleaned up in teardown) so concurrent CLI upgrades refuse to migrate while `devtools web` runs.
 
 ### Scoped LIFO teardown
 
-`apps/cli/src/app/main.ts`, `apps/cli/src/commands/web/command.ts`, and `apps/cli/src/daemon/daemon.ts` pair `attachHostSignals` with per-instance `createTeardown()` scopes from `@devtools/core/node`:
+`apps/cli/src/app/main.ts` and `apps/cli/src/commands/web/command.ts` use `attachHostSignals` with `createTeardown()`, while `apps/cli/src/daemon/daemon.ts` runs its lifecycle inside a sequential Effect `Scope`:
 
-1. **Signal abort.** Intercepts `SIGINT` and `SIGTERM`, aborting `teardown.signal` so `POST /api/lighthouse/audits` rejects new jobs with `503` (a second signal force-exits `130` or `143`).
-2. **Ingress stop.** Calls `server.stop(true)` (`bindManagedServer`) to stop accepting connections and close open sockets.
-3. **Active work drain.** Awaits `api.shutdown()` (`AuditJobManager.shutdown()`) to cancel running Chromium audits and close SSE streams.
-4. **Database dispose.** Disposes the composition-root `ManagedDatabase` runtime (`await ownedDb.dispose()`, or `await lazyStore.closeStore()`). See [Persistence architecture](persistence.md).
+1. **Signal abort.** Intercepts `SIGINT` and `SIGTERM`, aborting the teardown signal so `POST /api/lighthouse/audits` rejects new jobs with `503` (a second signal force-exits `130` or `143`).
+2. **Ingress stop.** `BunHttpServer` finalizer closes open sockets immediately (`gracefulShutdownTimeout: Duration.zero`).
+3. **Active work drain.** `AuditJobManager` finalizer cancels running Chromium audits and closes SSE streams.
+4. **Database and PID cleanup.** Disposes any owned `ManagedDatabase` runtime (`ownedDb.dispose()`), then runs `removeDaemonInfo` last. See [Persistence architecture](persistence.md).
 
 `startDaemon().stop()` returns without exiting the process. Signal-driven shutdown exits `0` for long-running servers (`130` or `143` for short-lived CLI commands), or `1` if teardown throws.
 
