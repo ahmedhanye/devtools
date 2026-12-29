@@ -6,7 +6,7 @@ Authoring rules, direct source exports, configuration seams, and workspace setup
 
 See [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries) for workspace topology and `.fallowrc.json` zones. Inside `packages/*`:
 
-- **Framework-free.** Omit React, Next.js, and HTTP server frameworks (`effect/http`, `@effect/platform-bun`).
+- **Framework-free.** Omit React, Next.js, and HTTP server frameworks (`effect/http`, `@effect/platform-bun` HTTP server APIs such as `BunHttpServer`). Packages may use `@effect/platform-bun` filesystem, path, and service layers (`BunFileSystem`, `BunPath`, `BunServices`).
 - **No process orchestration.** Keep packages as programmatic libraries; leave concurrency and supervision to `apps/api` and `apps/cli` ([ADR 0005](../adr/0005-in-process-lighthouse-execution.md)).
 - **Direct source exports.** Point `package.json` `exports` to `./src/*.ts` (not `dist/`) with `"sideEffects": false` on pure packages. Consumers import only public subpaths, never internal `src/` paths.
 
