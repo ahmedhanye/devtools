@@ -4,8 +4,8 @@ import {
   STRICT_DECODE_OPTIONS,
   extractSchemaIssues,
 } from "@devtools/core";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
-import type { Context } from "hono";
 
 /**
  * HTTP error status codes emitted by structured JSON error responses.
@@ -85,14 +85,15 @@ export function formatError(
 }
 
 /**
- * Serializes a canonical {@link ApiErrorResponse} payload onto a Hono JSON response.
+ * Serializes a canonical {@link ApiErrorResponse} payload onto an Effect `HttpServerResponse`.
  */
-export function jsonApiError<S extends ApiErrorHttpStatus>(
-  c: Context,
-  status: S,
+export function jsonApiError(
+  status: ApiErrorHttpStatus,
   code: string,
   message: string,
   details?: unknown,
-) {
-  return c.json(formatError(code, message, details), status);
+): HttpServerResponse.HttpServerResponse {
+  return HttpServerResponse.jsonUnsafe(formatError(code, message, details), {
+    status,
+  });
 }

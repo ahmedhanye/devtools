@@ -7,23 +7,32 @@ import {
   ApiErrorResponseSchema,
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
-import type { LighthouseStore } from "@devtools/lighthouse/application";
+import type {
+  AuditJobManager,
+  LighthouseStore,
+} from "@devtools/lighthouse/application";
 import type { LighthouseBatchExecutionResult } from "@devtools/lighthouse/contracts";
-import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   AuditSseCompleteEventSchema,
   AuditSseErrorEventSchema,
   AuditSseProgressEventSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Schema from "effect/Schema";
 import { createApp } from "../src/index";
+import { registerLighthouseRoutes } from "../src/modules/lighthouse";
+import { executeApiRequest } from "./http-test-helper";
 
 interface ParsedSseFrame {
-  event?: string;
-  data?: string;
-  comment?: string;
+  event?: string | undefined;
+  data?: string | undefined;
+  comment?: string | undefined;
 }
 
 function parseSseFrames(raw: string): ParsedSseFrame[] {
@@ -118,7 +127,10 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
 
   it("returns 404 for unknown or expired jobId", async () => {
     const app = createApp({ store, artifactsDir });
-    const res = await app.request("/api/lighthouse/audits/unknown-job/stream");
+    const res = await executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits/unknown-job/stream",
+    );
     expect(res.status).toBe(404);
     expect(
       Schema.decodeUnknownSync(
@@ -128,9 +140,8 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     ).toBe(API_ERROR_CODES.NOT_FOUND);
   });
 
-  it("streams live progress, keepalive comments, completion event, disables server timeout, and persists artifacts", async () => {
+  it("streams live progress, keepalive comments, completion event, and persists artifacts", async () => {
     const deferred = createDeferred<LighthouseBatchExecutionResult>();
-    const timeoutCalls: Array<number> = [];
 
     const app = createApp({
       store,
@@ -154,32 +165,27 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       },
     });
 
-    const triggerRes = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/" }),
-    });
+    const triggerRes = await executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com/" }),
+      },
+    );
     const { job } = Schema.decodeUnknownSync(
       TriggerLighthouseAuditResponseSchema,
       STRICT_DECODE_OPTIONS,
     )(await triggerRes.json());
 
-    // Connect via app.fetch with mocked Bun.serve binding to verify server.timeout(req, 0)
-    const streamReq = new Request(
-      `http://127.0.0.1:4000/api/lighthouse/audits/${job.id}/stream`,
+    const streamRes = await executeApiRequest(
+      app.httpEffect,
+      new Request(
+        `http://127.0.0.1:4000/api/lighthouse/audits/${job.id}/stream`,
+      ),
+      { remoteAddress: "127.0.0.1" },
     );
-    const streamRes = await app.fetch(streamReq, {
-      server: {
-        requestIP: () => ({
-          address: "127.0.0.1",
-          family: "IPv4",
-          port: 55000,
-        }),
-        timeout: (_req: Request, seconds: number) => {
-          timeoutCalls.push(seconds);
-        },
-      },
-    });
 
     expect(streamRes.status).toBe(200);
     expect(streamRes.headers.get("content-type")).toContain(
@@ -189,13 +195,13 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       "no-cache, no-transform",
     );
     expect(streamRes.headers.get("x-accel-buffering")).toBe("no");
-    expect(timeoutCalls).toEqual([0]);
 
+    const textPromise = streamRes.text();
     // Wait long enough for >= 1 keepalive comment, then resolve job
     await new Promise((r) => setTimeout(r, 55));
     deferred.resolve(makeBatchResult("https://example.com/"));
 
-    const rawSse = await streamRes.text();
+    const rawSse = await textPromise;
     const frames = parseSseFrames(rawSse);
 
     const progressFrames = frames.filter((f) => f.event === "progress");
@@ -241,18 +247,23 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       },
     });
 
-    const triggerRes = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/reconnect" }),
-    });
+    const triggerRes = await executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com/reconnect" }),
+      },
+    );
     const { job } = Schema.decodeUnknownSync(
       TriggerLighthouseAuditResponseSchema,
       STRICT_DECODE_OPTIONS,
     )(await triggerRes.json());
 
     // Connect and cancel stream reader mid-audit (simulating browser tab refresh/disconnect)
-    const firstStreamRes = await app.request(
+    const firstStreamRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
     const reader = firstStreamRes.body!.getReader();
@@ -261,10 +272,10 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     await reader.cancel();
 
     // Second subscriber connecting mid-flight immediately replays latestProgress before completion
-    const secondStreamPromise = app.request(
+    const secondStreamRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
-    const secondStreamRes = await secondStreamPromise;
     const secondReader = secondStreamRes.body!.getReader();
     const replayProgressChunk = await secondReader.read();
     expect(new TextDecoder().decode(replayProgressChunk.value)).toContain(
@@ -289,7 +300,8 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     expect(await store.listRuns()).toHaveLength(1);
 
     // Late/reconnected subscriber immediately receives terminal complete event
-    const replayRes = await app.request(
+    const replayRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
     expect(replayRes.status).toBe(200);
@@ -303,13 +315,14 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
 
     // After retention expires, stream returns 404
     await new Promise((r) => setTimeout(r, 80));
-    const expiredRes = await app.request(
+    const expiredRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
     expect(expiredRes.status).toBe(404);
   });
 
-  it("emits a single structured error SSE event without Hono duplicate error frames on failure", async () => {
+  it("emits a single structured error SSE event without duplicate error frames on failure", async () => {
     const app = createApp({
       store,
       artifactsDir,
@@ -321,17 +334,22 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       },
     });
 
-    const triggerRes = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/fail" }),
-    });
+    const triggerRes = await executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com/fail" }),
+      },
+    );
     const { job } = Schema.decodeUnknownSync(
       TriggerLighthouseAuditResponseSchema,
       STRICT_DECODE_OPTIONS,
     )(await triggerRes.json());
 
-    const streamRes = await app.request(
+    const streamRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
     expect(streamRes.status).toBe(200);
@@ -347,13 +365,18 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     expect(errPayload.error.message).toBe("Chromium executable not found");
 
     // Starting a new Audit Job immediately clears the retained terminal job snapshot
-    const secondTrigger = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/second" }),
-    });
+    const secondTrigger = await executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com/second" }),
+      },
+    );
     expect(secondTrigger.status).toBe(202);
-    const oldStreamRes = await app.request(
+    const oldStreamRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
     expect(oldStreamRes.status).toBe(404);
@@ -376,18 +399,23 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
           makeBatchResult("https://example.com/persist-fail"),
       });
 
-      const triggerRes = await app.request("/api/lighthouse/audits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: "https://example.com/persist-fail" }),
-      });
+      const triggerRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/audits",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: "https://example.com/persist-fail" }),
+        },
+      );
       expect(triggerRes.status).toBe(202);
       const { job } = Schema.decodeUnknownSync(
         TriggerLighthouseAuditResponseSchema,
         STRICT_DECODE_OPTIONS,
       )(await triggerRes.json());
 
-      const streamRes = await app.request(
+      const streamRes = await executeApiRequest(
+        app.httpEffect,
         `/api/lighthouse/audits/${job.id}/stream`,
       );
       expect(streamRes.status).toBe(200);
@@ -400,7 +428,10 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       )(JSON.parse(errorFrames[0]!.data!));
       expect(errPayload.error.code).toBe(API_ERROR_CODES.INTERNAL_ERROR);
 
-      const activeRes = await app.request("/api/lighthouse/audits/active");
+      const activeRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/audits/active",
+      );
       expect((await activeRes.json()).active).toBe(false);
     } finally {
       await brokenDb.dispose();
@@ -426,11 +457,15 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       },
     });
 
-    const triggerRes = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/shutdown-sse" }),
-    });
+    const triggerRes = await executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com/shutdown-sse" }),
+      },
+    );
     expect(triggerRes.status).toBe(202);
     const { job } = Schema.decodeUnknownSync(
       TriggerLighthouseAuditResponseSchema,
@@ -438,60 +473,50 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     )(await triggerRes.json());
 
     await started.promise;
-    const streamPromise = app.request(
+    const streamRes = await executeApiRequest(
+      app.httpEffect,
       `/api/lighthouse/audits/${job.id}/stream`,
     );
+    const textPromise = streamRes.text();
     await app.shutdown();
-    const streamRes = await streamPromise;
 
     expect(signalAborted).toBe(true);
     expect(streamRes.status).toBe(200);
-    const frames = parseSseFrames(await streamRes.text());
+    const frames = parseSseFrames(await textPromise);
     expect(frames.some((f) => f.event === "error")).toBe(true);
     expect(await store.listRuns()).toHaveLength(0);
   });
 
   it("closes SSE stream promptly if retained job disappears before subscribe()", async () => {
-    const app = createApp({
-      store,
-      artifactsDir,
-      jobRetentionMs: 5000,
-      auditRunner: async (params) => makeBatchResult(params.url),
-    });
+    const expiringJobManager: AuditJobManager = {
+      isShuttingDown: false,
+      startJob: async () => ({ started: false, activeJobId: "none" }),
+      getActiveJob: () => null,
+      hasJob: () => true,
+      subscribe: () => null,
+      shutdown: async () => {},
+    };
 
-    const triggerRes = await app.request("/api/lighthouse/audits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://example.com/mid-connect-expiry" }),
-    });
-    expect(triggerRes.status).toBe(202);
-    const { job } = Schema.decodeUnknownSync(
-      TriggerLighthouseAuditResponseSchema,
-      STRICT_DECODE_OPTIONS,
-    )(await triggerRes.json());
-
-    // Wait until the job reaches retained terminal state
-    const completedRes = await app.request(
-      `/api/lighthouse/audits/${job.id}/stream`,
+    const httpEffect = await Effect.runPromise(
+      Effect.gen(function* () {
+        const router = yield* HttpRouter.make;
+        const fileSystem = yield* FileSystem.FileSystem.pipe(
+          Effect.provide(BunFileSystem.layer),
+        );
+        yield* registerLighthouseRoutes(router.prefixed("/api"), {
+          store,
+          jobManager: expiringJobManager,
+          fileSystem,
+          keepaliveIntervalMs: 50,
+        });
+        return router.asHttpEffect();
+      }),
     );
-    expect(completedRes.status).toBe(200);
-    expect(await completedRes.text()).toContain("complete");
 
-    const streamReq = new Request(
-      `http://127.0.0.1:4000/api/lighthouse/audits/${job.id}/stream`,
+    const streamRes = await executeApiRequest(
+      httpEffect,
+      "/api/lighthouse/audits/expiring-job/stream",
     );
-    const streamRes = await app.fetch(streamReq, {
-      server: {
-        requestIP: () => ({
-          address: "127.0.0.1",
-          family: "IPv4",
-          port: 55000,
-        }),
-        timeout: () => {
-          void app.shutdown();
-        },
-      },
-    });
 
     expect(streamRes.status).toBe(200);
     const body = await Promise.race([
@@ -501,5 +526,61 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
       ),
     ]);
     expect(body).toBe("");
+  });
+
+  it("returns consistent job NOT_FOUND for unknown :jobId segments >= 127 chars, including > 512 chars", async () => {
+    const app = createApp({ store, artifactsDir });
+    try {
+      for (const length of [127, 200, 512, 513]) {
+        const longJobId = "a".repeat(length);
+        const res = await executeApiRequest(
+          app.httpEffect,
+          `/api/lighthouse/audits/${longJobId}/stream`,
+        );
+        expect(res.status).toBe(404);
+        const parsed = Schema.decodeUnknownSync(
+          ApiErrorResponseSchema,
+          STRICT_DECODE_OPTIONS,
+        )(await res.json());
+        expect(parsed.error.code).toBe(API_ERROR_CODES.NOT_FOUND);
+        expect(parsed.error.message).toBe(
+          `Audit job "${longJobId}" not found or expired`,
+        );
+      }
+
+      // Trailing slash matches FindMyWay ignoreTrailingSlash semantics on over-limit stream URLs.
+      const trailingSlashJobId = "c".repeat(513);
+      const trailingSlashRes = await executeApiRequest(
+        app.httpEffect,
+        `/api/lighthouse/audits/${trailingSlashJobId}/stream/`,
+      );
+      expect(trailingSlashRes.status).toBe(404);
+      const trailingSlashParsed = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await trailingSlashRes.json());
+      expect(trailingSlashParsed.error.code).toBe(API_ERROR_CODES.NOT_FOUND);
+      expect(trailingSlashParsed.error.message).toBe(
+        `Audit job "${trailingSlashJobId}" not found or expired`,
+      );
+
+      // General router maxParamLength limit stays active for other routes.
+      const overLimitRunId = "b".repeat(513);
+      const otherRes = await executeApiRequest(
+        app.httpEffect,
+        `/api/lighthouse/runs/${overLimitRunId}`,
+      );
+      expect(otherRes.status).toBe(404);
+      const otherParsed = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await otherRes.json());
+      expect(otherParsed.error.code).toBe(API_ERROR_CODES.NOT_FOUND);
+      expect(otherParsed.error.message).toBe(
+        `Route not found: GET /api/lighthouse/runs/${overLimitRunId}`,
+      );
+    } finally {
+      await app.shutdown();
+    }
   });
 });

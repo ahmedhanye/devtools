@@ -33,9 +33,27 @@ if (args[0] === "--version") {
     console.log(JSON.stringify({ finalUrl: args[1] ?? "http://127.0.0.1/" }));
   });
 } else if (args[0] === "web") {
-  const server = http.createServer((_req, res) => {
-    res.writeHead(200);
-    res.end("ok");
+  const server = http.createServer((req, res) => {
+    const pathname = (req.url ?? "/").split("?")[0];
+    if (pathname === "/") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end('<html><script src="/_next/static/chunks/app.js"></script></html>');
+    } else if (pathname === "/_next/static/chunks/app.js") {
+      res.writeHead(200, { "Content-Type": "application/javascript" });
+      res.end("console.log('ok');");
+    } else if (pathname === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+    } else if (pathname === "/api/lighthouse/audits/active") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ active: false, job: null }));
+    } else if (pathname.startsWith("/api/")) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Route not found" } }));
+    } else {
+      res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
+      res.end("<html><body>404</body></html>");
+    }
   });
   server.listen(0, "127.0.0.1", () => {
     const addr = server.address();

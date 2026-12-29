@@ -23,7 +23,7 @@ Windows and Alpine/musl Linux are not currently supported. Uninstall with `rm -f
 | Directory             | Package                | Responsibility                                                                               |
 | :-------------------- | :--------------------- | :------------------------------------------------------------------------------------------- |
 | `apps/cli`            | `@devtools/cli`        | CLI and local Daemon host (`devtools web`, `browser`, `lighthouse`, `update`).               |
-| `apps/api`            | `@devtools/api`        | In-process Hono HTTP API mounted under `/api/*`.                                             |
+| `apps/api`            | `@devtools/api`        | In-process Effect HTTP API mounted under `/api/*`.                                           |
 | `apps/frontend`       | `@devtools/frontend`   | Next.js static web dashboard built with Feature-Sliced Design v2.1.                          |
 | `packages/core`       | `@devtools/core`       | Browser-safe domain schemas/errors (`.`) and Node/Bun host utilities (`./node`).             |
 | `packages/db`         | `@devtools/db`         | Embedded SQLite (`bun:sqlite`), Drizzle ORM schemas, and bundled baseline migrations.        |

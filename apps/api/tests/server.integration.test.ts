@@ -13,7 +13,8 @@ import {
   ListLighthouseRunsResponseSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
-import { Hono } from "hono";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import { createApp } from "../src/app/create-app";
 import { type ServerInstance, startServer } from "../src/app/server";
 
 describe("Standalone Server Lifecycle", () => {
@@ -27,7 +28,7 @@ describe("Standalone Server Lifecycle", () => {
   });
 
   test("boots on ephemeral port 0 and serves /api/health over HTTP socket", async () => {
-    activeInstance = startServer({ port: 0, hostname: "127.0.0.1" });
+    activeInstance = await startServer({ port: 0, hostname: "127.0.0.1" });
     expect(activeInstance.port).toBeGreaterThan(0);
 
     const response = await fetch(
@@ -44,7 +45,7 @@ describe("Standalone Server Lifecycle", () => {
   });
 
   test("gracefully stops and closes socket connections", async () => {
-    activeInstance = startServer({ port: 0, hostname: "127.0.0.1" });
+    activeInstance = await startServer({ port: 0, hostname: "127.0.0.1" });
     const port = activeInstance.port;
 
     const initialRes = await fetch(`http://127.0.0.1:${port}/api/health`);
@@ -64,20 +65,20 @@ describe("Standalone Server Lifecycle", () => {
       try {
         await Effect.runPromise(ownerDb.db.ensureReady);
 
-        activeInstance = startServer({
+        activeInstance = await startServer({
           port: 0,
           hostname: "127.0.0.1",
           env: { DEVTOOLS_DB_PATH: ownerDbPath },
         });
         const occupiedPort = activeInstance.port;
 
-        expect(() => {
+        await expect(
           startServer({
             port: occupiedPort,
             hostname: "127.0.0.1",
             env: { DEVTOOLS_DB_PATH: join(tmpDir, "conflict.db") },
-          });
-        }).toThrow();
+          }),
+        ).rejects.toThrow();
 
         const runsRes = await fetch(
           `http://127.0.0.1:${occupiedPort}/api/lighthouse/runs`,
@@ -108,12 +109,12 @@ describe("Standalone Server Lifecycle", () => {
     let server2: ServerInstance | null = null;
 
     try {
-      server1 = startServer({
+      server1 = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         env: { DEVTOOLS_DB_PATH: sharedDbPath },
       });
-      server2 = startServer({
+      server2 = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         env: { DEVTOOLS_DB_PATH: sharedDbPath },
@@ -182,7 +183,7 @@ describe("Standalone Server Lifecycle", () => {
         releaseAudit = resolve;
       });
 
-      activeInstance = startServer({
+      activeInstance = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         store: customStore,
@@ -309,7 +310,7 @@ describe("Standalone Server Lifecycle", () => {
       let signalAborted = false;
       let runnerFinished = false;
 
-      activeInstance = startServer({
+      activeInstance = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         store: customStore,
@@ -415,7 +416,7 @@ describe("Standalone Server Lifecycle", () => {
         notifyStarted = resolve;
       });
 
-      activeInstance = startServer({
+      activeInstance = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         store: customStore,
@@ -522,7 +523,10 @@ describe("Standalone Server Lifecycle", () => {
       onAbort: () => void,
       onFinished: () => void,
     ) => {
-      return async (params: { url: string; signal?: AbortSignal }) => {
+      return async (params: {
+        url: string;
+        signal?: AbortSignal | undefined;
+      }) => {
         params.signal?.addEventListener("abort", onAbort);
         notifyStarted();
         await cleanupGate;
@@ -602,7 +606,7 @@ describe("Standalone Server Lifecycle", () => {
       let aborted2 = false;
       let finished2 = false;
 
-      server1 = startServer({
+      server1 = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         signal: teardown.signal,
@@ -620,7 +624,7 @@ describe("Standalone Server Lifecycle", () => {
         ),
       });
 
-      server2 = startServer({
+      server2 = await startServer({
         port: 0,
         hostname: "127.0.0.1",
         signal: teardown.signal,
@@ -696,8 +700,8 @@ describe("Standalone Server Lifecycle", () => {
     } finally {
       releaseCleanup1?.();
       releaseCleanup2?.();
-      await server1?.server.stop(true);
-      await server2?.server.stop(true);
+      await server1?.stop();
+      await server2?.stop();
       await db1.dispose();
       await db2.dispose();
       rmSync(artifactsDir1, { recursive: true, force: true });
@@ -705,10 +709,9 @@ describe("Standalone Server Lifecycle", () => {
     }
   });
 
-  test("supports custom Hono app without shutdown() and forwards AbortSignal abort cleanly", async () => {
-    const customApp = new Hono();
-    customApp.get("/ping", (c) => c.text("pong"));
-    activeInstance = startServer({
+  test("supports custom Effect HTTP app without shutdown() and closes open SSE connections promptly", async () => {
+    const customApp = Effect.succeed(HttpServerResponse.text("pong"));
+    activeInstance = await startServer({
       port: 0,
       hostname: "127.0.0.1",
       app: customApp,
@@ -718,5 +721,30 @@ describe("Standalone Server Lifecycle", () => {
     expect(await res.text()).toBe("pong");
     await activeInstance.stop();
     activeInstance = null;
+  });
+
+  test("supports injected ApiApp instance and invokes its shutdown() on stop", async () => {
+    const app = createApp();
+    let shutdownCalls = 0;
+    const origShutdown = app.shutdown;
+    const wrappedApp = {
+      ...app,
+      shutdown: async () => {
+        shutdownCalls += 1;
+        await origShutdown();
+      },
+    };
+    activeInstance = await startServer({
+      port: 0,
+      hostname: "127.0.0.1",
+      app: wrappedApp,
+    });
+    const res = await fetch(
+      `http://127.0.0.1:${activeInstance.port}/api/health`,
+    );
+    expect(res.status).toBe(200);
+    await activeInstance.stop();
+    activeInstance = null;
+    expect(shutdownCalls).toBe(1);
   });
 });

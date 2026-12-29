@@ -1,5 +1,4 @@
 export {
-  type ApiBindings,
   createLoopbackProtectionMiddleware,
   isLoopbackAddress,
   isLoopbackHostHeader,

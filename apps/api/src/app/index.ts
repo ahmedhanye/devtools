@@ -1,12 +1,17 @@
 export {
   createApp,
-  type AppType,
+  createAppEffect,
+  type ApiApp,
+  type ApiHttpEffect,
   type CreateAppOptions,
-  type DefaultMountedApp,
 } from "./create-app";
 export {
-  bindManagedServer,
+  createScopedServerLifecycle,
+  serveManagedHttpEffect,
   startServer,
+  type BoundHttpServer,
+  type ScopedServerLifecycle,
+  type ServeManagedHttpOptions,
   type ServerInstance,
   type StartServerOptions,
 } from "./server";

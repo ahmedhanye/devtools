@@ -21,6 +21,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { createApp } from "../src/app";
+import { executeApiRequest } from "./http-test-helper";
 
 describe("API database compatibility error mapping (apps/api)", () => {
   it("maps corrupt database errors on GET /api/lighthouse/runs and POST /api/lighthouse/audits to 409 CONFLICT without launching Chromium", async () => {
@@ -38,7 +39,10 @@ describe("API database compatibility error mapping (apps/api)", () => {
         },
       });
 
-      const listRes = await app.request("/api/lighthouse/runs");
+      const listRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/runs",
+      );
       expect(listRes.status).toBe(409);
       const listJson = (await listRes.json()) as {
         error: { code: string; message: string; details?: { kind?: string } };
@@ -46,11 +50,15 @@ describe("API database compatibility error mapping (apps/api)", () => {
       expect(listJson.error.code).toBe(API_ERROR_CODES.CONFLICT);
       expect(listJson.error.details?.kind).toBe("corrupt");
 
-      const postRes = await app.request("/api/lighthouse/audits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: "https://example.com" }),
-      });
+      const postRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/audits",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: "https://example.com" }),
+        },
+      );
       expect(postRes.status).toBe(409);
       expect(runnerCalled).toBe(false);
 
@@ -85,7 +93,10 @@ describe("API database compatibility error mapping (apps/api)", () => {
 
     const app = createApp({ store });
     try {
-      const listRes = await app.request("/api/lighthouse/runs");
+      const listRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/runs",
+      );
       expect(listRes.status).toBe(503);
       const listJson = (await listRes.json()) as {
         error: {
@@ -98,11 +109,15 @@ describe("API database compatibility error mapping (apps/api)", () => {
       expect(listJson.error.details?.kind).toBe("daemon_active");
       expect(listJson.error.details?.remediation).toBeTruthy();
 
-      const postRes = await app.request("/api/lighthouse/audits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: "https://example.com" }),
-      });
+      const postRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/audits",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: "https://example.com" }),
+        },
+      );
       expect(postRes.status).toBe(503);
       const postJson = (await postRes.json()) as {
         error: { code: string; details?: { kind?: string } };
@@ -137,7 +152,10 @@ describe("API database compatibility error mapping (apps/api)", () => {
 
       const app = createApp({ env: { DEVTOOLS_DB_PATH: dbPath } });
       try {
-        const listRes = await app.request("/api/lighthouse/runs");
+        const listRes = await executeApiRequest(
+          app.httpEffect,
+          "/api/lighthouse/runs",
+        );
         expect(listRes.status).toBe(409);
         const listJson = (await listRes.json()) as {
           error: {
@@ -176,12 +194,14 @@ describe("API database compatibility error mapping (apps/api)", () => {
     } as unknown as LighthouseStore;
 
     const app = createApp({ store });
-    const reqPromise = Promise.resolve(
-      app.request("/api/lighthouse/audits", {
+    const reqPromise = executeApiRequest(
+      app.httpEffect,
+      "/api/lighthouse/audits",
+      {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: "https://example.com" }),
-      }),
+      },
     );
     await entered;
     const shutdownPromise = app.shutdown();

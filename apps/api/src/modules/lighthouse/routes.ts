@@ -2,14 +2,20 @@ import {
   API_ERROR_CODES,
   STRICT_DECODE_OPTIONS,
   extractSchemaIssues,
-  type EnvMap,
 } from "@devtools/core";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import {
   AuditJobManagerShutdownError,
   type AuditJobManager,
   type AuditJobStreamEvent,
-  type LighthouseAuditRunner,
   type LighthouseStore,
 } from "@devtools/lighthouse/application";
 import { resolveCanonicalArtifactsDir } from "@devtools/lighthouse/config";
@@ -19,11 +25,6 @@ import {
   type LighthouseRunRecord,
   type NormalizedLighthouseAuditRequest,
 } from "@devtools/lighthouse/contracts";
-import {
-  serializeLighthouseRunDetail,
-  serializeLighthouseRunListItem,
-} from "@devtools/lighthouse/serializers";
-import { createAuditJobManager } from "@devtools/lighthouse/wiring";
 import {
   ActiveAuditJobResponseSchema,
   LighthouseDiffQuerySchema,
@@ -35,118 +36,154 @@ import {
   TriggerLighthouseAuditRequestSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
-import { Hono, type Context } from "hono";
-import { streamSSE } from "hono/streaming";
+import {
+  serializeLighthouseRunDetail,
+  serializeLighthouseRunListItem,
+} from "@devtools/lighthouse/serializers";
 import { flattenSchemaError, jsonApiError } from "../../shared/http";
-import type { ApiBindings } from "../../shared/security";
 import { createHtmlReportResponse } from "./report-reader";
 
 const DEFAULT_KEEPALIVE_INTERVAL_MS = 5000;
 
 /**
- * Configuration seams for instantiating the `/lighthouse` API route module.
+ * Configuration seams for registering the `/lighthouse` API route module.
  */
 export interface LighthouseRoutesOptions {
   /** Borrowed domain {@link LighthouseStore} owned by the composition root. */
   store: LighthouseStore;
-  /** Optional host cancellation signal linking teardown into audit jobs and 503 guards. */
-  signal?: AbortSignal;
-  /** Optional environment map seam forwarded to audit execution. */
-  env?: EnvMap;
-  /** Optional batch execution runner overriding `executeLighthouseBatch`. */
-  auditRunner?: LighthouseAuditRunner;
-  /** Retention duration (ms) for the latest completed/failed Audit Job SSE snapshot. */
-  jobRetentionMs?: number;
+  /** Injected scoped {@link AuditJobManager} created by the composition root. */
+  jobManager: AuditJobManager;
+  /** Injected `effect/FileSystem` used to read symlink-confined HTML report files. */
+  fileSystem: FileSystem.FileSystem;
+  /** Optional host cancellation signal linking teardown into 503 shutdown guards. */
+  signal?: AbortSignal | undefined;
   /** SSE `: keepalive\n\n` interval in milliseconds (defaults to `5000`). */
-  keepaliveIntervalMs?: number;
+  keepaliveIntervalMs?: number | undefined;
 }
 
-async function resolveStoreRead<T>(
-  c: Context<{ Bindings: ApiBindings }>,
+type StoreReadOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly response: HttpServerResponse.HttpServerResponse;
+    };
+
+function resolveStoreRead<T>(
   read: () => Promise<T>,
-): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
-  try {
-    return { ok: true, value: await read() };
-  } catch (err: unknown) {
-    if (err instanceof LighthouseRunNotFoundError) {
-      return {
-        ok: false,
-        response: jsonApiError(c, 404, API_ERROR_CODES.NOT_FOUND, err.message),
-      };
-    }
-    if (err instanceof AmbiguousRunIdError) {
-      return {
-        ok: false,
-        response: jsonApiError(c, 409, API_ERROR_CODES.CONFLICT, err.message),
-      };
-    }
-    throw err;
-  }
+): Effect.Effect<StoreReadOutcome<T>> {
+  return Effect.tryPromise({
+    try: read,
+    catch: (err) => err,
+  }).pipe(
+    Effect.map((value): StoreReadOutcome<T> => ({ ok: true, value })),
+    Effect.catch((err: unknown) => {
+      if (err instanceof LighthouseRunNotFoundError) {
+        return Effect.succeed<StoreReadOutcome<T>>({
+          ok: false,
+          response: jsonApiError(404, API_ERROR_CODES.NOT_FOUND, err.message),
+        });
+      }
+      if (err instanceof AmbiguousRunIdError) {
+        return Effect.succeed<StoreReadOutcome<T>>({
+          ok: false,
+          response: jsonApiError(409, API_ERROR_CODES.CONFLICT, err.message),
+        });
+      }
+      return Effect.die(err);
+    }),
+  );
 }
 
-function shutdownResponse(c: Context<{ Bindings: ApiBindings }>): Response {
+function shutdownResponse(): HttpServerResponse.HttpServerResponse {
   return jsonApiError(
-    c,
     503,
     API_ERROR_CODES.SERVICE_UNAVAILABLE,
     "Server is shutting down",
   );
 }
 
-async function startAuditOrError(
-  c: Context<{ Bindings: ApiBindings }>,
+function startAuditOrError(
   jobManager: AuditJobManager,
   normalized: NormalizedLighthouseAuditRequest,
-): Promise<Response> {
-  let outcome: Awaited<ReturnType<typeof jobManager.startJob>>;
-  try {
-    outcome = await jobManager.startJob(normalized);
-  } catch (err: unknown) {
-    if (err instanceof AuditJobManagerShutdownError) {
-      return shutdownResponse(c);
-    }
-    throw err;
-  }
-  if (!outcome.started) {
-    return jsonApiError(
-      c,
-      409,
-      API_ERROR_CODES.CONFLICT,
-      "An audit job is already in progress",
-      { activeJobId: outcome.activeJobId },
-    );
-  }
-  return c.json(
-    Schema.decodeUnknownSync(
-      TriggerLighthouseAuditResponseSchema,
-      STRICT_DECODE_OPTIONS,
-    )({ job: outcome.job }),
-    202,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> {
+  return Effect.tryPromise({
+    try: () => jobManager.startJob(normalized),
+    catch: (err) => err,
+  }).pipe(
+    Effect.map((outcome) => {
+      if (!outcome.started) {
+        return jsonApiError(
+          409,
+          API_ERROR_CODES.CONFLICT,
+          "An audit job is already in progress",
+          { activeJobId: outcome.activeJobId },
+        );
+      }
+      const validated = Schema.decodeUnknownSync(
+        TriggerLighthouseAuditResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )({ job: outcome.job });
+      return HttpServerResponse.jsonUnsafe(validated, { status: 202 });
+    }),
+    Effect.catch((err: unknown) =>
+      err instanceof AuditJobManagerShutdownError
+        ? Effect.succeed(shutdownResponse())
+        : Effect.die(err),
+    ),
   );
 }
 
-async function resolveRunByParam<T>(
-  c: Context<{ Bindings: ApiBindings }>,
-  read: (id: string) => Promise<T>,
-): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
-  const id = c.req.param("id") ?? "";
-  return resolveStoreRead(c, () => read(id));
+function extractQueryParams(
+  request: HttpServerRequest.HttpServerRequest,
+): Readonly<Record<string, string>> {
+  const url = new URL(request.originalUrl, "http://127.0.0.1");
+  const raw = HttpServerRequest.searchParamsFromURL(url);
+  const normalized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    // Match Hono c.req.query(): take the first value when a query key is repeated.
+    const scalar = Array.isArray(value) ? (value[0] ?? "") : value;
+    // Define via Object.defineProperty so keys like "__proto__" stay own enumerable properties.
+    Object.defineProperty(normalized, key, {
+      value: scalar,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return normalized;
+}
+
+function withParsedQuery<T>(
+  request: HttpServerRequest.HttpServerRequest,
+  schema: Schema.Decoder<T>,
+  fallbackMessage: string,
+  handler: (data: T) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> {
+  const parsed = parseQueryParams(request, schema, fallbackMessage);
+  if (!parsed.ok) {
+    return Effect.succeed(parsed.response);
+  }
+  return handler(parsed.data);
 }
 
 function parseQueryParams<T>(
-  c: Context<{ Bindings: ApiBindings }>,
+  request: HttpServerRequest.HttpServerRequest,
   schema: Schema.Decoder<T>,
   message: string,
-): { ok: true; data: T } | { ok: false; response: Response } {
+):
+  | { readonly ok: true; readonly data: T }
+  | {
+      readonly ok: false;
+      readonly response: HttpServerResponse.HttpServerResponse;
+    } {
   const parsed = Schema.decodeUnknownResult(
     schema,
     STRICT_DECODE_OPTIONS,
-  )(c.req.query());
+  )(extractQueryParams(request));
   if (parsed._tag === "Failure") {
     return {
       ok: false,
       response: jsonApiError(
-        c,
         422,
         API_ERROR_CODES.VALIDATION_ERROR,
         message,
@@ -157,315 +194,338 @@ function parseQueryParams<T>(
   return { ok: true, data: parsed.success };
 }
 
-/**
- * Creates the `/lighthouse` Hono route module exposing Audit Job triggering, SSE streaming,
- * historical run inspection, isolated HTML report serving, and pairwise diffs.
- *
- * @param options - Required borrowed {@link LighthouseStore} and optional test/signal seams.
- * @returns Chained Hono router preserving full RPC type inference.
- */
-export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
-  const { store } = options;
-  const keepaliveIntervalMs =
-    options.keepaliveIntervalMs ?? DEFAULT_KEEPALIVE_INTERVAL_MS;
+function formatSseEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
 
-  const jobManager = createAuditJobManager({
-    store,
-    env: options.env,
-    auditRunner: options.auditRunner,
-    jobRetentionMs: options.jobRetentionMs,
-    signal: options.signal,
-  });
+function createAuditSseStream(
+  jobManager: AuditJobManager,
+  jobId: string,
+  keepaliveIntervalMs: number,
+): Stream.Stream<Uint8Array> {
+  const eventStream = Stream.callback<string>((queue) =>
+    Effect.gen(function* () {
+      let subscription: {
+        initialTerminal: boolean;
+        unsubscribe: () => void;
+      } | null = null;
+      let closed = false;
 
-  const rejectIfShuttingDown = (
-    c: Context<{ Bindings: ApiBindings }>,
-  ): Response | null =>
-    options.signal?.aborted || jobManager.isShuttingDown
-      ? shutdownResponse(c)
-      : null;
+      const unsubscribe = () => {
+        if (closed) return;
+        closed = true;
+        subscription?.unsubscribe();
+        subscription = null;
+      };
 
-  const withResolvedRun = async (
-    c: Context<{ Bindings: ApiBindings }>,
-    handler: (
-      row: LighthouseRunRecord,
-      artifactsDir: string,
-    ) => Response | Promise<Response>,
-  ): Promise<Response> => {
-    const resolved = await resolveRunByParam(c, (id) => store.getRun(id));
+      // Guarantee unsubscribe on client disconnect/interrupt without cancelling the running job.
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+
+      subscription = jobManager.subscribe(
+        jobId,
+        (event: AuditJobStreamEvent) => {
+          if (closed) return;
+          if (event.type === "progress") {
+            Queue.offerUnsafe(queue, formatSseEvent("progress", event.data));
+            return;
+          }
+          const eventName = event.type === "complete" ? "complete" : "error";
+          Queue.offerUnsafe(queue, formatSseEvent(eventName, event.data));
+          unsubscribe();
+          Queue.endUnsafe(queue);
+        },
+      );
+
+      if (!subscription) {
+        // Job expired between hasJob() and subscribe(): close cleanly with empty 200 SSE stream.
+        Queue.endUnsafe(queue);
+      }
+    }),
+  );
+
+  // Delay before the first heartbeat so retained terminal streams emit no spurious keepalive frame.
+  const keepaliveStream = Stream.fromEffectRepeat(
+    Effect.sleep(Duration.millis(keepaliveIntervalMs)).pipe(
+      Effect.as(": keepalive\n\n"),
+    ),
+  );
+
+  return eventStream.pipe(
+    Stream.merge(keepaliveStream, { haltStrategy: "left" }),
+    Stream.encodeText,
+  );
+}
+
+function withResolvedStoreRead<T>(
+  read: (id: string) => Promise<T>,
+  handler: (value: T) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
+) {
+  return Effect.gen(function* () {
+    const routeParams = yield* HttpRouter.params;
+    const id = routeParams.id ?? "";
+    const resolved = yield* resolveStoreRead(() => read(id));
     if (!resolved.ok) {
       return resolved.response;
     }
-    return handler(resolved.value, await store.resolveArtifactsDir());
-  };
+    return yield* handler(resolved.value);
+  });
+}
 
-  const router = new Hono<{ Bindings: ApiBindings }>()
-    .post("/audits", async (c) => {
-      const earlyShutdown = rejectIfShuttingDown(c);
-      if (earlyShutdown) {
-        return earlyShutdown;
-      }
-      let rawBody: unknown;
-      try {
-        rawBody = await c.req.json();
-      } catch {
-        return jsonApiError(
-          c,
-          400,
-          API_ERROR_CODES.BAD_REQUEST,
-          "Invalid JSON request body",
-        );
-      }
+/**
+ * Registers the `/lighthouse` routes exposing Audit Job triggering, SSE streaming,
+ * historical run inspection, isolated HTML report serving, and pairwise diffs.
+ */
+export function registerLighthouseRoutes(
+  router: HttpRouter.HttpRouter,
+  options: LighthouseRoutesOptions,
+): Effect.Effect<void> {
+  const { store, jobManager, fileSystem } = options;
+  const keepaliveIntervalMs =
+    options.keepaliveIntervalMs ?? DEFAULT_KEEPALIVE_INTERVAL_MS;
+  const lh = router.prefixed("/lighthouse");
 
-      const parsed = Schema.decodeUnknownResult(
-        TriggerLighthouseAuditRequestSchema,
-        STRICT_DECODE_OPTIONS,
-      )(rawBody);
-      if (parsed._tag === "Failure") {
-        const firstIssue = extractSchemaIssues(parsed.failure)[0];
-        return jsonApiError(
-          c,
-          422,
-          API_ERROR_CODES.VALIDATION_ERROR,
-          firstIssue?.message ?? "Invalid audit request payload",
-          flattenSchemaError(parsed.failure),
-        );
-      }
+  const isShuttingDown = (): boolean =>
+    options.signal?.aborted === true || jobManager.isShuttingDown;
 
-      const midBodyShutdown = rejectIfShuttingDown(c);
-      if (midBodyShutdown) {
-        return midBodyShutdown;
-      }
+  const resolveArtifactsContext = () =>
+    Effect.gen(function* () {
+      const artifactsDir = yield* Effect.promise(() =>
+        store.resolveArtifactsDir(),
+      );
+      const canonicalArtifactsDir = yield* Effect.promise(() =>
+        resolveCanonicalArtifactsDir(artifactsDir),
+      );
+      return { artifactsDir, canonicalArtifactsDir };
+    });
 
-      const normalized = normalizeLighthouseAuditRequest(parsed.success);
-      return startAuditOrError(c, jobManager, normalized);
-    })
-    .get("/audits/active", (c) => {
-      const activeJob = jobManager.getActiveJob();
-      const payload = activeJob
-        ? { active: true as const, job: activeJob }
-        : { active: false as const, job: null };
-      return c.json(
-        Schema.decodeUnknownSync(
+  const withResolvedRun = (
+    handler: (
+      row: LighthouseRunRecord,
+      artifactsDir: string,
+    ) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
+  ) =>
+    withResolvedStoreRead(
+      (id) => store.getRun(id),
+      (row) =>
+        Effect.gen(function* () {
+          const artifactsDir = yield* Effect.promise(() =>
+            store.resolveArtifactsDir(),
+          );
+          return yield* handler(row, artifactsDir);
+        }),
+    );
+
+  return Effect.gen(function* () {
+    yield* lh.add("POST", "/audits", (request) =>
+      Effect.gen(function* () {
+        if (isShuttingDown()) {
+          return shutdownResponse();
+        }
+
+        const bodyResult = yield* Effect.result(request.json);
+        if (bodyResult._tag === "Failure") {
+          return jsonApiError(
+            400,
+            API_ERROR_CODES.BAD_REQUEST,
+            "Invalid JSON request body",
+          );
+        }
+
+        const parsed = Schema.decodeUnknownResult(
+          TriggerLighthouseAuditRequestSchema,
+          STRICT_DECODE_OPTIONS,
+        )(bodyResult.success);
+        if (parsed._tag === "Failure") {
+          const firstIssue = extractSchemaIssues(parsed.failure)[0];
+          return jsonApiError(
+            422,
+            API_ERROR_CODES.VALIDATION_ERROR,
+            firstIssue?.message ?? "Invalid audit request payload",
+            flattenSchemaError(parsed.failure),
+          );
+        }
+
+        if (isShuttingDown()) {
+          return shutdownResponse();
+        }
+
+        const normalized = normalizeLighthouseAuditRequest(parsed.success);
+        return yield* startAuditOrError(jobManager, normalized);
+      }),
+    );
+
+    yield* lh.add("GET", "/audits/active", () =>
+      Effect.sync(() => {
+        const activeJob = jobManager.getActiveJob();
+        const payload = activeJob
+          ? { active: true as const, job: activeJob }
+          : { active: false as const, job: null };
+        const validated = Schema.decodeUnknownSync(
           ActiveAuditJobResponseSchema,
           STRICT_DECODE_OPTIONS,
-        )(payload),
-        200,
-      );
-    })
-    .get("/audits/:jobId/stream", (c) => {
-      const jobId = c.req.param("jobId");
-      if (!jobManager.hasJob(jobId)) {
-        return jsonApiError(
-          c,
-          404,
-          API_ERROR_CODES.NOT_FOUND,
-          `Audit job "${jobId}" not found or expired`,
-        );
-      }
+        )(payload);
+        return HttpServerResponse.jsonUnsafe(validated, { status: 200 });
+      }),
+    );
 
-      c.env?.server?.timeout(c.req.raw, 0);
+    yield* lh.add("GET", "/audits/:jobId/stream", () =>
+      Effect.gen(function* () {
+        const routeParams = yield* HttpRouter.params;
+        const jobId = routeParams.jobId ?? "";
+        if (!jobManager.hasJob(jobId)) {
+          return jsonApiError(
+            404,
+            API_ERROR_CODES.NOT_FOUND,
+            `Audit job "${jobId}" not found or expired`,
+          );
+        }
 
-      const response = streamSSE(c, async (stream) => {
-        let finished = false;
-        let keepaliveTimer: ReturnType<typeof setInterval> | undefined;
-        let unsubscribe: (() => void) | undefined;
-        let resolveDone: (() => void) | undefined;
-
-        const donePromise = new Promise<void>((resolve) => {
-          resolveDone = resolve;
-        });
-
-        const cleanup = () => {
-          if (finished) return;
-          finished = true;
-          if (keepaliveTimer !== undefined) {
-            clearInterval(keepaliveTimer);
-            keepaliveTimer = undefined;
-          }
-          unsubscribe?.();
-          unsubscribe = undefined;
-          resolveDone?.();
-        };
-
-        stream.onAbort(() => {
-          cleanup();
-        });
-
-        let writeQueue = Promise.resolve();
-        const enqueueWrite = (fn: () => Promise<unknown>) => {
-          writeQueue = writeQueue.then(async () => {
-            if (!finished && !stream.closed && !stream.aborted) {
-              await fn();
-            }
-            return undefined;
-          });
-          return writeQueue;
-        };
-
-        const subscription = jobManager.subscribe(
-          jobId,
-          (event: AuditJobStreamEvent) => {
-            if (event.type === "progress") {
-              void enqueueWrite(() =>
-                stream.writeSSE({
-                  event: "progress",
-                  data: JSON.stringify(event.data),
-                }),
-              );
-              return;
-            }
-            const eventName = event.type === "complete" ? "complete" : "error";
-            void enqueueWrite(() =>
-              stream.writeSSE({
-                event: eventName,
-                data: JSON.stringify(event.data),
-              }),
-            ).finally(() => {
-              cleanup();
-            });
+        return HttpServerResponse.stream(
+          createAuditSseStream(jobManager, jobId, keepaliveIntervalMs),
+          {
+            status: 200,
+            contentType: "text/event-stream; charset=utf-8",
+            headers: {
+              "Cache-Control": "no-cache, no-transform",
+              "X-Accel-Buffering": "no",
+            },
           },
         );
+      }),
+    );
 
-        if (!subscription) {
-          cleanup();
-        } else if (!subscription.initialTerminal) {
-          unsubscribe = subscription.unsubscribe;
-          keepaliveTimer = setInterval(() => {
-            void enqueueWrite(() => stream.write(": keepalive\n\n"));
-          }, keepaliveIntervalMs);
-          keepaliveTimer.unref?.();
-        }
-
-        try {
-          await donePromise;
-          await writeQueue;
-        } finally {
-          cleanup();
-        }
-      });
-
-      response.headers.set("Cache-Control", "no-cache, no-transform");
-      response.headers.set("X-Accel-Buffering", "no");
-      return response;
-    })
-    .get("/runs", async (c) => {
-      const parsed = parseQueryParams(
-        c,
+    yield* lh.add("GET", "/runs", (request) =>
+      withParsedQuery(
+        request,
         ListLighthouseRunsQuerySchema,
         "Invalid query parameters",
-      );
-      if (!parsed.ok) {
-        return parsed.response;
-      }
+        (query) =>
+          Effect.gen(function* () {
+            const limit = query.limit ?? 50;
+            const offset = query.offset ?? 0;
+            const { artifactsDir, canonicalArtifactsDir } =
+              yield* resolveArtifactsContext();
+            const { runs, total } = yield* Effect.promise(() =>
+              store.listRunsWithTotal({
+                ...(query.url !== undefined ? { url: query.url } : {}),
+                ...(query.search !== undefined ? { search: query.search } : {}),
+                ...(query.formFactor !== undefined
+                  ? { formFactor: query.formFactor }
+                  : {}),
+                ...(query.throttlingMethod !== undefined
+                  ? { throttlingMethod: query.throttlingMethod }
+                  : {}),
+                limit,
+                offset,
+              }),
+            );
+            const serializedRuns = yield* Effect.promise(() =>
+              Promise.all(
+                runs.map((row) =>
+                  serializeLighthouseRunListItem(
+                    row,
+                    artifactsDir,
+                    canonicalArtifactsDir,
+                  ),
+                ),
+              ),
+            );
+            const validated = Schema.decodeUnknownSync(
+              ListLighthouseRunsResponseSchema,
+              STRICT_DECODE_OPTIONS,
+            )({
+              runs: serializedRuns,
+              total,
+              limit,
+              offset,
+            });
+            return HttpServerResponse.jsonUnsafe(validated, { status: 200 });
+          }),
+      ),
+    );
 
-      const limit = parsed.data.limit ?? 50;
-      const offset = parsed.data.offset ?? 0;
-      const artifactsDir = await store.resolveArtifactsDir();
-      const canonicalArtifactsDir =
-        await resolveCanonicalArtifactsDir(artifactsDir);
-      const { runs, total } = await store.listRunsWithTotal({
-        url: parsed.data.url,
-        search: parsed.data.search,
-        formFactor: parsed.data.formFactor,
-        throttlingMethod: parsed.data.throttlingMethod,
-        limit,
-        offset,
-      });
+    yield* lh.add("GET", "/runs/:id", () =>
+      withResolvedRun((row, artifactsDir) =>
+        Effect.gen(function* () {
+          const detail = yield* Effect.promise(() =>
+            serializeLighthouseRunDetail(row, artifactsDir),
+          );
+          const validated = Schema.decodeUnknownSync(
+            LighthouseRunDetailSchema,
+            STRICT_DECODE_OPTIONS,
+          )(detail);
+          return HttpServerResponse.jsonUnsafe(validated, { status: 200 });
+        }),
+      ),
+    );
 
-      return c.json(
-        Schema.decodeUnknownSync(
-          ListLighthouseRunsResponseSchema,
-          STRICT_DECODE_OPTIONS,
-        )({
-          runs: await Promise.all(
-            runs.map((row) =>
-              serializeLighthouseRunListItem(
-                row,
+    yield* lh.add("GET", "/runs/:id/report", () =>
+      withResolvedStoreRead(
+        (id) => store.resolveReportHtmlPath(id),
+        ({ run, safePath }) => {
+          const missingReportResponse = () =>
+            jsonApiError(
+              404,
+              API_ERROR_CODES.NOT_FOUND,
+              `HTML report artifact not found for run "${run.id}"`,
+            );
+          if (!safePath) {
+            return Effect.succeed(missingReportResponse());
+          }
+
+          return createHtmlReportResponse(safePath).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound",
+              () => Effect.succeed(missingReportResponse()),
+            ),
+            Effect.orDie,
+          );
+        },
+      ),
+    );
+
+    yield* lh.add("GET", "/diff", (request) =>
+      withParsedQuery(
+        request,
+        LighthouseDiffQuerySchema,
+        "Both 'baseline' and 'comparison' query parameters are required",
+        (query) =>
+          Effect.gen(function* () {
+            const diffResult = yield* resolveStoreRead(() =>
+              store.diffRuns(query.baseline, query.comparison),
+            );
+            if (!diffResult.ok) {
+              return diffResult.response;
+            }
+
+            const { artifactsDir, canonicalArtifactsDir } =
+              yield* resolveArtifactsContext();
+            const baseline = yield* Effect.promise(() =>
+              serializeLighthouseRunDetail(
+                diffResult.value.baseline,
                 artifactsDir,
                 canonicalArtifactsDir,
               ),
-            ),
-          ),
-          total,
-          limit,
-          offset,
-        }),
-        200,
-      );
-    })
-    .get("/runs/:id", (c) => {
-      return withResolvedRun(c, async (row, artifactsDir) =>
-        c.json(
-          Schema.decodeUnknownSync(
-            LighthouseRunDetailSchema,
-            STRICT_DECODE_OPTIONS,
-          )(await serializeLighthouseRunDetail(row, artifactsDir)),
-          200,
-        ),
-      );
-    })
-    .get("/runs/:id/report", async (c) => {
-      const resolved = await resolveRunByParam(c, (id) =>
-        store.resolveReportHtmlPath(id),
-      );
-      if (!resolved.ok) {
-        return resolved.response;
-      }
-
-      const { run, safePath } = resolved.value;
-      if (!safePath) {
-        return jsonApiError(
-          c,
-          404,
-          API_ERROR_CODES.NOT_FOUND,
-          `HTML report artifact not found for run "${run.id}"`,
-        );
-      }
-
-      return createHtmlReportResponse(safePath);
-    })
-    .get("/diff", async (c) => {
-      const parsed = parseQueryParams(
-        c,
-        LighthouseDiffQuerySchema,
-        "Both 'baseline' and 'comparison' query parameters are required",
-      );
-      if (!parsed.ok) {
-        return parsed.response;
-      }
-
-      const diffResult = await resolveStoreRead(c, () =>
-        store.diffRuns(parsed.data.baseline, parsed.data.comparison),
-      );
-      if (!diffResult.ok) {
-        return diffResult.response;
-      }
-
-      const artifactsDir = await store.resolveArtifactsDir();
-      const canonicalArtifactsDir =
-        await resolveCanonicalArtifactsDir(artifactsDir);
-      return c.json(
-        Schema.decodeUnknownSync(
-          LighthouseDiffResponseSchema,
-          STRICT_DECODE_OPTIONS,
-        )({
-          baseline: await serializeLighthouseRunDetail(
-            diffResult.value.baseline,
-            artifactsDir,
-            canonicalArtifactsDir,
-          ),
-          comparison: await serializeLighthouseRunDetail(
-            diffResult.value.comparison,
-            artifactsDir,
-            canonicalArtifactsDir,
-          ),
-          deltas: diffResult.value.deltas,
-        }),
-        200,
-      );
-    });
-
-  return Object.assign(router, {
-    shutdown: () => jobManager.shutdown(),
+            );
+            const comparison = yield* Effect.promise(() =>
+              serializeLighthouseRunDetail(
+                diffResult.value.comparison,
+                artifactsDir,
+                canonicalArtifactsDir,
+              ),
+            );
+            const validated = Schema.decodeUnknownSync(
+              LighthouseDiffResponseSchema,
+              STRICT_DECODE_OPTIONS,
+            )({
+              baseline,
+              comparison,
+              deltas: diffResult.value.deltas,
+            });
+            return HttpServerResponse.jsonUnsafe(validated, { status: 200 });
+          }),
+      ),
+    );
   });
 }

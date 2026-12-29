@@ -1,4 +1,12 @@
-import { API_ERROR_CODES, type EnvMap } from "@devtools/core";
+import {
+  API_ERROR_CODES,
+  type EnvMap,
+  type RuntimeConfigError,
+} from "@devtools/core";
+import {
+  createObservabilityLayer,
+  resolveObservabilityConfig,
+} from "@devtools/core/node";
 import {
   createManagedDatabase,
   DatabaseCompatibilityError,
@@ -9,20 +17,41 @@ import type {
   LighthouseAuditRunner,
   LighthouseStore,
 } from "@devtools/lighthouse/application";
-import { createLighthouseStore } from "@devtools/lighthouse/wiring";
-import { Hono } from "hono";
-import { cors } from "hono/cors";
-import { createHealthRoutes } from "../modules/health";
-import { createLighthouseRoutes } from "../modules/lighthouse";
+import {
+  createAuditJobManagerEffect,
+  createLighthouseStore,
+} from "@devtools/lighthouse/wiring";
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpMiddleware from "effect/http/HttpMiddleware";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerError from "effect/http/HttpServerError";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Scope from "effect/Scope";
+import { registerHealthRoutes } from "../modules/health";
+import { registerLighthouseRoutes } from "../modules/lighthouse";
 import { jsonApiError } from "../shared/http";
 import {
-  type ApiBindings,
   createLoopbackProtectionMiddleware,
   isLoopbackOrigin,
 } from "../shared/security";
 
 /**
- * Configuration options for instantiating the Hono API application via {@link createApp}.
+ * Composed Effect HTTP application type accepted by the managed Bun HTTP server runner.
+ */
+export type ApiHttpEffect = Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  unknown,
+  HttpServerRequest.HttpServerRequest | Scope.Scope
+>;
+
+/**
+ * Configuration options for instantiating the Effect HTTP API application via {@link createApp}
+ * or {@link createAppEffect}.
  */
 export interface CreateAppOptions {
   /**
@@ -30,151 +59,307 @@ export interface CreateAppOptions {
    * Pass `""` to mount routes at the root path `/`.
    * @defaultValue "/api"
    */
-  basePath?: string;
+  basePath?: string | undefined;
   /** Optional borrowed SQLite service used when `store` is omitted. */
-  db?: DatabaseService;
+  db?: DatabaseService | undefined;
   /** Optional injected {@link LighthouseStore} instance (defaults to creating one from `db` or lazy managed `Database`). */
-  store?: LighthouseStore;
+  store?: LighthouseStore | undefined;
   /** Optional cancellation signal linking teardown into audit jobs and 503 shutdown guards. */
-  signal?: AbortSignal;
-  /** Optional environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  signal?: AbortSignal | undefined;
+  /** Optional environment variable map (defaults to `{}` for programmatic callers). */
+  env?: EnvMap | undefined;
   /** Optional explicit Lighthouse artifacts root directory override. */
-  artifactsDir?: string;
+  artifactsDir?: string | undefined;
   /** Optional audit batch runner seam overriding `executeLighthouseBatch`. */
-  auditRunner?: LighthouseAuditRunner;
+  auditRunner?: LighthouseAuditRunner | undefined;
   /** Duration in milliseconds to retain the latest terminal Audit Job SSE snapshot. */
-  jobRetentionMs?: number;
+  jobRetentionMs?: number | undefined;
   /** Interval in milliseconds for SSE `: keepalive\n\n` heartbeats. */
-  keepaliveIntervalMs?: number;
+  keepaliveIntervalMs?: number | undefined;
 }
-
-function mountDefaultApiRoutes(
-  baseApp: Hono<{ Bindings: ApiBindings }>,
-  lighthouseRoutes: ReturnType<typeof createLighthouseRoutes>,
-) {
-  return baseApp
-    .basePath("/api")
-    .route("/", createHealthRoutes())
-    .route("/lighthouse", lighthouseRoutes);
-}
-
-export type DefaultMountedApp = ReturnType<typeof mountDefaultApiRoutes>;
 
 /**
- * Creates a configured Hono application instance with loopback CORS, CSRF protection,
- * structured JSON error boundaries, API route modules, and a cooperative `shutdown()` hook.
- *
- * @param options - Optional route mounting prefix and dependency injection seams.
- * @returns Chained Hono application instance with `shutdown()` while preserving {@link AppType} RPC inference.
+ * Constructed API application handle exposing the composed Effect HTTP effect,
+ * prefixed router, and idempotent cooperative `shutdown()` hook.
  */
-export function createApp(options: CreateAppOptions = {}) {
-  const rawBasePath = options.basePath ?? "/api";
-  let basePathEnd = rawBasePath.length;
-  while (basePathEnd > 0 && rawBasePath.charCodeAt(basePathEnd - 1) === 47) {
-    basePathEnd -= 1;
+export interface ApiApp {
+  /** Composed Effect HTTP application with CORS, loopback guard, JSON errors, and observability. */
+  readonly httpEffect: ApiHttpEffect;
+  /** Prefixed router mounted at `basePath` (for extending routes in tests). */
+  readonly router: HttpRouter.HttpRouter;
+  /** Drains active audit jobs and disposes any owned database handle in LIFO order. */
+  readonly shutdown: () => Promise<void>;
+}
+
+function normalizeBasePath(rawBasePath: string): string {
+  let end = rawBasePath.length;
+  while (end > 0 && rawBasePath.charCodeAt(end - 1) === 47) {
+    end -= 1;
   }
-  const basePath = rawBasePath.slice(0, basePathEnd);
-  const app = new Hono<{ Bindings: ApiBindings }>();
+  return rawBasePath.slice(0, end);
+}
 
-  const corsPath = basePath ? `${basePath}/*` : "/*";
-  app.use(
-    corsPath,
-    cors({
-      origin: (origin) => {
-        if (origin && isLoopbackOrigin(origin)) {
-          return origin;
-        }
-        return null;
-      },
-      allowMethods: [
-        "GET",
-        "POST",
-        "PUT",
-        "DELETE",
-        "PATCH",
-        "OPTIONS",
-        "HEAD",
-      ],
-      allowHeaders: ["Content-Type", "Authorization"],
-    }),
-  );
+function getRouteNotFoundReason(
+  error: unknown,
+): HttpServerError.RouteNotFound | undefined {
+  return HttpServerError.isHttpServerError(error) &&
+    error.reason._tag === "RouteNotFound"
+    ? error.reason
+    : undefined;
+}
 
-  app.use(corsPath, createLoopbackProtectionMiddleware());
+function extractOverLimitAuditStreamJobId(
+  reason: HttpServerError.RouteNotFound,
+  pathname: string,
+  basePath: string,
+): string | undefined {
+  if (
+    reason.request.method !== "GET" ||
+    !reason.description?.startsWith(
+      "path parameter is longer than maxParamLength",
+    )
+  ) {
+    return undefined;
+  }
+  const normalizedPathname = pathname.endsWith("/")
+    ? pathname.slice(0, -1)
+    : pathname;
+  const prefix = `${basePath}/lighthouse/audits/`;
+  const suffix = "/stream";
+  const rawJobId =
+    normalizedPathname.startsWith(prefix) && normalizedPathname.endsWith(suffix)
+      ? normalizedPathname.slice(
+          prefix.length,
+          normalizedPathname.length - suffix.length,
+        )
+      : "";
+  return rawJobId && !rawJobId.includes("/")
+    ? decodeURIComponent(rawJobId)
+    : undefined;
+}
 
-  app.notFound((c) => {
-    return jsonApiError(
-      c,
-      404,
-      API_ERROR_CODES.NOT_FOUND,
-      `Route not found: ${c.req.method} ${c.req.path}`,
+function handleApiError(
+  error: unknown,
+  request: HttpServerRequest.HttpServerRequest,
+  basePath: string,
+): HttpServerResponse.HttpServerResponse {
+  const routeNotFound = getRouteNotFoundReason(error);
+  if (routeNotFound) {
+    const pathname = request.url.split("?", 1)[0] ?? request.url;
+    // Keep general maxParamLength enforcement while preserving job-specific 404s on SSE stream lookups.
+    const overLimitJobId = extractOverLimitAuditStreamJobId(
+      routeNotFound,
+      pathname,
+      basePath,
     );
-  });
-
-  app.onError((err, c) => {
-    if (err instanceof DatabaseCompatibilityError) {
-      const isTransient =
-        err.reason._tag === "DatabaseLockedReason" ||
-        err.reason._tag === "DatabaseDaemonActiveReason";
+    if (overLimitJobId !== undefined) {
       return jsonApiError(
-        c,
-        isTransient ? 503 : 409,
-        isTransient
-          ? API_ERROR_CODES.SERVICE_UNAVAILABLE
-          : API_ERROR_CODES.CONFLICT,
-        err.message,
-        { kind: err.kind, remediation: err.remediation },
+        404,
+        API_ERROR_CODES.NOT_FOUND,
+        `Audit job "${overLimitJobId}" not found or expired`,
       );
     }
-    const message =
-      err instanceof Error ? err.message : "Internal Server Error";
-    return jsonApiError(c, 500, API_ERROR_CODES.INTERNAL_ERROR, message);
-  });
-
-  const hostEnv = options.env ?? process.env;
-  let ownedDb: ManagedDatabase | undefined;
-  let store: LighthouseStore;
-  if (options.store) {
-    store = options.store;
-  } else {
-    const dbService =
-      options.db ?? (ownedDb = createManagedDatabase({ env: hostEnv })).db;
-    store = createLighthouseStore({
-      db: dbService,
-      artifactsDir: options.artifactsDir,
-      env: hostEnv,
-    });
+    return jsonApiError(
+      404,
+      API_ERROR_CODES.NOT_FOUND,
+      `Route not found: ${request.method} ${pathname}`,
+    );
   }
+  if (error instanceof DatabaseCompatibilityError) {
+    const isTransient =
+      error.reason._tag === "DatabaseLockedReason" ||
+      error.reason._tag === "DatabaseDaemonActiveReason";
+    return jsonApiError(
+      isTransient ? 503 : 409,
+      isTransient
+        ? API_ERROR_CODES.SERVICE_UNAVAILABLE
+        : API_ERROR_CODES.CONFLICT,
+      error.message,
+      { kind: error.kind, remediation: error.remediation },
+    );
+  }
+  const message =
+    error instanceof Error ? error.message : "Internal Server Error";
+  return jsonApiError(500, API_ERROR_CODES.INTERNAL_ERROR, message);
+}
 
-  const lighthouseRoutes = createLighthouseRoutes({
-    store,
-    signal: options.signal,
+function resolveStore(
+  options: CreateAppOptions,
+  hostEnv: EnvMap,
+): { store: LighthouseStore; ownedDb: ManagedDatabase | undefined } {
+  if (options.store) {
+    return { store: options.store, ownedDb: undefined };
+  }
+  const storeExtras = {
+    ...(options.artifactsDir !== undefined
+      ? { artifactsDir: options.artifactsDir }
+      : {}),
     env: hostEnv,
-    auditRunner: options.auditRunner,
-    jobRetentionMs: options.jobRetentionMs,
-    keepaliveIntervalMs: options.keepaliveIntervalMs,
+  };
+  if (options.db) {
+    return {
+      store: createLighthouseStore({ db: options.db, ...storeExtras }),
+      ownedDb: undefined,
+    };
+  }
+  const ownedDb = createManagedDatabase({ env: hostEnv });
+  return {
+    store: createLighthouseStore({ db: ownedDb.db, ...storeExtras }),
+    ownedDb,
+  };
+}
+
+function buildJobManagerOptions(
+  store: LighthouseStore,
+  hostEnv: EnvMap,
+  options: CreateAppOptions,
+) {
+  return {
+    store,
+    env: hostEnv,
+    ...(options.auditRunner !== undefined
+      ? { auditRunner: options.auditRunner }
+      : {}),
+    ...(options.jobRetentionMs !== undefined
+      ? { jobRetentionMs: options.jobRetentionMs }
+      : {}),
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  };
+}
+
+function buildLighthouseRouteExtras(options: CreateAppOptions) {
+  return {
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    ...(options.keepaliveIntervalMs !== undefined
+      ? { keepaliveIntervalMs: options.keepaliveIntervalMs }
+      : {}),
+  };
+}
+
+function composeApiHttpEffect(
+  rootRouter: HttpRouter.HttpRouter,
+  observabilityLayer: ReturnType<typeof createObservabilityLayer>,
+  basePath: string,
+): ApiHttpEffect {
+  const corsMiddleware = HttpMiddleware.cors({
+    allowedOrigins: (origin) => isLoopbackOrigin(origin),
+    allowedMethods: [
+      "GET",
+      "POST",
+      "PUT",
+      "DELETE",
+      "PATCH",
+      "OPTIONS",
+      "HEAD",
+    ],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  });
+  const loopbackMiddleware = createLoopbackProtectionMiddleware();
+
+  // Handle RouteNotFound and errors outside HttpRouter.addGlobalMiddleware,
+  // whose type signature forbids converting errors.
+  const handledRouterEffect = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    return yield* rootRouter
+      .asHttpEffect()
+      .pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.succeed(
+                handleApiError(Cause.squash(cause), request, basePath),
+              ),
+        ),
+      );
   });
 
-  const mounted =
-    basePath === "/api"
-      ? mountDefaultApiRoutes(app, lighthouseRoutes)
-      : (app
-          .basePath(basePath)
-          .route("/", createHealthRoutes())
-          .route("/lighthouse", lighthouseRoutes) as DefaultMountedApp);
+  return loopbackMiddleware(corsMiddleware(handledRouterEffect)).pipe(
+    Effect.provide(observabilityLayer),
+  );
+}
 
-  return Object.assign(mounted, {
-    shutdown: async () => {
-      try {
-        await lighthouseRoutes.shutdown();
-      } finally {
-        await ownedDb?.dispose();
-      }
-    },
+/**
+ * Builds the Effect HTTP API application inside the active `Scope`, registering
+ * database disposal before `AuditJobManager` creation so LIFO teardown drains
+ * active audit jobs before closing owned SQLite handles.
+ */
+export function createAppEffect(
+  options: CreateAppOptions = {},
+): Effect.Effect<ApiApp, RuntimeConfigError, Scope.Scope> {
+  return Effect.gen(function* () {
+    const hostEnv = options.env ?? {};
+    const observabilityConfig = yield* resolveObservabilityConfig(hostEnv);
+    const observabilityLayer = createObservabilityLayer(observabilityConfig);
+
+    const outerScope = yield* Effect.scope;
+    const appScope = yield* Scope.fork(outerScope, "sequential");
+
+    const { store, ownedDb } = resolveStore(options, hostEnv);
+    // Register DB disposal before AuditJobManager finalizer so LIFO drains audits first.
+    if (ownedDb) {
+      yield* Scope.addFinalizer(
+        appScope,
+        Effect.promise(() => ownedDb.dispose()),
+      );
+    }
+
+    const jobManager = yield* createAuditJobManagerEffect(
+      buildJobManagerOptions(store, hostEnv, options),
+    ).pipe(Effect.provideService(Scope.Scope, appScope));
+
+    const basePath = normalizeBasePath(options.basePath ?? "/api");
+    const fileSystem = yield* FileSystem.FileSystem.pipe(
+      Effect.provide(BunFileSystem.layer),
+    );
+    const rootRouter = yield* HttpRouter.make.pipe(
+      Effect.provideService(HttpRouter.RouterConfig, { maxParamLength: 512 }),
+    );
+    const apiRouter = basePath ? rootRouter.prefixed(basePath) : rootRouter;
+
+    yield* registerHealthRoutes(apiRouter);
+    yield* registerLighthouseRoutes(apiRouter, {
+      store,
+      jobManager,
+      fileSystem,
+      ...buildLighthouseRouteExtras(options),
+    });
+
+    const httpEffect = composeApiHttpEffect(
+      rootRouter,
+      observabilityLayer,
+      basePath,
+    );
+
+    let shutdownPromise: Promise<void> | undefined;
+    const shutdown = (): Promise<void> => {
+      shutdownPromise ??= Effect.runPromise(Scope.close(appScope, Exit.void));
+      return shutdownPromise;
+    };
+
+    return {
+      httpEffect,
+      router: apiRouter,
+      shutdown,
+    };
   });
 }
 
 /**
- * Inferred Hono RPC router type for end-to-end typed client consumption (`hc<AppType>`).
+ * Synchronously creates a standalone {@link ApiApp} backed by its own Effect `Scope`.
+ *
+ * @param options - Optional route mounting prefix and dependency injection seams.
+ * @returns Configured {@link ApiApp} exposing `httpEffect`, `router`, and `shutdown()`.
  */
-export type AppType = DefaultMountedApp;
+export function createApp(options: CreateAppOptions = {}): ApiApp {
+  const scope = Effect.runSync(Scope.make("sequential"));
+  try {
+    return Effect.runSync(
+      createAppEffect(options).pipe(Effect.provideService(Scope.Scope, scope)),
+    );
+  } catch (error) {
+    void Effect.runPromise(
+      Scope.close(scope, Exit.fail(error)).pipe(Effect.ignore),
+    );
+    throw error;
+  }
+}

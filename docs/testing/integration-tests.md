@@ -1,14 +1,14 @@
 # Integration testing
 
-Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across socketless Hono routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules and [`README.md`](../../README.md#workspaces) for workspace paths.
+Patterns for authoring gray-box integration tests (`*.integration.test.ts` via `test:integration`) across portless Effect HTTP routes, ephemeral Daemons, `:memory:` SQLite stores, and cross-package adapter seams. See [`TESTING.md`](../../TESTING.md#test-level-separation-and-file-naming) for test level rules and [`README.md`](../../README.md#workspaces) for workspace paths.
 
-## 1. Socketless HTTP routes and security middleware (`apps/api`)
+## 1. Portless HTTP routes and security middleware (`apps/api`)
 
-Instantiate isolated apps via `createApp()` from `apps/api/src/index.ts` and invoke `app.request()` directly in memory without binding TCP ports. Validate all payloads with Effect v4 schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `@devtools/lighthouse/schemas`) and `STRICT_DECODE_OPTIONS`:
+Instantiate isolated apps via `createApp()` from `apps/api/src/index.ts` and invoke `executeApiRequest(app.httpEffect, ...)` (`apps/api/tests/http-test-helper.ts`) directly in memory without binding TCP ports. `executeApiRequest` runs `HttpEffect.toHandled` with `HttpServerRequest.fromWeb(req).modify({ remoteAddress })` instead of `HttpRouter.toWebHandler` so simulated peer IPs are preserved (see [ADR 0010](../adr/0010-effect-v4-runtime-baseline-and-bun-composition.md)). Validate all payloads with Effect v4 schemas (`HealthResponseSchema`, `ApiErrorResponseSchema`, `@devtools/lighthouse/schemas`) and `STRICT_DECODE_OPTIONS`:
 
 ```ts
 const app = createApp();
-const res = await app.request("/api/health");
+const res = await executeApiRequest(app.httpEffect, "/api/health");
 expect(res.status).toBe(200);
 expect(
   Schema.decodeUnknownSync(
@@ -18,8 +18,8 @@ expect(
 ).toBe("ok");
 ```
 
-- **Raw wire probes:** `app.request()`, `fetch()`, and default `curl` normalize URL paths and restrict headers client-side. Use raw `node:http` sockets or `curl --path-as-is` when probing encoded path traversal (`/%2e%2e/`, `/%252e%252e/`), malformed percent-encoding, or spoofed `Host`/`Origin` headers so the payload reaches the server unmodified.
-- **Reference suites:** `apps/api/tests/health.integration.test.ts`, `apps/api/tests/lighthouse.integration.test.ts`, `apps/api/tests/lighthouse-sse.integration.test.ts`, `apps/api/tests/server.integration.test.ts`.
+- **Raw wire probes:** `executeApiRequest()`, `fetch()`, and default `curl` normalize URL paths and restrict headers client-side. Use raw `node:http` sockets or `curl --path-as-is` when probing encoded path traversal (`/%2e%2e/`, `/%252e%252e/`), malformed percent-encoding, or spoofed `Host`/`Origin` headers so the payload reaches the server unmodified.
+- **Reference suites:** `apps/api/tests/health.integration.test.ts`, `apps/api/tests/db-compatibility.integration.test.ts`, `apps/api/tests/lighthouse.integration.test.ts`, `apps/api/tests/lighthouse-sse.integration.test.ts`, `apps/api/tests/routes-db-free.integration.test.ts`, `apps/api/tests/server.integration.test.ts`.
 
 ## 2. Ephemeral Daemon lifecycle (`apps/cli`)
 

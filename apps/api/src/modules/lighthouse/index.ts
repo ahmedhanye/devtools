@@ -1,1 +1,1 @@
-export { createLighthouseRoutes } from "./routes";
+export { registerLighthouseRoutes } from "./routes";

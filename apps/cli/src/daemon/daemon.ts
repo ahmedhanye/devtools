@@ -1,9 +1,11 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import {
-  bindManagedServer,
+  createAppEffect,
+  createScopedServerLifecycle,
+  serveManagedHttpEffect,
+  type ApiHttpEffect,
   type CreateAppOptions,
-  createApp,
 } from "@devtools/api";
 import {
   type EnvMap,
@@ -13,8 +15,7 @@ import {
   formatRuntimeConfigError,
   parsePortFromEnv,
 } from "@devtools/core";
-import * as Schema from "effect/Schema";
-import { createTeardown, isStandaloneRuntime } from "@devtools/core/node";
+import { isStandaloneRuntime } from "@devtools/core/node";
 import {
   BunDbPlatformLayer,
   removeDaemonInfo,
@@ -22,9 +23,13 @@ import {
   writeDaemonInfo,
   type DatabaseService,
 } from "@devtools/db";
-import * as Effect from "effect/Effect";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
-import type { Server } from "bun";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 
 /**
  * Configuration options for starting the unified loopback daemon via {@link startDaemon}.
@@ -44,7 +49,7 @@ export interface StartDaemonOptions {
   signal?: AbortSignal;
   /** Optional environment variable map overriding `process.env`. */
   env?: EnvMap;
-  /** Optional audit runner seam passed through to {@link createApp}. */
+  /** Optional audit runner seam passed through to {@link createAppEffect}. */
   auditRunner?: CreateAppOptions["auditRunner"];
 }
 
@@ -52,8 +57,6 @@ export interface StartDaemonOptions {
  * Running loopback daemon handle returned by {@link startDaemon}.
  */
 export interface DaemonInstance {
-  /** Underlying `Bun.serve` HTTP server instance. */
-  server: Server<unknown>;
   /** Bound TCP port number. */
   port: number;
   /** Bound interface hostname. */
@@ -197,15 +200,21 @@ function tryServeFile(
   filePath: string,
   status = 200,
   urlPath?: string,
+  method = "GET",
 ): Response | null {
   try {
-    if (existsSync(filePath) && statSync(filePath).isFile()) {
+    if (!existsSync(filePath)) {
+      return null;
+    }
+    const stat = statSync(filePath);
+    if (stat.isFile()) {
       const file = Bun.file(filePath);
       const cacheControl = getStaticCacheControl(filePath, urlPath);
-      return new Response(file, {
+      return new Response(method === "HEAD" ? null : file, {
         status,
         headers: {
           "Content-Type": file.type || "application/octet-stream",
+          "Content-Length": String(stat.size),
           ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
         },
       });
@@ -247,7 +256,10 @@ export async function serveStaticAsset(
   if (method !== "GET" && method !== "HEAD") {
     return new Response("Method Not Allowed", {
       status: 405,
-      headers: { Allow: "GET, HEAD" },
+      headers: {
+        Allow: "GET, HEAD",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
     });
   }
 
@@ -256,12 +268,18 @@ export async function serveStaticAsset(
   try {
     decodedPath = decodeURIComponent(urlPath);
   } catch {
-    return new Response("Bad Request", { status: 400 });
+    return new Response("Bad Request", {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
   }
   const safePath = resolve(baseDir, "." + decodedPath);
 
   if (safePath !== baseDir && !safePath.startsWith(baseDir + sep)) {
-    return new Response("Forbidden", { status: 403 });
+    return new Response("Forbidden", {
+      status: 403,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
   }
 
   for (const candidate of buildStaticCandidatePaths(
@@ -269,16 +287,39 @@ export async function serveStaticAsset(
     decodedPath,
     safePath,
   )) {
-    const res = tryServeFile(candidate, 200, decodedPath);
+    const res = tryServeFile(candidate, 200, decodedPath, method);
     if (res) return res;
   }
 
-  const notFoundRes = tryServeFile(join(baseDir, "404.html"), 404, "/404.html");
+  const notFoundRes = tryServeFile(
+    join(baseDir, "404.html"),
+    404,
+    "/404.html",
+    method,
+  );
   if (notFoundRes) return notFoundRes;
 
   return new Response("Not Found", {
     status: 404,
     headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+function createDaemonHttpEffect(
+  apiHttpEffect: ApiHttpEffect,
+  staticDir: string,
+): ApiHttpEffect {
+  // Dispatch by prefix before routing so unknown /api/* paths return JSON 404 instead of 404.html.
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = new URL(request.originalUrl, "http://127.0.0.1");
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+      return yield* apiHttpEffect;
+    }
+    const webResponse = yield* Effect.promise(() =>
+      serveStaticAsset(staticDir, url.pathname, request.method),
+    );
+    return HttpServerResponse.fromWeb(webResponse);
   });
 }
 
@@ -302,73 +343,67 @@ export async function startDaemon(
     );
   }
 
-  const teardown = createTeardown();
-  let daemonInfoPath: string | null = null;
-  // Register PID removal first so LIFO teardown deletes it last — after HTTP close and DB drain.
-  teardown.defer(() =>
-    Effect.runPromise(
-      removeDaemonInfo(daemonInfoPath).pipe(Effect.provide(BunDbPlatformLayer)),
-    ),
+  const { scope, routeSignal, closeScope } = await createScopedServerLifecycle(
+    options.signal,
   );
-
-  const routeSignal = options.signal
-    ? AbortSignal.any([options.signal, teardown.signal])
-    : teardown.signal;
-
-  const api = createApp({
-    basePath: "/api",
-    db: options.db,
-    store: options.store,
-    signal: routeSignal,
-    env: options.env,
-    auditRunner: options.auditRunner,
-  });
-  teardown.defer(() => api.shutdown());
-
-  const handleRequest = (req: Request, bunServer: Server<unknown>) => {
-    const { pathname } = new URL(req.url);
-    return pathname === "/api" || pathname.startsWith("/api/")
-      ? api.fetch(req, { server: bunServer })
-      : serveStaticAsset(staticDir, pathname, req.method);
-  };
-
-  const server = bindManagedServer({
-    port: config.port,
-    hostname: config.host,
-    teardown,
-    fetch: handleRequest,
-  });
+  let daemonInfoPath: string | null = null;
 
   try {
-    // Resolve lazy database targets before registering the PID file so nested workspace CWDs agree with upgrade checks.
-    const resolvedDbPath = options.db
-      ? await Effect.runPromise(options.db.resolvePath)
-      : undefined;
-    const pidDir = await Effect.runPromise(
-      resolveDaemonPidPath({
+    const program = Effect.gen(function* () {
+      // Register PID removal first so LIFO teardown deletes it last — after HTTP close and DB drain.
+      yield* Scope.addFinalizer(
+        scope,
+        Effect.promise(() =>
+          Effect.runPromise(
+            removeDaemonInfo(daemonInfoPath).pipe(
+              Effect.provide(BunDbPlatformLayer),
+            ),
+          ),
+        ),
+      );
+
+      const api = yield* createAppEffect({
+        basePath: "/api",
+        db: options.db,
+        store: options.store,
+        signal: routeSignal,
+        env: options.env ?? process.env,
+        auditRunner: options.auditRunner,
+      });
+
+      const bound = yield* serveManagedHttpEffect({
+        port: config.port,
+        hostname: config.host,
+        httpEffect: createDaemonHttpEffect(api.httpEffect, staticDir),
+      });
+
+      // Resolve lazy database targets before registering the PID file so nested workspace CWDs agree with upgrade checks.
+      const resolvedDbPath = options.db
+        ? yield* options.db.resolvePath
+        : undefined;
+      const pidDir = yield* resolveDaemonPidPath({
         dbPath: resolvedDbPath,
         env: options.env ?? process.env,
-      }).pipe(Effect.provide(BunDbPlatformLayer)),
-    );
-    daemonInfoPath = await Effect.runPromise(
-      writeDaemonInfo(pidDir, {
+      }).pipe(Effect.provide(BunDbPlatformLayer));
+      daemonInfoPath = yield* writeDaemonInfo(pidDir, {
         pid: process.pid,
-        port: server.port ?? config.port,
-        hostname: server.hostname ?? config.host,
+        port: bound.port,
+        hostname: bound.hostname,
         startedAt: new Date().toISOString(),
-      }).pipe(Effect.provide(BunDbPlatformLayer)),
-    );
+      }).pipe(Effect.provide(BunDbPlatformLayer));
+
+      return bound;
+    }).pipe(Effect.provideService(Scope.Scope, scope));
+
+    const bound = await Effect.runPromise(program);
+    return {
+      port: bound.port,
+      hostname: bound.hostname,
+      staticDir,
+      stop: () => closeScope(Exit.void),
+    };
   } catch (error) {
-    void server.stop(true);
-    void teardown.run(error).catch(() => {});
+    await closeScope(Exit.fail(error)).catch(() => {});
     throw error;
   }
-
-  return {
-    server,
-    port: server.port ?? config.port,
-    hostname: server.hostname ?? config.host,
-    staticDir,
-    stop: () => teardown.run(),
-  };
 }

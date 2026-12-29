@@ -1,20 +1,20 @@
 # HTTP API application standards
 
-Authoring rules for Hono routes, factories, Effect v4 Schema validation, and error envelopes in `apps/api`. For mounted routes, loopback security, SSE transport, and status codes, see [HTTP API architecture](../architecture/api.md).
+Authoring rules for Effect HTTP routes, factories, Effect v4 Schema validation, and error envelopes in `apps/api`. For mounted routes, loopback security, SSE transport, and status codes, see [HTTP API architecture](../architecture/api.md).
 
 ## Application factory and slice structure
 
-- **Factory instantiation.** Export `createApp(options?: CreateAppOptions)` from `apps/api/src/app/create-app.ts` (never an ambient singleton) so the Daemon and socketless tests inject `store`, `db`, `signal`, and `env` seams:
+- **Factory instantiation.** Export `createAppEffect(options?: CreateAppOptions)` and `createApp(options?: CreateAppOptions)` from `apps/api/src/app/create-app.ts` (never an ambient singleton) so the Daemon and portless tests inject `store`, `db`, `signal`, and `env` seams:
   ```ts
-  export function createApp(options: CreateAppOptions = {}) {
-    const app = new Hono<{ Bindings: ApiBindings }>();
-    const basePath = options.basePath ?? "/api";
-    // Mount security middleware, module routes, and cooperative shutdown()
-    return Object.assign(app, { shutdown });
+  export function createAppEffect(
+    options: CreateAppOptions = {},
+  ): Effect.Effect<ApiApp, RuntimeConfigError, Scope.Scope> {
+    // Wire observability, scoped DB + AuditJobManager, HttpRouter, CORS,
+    // loopback guard, and global JSON error handling outside addGlobalMiddleware.
   }
   ```
-- **Vertical slices.** Group endpoints under `apps/api/src/modules/<module>/routes.ts` (e.g., `health/routes.ts`, `lighthouse/routes.ts`), expose via `index.ts`, and mount in `create-app.ts`.
-- **Database boundary.** Only `apps/api/src/app/**` owns `@devtools/db` lifecycles per [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries); `modules/*` consume `LighthouseStore` and `AuditJobManager`.
+- **Vertical slices.** Group endpoints under `apps/api/src/modules/<module>/routes.ts` (e.g., `health/routes.ts`, `lighthouse/routes.ts`) exporting `register*Routes(router, deps)`, re-export via `index.ts`, and mount in `create-app.ts`.
+- **Database and lint boundaries.** Only `apps/api/src/app/**` owns `@devtools/db` and `@devtools/lighthouse/wiring` lifecycles per [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries); `modules/*` consume injected `LighthouseStore`, `AuditJobManager`, and `effect/FileSystem`. Oxlint enforces `no-console`, `node/no-process-env`, `node:fs`/`node:path`/`node:child_process`, `Bun.spawn`, and `ConfigProvider.fromEnv` bans across `apps/api/src/**` (exempting only `apps/api/src/app/server-cli.ts` for `process.env` and `process.exit`). Programmatic callers omitting `env` default to `{}`.
 
 ## Security boundary discipline
 

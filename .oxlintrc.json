@@ -113,7 +113,7 @@
       }
     },
     {
-      "files": ["packages/**/src/**"],
+      "files": ["packages/**/src/**", "apps/api/src/**"],
       "plugins": ["node"],
       "rules": {
         "no-console": "deny",
@@ -135,7 +135,8 @@
         "packages/core/src/**",
         "packages/db/src/**",
         "packages/browser/src/**",
-        "packages/lighthouse/src/**"
+        "packages/lighthouse/src/**",
+        "apps/api/src/**"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -258,11 +259,16 @@
       }
     },
     {
-      "files": [
-        "**/apps/cli/src/app/main.ts",
-        "**/apps/api/src/app/server-cli.ts"
-      ],
+      "files": ["**/apps/cli/src/app/main.ts"],
       "rules": {
+        "unicorn/no-process-exit": "off"
+      }
+    },
+    {
+      "files": ["**/apps/api/src/app/server-cli.ts"],
+      "plugins": ["node"],
+      "rules": {
+        "node/no-process-env": "off",
         "unicorn/no-process-exit": "off"
       }
     },
