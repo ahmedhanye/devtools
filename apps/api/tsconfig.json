@@ -3,7 +3,8 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
     "rootDir": ".",
-    "erasableSyntaxOnly": false
+    "erasableSyntaxOnly": false,
+    "exactOptionalPropertyTypes": true
   },
   "include": ["src/**/*", "tests/**/*"]
 }

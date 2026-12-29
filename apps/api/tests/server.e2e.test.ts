@@ -137,7 +137,7 @@ describe("Standalone Server CLI Subprocess Lifecycle", () => {
   });
 
   test("CLI main execution logs diagnostic error on EADDRINUSE conflict and exits with code 1", async () => {
-    const activeInstance = startServer({
+    const activeInstance = await startServer({
       port: 0,
       hostname: "127.0.0.1",
       env: { DEVTOOLS_DB_PATH: ":memory:" },

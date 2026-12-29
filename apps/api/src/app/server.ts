@@ -6,7 +6,6 @@ import {
   formatRuntimeConfigError,
   parsePortFromEnv,
 } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import {
   attachHostSignals,
   createConsoleOutput,
@@ -14,53 +13,57 @@ import {
   type ExitPort,
   type OutputPort,
   type SignalSourcePort,
-  type Teardown,
 } from "@devtools/core/node";
 import type { DatabaseService } from "@devtools/db";
 import type {
   LighthouseAuditRunner,
   LighthouseStore,
 } from "@devtools/lighthouse/application";
-import type { Server } from "bun";
-import type { Hono } from "hono";
-import type { ApiBindings } from "../shared/security";
-import { createApp } from "./create-app";
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type * as HttpServerError from "effect/http/HttpServerError";
+import * as NetAddress from "effect/net/NetAddress";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import { type ApiApp, type ApiHttpEffect, createAppEffect } from "./create-app";
 
 /**
  * Options for configuring and booting the standalone `@devtools/api` HTTP server.
  */
 export interface StartServerOptions {
   /** TCP port number (`0` for ephemeral OS-assigned port, `1–65535` for explicit port). */
-  port?: number;
+  port?: number | undefined;
   /** Loopback or network hostname to bind. */
-  host?: string;
+  host?: string | undefined;
   /** Alias for `host` supported for `Bun.serve` compatibility. */
-  hostname?: string;
-  /** Optional environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  hostname?: string | undefined;
+  /** Optional environment variable map (defaults to `{}` for programmatic callers). */
+  env?: EnvMap | undefined;
   /**
-   * Optional pre-configured Hono application instance.
-   * Defaults to creating an isolated instance via {@link createApp}.
+   * Optional pre-configured Effect HTTP application or {@link ApiApp} handle.
+   * Defaults to creating an isolated instance via {@link createAppEffect}.
    */
-  app?: Hono | Hono<{ Bindings: ApiBindings }> | ReturnType<typeof createApp>;
-  /** Optional borrowed SQLite service forwarded to {@link createApp} when `store` and `app` are omitted. */
-  db?: DatabaseService;
-  /** Optional injected {@link LighthouseStore} forwarded to {@link createApp}. */
-  store?: LighthouseStore;
+  app?: ApiHttpEffect | ApiApp | undefined;
+  /** Optional borrowed SQLite service forwarded to {@link createAppEffect} when `store` and `app` are omitted. */
+  db?: DatabaseService | undefined;
+  /** Optional injected {@link LighthouseStore} forwarded to {@link createAppEffect}. */
+  store?: LighthouseStore | undefined;
   /** Optional cancellation signal linking outer teardown into active audit jobs and 503 guards. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** Optional explicit Lighthouse artifacts root directory override. */
-  artifactsDir?: string;
-  /** Optional audit runner seam passed through to {@link createApp}. */
-  auditRunner?: LighthouseAuditRunner;
+  artifactsDir?: string | undefined;
+  /** Optional audit runner seam passed through to {@link createAppEffect}. */
+  auditRunner?: LighthouseAuditRunner | undefined;
 }
 
 /**
  * Active standalone HTTP server handle returned by {@link startServer}.
  */
 export interface ServerInstance {
-  /** Underlying `Bun.serve` server instance. */
-  server: Server<unknown>;
+  /** Bound interface hostname. */
+  hostname: string;
   /** Bound TCP port number. */
   port: number;
   /** Stops the HTTP listener, aborts/drains active jobs, and closes owned DB handles in LIFO order. */
@@ -68,9 +71,35 @@ export interface ServerInstance {
 }
 
 /**
+ * Options for binding a managed Effect HTTP listener onto an active `Scope`.
+ */
+export interface ServeManagedHttpOptions {
+  /** TCP port number (`0` for ephemeral OS-assigned port). */
+  readonly port: number;
+  /** Hostname or IP address to bind. */
+  readonly hostname: string;
+  /** Effect HTTP application to serve. */
+  readonly httpEffect: ApiHttpEffect;
+  /** Bun idle timeout in seconds (`0` disables idle timeout so quiet SSE streams stay open). */
+  readonly idleTimeout?: number | undefined;
+  /** Timeout before forceful `server.stop(true)` (`Duration.zero` closes open SSE sockets immediately). */
+  readonly gracefulShutdownTimeout?: Duration.Input | undefined;
+}
+
+/**
+ * Network binding metadata returned by {@link serveManagedHttpEffect}.
+ */
+export interface BoundHttpServer {
+  /** Bound interface hostname. */
+  readonly hostname: string;
+  /** Bound TCP port number. */
+  readonly port: number;
+}
+
+/**
  * Resolves and validates standalone API server host and port settings against {@link RuntimeConfigSchema}.
  *
- * @param options - Explicit host/port options and optional `env` seam override.
+ * @param options - Explicit host/port options and optional `env` seam override (defaults to `{}`).
  * @returns Validated `{ host, port }` configuration.
  * @throws {@link RuntimeConfigError} When `port` or `host` fails {@link RuntimeConfigSchema} validation.
  */
@@ -78,7 +107,7 @@ export function resolveServerConfig(options: StartServerOptions = {}): {
   host: string;
   port: number;
 } {
-  const currentEnv = options.env ?? process.env;
+  const currentEnv = options.env ?? {};
   const explicitHost = options.host ?? options.hostname;
   const hostInput = explicitHost ?? currentEnv.HOST;
   const rawPort = options.port ?? parsePortFromEnv(currentEnv.PORT);
@@ -93,10 +122,10 @@ export function resolveServerConfig(options: StartServerOptions = {}): {
 
   if (result._tag === "Failure") {
     throw formatRuntimeConfigError(result.failure, {
-      portOverride: options.port,
-      envPort: currentEnv.PORT,
-      hostOverride: explicitHost,
-      envHost: currentEnv.HOST,
+      ...(options.port !== undefined ? { portOverride: options.port } : {}),
+      ...(currentEnv.PORT !== undefined ? { envPort: currentEnv.PORT } : {}),
+      ...(explicitHost !== undefined ? { hostOverride: explicitHost } : {}),
+      ...(currentEnv.HOST !== undefined ? { envHost: currentEnv.HOST } : {}),
       fallbackMessage: "Invalid server configuration",
     });
   }
@@ -108,97 +137,149 @@ export function resolveServerConfig(options: StartServerOptions = {}): {
 }
 
 /**
- * Binds a `Bun.serve` listener attached to a scoped LIFO {@link Teardown}, running teardown
- * immediately if port binding fails and deferring `server.stop(true)` on success.
- *
- * @param options - Port, hostname, active teardown scope, and HTTP fetch handler.
- * @returns Bound `Bun.serve` server instance.
+ * Extracts `{ hostname, port }` from a bound `SocketAddress`, falling back to the
+ * requested values for non-TCP Unix socket addresses.
  */
-export function bindManagedServer(options: {
-  port: number;
-  hostname: string;
-  teardown: Teardown;
-  fetch: (
-    req: Request,
-    server: Server<unknown>,
-  ) => Response | Promise<Response>;
-}): Server<unknown> {
-  let server: Server<unknown>;
-  try {
-    server = Bun.serve({
-      port: options.port,
-      hostname: options.hostname,
-      fetch: options.fetch,
-    });
-  } catch (error) {
-    void options.teardown.run(error).catch(() => {});
-    throw error;
-  }
-
-  options.teardown.defer(() => server.stop(true));
-  return server;
+export function resolveBoundHttpServer(
+  address: NetAddress.SocketAddress,
+  fallback: BoundHttpServer,
+): BoundHttpServer {
+  return address._tag === "UnixPathAddress"
+    ? fallback
+    : { hostname: NetAddress.formatIp(address.address), port: address.port };
 }
 
 /**
- * Boots the standalone Bun HTTP server hosting the `@devtools/api` Hono application
- * and forwards `{ server }` bindings for socket peer verification and SSE timeout control.
- *
- * Registers scoped LIFO teardown (`server.stop(true)` -> `app.shutdown()` -> `ownedDb.dispose()` / `Scope.close`).
- *
- * @param options - Optional port, host, database, signal, and test seams.
- * @returns Active {@link ServerInstance} handle.
- * @throws {@link Error} When configuration validation or port binding fails.
+ * Binds a `BunHttpServer` listener onto the active Effect `Scope` with `idleTimeout: 0`
+ * and `gracefulShutdownTimeout: Duration.zero` so open SSE tabs close immediately before
+ * audit and database drain finalizers run.
  */
-export function startServer(options: StartServerOptions = {}): ServerInstance {
-  const config = resolveServerConfig(options);
-  const teardown = createTeardown();
-  const routeSignal = options.signal
-    ? AbortSignal.any([options.signal, teardown.signal])
-    : teardown.signal;
-
-  const activeApp =
-    options.app ??
-    createApp({
-      basePath: "/api",
-      db: options.db,
-      store: options.store,
-      signal: routeSignal,
-      env: options.env,
-      artifactsDir: options.artifactsDir,
-      auditRunner: options.auditRunner,
+export function serveManagedHttpEffect(
+  options: ServeManagedHttpOptions,
+): Effect.Effect<BoundHttpServer, HttpServerError.ServeError, Scope.Scope> {
+  return Effect.gen(function* () {
+    const server = yield* BunHttpServer.make({
+      port: options.port,
+      hostname: options.hostname,
+      idleTimeout: options.idleTimeout ?? 0,
+      gracefulShutdownTimeout: options.gracefulShutdownTimeout ?? Duration.zero,
     });
+    yield* server.serve(options.httpEffect);
+    return resolveBoundHttpServer(server.address, {
+      hostname: options.hostname,
+      port: options.port,
+    });
+  }).pipe(Effect.provide(BunHttpServer.layerHttpServices));
+}
 
-  if ("shutdown" in activeApp && typeof activeApp.shutdown === "function") {
-    const shutdownApp = activeApp.shutdown;
-    teardown.defer(() => shutdownApp());
-  }
+/**
+ * Shared sequential `Scope` and linked shutdown `AbortSignal` controller used by
+ * {@link startServer} and the CLI daemon host.
+ */
+export interface ScopedServerLifecycle {
+  /** Sequential Effect scope owning listener, audit job, and database finalizers. */
+  readonly scope: Scope.Closeable;
+  /** Signal aborted when either the caller signal or `closeScope` fires. */
+  readonly routeSignal: AbortSignal;
+  /** Idempotently aborts `routeSignal` and closes `scope` in LIFO order. */
+  readonly closeScope: (exit?: Exit.Exit<void, unknown>) => Promise<void>;
+}
 
-  const server = bindManagedServer({
-    port: config.port,
-    hostname: config.host,
-    teardown,
-    fetch: (req, bunServer) => activeApp.fetch(req, { server: bunServer }),
-  });
+/**
+ * Allocates a sequential Effect `Scope` linked to an optional outer `AbortSignal`.
+ */
+export async function createScopedServerLifecycle(
+  signal?: AbortSignal,
+): Promise<ScopedServerLifecycle> {
+  const scope = await Effect.runPromise(Scope.make("sequential"));
+  const abortController = new AbortController();
+  const routeSignal = signal
+    ? AbortSignal.any([signal, abortController.signal])
+    : abortController.signal;
 
-  return {
-    server,
-    port: server.port ?? config.port,
-    stop: () => teardown.run(),
+  let closePromise: Promise<void> | undefined;
+  const closeScope = (exit: Exit.Exit<void, unknown> = Exit.void) => {
+    abortController.abort(new Error("Shutdown requested"));
+    closePromise ??= Effect.runPromise(Scope.close(scope, exit));
+    return closePromise;
   };
+
+  return { scope, routeSignal, closeScope };
+}
+
+function isApiApp(app: ApiHttpEffect | ApiApp): app is ApiApp {
+  return typeof app === "object" && app !== null && "httpEffect" in app;
+}
+
+/**
+ * Boots the standalone `BunHttpServer` hosting the `@devtools/api` Effect HTTP application.
+ *
+ * Registers scoped LIFO teardown (`server.stop(true)` -> `jobManager.shutdown()` -> `ownedDb.dispose()`).
+ */
+export async function startServer(
+  options: StartServerOptions = {},
+): Promise<ServerInstance> {
+  const config = resolveServerConfig(options);
+  const { scope, routeSignal, closeScope } = await createScopedServerLifecycle(
+    options.signal,
+  );
+
+  try {
+    const program = Effect.gen(function* () {
+      let httpEffect: ApiHttpEffect;
+      if (options.app === undefined) {
+        const app = yield* createAppEffect({
+          ...options,
+          basePath: "/api",
+          signal: routeSignal,
+        });
+        httpEffect = app.httpEffect;
+      } else if (isApiApp(options.app)) {
+        const shutdownApp = options.app.shutdown;
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.promise(() => shutdownApp()),
+        );
+        httpEffect = options.app.httpEffect;
+      } else {
+        httpEffect = options.app;
+      }
+
+      return yield* serveManagedHttpEffect({
+        port: config.port,
+        hostname: config.host,
+        httpEffect,
+      });
+    }).pipe(Effect.provideService(Scope.Scope, scope));
+
+    const bound = await Effect.runPromise(program);
+    return {
+      hostname: bound.hostname,
+      port: bound.port,
+      stop: () => closeScope(Exit.void),
+    };
+  } catch (error) {
+    await closeScope(Exit.fail(error)).catch(() => {});
+    throw error;
+  }
 }
 
 /**
  * Dependency injection seams for testing standalone API server startup in {@link runServerCli}.
  */
 export interface ServerCliDeps {
+  /** Override environment map forwarded to config resolution and server startup. */
+  env?: EnvMap | undefined;
   /** Override server configuration resolution. */
   resolveConfig?: () => { host: string; port: number };
   /** Override server booting. */
-  start?: (options?: StartServerOptions) => ServerInstance;
+  start?: (
+    options?: StartServerOptions,
+  ) => ServerInstance | Promise<ServerInstance>;
   /** Override OS signal source port (`process` by default). */
-  signals?: SignalSourcePort;
+  signals?: SignalSourcePort | undefined;
   /** Override stdout/stderr output port (`createConsoleOutput()` by default). */
-  output?: OutputPort;
+  output?: OutputPort | undefined;
   /** Process exit handler invoked on startup failures and signal shutdown. */
   exit: ExitPort;
 }
@@ -253,7 +334,8 @@ function formatServerStartupError(
 export async function runServerCli(
   deps: ServerCliDeps,
 ): Promise<ServerInstance | undefined> {
-  const resolveConfig = deps.resolveConfig ?? resolveServerConfig;
+  const resolveConfig =
+    deps.resolveConfig ?? (() => resolveServerConfig({ env: deps.env }));
   const start = deps.start ?? startServer;
   const output = deps.output ?? createConsoleOutput();
   const exit = deps.exit;
@@ -262,10 +344,14 @@ export async function runServerCli(
   let config: { host: string; port: number } | undefined;
   try {
     config = resolveConfig();
-    const instance = start({ ...config, signal: teardown.signal });
+    const instance = await start({
+      ...config,
+      ...(deps.env !== undefined ? { env: deps.env } : {}),
+      signal: teardown.signal,
+    });
     teardown.defer(() => instance.stop());
     output.writeStdout(
-      `Server listening on http://${instance.server.hostname}:${instance.port}`,
+      `Server listening on http://${instance.hostname}:${instance.port}`,
     );
 
     const signalHandle = attachHostSignals({
@@ -273,7 +359,7 @@ export async function runServerCli(
         output.writeStdout("Shutting down server...");
         await teardown.run();
       },
-      signals: deps.signals,
+      ...(deps.signals !== undefined ? { signals: deps.signals } : {}),
       output,
       exit,
       exitCodeOnSignal: 0,
@@ -284,7 +370,7 @@ export async function runServerCli(
     });
 
     return {
-      server: instance.server,
+      hostname: instance.hostname,
       port: instance.port,
       stop: async () => {
         signalHandle.detach();

@@ -1,1 +1,1 @@
-export { createHealthRoutes } from "./routes";
+export { registerHealthRoutes } from "./routes";

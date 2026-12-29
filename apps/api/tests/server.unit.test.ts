@@ -3,13 +3,18 @@ import { RuntimeConfigError } from "@devtools/core";
 import {
   createBufferOutput,
   createMemorySignalSource,
-  createTeardown,
 } from "@devtools/core/node";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as NetAddress from "effect/net/NetAddress";
+import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
 import {
-  bindManagedServer,
+  resolveBoundHttpServer,
   resolveServerConfig,
   runServerCli,
-  type ServerInstance,
+  serveManagedHttpEffect,
 } from "../src/app/server";
 import { executeServerMain } from "../src/app/server-cli";
 
@@ -105,9 +110,7 @@ describe("runServerCli", () => {
     const instance = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 4000,
         stop: () => {
           stopped = true;
@@ -273,9 +276,7 @@ describe("runServerCli", () => {
     const res = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 4000,
         stop: async () => {
           await Bun.sleep(5);
@@ -302,9 +303,7 @@ describe("runServerCli", () => {
     const instance = await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 0 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 0,
         stop: () => {
           stopped = true;
@@ -337,9 +336,7 @@ describe("runServerCli", () => {
     await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 4000,
         stop: async () => {
           stopCalls += 1;
@@ -376,9 +373,7 @@ describe("runServerCli", () => {
     await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 4000,
         stop: async () => {
           throw shutdownErr;
@@ -407,9 +402,7 @@ describe("runServerCli", () => {
     await runServerCli({
       resolveConfig: () => ({ host: "127.0.0.1", port: 4000 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 4000,
         stop: () => {
           // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error throw test
@@ -440,9 +433,7 @@ describe("runServerCli", () => {
     const res = await executeServerMain(true, {
       resolveConfig: () => ({ host: "127.0.0.1", port: 4123 }),
       start: () => ({
-        server: {
-          hostname: "127.0.0.1",
-        } as unknown as ServerInstance["server"],
+        hostname: "127.0.0.1",
         port: 4123,
         stop: async () => {},
       }),
@@ -518,9 +509,7 @@ describe("runServerCli", () => {
       start: (opts) => {
         capturedSignal1 = opts?.signal;
         return {
-          server: {
-            hostname: "127.0.0.1",
-          } as unknown as ServerInstance["server"],
+          hostname: "127.0.0.1",
           port: 4201,
           stop: async () => {
             stopCount1 += 1;
@@ -537,9 +526,7 @@ describe("runServerCli", () => {
       start: (opts) => {
         capturedSignal2 = opts?.signal;
         return {
-          server: {
-            hostname: "127.0.0.1",
-          } as unknown as ServerInstance["server"],
+          hostname: "127.0.0.1",
           port: 4202,
           stop: async () => {
             stopCount2 += 1;
@@ -578,8 +565,8 @@ describe("runServerCli", () => {
   });
 });
 
-describe("bindManagedServer", () => {
-  test("swallows secondary teardown rejections when Bun.serve bind fails", async () => {
+describe("serveManagedHttpEffect", () => {
+  test("closes scope finalizers when BunHttpServer bind fails", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -588,33 +575,50 @@ describe("bindManagedServer", () => {
       },
     });
     const occupiedPort = blocker.port ?? 0;
-    const teardown = createTeardown();
-    teardown.defer(async () => {
-      throw new Error("secondary cleanup failure");
-    });
-
-    const unhandledRejections: unknown[] = [];
-    const onUnhandled = (reason: unknown) => {
-      unhandledRejections.push(reason);
-    };
-    process.on("unhandledRejection", onUnhandled);
+    const scope = await Effect.runPromise(Scope.make("sequential"));
+    let finalizerRan = false;
 
     try {
-      expect(() =>
-        bindManagedServer({
-          port: occupiedPort,
-          hostname: "127.0.0.1",
-          teardown,
-          fetch: () => new Response("ok"),
-        }),
-      ).toThrow();
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.sync(() => {
+            finalizerRan = true;
+          }),
+        ),
+      );
 
-      await Bun.sleep(10);
-      expect(teardown.isShuttingDown).toBe(true);
-      expect(unhandledRejections).toHaveLength(0);
+      await expect(
+        Effect.runPromise(
+          serveManagedHttpEffect({
+            port: occupiedPort,
+            hostname: "127.0.0.1",
+            httpEffect: Effect.succeed(HttpServerResponse.text("ok")),
+          }).pipe(Effect.provideService(Scope.Scope, scope)),
+        ),
+      ).rejects.toThrow();
+
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+      expect(finalizerRan).toBe(true);
     } finally {
-      process.off("unhandledRejection", onUnhandled);
       await blocker.stop(true);
     }
+  });
+
+  test("resolveBoundHttpServer falls back for UnixPathAddress and formats TCP addresses", () => {
+    const fallback = { hostname: "127.0.0.1", port: 4000 };
+    expect(
+      resolveBoundHttpServer(
+        NetAddress.unixPathAddress("/tmp/test.sock"),
+        fallback,
+      ),
+    ).toEqual(fallback);
+    const tcpAddress = Result.getOrThrow(
+      NetAddress.inetAddressV4(NetAddress.ipv4Loopback, 4321),
+    );
+    expect(resolveBoundHttpServer(tcpAddress, fallback)).toEqual({
+      hostname: "127.0.0.1",
+      port: 4321,
+    });
   });
 });

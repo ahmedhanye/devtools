@@ -1,16 +1,10 @@
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 import { API_ERROR_CODES, type ApiErrorCode } from "@devtools/core";
-import type { Server } from "bun";
-import type { Context, MiddlewareHandler } from "hono";
-import { formatError } from "../http";
-
-/**
- * Hono environment bindings injected by the unified Bun HTTP server bootstrap.
- */
-export interface ApiBindings {
-  /** Live `Bun.serve` server handle used for peer IP checks and SSE timeout disabling. */
-  server?: Server<unknown>;
-}
+import * as Effect from "effect/Effect";
+import * as HttpMiddleware from "effect/http/HttpMiddleware";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as Option from "effect/Option";
+import { jsonApiError } from "../http";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 const LOOPBACK_PEER_ADDRESSES = new Set([
@@ -99,7 +93,7 @@ export function isLoopbackAddress(address: string): boolean {
  * network interface addresses (supporting container/gVisor local NAT where `127.0.0.1` sockets
  * observe the host's primary interface IP).
  *
- * @param address - Normalized peer IP address from `server.requestIP`.
+ * @param address - Normalized peer IP address from the transport socket.
  * @param interfaces - Optional `os.networkInterfaces()` map seam for unit testing.
  * @returns `true` if `address` is strictly loopback or owned by a local network interface.
  */
@@ -158,19 +152,20 @@ export function isLoopbackOrigin(origin: string): boolean {
   }
 }
 
-/**
- * Checks whether an incoming HTTP request carries a non-empty body requiring JSON content-type validation.
- */
-function hasNonJsonBody(c: Context): boolean {
-  const contentLength = c.req.header("content-length");
+function hasNonJsonBody(request: HttpServerRequest.HttpServerRequest): boolean {
+  const hasWebBody =
+    typeof Request !== "undefined" &&
+    request.source instanceof Request &&
+    request.source.body !== null;
+  const contentLength = request.headers["content-length"];
   const hasBody =
-    c.req.raw.body !== null ||
+    hasWebBody ||
     (contentLength !== undefined && contentLength !== "0") ||
-    c.req.header("transfer-encoding") !== undefined;
+    request.headers["transfer-encoding"] !== undefined;
   if (!hasBody) {
     return false;
   }
-  const contentType = c.req.header("content-type") ?? "";
+  const contentType = request.headers["content-type"] ?? "";
   const mimeType = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   return mimeType !== "application/json";
 }
@@ -185,45 +180,61 @@ function forbiddenViolation(message: string): RequestViolation {
   return { status: 403, code: API_ERROR_CODES.FORBIDDEN, message };
 }
 
-function checkLoopbackPeer(
-  c: Context<{ Bindings: ApiBindings }>,
+function checkHeaderViolation(
+  value: string | undefined,
+  predicate: (headerValue: string) => boolean,
+  message: string,
 ): RequestViolation | null {
-  const peer = c.env?.server?.requestIP?.(c.req.raw);
-  return peer && !isTrustedLoopbackPeer(peer.address)
-    ? forbiddenViolation("Non-loopback client address is forbidden")
-    : null;
+  return value && !predicate(value) ? forbiddenViolation(message) : null;
+}
+
+function checkLoopbackPeer(
+  request: HttpServerRequest.HttpServerRequest,
+): RequestViolation | null {
+  const peer =
+    Option.getOrUndefined(request.remoteAddress) ??
+    Option.getOrUndefined(request.peerAddress);
+  return checkHeaderViolation(
+    peer,
+    isTrustedLoopbackPeer,
+    "Non-loopback client address is forbidden",
+  );
 }
 
 function checkLoopbackHostHeader(
-  c: Context<{ Bindings: ApiBindings }>,
+  request: HttpServerRequest.HttpServerRequest,
 ): RequestViolation | null {
-  const host = c.req.header("host");
-  return host && !isLoopbackHostHeader(host)
-    ? forbiddenViolation("Non-loopback Host header is forbidden")
-    : null;
+  return checkHeaderViolation(
+    request.headers.host,
+    isLoopbackHostHeader,
+    "Non-loopback Host header is forbidden",
+  );
 }
 
 function checkCrossSiteHeader(
-  c: Context<{ Bindings: ApiBindings }>,
+  request: HttpServerRequest.HttpServerRequest,
 ): RequestViolation | null {
-  return c.req.header("sec-fetch-site")?.trim().toLowerCase() === "cross-site"
-    ? forbiddenViolation("Cross-site requests are forbidden")
-    : null;
+  return checkHeaderViolation(
+    request.headers["sec-fetch-site"],
+    (value) => value.trim().toLowerCase() !== "cross-site",
+    "Cross-site requests are forbidden",
+  );
 }
 
 function checkLoopbackOriginHeader(
-  c: Context<{ Bindings: ApiBindings }>,
+  request: HttpServerRequest.HttpServerRequest,
 ): RequestViolation | null {
-  const origin = c.req.header("origin");
-  return origin && !isLoopbackOrigin(origin)
-    ? forbiddenViolation("Non-loopback Origin is forbidden")
-    : null;
+  return checkHeaderViolation(
+    request.headers.origin,
+    isLoopbackOrigin,
+    "Non-loopback Origin is forbidden",
+  );
 }
 
 function checkMutatingJsonBody(
-  c: Context<{ Bindings: ApiBindings }>,
+  request: HttpServerRequest.HttpServerRequest,
 ): RequestViolation | null {
-  if (!MUTATING_METHODS.has(c.req.method) || !hasNonJsonBody(c)) {
+  if (!MUTATING_METHODS.has(request.method) || !hasNonJsonBody(request)) {
     return null;
   }
   return {
@@ -243,10 +254,10 @@ const REQUEST_GUARDS = [
 ] as const;
 
 function evaluateLoopbackRequestViolation(
-  c: Context<{ Bindings: ApiBindings }>,
+  request: HttpServerRequest.HttpServerRequest,
 ): RequestViolation | null {
   for (const guard of REQUEST_GUARDS) {
-    const violation = guard(c);
+    const violation = guard(request);
     if (violation) {
       return violation;
     }
@@ -255,32 +266,22 @@ function evaluateLoopbackRequestViolation(
 }
 
 /**
- * Creates a Hono middleware enforcing loopback peer, Host, Origin, and CSRF boundaries
+ * Creates an Effect `HttpMiddleware` enforcing loopback peer, Host, Origin, and CSRF boundaries
  * across all `/api/*` HTTP methods.
- *
- * @remarks
- * Protects the local loopback daemon against cross-site request forgery (CSRF),
- * cross-site GET/SSE data exfiltration, opaque sandboxed iframe requests (`Origin: null`),
- * and DNS rebinding by:
- * 1. Verifying `server.requestIP(req)` is a loopback address when a `Bun.serve` binding is present.
- * 2. Denying non-loopback `Host` headers on all HTTP methods.
- * 3. Denying `Sec-Fetch-Site: cross-site` and non-loopback `Origin` headers on all HTTP methods.
- * 4. Requiring `Content-Type: application/json` whenever a mutating request carries a payload.
- *
- * @returns Hono middleware handler.
  */
-export function createLoopbackProtectionMiddleware(): MiddlewareHandler<{
-  Bindings: ApiBindings;
-}> {
-  return async (c, next) => {
-    const violation = evaluateLoopbackRequestViolation(c);
-    if (violation) {
-      return c.json(
-        formatError(violation.code, violation.message),
-        violation.status,
-      );
-    }
-    await next();
-    return undefined;
-  };
+export function createLoopbackProtectionMiddleware() {
+  return HttpMiddleware.make((app) =>
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const violation = evaluateLoopbackRequestViolation(request);
+      if (violation) {
+        return jsonApiError(
+          violation.status,
+          violation.code,
+          violation.message,
+        );
+      }
+      return yield* app;
+    }),
+  );
 }

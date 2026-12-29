@@ -366,8 +366,8 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     } finally {
       audit1.release();
       audit2.release();
-      await daemon1?.server.stop(true);
-      await daemon2?.server.stop(true);
+      await daemon1?.stop();
+      await daemon2?.stop();
       await db1.dispose();
       await db2.dispose();
       rmSync(artifactsDir1, { recursive: true, force: true });
@@ -448,6 +448,12 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       "/%2e%2e/package.json",
     );
     expect(res.status).toBe(403);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+
+    const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
+    const httpRes = await fetch(`${baseUrl}/%2e%2e%2fetc%2fpasswd`);
+    expect(httpRes.status).toBe(403);
+    expect(httpRes.headers.get("content-type")).toContain("text/plain");
   });
 
   test("confines double-encoded path traversal attempts returning 404 Not Found", async () => {
@@ -480,13 +486,38 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     expect(res.status).toBe(405);
   });
 
-  test("supports HEAD requests on static assets", async () => {
+  test("rejects non-GET/HEAD methods on static assets with 405 Method Not Allowed", async () => {
     activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
     const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
 
+    const res = await fetch(`${baseUrl}/index.html`, { method: "POST" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+  });
+
+  test("supports HEAD requests on static assets with true Content-Length", async () => {
+    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
+    const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
+
+    const indexSize = Bun.file(join(activeDaemon.staticDir, "index.html")).size;
+    expect(indexSize).toBeGreaterThan(0);
     const res = await fetch(`${baseUrl}/`, { method: "HEAD" });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("content-length")).toBe(String(indexSize));
+
+    const notFoundSize = Bun.file(
+      join(activeDaemon.staticDir, "404.html"),
+    ).size;
+    expect(notFoundSize).toBeGreaterThan(0);
+    const notFoundRes = await fetch(`${baseUrl}/does-not-exist`, {
+      method: "HEAD",
+    });
+    expect(notFoundRes.status).toBe(404);
+    expect(notFoundRes.headers.get("content-type")).toContain("text/html");
+    expect(notFoundRes.headers.get("content-length")).toBe(
+      String(notFoundSize),
+    );
   });
 
   test("gracefully stops daemon and rejects subsequent connections", async () => {
@@ -537,6 +568,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
 
     const res = await fetch(`${baseUrl}/%E0%A4%A`);
     expect(res.status).toBe(400);
+    expect(res.headers.get("content-type")).toContain("text/plain");
   });
 
   test("blocks root filesystem traversal attempts with 403 Forbidden", async () => {
@@ -580,6 +612,17 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
         "public, max-age=31536000, immutable",
       );
 
+      const chunkHeadRes = await serveStaticAsset(
+        tmpDir,
+        "/_next/static/chunk.js",
+        "HEAD",
+      );
+      expect(chunkHeadRes.status).toBe(200);
+      expect(chunkHeadRes.headers.get("content-length")).toBe(
+        String(Buffer.byteLength("console.log(1)")),
+      );
+      expect(await chunkHeadRes.text()).toBe("");
+
       writeFileSync(join(tmpDir, "robots.txt"), "User-agent: *\n");
       const txtRes = await serveStaticAsset(tmpDir, "/robots.txt");
       expect(txtRes.status).toBe(200);
@@ -592,7 +635,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
   test("stops bound HTTP server and runs teardown if daemon registration fails after binding", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-daemon-regfail-"));
     try {
-      // Place a regular file at daemons/ so writeDaemonInfo throws EEXIST/ENOTDIR after bindManagedServer
+      // Place a regular file at daemons/ so writeDaemonInfo throws EEXIST/ENOTDIR after serveManagedHttpEffect
       writeFileSync(join(tmpDir, "daemons"), "not-a-directory");
       await expect(
         startDaemon({

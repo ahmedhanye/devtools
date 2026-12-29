@@ -29,6 +29,7 @@ export function executeServerMain(
   }
   return runServerCli({
     ...deps,
+    env: deps?.env ?? process.env,
     exit: deps?.exit ?? defaultExit,
   });
 }
