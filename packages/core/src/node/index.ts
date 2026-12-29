@@ -3,6 +3,22 @@
  *
  * @packageDocumentation
  */
+export {
+  createEnvConfigProvider,
+  loadRuntimeConfig,
+  normalizeOptionalEnvString,
+  readOptionalEnvStrings,
+  type LoadRuntimeConfigOptions,
+} from "./config";
+export {
+  TRACER_SPAN_NAMESPACES,
+  createObservabilityLayer,
+  formatSpanName,
+  resolveObservabilityConfig,
+  type LogFormat,
+  type ObservabilityConfig,
+  type TracerSpanNamespace,
+} from "./observability";
 export { createTeardown, type CleanupStep, type Teardown } from "./shutdown";
 export {
   attachHostSignals,
@@ -17,4 +33,4 @@ export {
   type OutputPort,
   type SignalSourcePort,
 } from "./signals";
-export { findWorkspaceRoot, isStandaloneRuntime } from "./workspace";
+export { findWorkspaceRootEffect, isStandaloneRuntime } from "./workspace";

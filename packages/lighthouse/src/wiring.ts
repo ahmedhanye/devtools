@@ -1,7 +1,13 @@
 import { resolveBrowserPath } from "@devtools/browser";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import type * as Scope from "effect/Scope";
 import {
   createAuditJobManagerWithPorts,
+  createAuditJobManagerWithPortsEffect,
   executeBatchWithPorts,
+  executeBatchWithPortsEffect,
   type AuditJobManager,
   type AuditJobManagerOptions,
   type ExecuteLighthouseBatchOptions,
@@ -19,8 +25,27 @@ import {
 export type { LighthouseStoreOptions };
 import {
   executeIteration,
+  executeIterationEffect,
   generateLighthouseHtmlReport,
 } from "./infra/runtime/iteration";
+
+export { executeIterationEffect };
+
+const DEFAULT_BATCH_PORTS = {
+  executeIteration,
+  resolveBrowser: resolveBrowserPath,
+  generateHtmlReport: generateLighthouseHtmlReport,
+};
+
+/**
+ * Effect-native multi-run Lighthouse batch executor wired to default browser discovery,
+ * iteration execution, and HTML report generation.
+ */
+export function executeLighthouseBatchEffect(
+  options: ExecuteLighthouseBatchOptions,
+): Effect.Effect<LighthouseBatchExecutionResult, unknown> {
+  return executeBatchWithPortsEffect(options, DEFAULT_BATCH_PORTS);
+}
 
 /**
  * Executes a multi-run Lighthouse batch (`--runs <N>`), selects the Representative Run,
@@ -34,12 +59,49 @@ import {
 export async function executeLighthouseBatch(
   options: ExecuteLighthouseBatchOptions,
 ): Promise<LighthouseBatchExecutionResult> {
-  return executeBatchWithPorts(options, {
-    executeIteration,
-    resolveBrowser: resolveBrowserPath,
-    generateHtmlReport: generateLighthouseHtmlReport,
-  });
+  return executeBatchWithPorts(options, DEFAULT_BATCH_PORTS);
 }
+
+const DEFAULT_JOB_MANAGER_PORTS = {
+  defaultAuditRunner: executeLighthouseBatch,
+  serializeRunDetail: serializeLighthouseRunDetail,
+  serializeError: serializeAuditError,
+};
+
+/**
+ * Composable Effect service exposing Lighthouse batch execution, store creation,
+ * and scoped Audit Job orchestration.
+ */
+export class LighthouseService extends Context.Service<
+  LighthouseService,
+  {
+    readonly executeBatch: (
+      options: ExecuteLighthouseBatchOptions,
+    ) => Effect.Effect<LighthouseBatchExecutionResult, unknown>;
+    readonly createStore: (options: LighthouseStoreOptions) => LighthouseStore;
+    readonly createJobManager: (
+      options: AuditJobManagerOptions,
+    ) => Effect.Effect<AuditJobManager, never, Scope.Scope>;
+  }
+>()("@devtools/lighthouse/LighthouseService") {}
+
+/**
+ * Live layer providing {@link LighthouseService} wired to default runtime adapters.
+ */
+export const LighthouseServiceLive: Layer.Layer<LighthouseService> =
+  Layer.succeed(
+    LighthouseService,
+    LighthouseService.of({
+      executeBatch: executeLighthouseBatchEffect,
+      createStore: (options) =>
+        createSqliteLighthouseStore(options, executeLighthouseBatch),
+      createJobManager: (options) =>
+        createAuditJobManagerWithPortsEffect(
+          options,
+          DEFAULT_JOB_MANAGER_PORTS,
+        ),
+    }),
+  );
 
 /**
  * Creates a domain-level {@link LighthouseStore} backed by a caller-borrowed
@@ -64,9 +126,18 @@ export function createLighthouseStore(
 export function createAuditJobManager(
   options: AuditJobManagerOptions,
 ): AuditJobManager {
-  return createAuditJobManagerWithPorts(options, {
-    defaultAuditRunner: executeLighthouseBatch,
-    serializeRunDetail: serializeLighthouseRunDetail,
-    serializeError: serializeAuditError,
-  });
+  return createAuditJobManagerWithPorts(options, DEFAULT_JOB_MANAGER_PORTS);
+}
+
+/**
+ * Effect-native scoped factory creating an {@link AuditJobManager} wired to default
+ * Lighthouse adapters and bound to the enclosing `Scope`.
+ */
+export function createAuditJobManagerEffect(
+  options: AuditJobManagerOptions,
+): Effect.Effect<AuditJobManager, never, Scope.Scope> {
+  return createAuditJobManagerWithPortsEffect(
+    options,
+    DEFAULT_JOB_MANAGER_PORTS,
+  );
 }

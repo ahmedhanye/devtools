@@ -983,13 +983,13 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
     };
     let resolveCount = 0;
     const seenBrowsers: unknown[] = [];
-    const stages: string[] = [];
+    const progressEvents: LighthouseProgressEvent[] = [];
 
     const batch = await executeLighthouseBatch({
       url: "https://example.com/batch-cache",
       runs: 3,
       chromePath: "/mock/chrome-batch",
-      onProgress: (ev) => stages.push(ev.stage),
+      onProgress: (ev) => progressEvents.push(ev),
       resolveBrowser: async (opts) => {
         resolveCount += 1;
         expect(opts?.chromePath).toBe("/mock/chrome-batch");
@@ -1010,9 +1010,11 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
 
     expect(batch.totalRuns).toBe(3);
     expect(resolveCount).toBe(1);
-    expect(stages.filter((stage) => stage === "locating_browser")).toHaveLength(
-      1,
+    const locatingEvents = progressEvents.filter(
+      (event) => event.stage === "locating_browser",
     );
+    expect(locatingEvents).toHaveLength(1);
+    expect(locatingEvents[0]?.message).toBe("Resolving Chromium executable");
     expect(seenBrowsers).toEqual([
       resolvedBrowser,
       resolvedBrowser,
@@ -1039,6 +1041,50 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
         chromePath: "/nonexistent/devtools-missing-chrome",
       }),
     ).rejects.toBeInstanceOf(InvalidBrowserPathError);
+  });
+
+  it("executeLighthouseBatch skips resolveBrowser when options.browser is pre-resolved", async () => {
+    const preResolvedBrowser = {
+      executablePath: "/mock/chrome-preresolved",
+      version: "Chrome 136.0.0",
+      source: "explicit" as const,
+    };
+    let resolveCount = 0;
+    const seenBrowsers: unknown[] = [];
+    const progressEvents: LighthouseProgressEvent[] = [];
+
+    const batch = await executeLighthouseBatch({
+      url: "https://example.com/batch-preresolved",
+      runs: 2,
+      browser: preResolvedBrowser,
+      onProgress: (ev) => progressEvents.push(ev),
+      resolveBrowser: async () => {
+        resolveCount += 1;
+        return {
+          executablePath: "/mock/chrome-should-not-run",
+          version: "Chrome 0.0.0",
+          source: "explicit",
+        };
+      },
+      executor: async (params) => {
+        seenBrowsers.push(params.browser);
+        return makeMockIterationResult(
+          params.url,
+          750,
+          1400,
+          1100,
+          94,
+          `preresolved-run-${params.runIndex}`,
+        );
+      },
+    });
+
+    expect(batch.totalRuns).toBe(2);
+    expect(resolveCount).toBe(0);
+    expect(
+      progressEvents.some((event) => event.stage === "locating_browser"),
+    ).toBe(false);
+    expect(seenBrowsers).toEqual([preResolvedBrowser, preResolvedBrowser]);
   });
 
   it("executeIteration skips locating_browser when params.browser is pre-resolved and propagates non-abort launch failures", async () => {

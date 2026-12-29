@@ -2,16 +2,31 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { Browser } from "@puppeteer/browsers";
+import * as ByteSize from "effect/ByteSize";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import { launchBrowserSession } from "../src";
 import {
   buildVersionCommand,
   getManagedCacheDir,
   probeAlternativeBrowsers,
+  probeAlternativeBrowsersEffect,
   probeManagedCache,
   probeSystemInstallations,
   probeToolCaches,
+  probeToolCachesEffect,
   verifyBrowserExecutable,
+  verifyBrowserExecutableEffect,
 } from "../src/detector";
 
 describe("Browser Detector & Executable Verification", () => {
@@ -368,36 +383,176 @@ describe("Browser Detector & Executable Verification", () => {
     expect(cmd[4]).toContain("VersionInfo.ProductVersion");
   });
 
-  test("verifyBrowserExecutable handles spawn failures and stream rejection", async () => {
+  test("verifyBrowserExecutableEffect handles spawn failures, stream rejection, platform command selection, and TestClock timeout", async () => {
     const validScript = join(testDir, "echo-version.sh");
     writeFileSync(validScript, '#!/bin/sh\necho "130.0.0"\n');
     chmodSync(validScript, 0o755);
 
-    type VerifySpawnFn = NonNullable<
-      Parameters<typeof verifyBrowserExecutable>[2]
-    >;
+    const makeMockLayer = (
+      spawn: ChildProcessSpawner.ChildProcessSpawner["Service"]["spawn"],
+    ) =>
+      Layer.mergeAll(
+        BunFileSystem.layer,
+        BunPath.layer,
+        Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(spawn),
+        ),
+      );
 
-    // spawn throwing
-    const resSpawnFail = await verifyBrowserExecutable(
-      validScript,
-      1000,
-      () => {
-        throw new Error("spawn failed");
-      },
+    // spawn failure
+    const spawnFailLayer = makeMockLayer(() =>
+      Effect.fail(
+        PlatformError.systemError({
+          _tag: "NotFound",
+          module: "ChildProcess",
+          method: "spawn",
+          description: "spawn failed",
+        }),
+      ),
+    );
+    const resSpawnFail = await Effect.runPromise(
+      verifyBrowserExecutableEffect(validScript, { timeoutMs: 1000 }).pipe(
+        Effect.provide(spawnFailLayer),
+      ),
     );
     expect(resSpawnFail.valid).toBe(false);
 
-    // proc.exited rejecting
-    const resStreamReject = await verifyBrowserExecutable(
-      validScript,
-      1000,
-      (() => ({
-        stdout: null,
-        exited: Promise.reject(new Error("proc exit error")),
-        kill: () => {},
-      })) as unknown as VerifySpawnFn,
+    // exitCode rejection
+    const exitRejectLayer = makeMockLayer(() =>
+      Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.fail(
+            PlatformError.systemError({
+              _tag: "Unknown",
+              module: "ChildProcess",
+              method: "exitCode",
+              description: "proc exit error",
+            }),
+          ),
+          exitStatus: Effect.never,
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        }),
+      ),
+    );
+    const resStreamReject = await Effect.runPromise(
+      verifyBrowserExecutableEffect(validScript, { timeoutMs: 1000 }).pipe(
+        Effect.provide(exitRejectLayer),
+      ),
     );
     expect(resStreamReject.valid).toBe(false);
+
+    // platform seam flows into buildVersionCommand (win32 .exe uses powershell)
+    const winExe = join(testDir, "chrome.exe");
+    writeFileSync(winExe, "");
+    chmodSync(winExe, 0o755);
+    let capturedCommand = "";
+    const winLayer = makeMockLayer((command) => {
+      if (command._tag === "StandardCommand") {
+        capturedCommand = command.command;
+      }
+      return Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(2),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited",
+            code: ChildProcessSpawner.ExitCode(0),
+          }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          stdin: Sink.drain,
+          stdout: Stream.make(new TextEncoder().encode("135.0.0.1\n")),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        }),
+      );
+    });
+    const winResult = await Effect.runPromise(
+      verifyBrowserExecutableEffect(winExe, {
+        timeoutMs: 1000,
+        platformName: "win32",
+      }).pipe(Effect.provide(winLayer)),
+    );
+    expect(capturedCommand).toBe("powershell");
+    expect(winResult).toEqual({ valid: true, version: "135.0.0.1" });
+
+    // TestClock timeout interrupts hanging process and runs scope finalizer
+    let scopeReleased = false;
+    const inMemoryFs = FileSystem.layerNoop({
+      stat: () =>
+        Effect.succeed({
+          type: "File" as const,
+          mtime: Option.none(),
+          atime: Option.none(),
+          birthtime: Option.none(),
+          dev: 0n,
+          ino: Option.none(),
+          mode: 0o100755,
+          nlink: Option.none(),
+          uid: Option.none(),
+          gid: Option.none(),
+          rdev: Option.none(),
+          size: ByteSize.zero,
+          blksize: Option.none(),
+          blocks: Option.none(),
+        }),
+    });
+    const hangingLayer = Layer.mergeAll(
+      inMemoryFs,
+      BunPath.layer,
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() =>
+          Effect.acquireRelease(
+            Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(3),
+                exitCode: Effect.never,
+                exitStatus: Effect.never,
+                isRunning: Effect.succeed(true),
+                kill: () => Effect.void,
+                stdin: Sink.drain,
+                stdout: Stream.never,
+                stderr: Stream.empty,
+                all: Stream.never,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+                unref: Effect.succeed(Effect.void),
+              }),
+            ),
+            () =>
+              Effect.sync(() => {
+                scopeReleased = true;
+              }),
+          ),
+        ),
+      ),
+      TestClock.layer(),
+    );
+    const timeoutResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          verifyBrowserExecutableEffect(validScript, { timeoutMs: 100 }),
+        );
+        yield* TestClock.adjust(100);
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(hangingLayer)),
+    );
+    expect(timeoutResult).toEqual({ valid: false });
+    expect(scopeReleased).toBe(true);
   });
 
   test("probeManagedCache discovers installed browsers via getInstalledBrowsers seam", async () => {
@@ -436,7 +591,7 @@ describe("Browser Detector & Executable Verification", () => {
     expect(hit?.version).toBe("Chrome 130.0.0");
   });
 
-  test("probeManagedCache preserves ambient DEVTOOLS_BROWSERS_DIR when options supply getInstalledBrowsers seam", async () => {
+  test("probeManagedCache ignores ambient DEVTOOLS_BROWSERS_DIR without explicit env and honors explicit env seam", async () => {
     const originalEnv = process.env.DEVTOOLS_BROWSERS_DIR;
     const customDir = join(testDir, "ambient-browsers-dir");
     mkdirSync(customDir, { recursive: true });
@@ -449,10 +604,20 @@ describe("Browser Detector & Executable Verification", () => {
 
     process.env.DEVTOOLS_BROWSERS_DIR = customDir;
     try {
-      let lookupCacheDir: string | undefined;
-      const hit = await probeManagedCache(undefined, {
+      let ambientLookupDir: string | undefined;
+      await probeManagedCache(undefined, {
         getInstalledBrowsers: async (opts) => {
-          lookupCacheDir = opts.cacheDir;
+          ambientLookupDir = opts.cacheDir;
+          return [];
+        },
+      });
+      expect(ambientLookupDir).not.toBe(customDir);
+
+      let explicitLookupDir: string | undefined;
+      const hit = await probeManagedCache(undefined, {
+        env: { DEVTOOLS_BROWSERS_DIR: customDir },
+        getInstalledBrowsers: async (opts) => {
+          explicitLookupDir = opts.cacheDir;
           return [
             {
               executablePath: mockExe,
@@ -465,7 +630,7 @@ describe("Browser Detector & Executable Verification", () => {
 
       expect(hit).toBeDefined();
       expect(hit?.path).toBe(mockExe);
-      expect(lookupCacheDir).toBe(customDir);
+      expect(explicitLookupDir).toBe(customDir);
     } finally {
       if (originalEnv !== undefined) {
         process.env.DEVTOOLS_BROWSERS_DIR = originalEnv;
@@ -475,7 +640,7 @@ describe("Browser Detector & Executable Verification", () => {
     }
   });
 
-  test("getManagedCacheDir preserves ambient DEVTOOLS_BROWSERS_DIR when options supply getInstalledBrowsers seam", () => {
+  test("getManagedCacheDir ignores ambient DEVTOOLS_BROWSERS_DIR when env seam is omitted", () => {
     const originalEnv = process.env.DEVTOOLS_BROWSERS_DIR;
     process.env.DEVTOOLS_BROWSERS_DIR = "/ambient/cache/dir";
     try {
@@ -483,7 +648,7 @@ describe("Browser Detector & Executable Verification", () => {
         getManagedCacheDir({
           getInstalledBrowsers: async () => [],
         }),
-      ).toBe("/ambient/cache/dir");
+      ).toBe(join(homedir(), ".devtools", "browsers"));
     } finally {
       if (originalEnv !== undefined) {
         process.env.DEVTOOLS_BROWSERS_DIR = originalEnv;
@@ -567,18 +732,13 @@ describe("Browser Detector & Executable Verification", () => {
     const preAborted = new AbortController();
     preAborted.abort();
     expect(
-      await verifyBrowserExecutable(
-        mockBin,
-        3000,
-        Bun.spawn,
-        preAborted.signal,
-      ),
+      await verifyBrowserExecutable(mockBin, 3000, preAborted.signal),
     ).toEqual({ valid: false });
 
     const inFlight = new AbortController();
     setTimeout(() => inFlight.abort(), 30);
     expect(
-      await verifyBrowserExecutable(mockBin, 3000, Bun.spawn, inFlight.signal),
+      await verifyBrowserExecutable(mockBin, 3000, inFlight.signal),
     ).toEqual({ valid: false });
 
     expect(
@@ -651,5 +811,71 @@ describe("Browser Detector & Executable Verification", () => {
     }
 
     expect(killed).toBe(true);
+  });
+
+  test("probeAlternativeBrowsersEffect collects executable candidates and probeToolCachesEffect tolerates cache read errors", async () => {
+    const edgeBin = "/usr/bin/microsoft-edge";
+    const altLayer = Layer.mergeAll(
+      FileSystem.layerNoop({
+        exists: (p) => Effect.succeed(p === edgeBin),
+        stat: (p) =>
+          p === edgeBin
+            ? Effect.succeed({
+                type: "File" as const,
+                mtime: Option.none(),
+                atime: Option.none(),
+                birthtime: Option.none(),
+                dev: 0n,
+                ino: Option.none(),
+                mode: 0o755,
+                nlink: Option.none(),
+                uid: Option.none(),
+                gid: Option.none(),
+                rdev: Option.none(),
+                size: ByteSize.bytes(10),
+                blksize: Option.none(),
+                blocks: Option.none(),
+              })
+            : Effect.fail(
+                PlatformError.systemError({
+                  _tag: "NotFound",
+                  module: "FileSystem",
+                  method: "stat",
+                  pathOrDescriptor: p,
+                }),
+              ),
+      }),
+      BunPath.layer,
+    );
+    const alts = await Effect.runPromise(
+      probeAlternativeBrowsersEffect({}, "linux").pipe(
+        Effect.provide(altLayer),
+      ),
+    );
+    expect(alts).toEqual([{ path: edgeBin, source: "edge" }]);
+
+    const brokenCacheFile = join(testDir, "not-a-dir");
+    writeFileSync(brokenCacheFile, "file");
+    const brokenPwLayer = Layer.mergeAll(
+      FileSystem.layerNoop({
+        exists: () => Effect.succeed(true),
+        readDirectory: () =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "readDirectory",
+              pathOrDescriptor: "/broken",
+            }),
+          ),
+      }),
+      BunPath.layer,
+    );
+    const failedPw = await Effect.runPromise(
+      probeToolCachesEffect(testDir, {
+        env: { PUPPETEER_CACHE_DIR: brokenCacheFile },
+      }).pipe(Effect.provide(brokenPwLayer)),
+    );
+    expect(failedPw).toEqual([]);
   });
 });

@@ -78,7 +78,7 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
 
   it("exposes dbPath, resolveArtifactsDir without creating dirs, ensureReady, and never owns db lifecycle", async () => {
     expect(store.dbPath).toBe(":memory:");
-    expect(store.resolveArtifactsDir()).toBe(artifactsDir);
+    expect(await store.resolveArtifactsDir()).toBe(artifactsDir);
     await store.ensureReady();
 
     const missingArtifacts = join(artifactsDir, "lazy-non-existent-artifacts");
@@ -93,7 +93,7 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
       expect(
         (await wrappedStore.resolveReportHtmlPath("caller-owned-1")).safePath,
       ).toBeNull();
-      expect(wrappedStore.resolveArtifactsDir()).toBe(missingArtifacts);
+      expect(await wrappedStore.resolveArtifactsDir()).toBe(missingArtifacts);
       expect(existsSync(missingArtifacts)).toBe(false);
       expect("close" in wrappedStore).toBe(false);
       expect(await Effect.runPromise(callerDb.db.read(() => true))).toBe(true);
@@ -794,6 +794,9 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
       ).rejects.toBeInstanceOf(AuditCancelledError);
       expect(await delayedStore.listRuns()).toEqual([]);
       expect(readdirSync(artifactsDir)).toEqual([]);
+
+      const persisted = await store.persistBatch(batch);
+      expect(persisted.run.url).toBe(sample.url);
     });
   });
 });

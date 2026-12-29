@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { join } from "node:path";
+import { UnsupportedBrowserPlatformError } from "../src/errors";
 import {
   installBrowser,
   type BrowserInstallerDependencies,
@@ -214,5 +215,26 @@ describe("Browser Installer", () => {
       },
     );
     expect(ok.buildId).toBe("130.0.0");
+  });
+
+  test("installBrowser fails with UnsupportedBrowserPlatformError on unsupported platforms", async () => {
+    const platformSpy = spyOn(os, "platform").mockReturnValue("freebsd");
+    try {
+      await expect(
+        installBrowser(
+          { cacheDir: testDir },
+          {
+            resolveBuildId: async () => "130.0.0",
+            install: async () => ({
+              executablePath: join(testDir, "chrome"),
+              buildId: "130.0.0",
+              browser: "chrome-headless-shell",
+            }),
+          },
+        ),
+      ).rejects.toBeInstanceOf(UnsupportedBrowserPlatformError);
+    } finally {
+      platformSpy.mockRestore();
+    }
   });
 });

@@ -245,9 +245,12 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         activeJobId: triggerJson.job.id,
       });
 
-      // Resolve job and confirm active clears
+      // Resolve job and wait for SSE terminal event before confirming active clears
+      const streamRes = await app.request(
+        `/api/lighthouse/audits/${triggerJson.job.id}/stream`,
+      );
       deferred.resolve(makeBatchResult("http://localhost:3000/"));
-      await new Promise((r) => setTimeout(r, 10));
+      await streamRes.text();
 
       const afterDoneActive = await app.request(
         "/api/lighthouse/audits/active",

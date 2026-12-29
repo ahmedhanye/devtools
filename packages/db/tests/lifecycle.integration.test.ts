@@ -815,7 +815,12 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       const dbPath = join(tmpDir, "devtools.db");
       const pidDir = await runPlatform(resolveDaemonPidPath({ dbPath }));
       expect(pidDir).toBe(join(tmpDir, "daemons"));
-      expect(await runPlatform(resolveDaemonPidPath())).toBeNull();
+      expect(
+        await runPlatform(resolveDaemonPidPath({ env: { NODE_ENV: "test" } })),
+      ).toBeNull();
+      expect(
+        await runPlatform(resolveDaemonPidPath({ isStandalone: false })),
+      ).not.toBeNull();
       expect(
         await runPlatform(resolveDaemonPidPath({ dbPath: ":memory:" })),
       ).toBeNull();
@@ -1077,8 +1082,8 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       await withDatabase(
         { path: linkDbPath, idleTimeoutMs: 0 },
         async (upgradeHandle) => {
-          expect(upgradeHandle.path).toBe(realDbPath);
           await Effect.runPromise(upgradeHandle.ensureReady);
+          expect(upgradeHandle.path).toBe(realDbPath);
           expect(existsSync(join(realDir, "backups"))).toBe(true);
           expect(existsSync(join(aliasDir, "backups"))).toBe(false);
         },

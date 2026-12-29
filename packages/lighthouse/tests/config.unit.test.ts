@@ -9,9 +9,12 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { findWorkspaceRoot } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
+import { findWorkspaceRootEffect } from "@devtools/core/node";
+import * as Effect from "effect/Effect";
 import {
   resolveArtifactsDir,
+  resolveArtifactsDirEffect,
   resolveArtifactsTargetDir,
   resolveCanonicalArtifactsDir,
   resolveSafeHtmlReportPath,
@@ -24,23 +27,23 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     rmSync(tempRoot, { recursive: true, force: true });
   });
 
-  it("Tier 1: respects explicit customDir string or options.customDir override", () => {
+  it("Tier 1: respects explicit customDir string or options.customDir override", async () => {
     const explicitPath = join(tempRoot, "custom-string");
-    const resolvedFromString = resolveArtifactsDir(explicitPath, {
+    const resolvedFromString = await resolveArtifactsDir(explicitPath, {
       NODE_ENV: "production",
     });
     expect(resolvedFromString).toBe(explicitPath);
     expect(existsSync(explicitPath)).toBe(true);
 
     const explicitOptsPath = join(tempRoot, "custom-options");
-    const resolvedFromOptions = resolveArtifactsDir({
+    const resolvedFromOptions = await resolveArtifactsDir({
       customDir: explicitOptsPath,
       env: { NODE_ENV: "test" },
     });
     expect(resolvedFromOptions).toBe(explicitOptsPath);
     expect(existsSync(explicitOptsPath)).toBe(true);
 
-    const positionalProd = resolveArtifactsDir(undefined, {
+    const positionalProd = await resolveArtifactsDir(undefined, {
       NODE_ENV: "production",
     });
     expect(positionalProd).toBe(
@@ -48,9 +51,9 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     );
   });
 
-  it("Tier 1: respects DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR environment variable", () => {
+  it("Tier 1: respects DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR environment variable", async () => {
     const envDir = join(tempRoot, "env-override");
-    const resolved = resolveArtifactsDir({
+    const resolved = await resolveArtifactsDir({
       env: {
         DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR: `  ${envDir}  `,
         NODE_ENV: "test",
@@ -60,11 +63,29 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     expect(existsSync(envDir)).toBe(true);
   });
 
-  it("Tier 1: resolves relative customDir against injected cwd seam", () => {
+  it("Tier 1: treats empty and whitespace DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR as unset fallbacks", async () => {
+    const resolvedEmpty = await resolveArtifactsDir({
+      env: {
+        DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR: "",
+        NODE_ENV: "test",
+      },
+    });
+    const resolvedBlank = await resolveArtifactsDir({
+      env: {
+        DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR: "   ",
+        NODE_ENV: "test",
+      },
+    });
+    const expected = join(tmpdir(), "devtools-tests", "lighthouse");
+    expect(resolvedEmpty).toBe(expected);
+    expect(resolvedBlank).toBe(expected);
+  });
+
+  it("Tier 1: resolves relative customDir against injected cwd seam", async () => {
     const customCwd = join(tempRoot, "cwd-base");
     mkdirSync(customCwd, { recursive: true });
 
-    const resolved = resolveArtifactsDir({
+    const resolved = await resolveArtifactsDir({
       customDir: "my-artifacts/lh",
       cwd: () => customCwd,
       env: { NODE_ENV: "test" },
@@ -73,8 +94,8 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     expect(existsSync(resolved)).toBe(true);
   });
 
-  it("Tier 2: resolves to <tmpdir>/devtools-tests/lighthouse in test environment", () => {
-    const resolvedNodeTest = resolveArtifactsDir({
+  it("Tier 2: resolves to <tmpdir>/devtools-tests/lighthouse in test environment", async () => {
+    const resolvedNodeTest = await resolveArtifactsDir({
       env: { NODE_ENV: "test" },
     });
     expect(resolvedNodeTest).toBe(
@@ -82,7 +103,7 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     );
     expect(existsSync(resolvedNodeTest)).toBe(true);
 
-    const resolvedBunTest = resolveArtifactsDir({
+    const resolvedBunTest = await resolveArtifactsDir({
       env: { NODE_ENV: "development", BUN_ENV: "test" },
     });
     expect(resolvedBunTest).toBe(
@@ -90,9 +111,9 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     );
   });
 
-  it("Tier 3: resolves to <workspace_root>/.devtools/artifacts/lighthouse in local development", () => {
+  it("Tier 3: resolves to <workspace_root>/.devtools/artifacts/lighthouse in local development", async () => {
     const repoRoot = resolve(import.meta.dir, "../../..");
-    const resolved = resolveArtifactsDir({
+    const resolved = await resolveArtifactsDir({
       env: { NODE_ENV: "development" },
       cwd: () => import.meta.dir,
       isStandalone: false,
@@ -103,13 +124,19 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     expect(existsSync(resolved)).toBe(true);
   });
 
-  it("Tier 3: falls back to cwd when findWorkspaceRoot returns null outside a workspace", () => {
+  it("Tier 3: falls back to cwd when findWorkspaceRootEffect returns null outside a workspace", async () => {
     const isolatedDir = join(tmpdir(), `devtools-lh-isolated-${Date.now()}`);
     mkdirSync(isolatedDir, { recursive: true });
     writeFileSync(join(isolatedDir, "package.json"), "{ malformed json");
     try {
-      expect(findWorkspaceRoot(isolatedDir)).toBeNull();
-      const resolved = resolveArtifactsDir({
+      expect(
+        await Effect.runPromise(
+          findWorkspaceRootEffect(isolatedDir).pipe(
+            Effect.provide(BunServices.layer),
+          ),
+        ),
+      ).toBeNull();
+      const resolved = await resolveArtifactsDir({
         env: { NODE_ENV: "development" },
         cwd: () => isolatedDir,
         isStandalone: false,
@@ -117,13 +144,23 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
       expect(resolved).toBe(
         join(isolatedDir, ".devtools", "artifacts", "lighthouse"),
       );
+      const resolvedEffect = await Effect.runPromise(
+        resolveArtifactsDirEffect({
+          env: { NODE_ENV: "development" },
+          cwd: () => isolatedDir,
+          isStandalone: false,
+        }).pipe(Effect.provide(BunServices.layer)),
+      );
+      expect(resolvedEffect).toBe(
+        join(isolatedDir, ".devtools", "artifacts", "lighthouse"),
+      );
     } finally {
       rmSync(isolatedDir, { recursive: true, force: true });
     }
   });
 
-  it("Tier 4: resolves to ~/.devtools/artifacts/lighthouse in production or standalone binaries", () => {
-    const resolvedProd = resolveArtifactsDir({
+  it("Tier 4: resolves to ~/.devtools/artifacts/lighthouse in production or standalone binaries", async () => {
+    const resolvedProd = await resolveArtifactsDir({
       env: { NODE_ENV: "production" },
       isStandalone: false,
     });
@@ -131,7 +168,7 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
       join(homedir(), ".devtools", "artifacts", "lighthouse"),
     );
 
-    const resolvedStandalone = resolveArtifactsDir({
+    const resolvedStandalone = await resolveArtifactsDir({
       env: { NODE_ENV: "development" },
       isStandalone: true,
     });
@@ -140,18 +177,29 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     );
   });
 
-  it("defaults to process.env and process.cwd when invoked with no arguments", () => {
-    expect(resolveArtifactsDir()).toBe(
-      resolveArtifactsDir({
-        env: process.env,
-        cwd: () => process.cwd(),
-      }),
-    );
+  it("ignores ambient process.env when env is omitted", async () => {
+    const prev = process.env.DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR;
+    const ambientDir = join(tempRoot, "ambient-should-be-ignored");
+    process.env.DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR = ambientDir;
+    try {
+      expect(
+        await resolveArtifactsTargetDir({
+          cwd: () => import.meta.dir,
+          isStandalone: false,
+        }),
+      ).not.toBe(ambientDir);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR;
+      } else {
+        process.env.DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR = prev;
+      }
+    }
   });
 });
 
 describe("resolveSafeHtmlReportPath (Artifact symlink & path confinement)", () => {
-  it("resolves safe HTML report paths confined inside artifactsDir and rejects missing, directory, or escaped paths", () => {
+  it("resolves safe HTML report paths confined inside artifactsDir and rejects missing, directory, or escaped paths", async () => {
     const artifactsDir = mkdtempSync(
       join(tmpdir(), "devtools-safe-report-dir-"),
     );
@@ -174,41 +222,51 @@ describe("resolveSafeHtmlReportPath (Artifact symlink & path confinement)", () =
 
     try {
       expect(
-        resolveArtifactsTargetDir(join(artifactsDir, "never-created")),
+        await resolveArtifactsTargetDir(join(artifactsDir, "never-created")),
       ).toBe(join(artifactsDir, "never-created"));
       expect(existsSync(join(artifactsDir, "never-created"))).toBe(false);
 
-      const canonicalBase = resolveCanonicalArtifactsDir(artifactsDir);
+      const canonicalBase = await resolveCanonicalArtifactsDir(artifactsDir);
       expect(canonicalBase).toBe(artifactsDir);
       expect(
-        resolveCanonicalArtifactsDir(join(artifactsDir, "missing")),
+        await resolveCanonicalArtifactsDir(join(artifactsDir, "missing")),
       ).toBeNull();
 
-      expect(resolveSafeHtmlReportPath(validHtmlPath, artifactsDir)).toBe(
+      expect(await resolveSafeHtmlReportPath(validHtmlPath, artifactsDir)).toBe(
         validHtmlPath,
       );
       expect(
-        resolveSafeHtmlReportPath(validHtmlPath, artifactsDir, canonicalBase),
+        await resolveSafeHtmlReportPath(
+          validHtmlPath,
+          artifactsDir,
+          canonicalBase,
+        ),
       ).toBe(validHtmlPath);
       expect(
-        resolveSafeHtmlReportPath(validHtmlPath, artifactsDir, null),
+        await resolveSafeHtmlReportPath(validHtmlPath, artifactsDir, null),
       ).toBeNull();
-      expect(resolveSafeHtmlReportPath("", artifactsDir)).toBeNull();
+      expect(await resolveSafeHtmlReportPath("", artifactsDir)).toBeNull();
       expect(
-        resolveSafeHtmlReportPath(validHtmlPath, join(artifactsDir, "missing")),
-      ).toBeNull();
-      expect(
-        resolveSafeHtmlReportPath(join(runDir, "missing.html"), artifactsDir),
-      ).toBeNull();
-      expect(resolveSafeHtmlReportPath(runDir, artifactsDir)).toBeNull();
-      expect(
-        resolveSafeHtmlReportPath(outsideHtmlPath, artifactsDir),
+        await resolveSafeHtmlReportPath(
+          validHtmlPath,
+          join(artifactsDir, "missing"),
+        ),
       ).toBeNull();
       expect(
-        resolveSafeHtmlReportPath(siblingHtmlPath, artifactsDir),
+        await resolveSafeHtmlReportPath(
+          join(runDir, "missing.html"),
+          artifactsDir,
+        ),
+      ).toBeNull();
+      expect(await resolveSafeHtmlReportPath(runDir, artifactsDir)).toBeNull();
+      expect(
+        await resolveSafeHtmlReportPath(outsideHtmlPath, artifactsDir),
       ).toBeNull();
       expect(
-        resolveSafeHtmlReportPath(symlinkEscapePath, artifactsDir),
+        await resolveSafeHtmlReportPath(siblingHtmlPath, artifactsDir),
+      ).toBeNull();
+      expect(
+        await resolveSafeHtmlReportPath(symlinkEscapePath, artifactsDir),
       ).toBeNull();
     } finally {
       rmSync(artifactsDir, { recursive: true, force: true });

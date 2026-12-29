@@ -30,6 +30,7 @@ import {
   EMBEDDED_SQL_BY_TAG,
   resolveEmbeddedMigrations,
 } from "../src/migrator";
+import { resolveInitialDatabasePath } from "../src/config";
 
 const runDbPath = (
   ...args: Parameters<typeof resolveDatabasePath>
@@ -171,9 +172,70 @@ describe("Database Configuration & Path Resolution", () => {
     ).toBe(expectedProdPath);
   });
 
-  it("resolves default runtime path when called without arguments", async () => {
-    expect(await runDbPath()).toBe(":memory:");
-    expect(resolveDatabaseTargetPath()).toBe(":memory:");
+  it("treats empty and whitespace-only DEVTOOLS_DB_PATH and DATABASE_URL as unset fallbacks", async () => {
+    const tempDir = join(tmpdir(), `devtools-empty-env-${Date.now()}`);
+    const urlPath = join(tempDir, "url.db");
+    expect(
+      await runDbPath({
+        env: { DEVTOOLS_DB_PATH: "", DATABASE_URL: urlPath },
+        isStandalone: false,
+      }),
+    ).toBe(urlPath);
+    expect(
+      await runDbPath({
+        env: { DEVTOOLS_DB_PATH: "   ", DATABASE_URL: urlPath },
+        isStandalone: false,
+      }),
+    ).toBe(urlPath);
+    expect(
+      await runDbPath({
+        env: {
+          DEVTOOLS_DB_PATH: "",
+          DATABASE_URL: "   ",
+          NODE_ENV: "test",
+        },
+        isStandalone: false,
+      }),
+    ).toBe(":memory:");
+    expect(
+      await runDbPath({
+        customPath: "   ",
+        env: { NODE_ENV: "test" },
+        isStandalone: false,
+      }),
+    ).toBe(":memory:");
+  });
+
+  it("ignores process.env implicitly and resolves test mode only via explicit env", async () => {
+    const repoRoot = resolve(import.meta.dir, "../../..");
+    expect(
+      await runDbPath({
+        env: { NODE_ENV: "test" },
+        isStandalone: false,
+      }),
+    ).toBe(":memory:");
+    expect(await resolveDatabaseTargetPath({ env: { NODE_ENV: "test" } })).toBe(
+      ":memory:",
+    );
+    expect(await resolveDatabaseTargetPath({ isStandalone: false })).toBe(
+      join(repoRoot, ".devtools", "devtools.db"),
+    );
+    expect(await resolveDatabaseTargetPath()).toBe(
+      join(repoRoot, ".devtools", "devtools.db"),
+    );
+    expect(
+      resolveInitialDatabasePath({
+        env: { NODE_ENV: "development" },
+        cwd: () => "/tmp/devtools-cwd",
+        isStandalone: false,
+      }),
+    ).toBe("/tmp/devtools-cwd/.devtools/devtools.db");
+    expect(
+      resolveInitialDatabasePath({
+        customPath: "/tmp/explicit.db",
+        env: { NODE_ENV: "development" },
+      }),
+    ).toBe("/tmp/explicit.db");
   });
 });
 

@@ -1241,7 +1241,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         preflightDb: false,
         openStore: () => ({
           dbPath: ":memory:",
-          resolveArtifactsDir: () => tmpDir,
+          resolveArtifactsDir: async () => tmpDir,
           ensureReady: async () => {},
           insertRun: notUsed,
           listRuns: async () => [],

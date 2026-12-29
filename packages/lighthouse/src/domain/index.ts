@@ -1,4 +1,4 @@
-export { throwIfAborted } from "./abort";
+export { failIfAborted, runWithAbortCheck, throwIfAborted } from "./abort";
 export {
   EMPTY_LIGHTHOUSE_RUN_SUMMARY,
   computeInsightDiff,

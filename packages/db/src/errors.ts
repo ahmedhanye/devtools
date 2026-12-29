@@ -1,20 +1,27 @@
-import { dirname, join } from "node:path";
-import type * as Path from "effect/Path";
+import { BunPath } from "@effect/platform-bun";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 /**
  * Resolves the sibling `backups/` directory path for a given SQLite database path.
  *
  * @param dbPath - Resolved filesystem path of the target database.
- * @param pathService - Optional Effect `Path` service seam (defaults to `node:path`).
+ * @param pathService - Optional Effect `Path` service seam (defaults to `BunPath.layer`).
  * @returns Absolute path to the database's `backups/` directory.
  */
 export function resolveBackupDir(
   dbPath: string,
   pathService?: Pick<Path.Path, "dirname" | "join">,
 ): string {
-  const dir = pathService ? pathService.dirname(dbPath) : dirname(dbPath);
-  return pathService ? pathService.join(dir, "backups") : join(dir, "backups");
+  const path =
+    pathService ??
+    Effect.runSync(
+      Effect.map(Path.Path, (service) => service).pipe(
+        Effect.provide(BunPath.layer),
+      ),
+    );
+  return path.join(path.dirname(dbPath), "backups");
 }
 
 /**

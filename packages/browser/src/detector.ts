@@ -1,17 +1,16 @@
-import {
-  accessSync,
-  constants,
-  existsSync,
-  readdirSync,
-  statSync,
-} from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, platform } from "node:os";
-import { dirname, join, resolve as pathResolve } from "node:path";
+import { homedir } from "node:os";
+import { BunServices } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
+import { formatSpanName } from "@devtools/core/node";
 import { getInstalledBrowsers } from "@puppeteer/browsers";
-import type { InstalledBrowser } from "./types";
 import * as chromeLauncher from "chrome-launcher";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   resolveCwd,
   resolveEnv,
@@ -26,6 +25,7 @@ import {
   type BrowserConfigSeam,
   type BrowserSeamOptions,
 } from "./config";
+import type { InstalledBrowser } from "./types";
 
 /**
  * Outcome of probing a candidate browser executable via `--version` (or PowerShell version metadata on Windows).
@@ -34,7 +34,17 @@ export interface VerificationResult {
   /** Whether the file exists, has executable permissions, and exited with code `0` within the timeout. */
   valid: boolean;
   /** First line of version output when `valid` is `true`. */
-  version?: string;
+  version?: string | undefined;
+}
+
+/**
+ * Options for {@link verifyBrowserExecutableEffect}.
+ */
+export interface VerifyBrowserOptions {
+  /** Maximum execution duration in milliseconds before killing the probe process. Defaults to `3000`. */
+  readonly timeoutMs?: number | undefined;
+  /** Optional OS platform override passed to {@link buildVersionCommand}. */
+  readonly platformName?: string | undefined;
 }
 
 /**
@@ -75,32 +85,41 @@ const PLAYWRIGHT_RELATIVE_BINARY_PATHS: ReadonlyArray<readonly string[]> = [
   ["chrome-headless-shell-win64", "chrome-headless-shell.exe"],
 ];
 
+const fsExistsSafe = (
+  filePath: string,
+): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    return yield* fs.exists(filePath);
+  }).pipe(Effect.catch(() => Effect.succeed(false)));
+
 /**
- * Synchronously checks whether a filesystem path exists, is a regular file, and has executable permissions.
+ * Checks whether a filesystem path is a regular file with any execute permission bit set.
+ *
+ * @remarks
+ * `effect/FileSystem.access` lacks an `X_OK` option, so this inspects POSIX mode bits
+ * (`0o111`) from `FileSystem.stat`, backed by the subsequent `--version` subprocess probe.
  */
-function isExecutable(filePath: string): boolean {
-  try {
-    if (!existsSync(filePath)) return false;
-    const stat = statSync(filePath);
-    if (!stat.isFile()) return false;
-    accessSync(filePath, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const isExecutableEffect = (
+  filePath: string,
+): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fs.stat(filePath);
+    return info.type === "File" && (info.mode & 0o111) !== 0;
+  }).pipe(Effect.catch(() => Effect.succeed(false)));
 
 /**
  * Builds the command vector used to query a candidate browser's version string.
  *
  * @param executablePath - Filesystem path to the candidate browser binary.
- * @param platformName - Optional OS platform override (`"linux"`, `"darwin"`, `"win32"`). Defaults to `platform()`.
+ * @param platformName - Optional OS platform override (`"linux"`, `"darwin"`, `"win32"`). Defaults to `resolvePlatform()`.
  * @returns Command array vector for execution.
  */
 export function buildVersionCommand(
   executablePath: string,
-  platformName: string = platform(),
-): string[] {
+  platformName: string = resolvePlatform(),
+): [string, ...string[]] {
   const isWin = platformName === "win32";
   const lowerPath = executablePath.toLowerCase();
   const isWindowsGuiBinary =
@@ -120,87 +139,94 @@ export function buildVersionCommand(
 }
 
 /**
- * Safely kills a spawned subprocess without throwing if it already exited.
+ * Verifies a browser binary via `FileSystem.stat` mode bits and a scoped,
+ * timeout-bounded `ChildProcessSpawner` version probe.
  */
-function safeKillProcess(proc?: ReturnType<typeof Bun.spawn>): void {
-  try {
-    proc?.kill();
-  } catch {
-    // Ignore kill errors on exited processes
-  }
-}
+export const verifyBrowserExecutableEffect = (
+  executablePath: string,
+  options: VerifyBrowserOptions = {},
+): Effect.Effect<
+  VerificationResult,
+  never,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> => {
+  const timeoutMs = options.timeoutMs ?? 3000;
+  return Effect.gen(function* () {
+    const executable = yield* isExecutableEffect(executablePath);
+    if (!executable) {
+      return { valid: false };
+    }
+
+    const [cmd, ...args] = buildVersionCommand(
+      executablePath,
+      options.platformName ?? resolvePlatform(),
+    );
+
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const probe = Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(cmd, args, {
+            stdout: "pipe",
+            stderr: "ignore",
+          }),
+        );
+        const [code, stdout] = yield* Effect.all(
+          [
+            handle.exitCode,
+            handle.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          ],
+          { concurrency: "unbounded" },
+        );
+        const trimmed = stdout.trim();
+        if (code === 0 && trimmed.length > 0) {
+          return {
+            valid: true,
+            version: trimmed.split("\n")[0]?.trim() ?? "",
+          };
+        }
+        return { valid: false };
+      }),
+    );
+
+    return yield* probe.pipe(Effect.timeout(timeoutMs));
+  }).pipe(
+    Effect.catch(() => Effect.succeed({ valid: false })),
+    Effect.withSpan(formatSpanName("browser", "verify"), {
+      attributes: { "browser.timeout_ms": timeoutMs },
+    }),
+  );
+};
 
 /**
  * Verifies that a browser binary exists, is executable, and responds to a version probe within `timeoutMs`.
  *
  * @param executablePath - Filesystem path to the candidate browser binary.
  * @param timeoutMs - Maximum execution duration in milliseconds before killing the probe process. Defaults to `3000`.
- * @param spawnFn - Optional `Bun.spawn` seam for unit testing.
  * @param signal - Optional cancellation signal aborting the probe subprocess.
+ * @param platformName - Optional OS platform override passed to {@link buildVersionCommand}.
  * @returns {@link VerificationResult} indicating validity and the parsed version string.
  */
 export async function verifyBrowserExecutable(
   executablePath: string,
   timeoutMs = 3000,
-  spawnFn: typeof Bun.spawn = Bun.spawn,
   signal?: AbortSignal,
+  platformName?: string,
 ): Promise<VerificationResult> {
-  if (signal?.aborted || !isExecutable(executablePath)) {
+  if (signal?.aborted) {
     return { valid: false };
   }
-
-  let proc: ReturnType<typeof Bun.spawn> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    const { code, stdout } = await new Promise<{
-      code: number;
-      stdout: string;
-    }>((resolve, reject) => {
-      try {
-        proc = spawnFn(buildVersionCommand(executablePath), {
-          stdout: "pipe",
-          stderr: "ignore",
-          ...(signal ? { signal } : {}),
-        });
-
-        timer = setTimeout(() => {
-          safeKillProcess(proc);
-          resolve({ code: -1, stdout: "" });
-        }, timeoutMs);
-
-        const stdoutPromise =
-          proc.stdout && typeof proc.stdout !== "number"
-            ? new Response(proc.stdout).text()
-            : Promise.resolve("");
-
-        Promise.all([proc.exited, stdoutPromise])
-          .then(([exitCode, text]) => {
-            if (timer) clearTimeout(timer);
-            resolve({ code: exitCode, stdout: text });
-            return undefined;
-          })
-          .catch((err) => {
-            if (timer) clearTimeout(timer);
-            reject(err);
-          });
-      } catch (err) {
-        if (timer) clearTimeout(timer);
-        reject(err);
-      }
-    });
-
-    const trimmed = stdout.trim();
-    if (!signal?.aborted && code === 0 && trimmed.length > 0) {
-      return { valid: true, version: trimmed.split("\n")[0]?.trim() ?? "" };
-    }
-    return { valid: false };
-  } catch {
-    return { valid: false };
-  } finally {
-    if (timer) clearTimeout(timer);
-    safeKillProcess(proc);
+  const exit = await Effect.runPromiseExit(
+    verifyBrowserExecutableEffect(executablePath, {
+      timeoutMs,
+      platformName,
+    }).pipe(Effect.provide(BunServices.layer)),
+    signal ? { signal } : undefined,
+  );
+  if (Exit.isSuccess(exit) && !signal?.aborted) {
+    return exit.value;
   }
+  return { valid: false };
 }
 
 /**
@@ -208,14 +234,14 @@ export async function verifyBrowserExecutable(
  */
 export type ManagedCacheDirOptions =
   | (BrowserSeamOptions & {
-      getInstalledBrowsers?: (opts: {
-        cacheDir: string;
-      }) => Promise<InstalledBrowser[]>;
+      getInstalledBrowsers?:
+        | ((opts: { cacheDir: string }) => Promise<InstalledBrowser[]>)
+        | undefined;
     })
   | (BrowserConfigSeam & {
-      getInstalledBrowsers?: (opts: {
-        cacheDir: string;
-      }) => Promise<InstalledBrowser[]>;
+      getInstalledBrowsers?:
+        | ((opts: { cacheDir: string }) => Promise<InstalledBrowser[]>)
+        | undefined;
     })
   | EnvMap;
 
@@ -243,6 +269,80 @@ export function getManagedCacheDir(envOrSeam?: ManagedCacheDirOptions): string {
   return resolveManagedCacheDir(undefined, seam);
 }
 
+function runWithBunServices<A>(
+  effect: Effect.Effect<A, never, BunServices.BunServices>,
+): Promise<A> {
+  return Effect.runPromise(effect.pipe(Effect.provide(BunServices.layer)));
+}
+
+const findFirstValidInstalled = (
+  installed: ReadonlyArray<InstalledBrowser>,
+  timeoutMs: number | undefined,
+  platformName: string,
+): Effect.Effect<
+  { path: string; version: string } | null,
+  never,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    for (const browser of installed) {
+      if (
+        browser.executablePath &&
+        (yield* fsExistsSafe(browser.executablePath))
+      ) {
+        const check = yield* verifyBrowserExecutableEffect(
+          browser.executablePath,
+          { timeoutMs, platformName },
+        );
+        if (check.valid && check.version) {
+          return { path: browser.executablePath, version: check.version };
+        }
+      }
+    }
+    return null;
+  });
+
+/**
+ * Probes the DevTools managed browser cache for a verified Chromium-compatible binary using Effect services.
+ */
+export const probeManagedCacheEffect = (
+  cacheDir?: string,
+  envOrSeam?: ManagedCacheDirOptions,
+  timeoutMs?: number,
+): Effect.Effect<
+  { path: string; version: string } | null,
+  never,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const seam = resolveSeam(extractManagedSeam(envOrSeam));
+    const targetDir = resolveManagedCacheDir(cacheDir, seam);
+    if (!(yield* fsExistsSafe(targetDir))) {
+      return null;
+    }
+
+    const customLookup =
+      envOrSeam &&
+      typeof envOrSeam === "object" &&
+      "getInstalledBrowsers" in envOrSeam &&
+      typeof envOrSeam.getInstalledBrowsers === "function"
+        ? envOrSeam.getInstalledBrowsers
+        : undefined;
+    const getInstalled = customLookup ?? getInstalledBrowsers;
+
+    const installed = yield* Effect.tryPromise(() =>
+      getInstalled({ cacheDir: targetDir }),
+    );
+    return yield* findFirstValidInstalled(
+      installed,
+      timeoutMs,
+      resolvePlatform(seam),
+    );
+  }).pipe(
+    Effect.catch(() => Effect.succeed(null)),
+    Effect.withSpan(formatSpanName("browser", "probe_managed_cache")),
+  );
+
 /**
  * Probes the DevTools managed browser cache for a verified Chromium-compatible binary.
  *
@@ -261,47 +361,37 @@ export async function probeManagedCache(
   if (signal?.aborted) {
     return null;
   }
-  const seam = resolveSeam(extractManagedSeam(envOrSeam));
-  const targetDir = resolveManagedCacheDir(cacheDir, seam);
-  if (!existsSync(targetDir)) {
-    return null;
-  }
+  const exit = await Effect.runPromiseExit(
+    probeManagedCacheEffect(cacheDir, envOrSeam, timeoutMs).pipe(
+      Effect.provide(BunServices.layer),
+    ),
+    signal ? { signal } : undefined,
+  );
+  return Exit.isSuccess(exit) && !signal?.aborted ? exit.value : null;
+}
 
-  const getInstalled =
-    envOrSeam &&
-    typeof envOrSeam === "object" &&
-    "getInstalledBrowsers" in envOrSeam &&
-    typeof envOrSeam.getInstalledBrowsers === "function"
-      ? envOrSeam.getInstalledBrowsers
-      : getInstalledBrowsers;
-
-  try {
-    const installed = await getInstalled({ cacheDir: targetDir });
-    for (const browser of installed) {
-      if (signal?.aborted) {
-        return null;
-      }
-      if (browser.executablePath && existsSync(browser.executablePath)) {
-        const check = await verifyBrowserExecutable(
-          browser.executablePath,
-          timeoutMs,
-          undefined,
-          signal,
-        );
-        if (check.valid && check.version) {
-          return {
-            path: browser.executablePath,
-            version: check.version,
-          };
-        }
+/**
+ * Discovers standard system-level Google Chrome and Chromium installations via `chrome-launcher`.
+ */
+export const probeSystemInstallationsEffect = (
+  getInstallationsSeam?: () => string[],
+): Effect.Effect<string[], never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const launcherFn =
+      getInstallationsSeam ??
+      (() => chromeLauncher.Launcher.getInstallations());
+    const installations = yield* Effect.try(launcherFn);
+    const existing: string[] = [];
+    for (const candidate of new Set(installations)) {
+      if (yield* fsExistsSafe(candidate)) {
+        existing.push(candidate);
       }
     }
-  } catch {
-    // Return null if reading cache fails
-  }
-
-  return null;
-}
+    return existing;
+  }).pipe(
+    Effect.catch(() => Effect.succeed([] as string[])),
+    Effect.withSpan(formatSpanName("browser", "probe_system")),
+  );
 
 /**
  * Discovers standard system-level Google Chrome and Chromium installations via `chrome-launcher`.
@@ -312,21 +402,104 @@ export async function probeManagedCache(
 export async function probeSystemInstallations(
   getInstallationsSeam?: () => string[],
 ): Promise<string[]> {
-  try {
-    const launcherFn =
-      getInstallationsSeam ??
-      (() => chromeLauncher.Launcher.getInstallations());
-    const installations = launcherFn();
-    return Array.from(new Set(installations.filter((p) => existsSync(p))));
-  } catch {
-    return [];
-  }
+  return runWithBunServices(
+    probeSystemInstallationsEffect(getInstallationsSeam),
+  );
 }
 
 /**
  * Accepted configuration seam inputs for {@link probeAlternativeBrowsers}.
  */
 export type ProbeAlternativeBrowsersOptions = BrowserSeamOptions | EnvMap;
+
+/**
+ * Probes standard OS installation paths for Chromium-based alternative browsers (Microsoft Edge and Brave).
+ */
+export const probeAlternativeBrowsersEffect = (
+  optionsOrEnv?: ProbeAlternativeBrowsersOptions,
+  platformOverride?: string,
+): Effect.Effect<
+  Array<CandidateBrowser<"edge" | "brave">>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> => {
+  const seam = resolveSeam(optionsOrEnv, platformOverride);
+  const osType = resolvePlatform(seam);
+  return Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const rawCandidates: Array<CandidateBrowser<"edge" | "brave">> = [];
+
+    if (osType === "linux") {
+      rawCandidates.push(
+        { path: "/usr/bin/microsoft-edge", source: "edge" },
+        { path: "/usr/bin/microsoft-edge-stable", source: "edge" },
+        { path: "/usr/bin/microsoft-edge-dev", source: "edge" },
+        { path: "/usr/bin/msedge", source: "edge" },
+        { path: "/usr/bin/brave-browser", source: "brave" },
+        { path: "/usr/bin/brave", source: "brave" },
+        { path: "/snap/bin/brave", source: "brave" },
+      );
+    } else if (osType === "darwin") {
+      rawCandidates.push(
+        {
+          path: "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+          source: "edge",
+        },
+        {
+          path: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+          source: "brave",
+        },
+      );
+    } else if (osType === "win32") {
+      const { programFiles, programFilesX86 } =
+        resolveWindowsProgramFiles(seam);
+      rawCandidates.push(
+        {
+          path: path.join(
+            programFilesX86,
+            "Microsoft",
+            "Edge",
+            "Application",
+            "msedge.exe",
+          ),
+          source: "edge",
+        },
+        {
+          path: path.join(
+            programFiles,
+            "Microsoft",
+            "Edge",
+            "Application",
+            "msedge.exe",
+          ),
+          source: "edge",
+        },
+        {
+          path: path.join(
+            programFiles,
+            "BraveSoftware",
+            "Brave-Browser",
+            "Application",
+            "brave.exe",
+          ),
+          source: "brave",
+        },
+      );
+    }
+
+    const found: Array<CandidateBrowser<"edge" | "brave">> = [];
+    for (const item of rawCandidates) {
+      if (yield* isExecutableEffect(item.path)) {
+        found.push(item);
+      }
+    }
+    return found;
+  }).pipe(
+    Effect.withSpan(formatSpanName("browser", "probe_alternatives"), {
+      attributes: { "browser.platform": osType },
+    }),
+  );
+};
 
 /**
  * Probes standard OS installation paths for Chromium-based alternative browsers (Microsoft Edge and Brave).
@@ -339,74 +512,16 @@ export async function probeAlternativeBrowsers(
   optionsOrEnv?: ProbeAlternativeBrowsersOptions,
   platformOverride?: string,
 ): Promise<Array<CandidateBrowser<"edge" | "brave">>> {
-  const seam = resolveSeam(optionsOrEnv, platformOverride);
-  const osType = resolvePlatform(seam);
-  const rawCandidates: Array<CandidateBrowser<"edge" | "brave">> = [];
-
-  if (osType === "linux") {
-    rawCandidates.push(
-      { path: "/usr/bin/microsoft-edge", source: "edge" },
-      { path: "/usr/bin/microsoft-edge-stable", source: "edge" },
-      { path: "/usr/bin/microsoft-edge-dev", source: "edge" },
-      { path: "/usr/bin/msedge", source: "edge" },
-      { path: "/usr/bin/brave-browser", source: "brave" },
-      { path: "/usr/bin/brave", source: "brave" },
-      { path: "/snap/bin/brave", source: "brave" },
-    );
-  } else if (osType === "darwin") {
-    rawCandidates.push(
-      {
-        path: "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        source: "edge",
-      },
-      {
-        path: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-        source: "brave",
-      },
-    );
-  } else if (osType === "win32") {
-    const { programFiles, programFilesX86 } = resolveWindowsProgramFiles(seam);
-    rawCandidates.push(
-      {
-        path: join(
-          programFilesX86,
-          "Microsoft",
-          "Edge",
-          "Application",
-          "msedge.exe",
-        ),
-        source: "edge",
-      },
-      {
-        path: join(
-          programFiles,
-          "Microsoft",
-          "Edge",
-          "Application",
-          "msedge.exe",
-        ),
-        source: "edge",
-      },
-      {
-        path: join(
-          programFiles,
-          "BraveSoftware",
-          "Brave-Browser",
-          "Application",
-          "brave.exe",
-        ),
-        source: "brave",
-      },
-    );
-  }
-
-  return rawCandidates.filter((item) => isExecutable(item.path));
+  return runWithBunServices(
+    probeAlternativeBrowsersEffect(optionsOrEnv, platformOverride),
+  );
 }
 
 /**
  * Resolves the Playwright browser cache base directory across platforms and environment overrides.
  */
 function getPlaywrightCacheBase(
+  path: Path.Path,
   home: string,
   osType: string,
   seam?: BrowserConfigSeam,
@@ -417,45 +532,57 @@ function getPlaywrightCacheBase(
     const cwd = resolveCwd(seam);
     if (browsersPath === "0") {
       try {
-        const req = createRequire(join(cwd, "noop.js"));
+        const req = createRequire(path.join(cwd, "noop.js"));
         const pkgJson = req.resolve("playwright-core/package.json");
-        return join(dirname(pkgJson), ".local-browsers");
+        return path.join(path.dirname(pkgJson), ".local-browsers");
       } catch {
-        return join(cwd, "node_modules", "playwright-core", ".local-browsers");
+        return path.join(
+          cwd,
+          "node_modules",
+          "playwright-core",
+          ".local-browsers",
+        );
       }
     }
-    return pathResolve(cwd, browsersPath);
+    return path.resolve(cwd, browsersPath);
   }
 
   if (osType === "darwin") {
-    return join(home, "Library", "Caches", "ms-playwright");
+    return path.join(home, "Library", "Caches", "ms-playwright");
   }
   if (osType === "win32") {
     const localAppData = resolveLocalAppData(seam);
     return localAppData
-      ? join(localAppData, "ms-playwright")
-      : join(home, "AppData", "Local", "ms-playwright");
+      ? path.join(localAppData, "ms-playwright")
+      : path.join(home, "AppData", "Local", "ms-playwright");
   }
 
   const xdgCache = resolveXdgCacheHome(seam);
   return xdgCache
-    ? join(xdgCache, "ms-playwright")
-    : join(home, ".cache", "ms-playwright");
+    ? path.join(xdgCache, "ms-playwright")
+    : path.join(home, ".cache", "ms-playwright");
 }
 
 /**
  * Scans a Playwright cache directory for executable Chromium and headless shell binaries.
  */
-function scanPlaywrightCacheDir(
+const scanPlaywrightCacheDirEffect = (
   playwrightBase: string,
-): Array<CandidateBrowser<"playwright">> {
-  if (!existsSync(playwrightBase)) {
-    return [];
-  }
+): Effect.Effect<
+  Array<CandidateBrowser<"playwright">>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> =>
+  Effect.gen(function* () {
+    if (!(yield* fsExistsSafe(playwrightBase))) {
+      return [];
+    }
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const entries = yield* fs.readDirectory(playwrightBase);
+    const found: Array<CandidateBrowser<"playwright">> = [];
 
-  const found: Array<CandidateBrowser<"playwright">> = [];
-  try {
-    for (const entry of readdirSync(playwrightBase)) {
+    for (const entry of entries) {
       if (
         !entry.startsWith("chromium-") &&
         !entry.startsWith("chromium_headless_shell-")
@@ -463,41 +590,51 @@ function scanPlaywrightCacheDir(
         continue;
       }
       for (const relSegments of PLAYWRIGHT_RELATIVE_BINARY_PATHS) {
-        const candidate = join(playwrightBase, entry, ...relSegments);
-        if (isExecutable(candidate)) {
+        const candidate = path.join(playwrightBase, entry, ...relSegments);
+        if (yield* isExecutableEffect(candidate)) {
           found.push({ path: candidate, source: "playwright" });
         }
       }
     }
-  } catch {
-    // Ignore read errors
-  }
-  return found;
-}
+    return found;
+  }).pipe(
+    Effect.catch(() =>
+      Effect.succeed([] as Array<CandidateBrowser<"playwright">>),
+    ),
+  );
 
 /**
  * Scans a Puppeteer cache directory for executable browser binaries.
  */
-async function scanPuppeteerCacheDir(
+const scanPuppeteerCacheDirEffect = (
   puppeteerBase: string,
-): Promise<Array<CandidateBrowser<"puppeteer">>> {
-  if (!existsSync(puppeteerBase)) {
-    return [];
-  }
-
-  const found: Array<CandidateBrowser<"puppeteer">> = [];
-  try {
-    const installed = await getInstalledBrowsers({ cacheDir: puppeteerBase });
+): Effect.Effect<
+  Array<CandidateBrowser<"puppeteer">>,
+  never,
+  FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    if (!(yield* fsExistsSafe(puppeteerBase))) {
+      return [];
+    }
+    const installed = yield* Effect.tryPromise(() =>
+      getInstalledBrowsers({ cacheDir: puppeteerBase }),
+    );
+    const found: Array<CandidateBrowser<"puppeteer">> = [];
     for (const browser of installed) {
-      if (browser.executablePath && isExecutable(browser.executablePath)) {
+      if (
+        browser.executablePath &&
+        (yield* isExecutableEffect(browser.executablePath))
+      ) {
         found.push({ path: browser.executablePath, source: "puppeteer" });
       }
     }
-  } catch {
-    // Ignore read errors
-  }
-  return found;
-}
+    return found;
+  }).pipe(
+    Effect.catch(() =>
+      Effect.succeed([] as Array<CandidateBrowser<"puppeteer">>),
+    ),
+  );
 
 /**
  * Accepted configuration seam inputs for {@link probeToolCaches}.
@@ -506,6 +643,36 @@ export type ProbeToolCachesOptions =
   | BrowserSeamOptions
   | BrowserConfigSeam
   | EnvMap;
+
+/**
+ * Probes local Playwright and Puppeteer browser cache directories for existing Chromium binaries.
+ */
+export const probeToolCachesEffect = (
+  home?: string,
+  envOrSeam?: ProbeToolCachesOptions,
+): Effect.Effect<
+  Array<CandidateBrowser<"playwright" | "puppeteer">>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const seam = resolveSeam(envOrSeam);
+    const resolvedHome = home ?? resolveEnv(seam).HOME ?? homedir();
+    const osType = resolvePlatform(seam);
+    const playwrightBase = getPlaywrightCacheBase(
+      path,
+      resolvedHome,
+      osType,
+      seam,
+    );
+    const puppeteerBase = resolvePuppeteerCacheDir(resolvedHome, seam);
+
+    const playwrightFound = yield* scanPlaywrightCacheDirEffect(playwrightBase);
+    const puppeteerFound = yield* scanPuppeteerCacheDirEffect(puppeteerBase);
+
+    return [...playwrightFound, ...puppeteerFound];
+  }).pipe(Effect.withSpan(formatSpanName("browser", "probe_tool_caches")));
 
 /**
  * Probes local Playwright and Puppeteer browser cache directories for existing Chromium binaries.
@@ -518,14 +685,5 @@ export async function probeToolCaches(
   home?: string,
   envOrSeam?: ProbeToolCachesOptions,
 ): Promise<Array<CandidateBrowser<"playwright" | "puppeteer">>> {
-  const seam = resolveSeam(envOrSeam);
-  const resolvedHome = home ?? resolveEnv(seam).HOME ?? homedir();
-  const osType = resolvePlatform(seam);
-  const playwrightBase = getPlaywrightCacheBase(resolvedHome, osType, seam);
-  const puppeteerBase = resolvePuppeteerCacheDir(resolvedHome, seam);
-
-  const playwrightFound = scanPlaywrightCacheDir(playwrightBase);
-  const puppeteerFound = await scanPuppeteerCacheDir(puppeteerBase);
-
-  return [...playwrightFound, ...puppeteerFound];
+  return runWithBunServices(probeToolCachesEffect(home, envOrSeam));
 }

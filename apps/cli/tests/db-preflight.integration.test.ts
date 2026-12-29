@@ -350,7 +350,7 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
         Promise.reject(new Error("Not used in test"));
       const mockStore: LighthouseStore = {
         dbPath: ":memory:",
-        resolveArtifactsDir: () => tmpDir,
+        resolveArtifactsDir: async () => tmpDir,
         ensureReady: async () => {},
         insertRun: notUsed,
         listRuns: async () => [],

@@ -229,6 +229,13 @@ describe("launchBrowserSession", () => {
         chromePath: "/nonexistent/devtools-missing-chrome-binary",
       }),
     ).rejects.toBeInstanceOf(InvalidBrowserPathError);
+
+    await expect(
+      launchBrowserSession(
+        { browser: MOCK_BROWSER },
+        { launchChrome: () => Promise.reject("raw launch failure") },
+      ),
+    ).rejects.toThrow("raw launch failure");
   });
 
   it("forwards env and signal to resolveBrowser and derives --no-sandbox from resolved policy when disableSandbox is omitted", async () => {

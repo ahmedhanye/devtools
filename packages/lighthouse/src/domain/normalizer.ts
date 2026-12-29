@@ -58,7 +58,7 @@ function toFiniteMetric(audit: RawLhrAuditItem | undefined): number | null {
 }
 
 /**
- * Resolves Time to First Byte (TTFB) in milliseconds using the 3-source fallback chain in Lighthouse v13.5.0:
+ * Resolves Time to First Byte (TTFB) in milliseconds using the 3-source fallback chain in Lighthouse v13.7.0:
  * 1. `lhr.audits['server-response-time']?.numericValue`
  * 2. `lhr.audits['document-latency-insight']?.details?.debugData?.serverResponseTime`
  * 3. `lhr.audits['metrics']?.details?.items?.[0]?.timeToFirstByte`

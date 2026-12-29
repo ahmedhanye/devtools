@@ -110,7 +110,9 @@ async function runDatabasePreflight(
     Effect,
   ] = await Promise.all([import("@devtools/db"), import("effect/Effect")]);
 
-  const targetPath = resolveDatabaseTargetPath({ env: deps?.env });
+  const targetPath = await resolveDatabaseTargetPath({
+    env: deps?.env ?? process.env,
+  });
   if (targetPath === ":memory:") {
     return;
   }
@@ -177,11 +179,11 @@ export function createLazyLighthouseStore(
   const openDbService: LazyLighthouseStore["openDbService"] = async (
     options,
   ) => {
-    const env = options?.env ?? defaultEnv;
+    const env = options?.env ?? defaultEnv ?? process.env;
     const { createManagedDatabase, resolveDatabaseTargetPath } =
       await import("@devtools/db");
     const targetPath = canonicalizeTargetPath(
-      resolveDatabaseTargetPath({
+      await resolveDatabaseTargetPath({
         customPath: options?.path,
         env,
       }),
@@ -196,7 +198,7 @@ export function createLazyLighthouseStore(
       initialInspection: options?.initialInspection,
     });
     activeDb = managed;
-    activeDbPath = managed.db.path;
+    activeDbPath = targetPath;
     return managed.db;
   };
 
@@ -205,7 +207,7 @@ export function createLazyLighthouseStore(
   const openStore = async (options?: {
     env?: EnvMap;
   }): Promise<LighthouseStore> => {
-    const env = options?.env ?? defaultEnv;
+    const env = resolveHostEnv(options?.env ?? defaultEnv);
     const [db, { createLighthouseStore }] = await Promise.all([
       openDbService({ env }),
       import("@devtools/lighthouse/wiring"),
@@ -222,13 +224,18 @@ async function checkLiveDaemon(env?: EnvMap): Promise<boolean> {
     Effect,
   ] = await Promise.all([import("@devtools/db"), import("effect/Effect")]);
   return Effect.runPromise(
-    Effect.flatMap(resolveDaemonPidPath({ env }), (pidDir) =>
-      readLiveDaemonInfo(pidDir),
+    Effect.flatMap(
+      resolveDaemonPidPath({ env: env ?? process.env }),
+      (pidDir) => readLiveDaemonInfo(pidDir),
     ).pipe(
       Effect.map((info) => info !== null),
       Effect.provide(BunDbPlatformLayer),
     ),
   );
+}
+
+function resolveHostEnv(env: EnvMap | undefined): EnvMap {
+  return env ?? process.env;
 }
 
 function registerSubcommands(
@@ -270,7 +277,7 @@ function registerSubcommands(
     signal,
     output,
     exit,
-    env,
+    env: resolveHostEnv(env),
   });
   registerLighthouseCommands(program, {
     openStore: openStore ?? sharedStore?.openStore,

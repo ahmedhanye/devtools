@@ -380,6 +380,8 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
           capturedOutputFlag = flags.output;
           expect(emitter.listenerCount("status")).toBe(1);
           emitter.emit("status", ["status", "Connecting to browser"]);
+          emitter.emit("status", "not-an-array-status");
+          emitter.emit("status", ["status", 123]);
           emitter.emit("status", ["status", "Cleaning browser cache"]);
           emitter.emit("status", ["status", "Preparing network conditions"]);
           emitter.emit("status", ["status", "Getting artifact: Trace"]);
@@ -506,6 +508,31 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
       "analyzing",
       "generating_report",
     ]);
+
+    await expect(
+      executeBatchWithPorts(
+        {
+          url: "https://example.com/html-fail",
+          browser: MOCK_BROWSER,
+          runs: 1,
+        },
+        {
+          resolveBrowser: async () => MOCK_BROWSER,
+          executeIteration: async () => {
+            const base = makeSingleIterationResult(
+              "https://example.com/html-fail",
+            );
+            return {
+              lhr: base.lhr,
+              reportJson: base.reportJson,
+            };
+          },
+          generateHtmlReport: async () => {
+            throw new Error("html render failed");
+          },
+        },
+      ),
+    ).rejects.toThrow("html render failed");
   });
 
   it("executeIteration loads Lighthouse runtime with standalone virtual FS on cold start and emits loading message", async () => {
@@ -544,4 +571,33 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
       restoreLighthouseVirtualFs();
     }
   }, 15_000);
+
+  it("executeIteration serializes lhr to JSON when runnerResult.report is omitted", async () => {
+    const fakeLhr = makeSingleIterationResult(
+      "https://example.com/no-report",
+    ).lhr;
+    const iterResult = await executeIteration(
+      {
+        url: "https://example.com/no-report",
+        formFactor: "mobile",
+        throttlingMethod: "simulate",
+        categories: ["performance"],
+        browser: MOCK_BROWSER,
+        runIndex: 0,
+        totalRuns: 1,
+      },
+      {
+        launchChrome: async () => ({
+          port: 49336,
+          kill: async () => {},
+        }),
+        runLighthouse: async () => ({
+          lhr: fakeLhr,
+          report: undefined as unknown as string,
+        }),
+      },
+    );
+    expect(iterResult.reportJson).toBe(JSON.stringify(fakeLhr, null, 2));
+    expect(iterResult.reportHtml).toBeUndefined();
+  });
 });

@@ -1,4 +1,5 @@
 import { STRICT_DECODE_OPTIONS, extractSchemaIssues } from "@devtools/core";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
   InvalidAuditOptionsError,
@@ -12,8 +13,9 @@ import {
 } from "../contracts";
 import {
   computeRepresentativeRun,
+  failIfAborted,
   normalizeLhr,
-  throwIfAborted,
+  runWithAbortCheck,
 } from "../domain";
 import type { ExecuteBatchPorts, ExecuteLighthouseBatchOptions } from "./ports";
 
@@ -68,22 +70,25 @@ function validateAuditOptions(options: ExecuteLighthouseBatchOptions): {
 }
 
 /**
- * Executes a multi-run Lighthouse batch (`--runs <N>`) using injected runtime ports,
- * selects the Representative Run, and normalizes the LHR without touching SQLite or artifacts.
- *
- * @param options - Audit target URL, emulation parameters, and optional executor seam.
- * @param ports - Runtime execution and browser discovery ports supplied by composition wiring.
- * @returns Serializable batch execution payload ready for parent-thread persistence.
+ * Effect-native multi-run Lighthouse batch executor using injected runtime ports,
+ * sequential `Effect.forEach`, and `devtools.lighthouse.batch` tracing spans.
  */
-export async function executeBatchWithPorts(
-  options: ExecuteLighthouseBatchOptions,
-  ports: ExecuteBatchPorts,
-): Promise<LighthouseBatchExecutionResult> {
+export const executeBatchWithPortsEffect = Effect.fn(
+  "devtools.lighthouse.batch",
+)(function* (options: ExecuteLighthouseBatchOptions, ports: ExecuteBatchPorts) {
   const startTime = performance.now();
-  throwIfAborted(options.signal);
-  const validated = validateAuditOptions(options);
-  const executor = options.executor ?? ports.executeIteration;
+  yield* failIfAborted(options.signal);
+  const validated = yield* Effect.try({
+    try: () => validateAuditOptions(options),
+    catch: (err) => err,
+  });
+  yield* Effect.annotateCurrentSpan({
+    formFactor: validated.formFactor,
+    throttlingMethod: validated.throttlingMethod,
+    runs: validated.runs,
+  });
 
+  const executor = options.executor ?? ports.executeIteration;
   let resolvedBrowser = options.browser;
   if (!resolvedBrowser && (!options.executor || options.resolveBrowser)) {
     options.onProgress?.({
@@ -93,41 +98,50 @@ export async function executeBatchWithPorts(
       totalRuns: validated.runs,
     });
     const resolveBrowser = options.resolveBrowser ?? ports.resolveBrowser;
-    try {
-      resolvedBrowser = await resolveBrowser({
-        chromePath: options.chromePath,
-        env: options.env,
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
-    } catch (err: unknown) {
-      throwIfAborted(options.signal);
-      throw err;
-    }
-    throwIfAborted(options.signal);
+    resolvedBrowser = yield* runWithAbortCheck(
+      () =>
+        resolveBrowser({
+          chromePath: options.chromePath,
+          env: options.env,
+          ...(options.signal ? { signal: options.signal } : {}),
+        }),
+      options.signal,
+    );
   }
 
-  const iterations: SingleIterationResult[] = [];
-  for (let i = 0; i < validated.runs; i++) {
-    const iterationResult = await executor({
-      url: validated.url,
-      formFactor: validated.formFactor,
-      throttlingMethod: validated.throttlingMethod,
-      categories: validated.categories,
-      browser: resolvedBrowser,
-      chromePath: options.chromePath,
-      disableSandbox: options.disableSandbox,
-      env: options.env,
-      runIndex: i,
-      totalRuns: validated.runs,
-      onProgress: options.onProgress,
-      signal: options.signal,
-    });
-    throwIfAborted(options.signal);
-    iterations.push(iterationResult);
-  }
+  const runIndices = Array.from({ length: validated.runs }, (_, i) => i);
+  const iterations: SingleIterationResult[] = yield* Effect.forEach(
+    runIndices,
+    (i) =>
+      Effect.gen(function* () {
+        const iterationResult = yield* Effect.tryPromise({
+          try: () =>
+            executor({
+              url: validated.url,
+              formFactor: validated.formFactor,
+              throttlingMethod: validated.throttlingMethod,
+              categories: validated.categories,
+              browser: resolvedBrowser,
+              chromePath: options.chromePath,
+              disableSandbox: options.disableSandbox,
+              env: options.env,
+              runIndex: i,
+              totalRuns: validated.runs,
+              onProgress: options.onProgress,
+              signal: options.signal,
+            }),
+          catch: (err) => err,
+        });
+        yield* failIfAborted(options.signal);
+        return iterationResult;
+      }),
+    { concurrency: 1 },
+  );
 
-  const { representative, runIndex, medianMetadata } =
-    computeRepresentativeRun(iterations);
+  const { representative, runIndex, medianMetadata } = yield* Effect.try({
+    try: () => computeRepresentativeRun(iterations),
+    catch: (err) => err,
+  });
   const normalized = normalizeLhr(representative.lhr, medianMetadata);
 
   options.onProgress?.({
@@ -138,18 +152,25 @@ export async function executeBatchWithPorts(
   });
   if (options.onProgress) {
     // Yield a macrotask so SSE flushes generating_report before synchronous HTML rendering.
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-    throwIfAborted(options.signal);
+    yield* Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        }),
+    );
+    yield* failIfAborted(options.signal);
   }
 
+  const generateHtmlReport = ports.generateHtmlReport;
   const reportHtml =
     representative.reportHtml ??
-    (ports.generateHtmlReport
-      ? await ports.generateHtmlReport(representative.lhr)
+    (generateHtmlReport
+      ? yield* Effect.tryPromise({
+          try: async () => generateHtmlReport(representative.lhr),
+          catch: (err) => err,
+        })
       : `<html><body><pre>${representative.reportJson}</pre></body></html>`);
-  throwIfAborted(options.signal);
+  yield* failIfAborted(options.signal);
 
   const durationMs = Math.max(1, Math.round(performance.now() - startTime));
 
@@ -163,5 +184,20 @@ export async function executeBatchWithPorts(
     reportHtml,
     representativeRunIndex: runIndex,
     durationMs,
-  };
+  } satisfies LighthouseBatchExecutionResult;
+});
+
+/**
+ * Executes a multi-run Lighthouse batch (`--runs <N>`) using injected runtime ports,
+ * selects the Representative Run, and normalizes the LHR without touching SQLite or artifacts.
+ *
+ * @param options - Audit target URL, emulation parameters, and optional executor seam.
+ * @param ports - Runtime execution and browser discovery ports supplied by composition wiring.
+ * @returns Serializable batch execution payload ready for parent-thread persistence.
+ */
+export async function executeBatchWithPorts(
+  options: ExecuteLighthouseBatchOptions,
+  ports: ExecuteBatchPorts,
+): Promise<LighthouseBatchExecutionResult> {
+  return Effect.runPromise(executeBatchWithPortsEffect(options, ports));
 }

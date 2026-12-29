@@ -125,6 +125,8 @@ describe("formatRuntimeConfigError", () => {
         portOverride: -1,
       });
       expect(overrideErr).toBeInstanceOf(RuntimeConfigError);
+      expect(overrideErr._tag).toBe("RuntimeConfigError");
+      expect(overrideErr.code).toBe("RUNTIME_CONFIG_ERROR");
       expect(overrideErr.name).toBe("RuntimeConfigError");
       expect(overrideErr.message).toBe(
         'Invalid port number "-1": must be an integer between 0 and 65535',

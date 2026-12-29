@@ -2,9 +2,18 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BunPath } from "@effect/platform-bun";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import { ChildProcessSpawner } from "effect/process";
 import type { BrowserConfigSeam } from "../src/config";
 import { BrowserNotFoundError, InvalidBrowserPathError } from "../src/errors";
-import { getBrowserStatus, resolveBrowserPath } from "../src/waterfall";
+import {
+  getBrowserStatus,
+  resolveBrowserPath,
+  resolveBrowserPathEffect,
+} from "../src/waterfall";
 
 describe("Browser Resolution Waterfall", () => {
   const testDir = join(
@@ -480,5 +489,69 @@ describe("Browser Resolution Waterfall", () => {
       signal: liveController.signal,
     });
     expect(fastOk.executablePath).toBe(mockBin);
+
+    let receivedSignal: AbortSignal | undefined;
+    const forwarded = await resolveBrowserPath(
+      { chromePath: mockBin, signal: liveController.signal },
+      {
+        verifyBrowserExecutable: async (_path, _timeoutMs, sig) => {
+          receivedSignal = sig;
+          return { valid: true, version: "132.0.0" };
+        },
+      },
+    );
+    expect(forwarded.version).toBe("132.0.0");
+    expect(receivedSignal).toBe(liveController.signal);
+  });
+
+  test("resolveBrowserPathEffect traverses default Effect probes and fails with BrowserNotFoundError when none exist", async () => {
+    const emptyLayer = Layer.mergeAll(
+      FileSystem.layerNoop({ exists: () => Effect.succeed(false) }),
+      BunPath.layer,
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("unused")),
+      ),
+    );
+    const err = await Effect.runPromise(
+      Effect.flip(
+        resolveBrowserPathEffect({
+          env: {
+            HOME: join(testDir, "no-home"),
+            DEVTOOLS_BROWSERS_DIR: join(testDir, "no-cache"),
+            XDG_CACHE_HOME: join(testDir, "no-xdg"),
+            PUPPETEER_CACHE_DIR: join(testDir, "no-puppeteer"),
+          },
+        }),
+      ).pipe(Effect.provide(emptyLayer)),
+    );
+    expect(err).toBeInstanceOf(BrowserNotFoundError);
+  });
+
+  test("resolveBrowserPathEffect supports omitted options against injected fake platform layers", async () => {
+    const emptyLayer = Layer.mergeAll(
+      FileSystem.layerNoop({ exists: () => Effect.succeed(false) }),
+      BunPath.layer,
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("unused")),
+      ),
+    );
+    const err = await Effect.runPromise(
+      Effect.flip(resolveBrowserPathEffect()).pipe(Effect.provide(emptyLayer)),
+    );
+    expect(err).toBeInstanceOf(BrowserNotFoundError);
+  });
+
+  test("getBrowserStatus maps unexpected non-abort failures via toBrowserStatusFailure", async () => {
+    const status = await getBrowserStatus({
+      get chromePath(): string {
+        throw new Error("unexpected probe boom");
+      },
+    });
+    expect(status.found).toBe(false);
+    if (!status.found) {
+      expect(status.error).toContain("unexpected probe boom");
+    }
   });
 });

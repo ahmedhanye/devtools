@@ -1,12 +1,21 @@
+import { resolve } from "node:path";
 import { defineConfig } from "drizzle-kit";
-import { resolveDatabaseTargetPath } from "./src/config";
+
+const envPath =
+  process.env.DEVTOOLS_DB_PATH?.trim() || process.env.DATABASE_URL?.trim();
+const url =
+  envPath === ":memory:"
+    ? ":memory:"
+    : envPath
+      ? resolve(process.cwd(), envPath)
+      : resolve(import.meta.dir, "../..", ".devtools", "devtools.db");
 
 export default defineConfig({
   dialect: "sqlite",
   schema: "./src/schema/schema.ts",
   out: "./drizzle",
   dbCredentials: {
-    url: resolveDatabaseTargetPath(),
+    url,
   },
   strict: true,
   verbose: true,

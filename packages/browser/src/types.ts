@@ -40,18 +40,18 @@ export interface ResolveBrowserOptions {
    * Explicit path to a browser binary (`--chrome-path`).
    * If set and invalid, resolution fails immediately without falling back to Tier 2.
    */
-  chromePath?: string;
+  chromePath?: string | undefined;
   /** Isolated environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
   /** Custom managed browser cache directory overriding `~/.devtools/browsers`. */
-  cacheDir?: string;
+  cacheDir?: string | undefined;
   /**
    * Maximum time in milliseconds to wait for `--version` verification per candidate.
    * @defaultValue 3000
    */
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
   /** Optional cancellation signal aborting browser probe subprocesses. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -72,7 +72,7 @@ export type BrowserStatus =
       /** Indicates browser resolution failed. */
       found: false;
       /** Optional machine-readable error code classifying the failure (e.g. `"BROWSER_NOT_FOUND"`, `"INVALID_BROWSER_PATH"`). */
-      code?: string;
+      code?: string | undefined;
       /** Actionable human-readable diagnostic and remediation message. */
       error: string;
     };
@@ -85,18 +85,20 @@ export interface InstallBrowserOptions {
    * Target directory where the browser archive is downloaded and unpacked.
    * Defaults to `~/.devtools/browsers` (or `DEVTOOLS_BROWSERS_DIR`).
    */
-  cacheDir?: string;
+  cacheDir?: string | undefined;
   /** Optional environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
   /**
    * Optional callback invoked periodically during archive download.
    *
    * @param downloadedBytes - Cumulative bytes received so far.
    * @param totalBytes - Total expected archive size in bytes.
    */
-  onProgress?: (downloadedBytes: number, totalBytes: number) => void;
+  onProgress?:
+    | ((downloadedBytes: number, totalBytes: number) => void)
+    | undefined;
   /** Optional cancellation signal aborting browser download and installation. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /**

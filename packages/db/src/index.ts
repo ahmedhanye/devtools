@@ -17,6 +17,7 @@ export {
   canonicalizeExistingPath,
   resolveDatabasePath,
   resolveDatabaseTargetPath,
+  resolveDatabaseTargetPathEffect,
   type ResolveDatabasePathOptions,
 } from "./config";
 export {

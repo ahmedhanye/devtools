@@ -1,6 +1,20 @@
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
+import { BunPath } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
+import { createEnvConfigProvider } from "@devtools/core/node";
+import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+function getDefaultPathService(): Path.Path {
+  return Effect.runSync(
+    Effect.map(Path.Path, (service) => service).pipe(
+      Effect.provide(BunPath.layer),
+    ),
+  );
+}
 
 /**
  * Dependency injection seam for browser environment, OS platform, and working directory lookups.
@@ -10,12 +24,12 @@ import type { EnvMap } from "@devtools/core";
  * can simulate Linux, macOS, and Windows environments without mutating `process.env`.
  */
 export interface BrowserConfigSeam {
-  /** Isolated environment variable dictionary overriding `process.env`. */
-  env?: EnvMap;
+  /** Isolated environment variable dictionary (defaults to `{}`; never reads `process.env`). */
+  env?: EnvMap | undefined;
   /** Callback returning the simulated OS platform (for example, `"linux"`, `"darwin"`, `"win32"`). */
-  platform?: () => string;
+  platform?: (() => string) | undefined;
   /** Callback returning the simulated current working directory. */
-  cwd?: () => string;
+  cwd?: (() => string) | undefined;
 }
 
 /**
@@ -23,13 +37,13 @@ export interface BrowserConfigSeam {
  */
 export interface BrowserSeamOptions {
   /** Explicit {@link BrowserConfigSeam} instance. */
-  seam?: BrowserConfigSeam;
+  seam?: BrowserConfigSeam | undefined;
   /** Shorthand environment variable dictionary. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
   /** Shorthand OS platform string or provider function. */
-  platform?: string | (() => string);
+  platform?: string | (() => string) | undefined;
   /** Shorthand working directory provider function. */
-  cwd?: () => string;
+  cwd?: (() => string) | undefined;
 }
 
 /**
@@ -96,34 +110,48 @@ export function resolveSeam(
     ("platform" in input && typeof input.platform !== "undefined"
       ? input.platform
       : undefined);
+  const env = extractSeamEnv(input);
+  const platProvider = toPlatformProvider(rawPlat);
   const cwd =
     "cwd" in input && typeof input.cwd === "function" ? input.cwd : undefined;
 
   return {
-    env: extractSeamEnv(input),
-    platform: toPlatformProvider(rawPlat),
-    ...(cwd ? { cwd } : {}),
+    ...(env !== undefined ? { env } : {}),
+    ...(platProvider !== undefined ? { platform: platProvider } : {}),
+    ...(cwd !== undefined ? { cwd } : {}),
   };
 }
 
 /**
- * Resolves the active environment variable map, falling back to `process.env` only when unset.
+ * Resolves the active environment variable map, defaulting to `{}` when unset.
  *
  * @param seam - Optional {@link BrowserConfigSeam}.
  * @returns Active environment dictionary.
  */
 export function resolveEnv(seam?: BrowserConfigSeam): EnvMap {
-  return seam?.env ?? process.env;
+  return seam?.env ?? {};
+}
+
+function readRawEnvVar(key: string, env: EnvMap): string | undefined {
+  const provider = createEnvConfigProvider(env);
+  return Effect.runSync(
+    Config.option(Config.String(key)).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.provideService(ConfigProvider.ConfigProvider, provider),
+      Effect.orDie,
+    ),
+  );
 }
 
 /**
- * Reads and trims a single environment variable from the seam, returning `undefined` when blank.
+ * Reads and trims a single environment variable through `ConfigProvider.fromEnvRecord`
+ * with `preserveEmptyStrings: true`, returning `undefined` when unset or blank.
  */
 function resolveTrimmedEnvVar(
   key: string,
   seam?: BrowserConfigSeam,
 ): string | undefined {
-  const val = resolveEnv(seam)[key]?.trim();
+  const val = readRawEnvVar(key, resolveEnv(seam))?.trim();
   return val && val.length > 0 ? val : undefined;
 }
 
@@ -167,10 +195,11 @@ export function resolveManagedCacheDir(
   if (trimmed && trimmed.length > 0) {
     return trimmed;
   }
-  return (
-    resolveTrimmedEnvVar("DEVTOOLS_BROWSERS_DIR", seam) ??
-    join(homedir(), ".devtools", "browsers")
-  );
+  const envDir = resolveTrimmedEnvVar("DEVTOOLS_BROWSERS_DIR", seam);
+  if (envDir) {
+    return envDir;
+  }
+  return getDefaultPathService().join(homedir(), ".devtools", "browsers");
 }
 
 /**
@@ -192,6 +221,10 @@ export function resolveChromePathOverride(
 /**
  * Resolves Windows `ProgramFiles` and `ProgramFiles(x86)` directory locations with standard defaults.
  *
+ * @remarks
+ * Preserves literal empty strings (`""`) via `preserveEmptyStrings: true` so only
+ * unset variables fall back to the standard Windows paths.
+ *
  * @param seam - Optional {@link BrowserConfigSeam}.
  * @returns Object containing `programFiles` and `programFilesX86` base paths.
  */
@@ -199,12 +232,21 @@ export function resolveWindowsProgramFiles(seam?: BrowserConfigSeam): {
   programFiles: string;
   programFilesX86: string;
 } {
-  const currentEnv = resolveEnv(seam);
-  return {
-    programFiles: currentEnv["PROGRAMFILES"] ?? "C:\\Program Files",
-    programFilesX86:
-      currentEnv["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)",
-  };
+  const env = resolveEnv(seam);
+  const provider = createEnvConfigProvider(env);
+  return Effect.runSync(
+    Config.all({
+      programFiles: Config.option(Config.String("PROGRAMFILES")).pipe(
+        Config.map(Option.getOrElse(() => "C:\\Program Files")),
+      ),
+      programFilesX86: Config.option(Config.String("PROGRAMFILES(X86)")).pipe(
+        Config.map(Option.getOrElse(() => "C:\\Program Files (x86)")),
+      ),
+    }).pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, provider),
+      Effect.orDie,
+    ),
+  );
 }
 
 /**
@@ -256,7 +298,7 @@ export function resolvePuppeteerCacheDir(
 ): string {
   return (
     resolveTrimmedEnvVar("PUPPETEER_CACHE_DIR", seam) ??
-    join(home, ".cache", "puppeteer")
+    getDefaultPathService().join(home, ".cache", "puppeteer")
   );
 }
 
@@ -265,11 +307,11 @@ export function resolvePuppeteerCacheDir(
  */
 export interface ResolveChromeSandboxOptions {
   /** Explicit override to disable or keep sandbox. */
-  disableSandbox?: boolean;
-  /** Environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  disableSandbox?: boolean | undefined;
+  /** Explicit environment variable map (defaults to `{}`; never reads `process.env`). */
+  env?: EnvMap | undefined;
   /** Custom user ID retriever for unit testing (defaults to `process.getuid`). */
-  getuid?: () => number | undefined;
+  getuid?: (() => number | undefined) | undefined;
 }
 
 /**
@@ -290,12 +332,14 @@ export function resolveChromeSandboxDisabled(
   if (typeof options.disableSandbox === "boolean") {
     return options.disableSandbox;
   }
-  const currentEnv = options.env ?? process.env;
+  const env = options.env ?? {};
+  const chromeNoSandbox = readRawEnvVar("CHROME_NO_SANDBOX", env);
+  const ci = readRawEnvVar("CI", env);
   if (
-    currentEnv.CHROME_NO_SANDBOX === "1" ||
-    currentEnv.CHROME_NO_SANDBOX === "true" ||
-    currentEnv.CI === "true" ||
-    currentEnv.CI === "1"
+    chromeNoSandbox === "1" ||
+    chromeNoSandbox === "true" ||
+    ci === "true" ||
+    ci === "1"
   ) {
     return true;
   }

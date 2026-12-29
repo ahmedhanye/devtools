@@ -8,7 +8,7 @@ import {
   canonicalizeExistingPath,
   fsExistsSafe,
   fsRemoveSafe,
-  resolveDatabaseTargetPath,
+  resolveDatabaseTargetPathEffect,
 } from "./config";
 
 export { isPidAlive };
@@ -39,7 +39,7 @@ const decodeDaemonPidRecord = Schema.decodeUnknownResult(
 export interface ResolveDaemonPidPathOptions {
   /** Explicit database path used to derive sibling `daemons/`. */
   dbPath?: string;
-  /** Isolated environment map overriding `process.env`. */
+  /** Explicit environment map (defaults to `{}`; never reads `process.env`). */
   env?: EnvMap;
   /** Optional working directory getter seam. */
   cwd?: () => string;
@@ -55,11 +55,11 @@ export const resolveDaemonPidPath = Effect.fn("db.resolveDaemonPidPath")(
   function* (options: ResolveDaemonPidPathOptions = {}) {
     const targetDbPath =
       options.dbPath ??
-      resolveDatabaseTargetPath({
+      (yield* resolveDatabaseTargetPathEffect({
         env: options.env,
         cwd: options.cwd,
         isStandalone: options.isStandalone,
-      });
+      }));
     if (targetDbPath === ":memory:") {
       return null;
     }

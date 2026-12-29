@@ -1,21 +1,45 @@
 import type { EnvMap } from "@devtools/core";
-import { resolveChromePathOverride, type BrowserConfigSeam } from "./config";
+import { formatSpanName } from "@devtools/core/node";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
+import type { ChildProcessSpawner } from "effect/process";
 import {
-  probeAlternativeBrowsers as defaultProbeAlternatives,
-  probeManagedCache as defaultProbeCache,
-  probeSystemInstallations as defaultProbeSystem,
-  probeToolCaches as defaultProbeToolCaches,
-  verifyBrowserExecutable as defaultVerify,
+  resolveChromePathOverride,
+  resolvePlatform,
+  type BrowserConfigSeam,
+} from "./config";
+import {
+  probeAlternativeBrowsersEffect,
+  probeManagedCacheEffect,
+  probeSystemInstallationsEffect,
+  probeToolCachesEffect,
+  verifyBrowserExecutableEffect,
   type CandidateBrowser,
   type ProbeAlternativeBrowsersOptions,
+  type VerificationResult,
 } from "./detector";
-import { BrowserNotFoundError, InvalidBrowserPathError } from "./errors";
+import {
+  BrowserAbortedError,
+  BrowserNotFoundError,
+  InvalidBrowserPathError,
+  runAbortableBrowserEffect,
+} from "./errors";
 import type {
   BrowserResolution,
   BrowserSource,
   BrowserStatus,
   ResolveBrowserOptions,
 } from "./types";
+
+/**
+ * Union of typed errors produced by {@link resolveBrowserPathEffect}.
+ */
+export type BrowserResolveError =
+  | BrowserNotFoundError
+  | InvalidBrowserPathError
+  | BrowserAbortedError
+  | Error;
 
 /**
  * Injectable probe dependencies for {@link resolveBrowserPath} and {@link getBrowserStatus}.
@@ -26,110 +50,174 @@ import type {
  */
 export interface WaterfallDependencies {
   /** Overrides Tier 2.1 managed browser cache probing. */
-  probeManagedCache?: (
-    cacheDir?: string,
-    env?: EnvMap,
-    timeoutMs?: number,
-    signal?: AbortSignal,
-  ) => Promise<{ path: string; version: string } | null>;
+  probeManagedCache?:
+    | ((
+        cacheDir?: string,
+        env?: EnvMap,
+        timeoutMs?: number,
+        signal?: AbortSignal,
+      ) => Promise<{ path: string; version: string } | null>)
+    | undefined;
   /** Overrides Tier 2.2 system Chrome/Chromium discovery. */
-  probeSystemInstallations?: () => Promise<string[]>;
+  probeSystemInstallations?: (() => Promise<string[]>) | undefined;
   /** Overrides Tier 2.3 alternative Chromium browser (Edge, Brave) discovery. */
-  probeAlternativeBrowsers?: (
-    optionsOrEnv?: ProbeAlternativeBrowsersOptions | EnvMap,
-    platformOverride?: string,
-  ) => Promise<Array<CandidateBrowser<"edge" | "brave">>>;
+  probeAlternativeBrowsers?:
+    | ((
+        optionsOrEnv?: ProbeAlternativeBrowsersOptions | EnvMap,
+        platformOverride?: string,
+      ) => Promise<Array<CandidateBrowser<"edge" | "brave">>>)
+    | undefined;
   /** Overrides Tier 2.4 Playwright and Puppeteer cache discovery. */
-  probeToolCaches?: (
-    home?: string,
-    envOrSeam?: EnvMap | BrowserConfigSeam,
-  ) => Promise<Array<CandidateBrowser<"playwright" | "puppeteer">>>;
+  probeToolCaches?:
+    | ((
+        home?: string,
+        envOrSeam?: EnvMap | BrowserConfigSeam,
+      ) => Promise<Array<CandidateBrowser<"playwright" | "puppeteer">>>)
+    | undefined;
   /** Overrides `--version` binary verification. */
-  verifyBrowserExecutable?: (
-    path: string,
-    timeoutMs?: number,
-  ) => Promise<{ valid: boolean; version?: string }>;
+  verifyBrowserExecutable?:
+    | ((
+        path: string,
+        timeoutMs?: number,
+        signal?: AbortSignal,
+      ) => Promise<VerificationResult>)
+    | undefined;
 }
 
-type VerifyFn = (
+function toResolveError(err: unknown): BrowserResolveError {
+  if (
+    err instanceof BrowserNotFoundError ||
+    err instanceof InvalidBrowserPathError ||
+    err instanceof BrowserAbortedError ||
+    err instanceof Error
+  ) {
+    return err;
+  }
+  return new Error(String(err));
+}
+
+type VerifyEffectFn = (
   path: string,
   timeoutMs: number,
   signal?: AbortSignal,
-) => Promise<{ valid: boolean; version?: string }>;
+) => Effect.Effect<
+  VerificationResult,
+  BrowserResolveError,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+>;
 
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new Error("Browser resolution was aborted", { cause: signal.reason });
+function makeVerifyEffect(
+  deps: WaterfallDependencies | undefined,
+  platformName: string,
+): VerifyEffectFn {
+  const customVerify = deps?.verifyBrowserExecutable;
+  if (customVerify) {
+    return (candidatePath, ms, sig) =>
+      Effect.tryPromise({
+        try: () => customVerify(candidatePath, ms, sig),
+        catch: toResolveError,
+      });
   }
+  return (candidatePath, ms) =>
+    verifyBrowserExecutableEffect(candidatePath, {
+      timeoutMs: ms,
+      platformName,
+    });
+}
+
+function checkResolveSignal(
+  signal: AbortSignal | undefined,
+): Effect.Effect<void, BrowserAbortedError> {
+  return signal?.aborted
+    ? Effect.fail(new BrowserAbortedError("resolution", signal.reason))
+    : Effect.void;
 }
 
 /**
  * Iterates through candidate browser paths in order and returns the first candidate that passes verification.
  */
-async function findFirstRunnableCandidate(
+const findFirstRunnableCandidateEffect = (
   candidates: Array<{ path: string; source: BrowserSource }>,
-  verify: VerifyFn,
+  verify: VerifyEffectFn,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<BrowserResolution | null> {
-  for (const candidate of candidates) {
-    throwIfAborted(signal);
-    const check = await verify(candidate.path, timeoutMs, signal);
-    throwIfAborted(signal);
-    if (check.valid && check.version) {
-      return {
-        executablePath: candidate.path,
-        version: check.version,
-        source: candidate.source,
-      };
+): Effect.Effect<
+  BrowserResolution | null,
+  BrowserResolveError,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    for (const candidate of candidates) {
+      yield* checkResolveSignal(signal);
+      const check = yield* verify(candidate.path, timeoutMs, signal);
+      yield* checkResolveSignal(signal);
+      if (check.valid && check.version) {
+        return {
+          executablePath: candidate.path,
+          version: check.version,
+          source: candidate.source,
+        };
+      }
     }
-  }
-  return null;
-}
+    return null;
+  });
 
 /**
- * Verifies an explicit browser path or throws {@link InvalidBrowserPathError} immediately on failure.
+ * Verifies an explicit browser path or fails with {@link InvalidBrowserPathError} immediately on failure.
  */
-async function verifyExplicitCandidateOrThrow(
+const verifyExplicitCandidateOrFailEffect = (
   candidatePath: string,
-  verify: VerifyFn,
+  verify: VerifyEffectFn,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<BrowserResolution> {
-  const check = await verify(candidatePath, timeoutMs, signal);
-  throwIfAborted(signal);
-  if (check.valid && check.version) {
-    return {
-      executablePath: candidatePath,
-      version: check.version,
-      source: "explicit",
-    };
-  }
-  throw new InvalidBrowserPathError(
-    candidatePath,
-    "path does not exist, is not executable, or failed the --version check",
-  );
-}
+): Effect.Effect<
+  BrowserResolution,
+  BrowserResolveError,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const check = yield* verify(candidatePath, timeoutMs, signal);
+    yield* checkResolveSignal(signal);
+    if (check.valid && check.version) {
+      return {
+        executablePath: candidatePath,
+        version: check.version,
+        source: "explicit" as const,
+      };
+    }
+    return yield* Effect.fail(
+      new InvalidBrowserPathError(
+        candidatePath,
+        "path does not exist, is not executable, or failed the --version check",
+      ),
+    );
+  });
 
 /**
  * Evaluates Tier 1 explicit browser path overrides (`options.chromePath`, `DEVTOOLS_CHROME_PATH`, `CHROME_PATH`).
  */
-async function resolveExplicitTier(
+const resolveExplicitTierEffect = (
   options: ResolveBrowserOptions | undefined,
   seam: BrowserConfigSeam,
-  verify: VerifyFn,
+  verify: VerifyEffectFn,
   timeoutMs: number,
-): Promise<BrowserResolution | null> {
+): Effect.Effect<
+  BrowserResolution | null,
+  BrowserResolveError,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> => {
   if (options && "chromePath" in options && options.chromePath !== undefined) {
     const rawPath = options.chromePath;
     const trimmedPath = typeof rawPath === "string" ? rawPath.trim() : "";
     if (trimmedPath.length === 0) {
-      throw new InvalidBrowserPathError(
-        rawPath,
-        "explicit --chrome-path cannot be empty or whitespace",
+      return Effect.fail(
+        new InvalidBrowserPathError(
+          rawPath,
+          "explicit --chrome-path cannot be empty or whitespace",
+        ),
       );
     }
-    return verifyExplicitCandidateOrThrow(
+    return verifyExplicitCandidateOrFailEffect(
       trimmedPath,
       verify,
       timeoutMs,
@@ -139,58 +227,194 @@ async function resolveExplicitTier(
 
   const envPath = resolveChromePathOverride(seam);
   return envPath
-    ? verifyExplicitCandidateOrThrow(
+    ? verifyExplicitCandidateOrFailEffect(
         envPath,
         verify,
         timeoutMs,
         options?.signal,
       )
-    : null;
-}
+    : Effect.succeed(null);
+};
+
+const resolveManagedCacheTierEffect = (
+  options: ResolveBrowserOptions | undefined,
+  deps: WaterfallDependencies | undefined,
+  timeoutMs: number,
+): Effect.Effect<
+  BrowserResolution | null,
+  BrowserResolveError,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const customProbe = deps?.probeManagedCache;
+    const cacheHit = customProbe
+      ? yield* Effect.tryPromise({
+          try: () =>
+            customProbe(
+              options?.cacheDir,
+              options?.env,
+              timeoutMs,
+              options?.signal,
+            ),
+          catch: toResolveError,
+        })
+      : yield* probeManagedCacheEffect(
+          options?.cacheDir,
+          options?.env,
+          timeoutMs,
+        );
+    yield* checkResolveSignal(options?.signal);
+    return cacheHit
+      ? {
+          executablePath: cacheHit.path,
+          version: cacheHit.version,
+          source: "managed-cache" as const,
+        }
+      : null;
+  });
 
 /**
  * Probes Tier 2 system, alternative, and tool-cache browser candidates sequentially.
  */
-async function probeFallbackCandidates(
+const probeFallbackCandidatesEffect = (
   seam: BrowserConfigSeam,
   signal: AbortSignal | undefined,
   deps: WaterfallDependencies | undefined,
-  verify: VerifyFn,
+  verify: VerifyEffectFn,
   timeoutMs: number,
-): Promise<BrowserResolution | null> {
-  const probeSystem = deps?.probeSystemInstallations ?? defaultProbeSystem;
-  const systemCandidates = (await probeSystem()).map((path) => ({
-    path,
-    source: "system" as const,
-  }));
-  const systemHit = await findFirstRunnableCandidate(
-    systemCandidates,
-    verify,
-    timeoutMs,
-    signal,
-  );
-  if (systemHit) return systemHit;
+): Effect.Effect<
+  BrowserResolution | null,
+  BrowserResolveError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const customSystem = deps?.probeSystemInstallations;
+    const systemPaths = customSystem
+      ? yield* Effect.tryPromise({
+          try: () => customSystem(),
+          catch: toResolveError,
+        })
+      : yield* probeSystemInstallationsEffect();
+    const systemHit = yield* findFirstRunnableCandidateEffect(
+      systemPaths.map((path) => ({ path, source: "system" as const })),
+      verify,
+      timeoutMs,
+      signal,
+    );
+    if (systemHit) return systemHit;
 
-  throwIfAborted(signal);
-  const probeAlternatives =
-    deps?.probeAlternativeBrowsers ?? defaultProbeAlternatives;
-  const altHit = await findFirstRunnableCandidate(
-    await probeAlternatives({ seam }),
-    verify,
-    timeoutMs,
-    signal,
-  );
-  if (altHit) return altHit;
+    yield* checkResolveSignal(signal);
+    const customAlt = deps?.probeAlternativeBrowsers;
+    const altCandidates = customAlt
+      ? yield* Effect.tryPromise({
+          try: () => customAlt({ seam }),
+          catch: toResolveError,
+        })
+      : yield* probeAlternativeBrowsersEffect({ seam });
+    const altHit = yield* findFirstRunnableCandidateEffect(
+      altCandidates,
+      verify,
+      timeoutMs,
+      signal,
+    );
+    if (altHit) return altHit;
 
-  throwIfAborted(signal);
-  const probeToolCaches = deps?.probeToolCaches ?? defaultProbeToolCaches;
-  return findFirstRunnableCandidate(
-    await probeToolCaches(undefined, seam),
-    verify,
-    timeoutMs,
-    signal,
-  );
+    yield* checkResolveSignal(signal);
+    const customToolCaches = deps?.probeToolCaches;
+    const toolCandidates = customToolCaches
+      ? yield* Effect.tryPromise({
+          try: () => customToolCaches(undefined, seam),
+          catch: toResolveError,
+        })
+      : yield* probeToolCachesEffect(undefined, seam);
+    return yield* findFirstRunnableCandidateEffect(
+      toolCandidates,
+      verify,
+      timeoutMs,
+      signal,
+    );
+  });
+
+/**
+ * Resolves a verified Chromium-compatible browser executable using the 3-tier waterfall
+ * as a composable Effect program.
+ */
+export const resolveBrowserPathEffect = (
+  options?: ResolveBrowserOptions,
+  deps?: WaterfallDependencies,
+): Effect.Effect<
+  BrowserResolution,
+  BrowserResolveError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    yield* checkResolveSignal(options?.signal);
+    const seam: BrowserConfigSeam = { env: options?.env };
+    const timeoutMs = options?.timeoutMs ?? 3000;
+    const verify = makeVerifyEffect(deps, resolvePlatform(seam));
+
+    const explicitHit = yield* resolveExplicitTierEffect(
+      options,
+      seam,
+      verify,
+      timeoutMs,
+    );
+    if (explicitHit) return explicitHit;
+
+    const cacheHit = yield* resolveManagedCacheTierEffect(
+      options,
+      deps,
+      timeoutMs,
+    );
+    if (cacheHit) return cacheHit;
+
+    const fallbackHit = yield* probeFallbackCandidatesEffect(
+      seam,
+      options?.signal,
+      deps,
+      verify,
+      timeoutMs,
+    );
+    return fallbackHit ?? (yield* Effect.fail(new BrowserNotFoundError()));
+  }).pipe(Effect.withSpan(formatSpanName("browser", "resolve")));
+
+function toBrowserStatusFailure(err: unknown): BrowserStatus {
+  if (
+    err instanceof BrowserNotFoundError ||
+    err instanceof InvalidBrowserPathError
+  ) {
+    return {
+      found: false,
+      code: err.code,
+      error: err.message,
+    };
+  }
+  return {
+    found: false,
+    error: err instanceof Error ? err.message : String(err),
+  };
 }
+
+/**
+ * Evaluates the browser resolution waterfall as a non-failing Effect returning {@link BrowserStatus}.
+ */
+export const getBrowserStatusEffect = (
+  options?: ResolveBrowserOptions,
+  deps?: WaterfallDependencies,
+): Effect.Effect<
+  BrowserStatus,
+  never,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  resolveBrowserPathEffect(options, deps).pipe(
+    Effect.map((res): BrowserStatus => ({
+      found: true,
+      path: res.executablePath,
+      version: res.version,
+      source: res.source,
+    })),
+    Effect.catch((err: unknown) => Effect.succeed(toBrowserStatusFailure(err))),
+  );
 
 /**
  * Resolves a verified Chromium-compatible browser executable using a 3-tier waterfall:
@@ -209,57 +433,17 @@ async function probeFallbackCandidates(
  * @returns Verified {@link BrowserResolution} containing executable path, version, and source tier.
  * @throws {@link InvalidBrowserPathError} When an explicit Tier 1 path is empty, missing, or fails verification.
  * @throws {@link BrowserNotFoundError} When no runnable Chromium browser is found across any tier.
+ * @throws {@link BrowserAbortedError} When `options.signal` is aborted.
  */
 export async function resolveBrowserPath(
   options?: ResolveBrowserOptions,
   deps?: WaterfallDependencies,
 ): Promise<BrowserResolution> {
-  throwIfAborted(options?.signal);
-  const seam: BrowserConfigSeam = { env: options?.env };
-  const timeoutMs = options?.timeoutMs ?? 3000;
-  const verify: VerifyFn =
-    deps?.verifyBrowserExecutable ??
-    ((candidatePath, ms, sig) =>
-      defaultVerify(candidatePath, ms, undefined, sig));
-
-  const explicitHit = await resolveExplicitTier(
-    options,
-    seam,
-    verify,
-    timeoutMs,
-  );
-  if (explicitHit) {
-    return explicitHit;
-  }
-
-  const probeCache = deps?.probeManagedCache ?? defaultProbeCache;
-  const cacheHit = await probeCache(
-    options?.cacheDir,
-    options?.env,
-    timeoutMs,
+  return runAbortableBrowserEffect(
+    "resolution",
+    resolveBrowserPathEffect(options, deps),
     options?.signal,
   );
-  throwIfAborted(options?.signal);
-  if (cacheHit) {
-    return {
-      executablePath: cacheHit.path,
-      version: cacheHit.version,
-      source: "managed-cache",
-    };
-  }
-
-  const fallbackHit = await probeFallbackCandidates(
-    seam,
-    options?.signal,
-    deps,
-    verify,
-    timeoutMs,
-  );
-  if (fallbackHit) {
-    return fallbackHit;
-  }
-
-  throw new BrowserNotFoundError();
 }
 
 /**
@@ -274,28 +458,19 @@ export async function getBrowserStatus(
   deps?: WaterfallDependencies,
 ): Promise<BrowserStatus> {
   try {
-    const res = await resolveBrowserPath(options, deps);
-    return {
-      found: true,
-      path: res.executablePath,
-      version: res.version,
-      source: res.source,
-    };
+    return await runAbortableBrowserEffect(
+      "resolution",
+      getBrowserStatusEffect(options, deps),
+      options?.signal,
+    );
   } catch (err: unknown) {
-    if (
-      err instanceof BrowserNotFoundError ||
-      err instanceof InvalidBrowserPathError
-    ) {
+    if (err instanceof BrowserAbortedError) {
       return {
         found: false,
         code: err.code,
         error: err.message,
       };
     }
-    const message = err instanceof Error ? err.message : String(err);
-    return {
-      found: false,
-      error: message,
-    };
+    return toBrowserStatusFailure(err);
   }
 }
