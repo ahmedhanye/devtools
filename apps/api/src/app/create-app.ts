@@ -99,19 +99,66 @@ function normalizeBasePath(rawBasePath: string): string {
   return rawBasePath.slice(0, end);
 }
 
-function isRouteNotFoundError(error: unknown): boolean {
-  return (
-    HttpServerError.isHttpServerError(error) &&
+function getRouteNotFoundReason(
+  error: unknown,
+): HttpServerError.RouteNotFound | undefined {
+  return HttpServerError.isHttpServerError(error) &&
     error.reason._tag === "RouteNotFound"
-  );
+    ? error.reason
+    : undefined;
+}
+
+function extractOverLimitAuditStreamJobId(
+  reason: HttpServerError.RouteNotFound,
+  pathname: string,
+  basePath: string,
+): string | undefined {
+  if (
+    reason.request.method !== "GET" ||
+    !reason.description?.startsWith(
+      "path parameter is longer than maxParamLength",
+    )
+  ) {
+    return undefined;
+  }
+  const normalizedPathname = pathname.endsWith("/")
+    ? pathname.slice(0, -1)
+    : pathname;
+  const prefix = `${basePath}/lighthouse/audits/`;
+  const suffix = "/stream";
+  const rawJobId =
+    normalizedPathname.startsWith(prefix) && normalizedPathname.endsWith(suffix)
+      ? normalizedPathname.slice(
+          prefix.length,
+          normalizedPathname.length - suffix.length,
+        )
+      : "";
+  return rawJobId && !rawJobId.includes("/")
+    ? decodeURIComponent(rawJobId)
+    : undefined;
 }
 
 function handleApiError(
   error: unknown,
   request: HttpServerRequest.HttpServerRequest,
+  basePath: string,
 ): HttpServerResponse.HttpServerResponse {
-  if (isRouteNotFoundError(error)) {
+  const routeNotFound = getRouteNotFoundReason(error);
+  if (routeNotFound) {
     const pathname = request.url.split("?", 1)[0] ?? request.url;
+    // Keep general maxParamLength enforcement while preserving job-specific 404s on SSE stream lookups.
+    const overLimitJobId = extractOverLimitAuditStreamJobId(
+      routeNotFound,
+      pathname,
+      basePath,
+    );
+    if (overLimitJobId !== undefined) {
+      return jsonApiError(
+        404,
+        API_ERROR_CODES.NOT_FOUND,
+        `Audit job "${overLimitJobId}" not found or expired`,
+      );
+    }
     return jsonApiError(
       404,
       API_ERROR_CODES.NOT_FOUND,
@@ -192,6 +239,7 @@ function buildLighthouseRouteExtras(options: CreateAppOptions) {
 function composeApiHttpEffect(
   rootRouter: HttpRouter.HttpRouter,
   observabilityLayer: ReturnType<typeof createObservabilityLayer>,
+  basePath: string,
 ): ApiHttpEffect {
   const corsMiddleware = HttpMiddleware.cors({
     allowedOrigins: (origin) => isLoopbackOrigin(origin),
@@ -218,7 +266,9 @@ function composeApiHttpEffect(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.succeed(handleApiError(Cause.squash(cause), request)),
+            : Effect.succeed(
+                handleApiError(Cause.squash(cause), request, basePath),
+              ),
         ),
       );
   });
@@ -274,7 +324,11 @@ export function createAppEffect(
       ...buildLighthouseRouteExtras(options),
     });
 
-    const httpEffect = composeApiHttpEffect(rootRouter, observabilityLayer);
+    const httpEffect = composeApiHttpEffect(
+      rootRouter,
+      observabilityLayer,
+      basePath,
+    );
 
     let shutdownPromise: Promise<void> | undefined;
     const shutdown = (): Promise<void> => {

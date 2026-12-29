@@ -135,9 +135,22 @@ function startAuditOrError(
 
 function extractQueryParams(
   request: HttpServerRequest.HttpServerRequest,
-): Readonly<Record<string, string | Array<string>>> {
+): Readonly<Record<string, string>> {
   const url = new URL(request.originalUrl, "http://127.0.0.1");
-  return HttpServerRequest.searchParamsFromURL(url);
+  const raw = HttpServerRequest.searchParamsFromURL(url);
+  const normalized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    // Match Hono c.req.query(): take the first value when a query key is repeated.
+    const scalar = Array.isArray(value) ? (value[0] ?? "") : value;
+    // Define via Object.defineProperty so keys like "__proto__" stay own enumerable properties.
+    Object.defineProperty(normalized, key, {
+      value: scalar,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return normalized;
 }
 
 function withParsedQuery<T>(

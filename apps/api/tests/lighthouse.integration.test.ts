@@ -500,6 +500,24 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "cccccccc-3333-4333-8333-333333333333",
       ]);
 
+      // Repeated query keys normalize to the first occurrence (matching Hono c.req.query()).
+      const repeatedRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/runs?limit=2&limit=1&offset=0&offset=1",
+      );
+      expect(repeatedRes.status).toBe(200);
+      const repeatedData = Schema.decodeUnknownSync(
+        ListLighthouseRunsResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await repeatedRes.json());
+      expect(repeatedData.total).toBe(3);
+      expect(repeatedData.limit).toBe(2);
+      expect(repeatedData.offset).toBe(0);
+      expect(repeatedData.runs.map((r) => r.id)).toEqual([
+        "aaaaaaaa-1111-4111-8111-111111111111",
+        "bbbbbbbb-2222-4222-8222-222222222222",
+      ]);
+
       const invalidThrottlingRes = await executeApiRequest(
         app.httpEffect,
         "/api/lighthouse/runs?throttlingMethod=invalid",
@@ -799,6 +817,19 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       expect(parsed.deltas.insights.resolved).toEqual([
         { id: "unused-js", title: "Reduce unused JS" },
       ]);
+
+      // Repeated diff query keys normalize to the first occurrence (matching Hono c.req.query()).
+      const repeatedDiffRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/diff?baseline=11111111&baseline=22222222&comparison=22222222&comparison=11111111",
+      );
+      expect(repeatedDiffRes.status).toBe(200);
+      const repeatedDiff = Schema.decodeUnknownSync(
+        LighthouseDiffResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await repeatedDiffRes.json());
+      expect(repeatedDiff.deltas.scores.performanceScore).toBe(25);
+      expect(repeatedDiff.deltas.metrics.lcpMs).toBe(-1300);
     });
 
     it("handles malformed and raw-corrupt summary_json across /runs, /runs/:id, and /diff in both directions", async () => {

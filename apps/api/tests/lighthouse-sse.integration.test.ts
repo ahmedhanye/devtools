@@ -528,10 +528,10 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
     expect(body).toBe("");
   });
 
-  it("returns consistent job NOT_FOUND for unknown :jobId segments >= 127 chars", async () => {
+  it("returns consistent job NOT_FOUND for unknown :jobId segments >= 127 chars, including > 512 chars", async () => {
     const app = createApp({ store, artifactsDir });
     try {
-      for (const length of [127, 200]) {
+      for (const length of [127, 200, 512, 513]) {
         const longJobId = "a".repeat(length);
         const res = await executeApiRequest(
           app.httpEffect,
@@ -547,6 +547,38 @@ describe("Lighthouse Audit Job SSE Streaming (/api/lighthouse/audits/:jobId/stre
           `Audit job "${longJobId}" not found or expired`,
         );
       }
+
+      // Trailing slash matches FindMyWay ignoreTrailingSlash semantics on over-limit stream URLs.
+      const trailingSlashJobId = "c".repeat(513);
+      const trailingSlashRes = await executeApiRequest(
+        app.httpEffect,
+        `/api/lighthouse/audits/${trailingSlashJobId}/stream/`,
+      );
+      expect(trailingSlashRes.status).toBe(404);
+      const trailingSlashParsed = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await trailingSlashRes.json());
+      expect(trailingSlashParsed.error.code).toBe(API_ERROR_CODES.NOT_FOUND);
+      expect(trailingSlashParsed.error.message).toBe(
+        `Audit job "${trailingSlashJobId}" not found or expired`,
+      );
+
+      // General router maxParamLength limit stays active for other routes.
+      const overLimitRunId = "b".repeat(513);
+      const otherRes = await executeApiRequest(
+        app.httpEffect,
+        `/api/lighthouse/runs/${overLimitRunId}`,
+      );
+      expect(otherRes.status).toBe(404);
+      const otherParsed = Schema.decodeUnknownSync(
+        ApiErrorResponseSchema,
+        STRICT_DECODE_OPTIONS,
+      )(await otherRes.json());
+      expect(otherParsed.error.code).toBe(API_ERROR_CODES.NOT_FOUND);
+      expect(otherParsed.error.message).toBe(
+        `Route not found: GET /api/lighthouse/runs/${overLimitRunId}`,
+      );
     } finally {
       await app.shutdown();
     }
