@@ -17,7 +17,60 @@ import {
   normalizeLhr,
   runWithAbortCheck,
 } from "../domain";
-import type { ExecuteBatchPorts, ExecuteLighthouseBatchOptions } from "./ports";
+import type {
+  ExecuteBatchPorts,
+  ExecuteIterationParams,
+  ExecuteLighthouseBatchOptions,
+  LighthouseIterationExecutor,
+} from "./ports";
+
+function runPromiseExecutorInterruptibly(
+  executor: LighthouseIterationExecutor,
+  params: ExecuteIterationParams,
+): Effect.Effect<SingleIterationResult, unknown> {
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const linked = new AbortController();
+      const parentSignal = params.signal;
+      const onParentAbort = (): void => {
+        linked.abort(parentSignal?.reason);
+      };
+      parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+
+      const executionPromise = (() => {
+        try {
+          return Promise.resolve(
+            executor({ ...params, signal: linked.signal }),
+          );
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      })();
+
+      return yield* restore(
+        Effect.tryPromise({
+          try: () => executionPromise,
+          catch: (err) => err,
+        }),
+      ).pipe(
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            linked.abort();
+          }).pipe(
+            Effect.andThen(
+              Effect.promise(() => executionPromise.catch(() => undefined)),
+            ),
+          ),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            parentSignal?.removeEventListener("abort", onParentAbort);
+          }),
+        ),
+      );
+    }),
+  );
+}
 
 function compactDefined(obj: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -87,6 +140,13 @@ export const executeBatchWithPortsEffect = Effect.fn(
     throttlingMethod: validated.throttlingMethod,
     runs: validated.runs,
   });
+  yield* Effect.logDebug("Starting Lighthouse batch").pipe(
+    Effect.annotateLogs({
+      runs: validated.runs,
+      formFactor: validated.formFactor,
+      throttlingMethod: validated.throttlingMethod,
+    }),
+  );
 
   const executor = options.executor ?? ports.executeIteration;
   let resolvedBrowser = options.browser;
@@ -109,34 +169,40 @@ export const executeBatchWithPortsEffect = Effect.fn(
     );
   }
 
-  const runIndices = Array.from({ length: validated.runs }, (_, i) => i);
-  const iterations: SingleIterationResult[] = yield* Effect.forEach(
-    runIndices,
-    (i) =>
+  const nativeIteration = !options.executor
+    ? ports.executeIterationEffect
+    : undefined;
+  const iterations: SingleIterationResult[] = [];
+  let currentRunIndex = 0;
+  yield* Effect.whileLoop({
+    while: () => currentRunIndex < validated.runs,
+    body: () =>
       Effect.gen(function* () {
-        const iterationResult = yield* Effect.tryPromise({
-          try: () =>
-            executor({
-              url: validated.url,
-              formFactor: validated.formFactor,
-              throttlingMethod: validated.throttlingMethod,
-              categories: validated.categories,
-              browser: resolvedBrowser,
-              chromePath: options.chromePath,
-              disableSandbox: options.disableSandbox,
-              env: options.env,
-              runIndex: i,
-              totalRuns: validated.runs,
-              onProgress: options.onProgress,
-              signal: options.signal,
-            }),
-          catch: (err) => err,
-        });
+        const iterParams: ExecuteIterationParams = {
+          url: validated.url,
+          formFactor: validated.formFactor,
+          throttlingMethod: validated.throttlingMethod,
+          categories: validated.categories,
+          browser: resolvedBrowser,
+          chromePath: options.chromePath,
+          disableSandbox: options.disableSandbox,
+          env: options.env,
+          runIndex: currentRunIndex,
+          totalRuns: validated.runs,
+          onProgress: options.onProgress,
+          signal: options.signal,
+        };
+        const iterationResult = nativeIteration
+          ? yield* nativeIteration(iterParams)
+          : yield* runPromiseExecutorInterruptibly(executor, iterParams);
         yield* failIfAborted(options.signal);
         return iterationResult;
       }),
-    { concurrency: 1 },
-  );
+    step: (iterationResult) => {
+      iterations.push(iterationResult);
+      currentRunIndex += 1;
+    },
+  });
 
   const { representative, runIndex, medianMetadata } = yield* Effect.try({
     try: () => computeRepresentativeRun(iterations),

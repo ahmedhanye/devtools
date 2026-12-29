@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -99,6 +100,39 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
       expect(await Effect.runPromise(callerDb.db.read(() => true))).toBe(true);
     } finally {
       await callerDb.dispose();
+    }
+  });
+
+  it("reads store.dbPath dynamically so lazy database target resolution updates store.dbPath", async () => {
+    const tmpWorkspace = realpathSync(
+      mkdtempSync(join(tmpdir(), "devtools-lh-lazy-db-")),
+    );
+    const nestedDir = join(tmpWorkspace, "packages", "nested");
+    mkdirSync(join(tmpWorkspace, ".git"), { recursive: true });
+    mkdirSync(nestedDir, { recursive: true });
+
+    const lazyDb = createManagedDatabase({
+      env: { NODE_ENV: "development" },
+      cwd: () => nestedDir,
+      isStandalone: false,
+      idleTimeoutMs: 0,
+    });
+    try {
+      const lazyStore = createLighthouseStore({
+        db: lazyDb.db,
+        artifactsDir,
+      });
+      expect(lazyStore.dbPath).toBe(
+        join(nestedDir, ".devtools", "devtools.db"),
+      );
+      await Effect.runPromise(lazyDb.db.resolvePath);
+      expect(lazyStore.dbPath).toBe(
+        join(tmpWorkspace, ".devtools", "devtools.db"),
+      );
+      expect(existsSync(join(tmpWorkspace, ".devtools"))).toBe(false);
+    } finally {
+      await lazyDb.dispose();
+      rmSync(tmpWorkspace, { recursive: true, force: true });
     }
   });
 

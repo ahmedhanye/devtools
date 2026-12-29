@@ -1,12 +1,16 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import type {
   BrowserResolution,
   ResolveBrowserOptions,
 } from "@devtools/browser";
+import { RuntimeConfigError } from "@devtools/core";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { AuditCancelledError } from "../src/contracts";
 import {
   executeBatchWithPorts,
+  executeBatchWithPortsEffect,
   type ExecuteIterationParams,
 } from "../src/application";
 import type {
@@ -19,10 +23,12 @@ import {
   buildLighthouseConfig,
   DESKTOP_THROTTLING,
   executeIteration,
+  executeIterationEffect,
   extractReportStrings,
   mapLighthouseStatusToProgress,
   resetLighthouseRuntimeCache,
 } from "../src/infra/runtime/iteration";
+import { executeLighthouseBatch } from "../src/wiring";
 import { restoreLighthouseVirtualFs } from "../src/infra/runtime/virtual-fs";
 
 describe("Lighthouse Iteration Pure Configuration & Report Helpers", () => {
@@ -209,7 +215,35 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
     expect(capturedIterParams?.chromePath).toBe("/mock/chrome-bin");
     expect(capturedIterParams?.disableSandbox).toBe(false);
     expect(capturedIterParams?.env).toEqual(env);
-    expect(capturedIterParams?.signal).toBe(controller.signal);
+    expect(capturedIterParams?.signal?.aborted).toBe(false);
+
+    // After the batch finishes, the parent signal listener is detached so late aborts do not leak.
+    controller.abort("late-stop");
+    expect(capturedIterParams?.signal?.aborted).toBe(false);
+
+    // While the iteration is in flight, aborting parent signal propagates to the linked executor signal.
+    const liveController = new AbortController();
+    let linkedSignalDuringRun: AbortSignal | undefined;
+    await expect(
+      executeBatchWithPorts(
+        {
+          url: "https://example.com/batch-abort",
+          browser: MOCK_BROWSER,
+          runs: 1,
+          signal: liveController.signal,
+        },
+        {
+          resolveBrowser: async () => MOCK_BROWSER,
+          executeIteration: async (params) => {
+            linkedSignalDuringRun = params.signal;
+            liveController.abort("linked-stop");
+            return makeSingleIterationResult("https://example.com/batch-abort");
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(AuditCancelledError);
+    expect(linkedSignalDuringRun?.aborted).toBe(true);
+    expect(linkedSignalDuringRun?.reason).toBe("linked-stop");
   });
 
   it("executeIteration forwards env, chromePath, and signal to resolveBrowser and launchBrowserSession and always kills Chrome", async () => {
@@ -599,5 +633,214 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
     );
     expect(iterResult.reportJson).toBe(JSON.stringify(fakeLhr, null, 2));
     expect(iterResult.reportHtml).toBeUndefined();
+  });
+
+  it("interrupting executeBatchWithPortsEffect releases Chrome session and status listener immediately on the native Effect path", async () => {
+    const emitter = new EventEmitter();
+    const fakeLhr = makeSingleIterationResult().lhr;
+    let killCount = 0;
+    let runStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      runStarted = resolve;
+    });
+    let releaseRunner!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseRunner = resolve;
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          executeBatchWithPortsEffect(
+            {
+              url: "https://example.com/interrupt",
+              browser: MOCK_BROWSER,
+              runs: 1,
+            },
+            {
+              executeIteration,
+              executeIterationEffect: (params) =>
+                executeIterationEffect(params, {
+                  statusEvents: emitter,
+                  launchChrome: async () => ({
+                    port: 49400,
+                    kill: async () => {
+                      killCount += 1;
+                    },
+                  }),
+                  runLighthouse: async () => {
+                    runStarted();
+                    await gate;
+                    return { lhr: fakeLhr, report: JSON.stringify(fakeLhr) };
+                  },
+                }),
+              resolveBrowser: async () => MOCK_BROWSER,
+            },
+          ),
+        );
+
+        yield* Effect.promise(() => startedPromise);
+        expect(emitter.listenerCount("status")).toBe(1);
+        expect(killCount).toBe(0);
+
+        yield* Fiber.interrupt(fiber);
+        expect(killCount).toBe(1);
+        expect(emitter.listenerCount("status")).toBe(0);
+      }),
+    );
+
+    releaseRunner();
+  });
+
+  it("interrupting executeBatchWithPortsEffect aborts custom Promise executor signal and awaits cleanup", async () => {
+    let cleanupFinished = false;
+    let executorAborted = false;
+    let executorStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      executorStarted = resolve;
+    });
+
+    const parentController = new AbortController();
+    const removeSpy = spyOn(parentController.signal, "removeEventListener");
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          executeBatchWithPortsEffect(
+            {
+              url: "https://example.com/interrupt-custom",
+              browser: MOCK_BROWSER,
+              runs: 1,
+              signal: parentController.signal,
+              executor: async (params) => {
+                executorStarted();
+                await new Promise<void>((resolve) => {
+                  params.signal?.addEventListener(
+                    "abort",
+                    () => {
+                      executorAborted = true;
+                      setTimeout(() => {
+                        cleanupFinished = true;
+                        resolve();
+                      }, 15);
+                    },
+                    { once: true },
+                  );
+                });
+                throw new Error("cancelled");
+              },
+            },
+            {
+              executeIteration,
+              resolveBrowser: async () => MOCK_BROWSER,
+            },
+          ),
+        );
+
+        yield* Effect.promise(() => startedPromise);
+        yield* Fiber.interrupt(fiber);
+        expect(executorAborted).toBe(true);
+        expect(cleanupFinished).toBe(true);
+      }),
+    );
+
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    removeSpy.mockRestore();
+
+    // Synchronous executor throw is propagated cleanly
+    await expect(
+      executeBatchWithPorts(
+        {
+          url: "https://example.com/sync-throw",
+          browser: MOCK_BROWSER,
+          runs: 1,
+          executor: () => {
+            throw new Error("sync executor failure");
+          },
+        },
+        {
+          executeIteration,
+          resolveBrowser: async () => MOCK_BROWSER,
+        },
+      ),
+    ).rejects.toThrow("sync executor failure");
+  });
+
+  it("executeBatchWithPorts uses Effect.whileLoop so huge runs invokes executor instead of throwing RangeError", async () => {
+    let calledWithIndex: number | undefined;
+    await expect(
+      executeBatchWithPorts(
+        {
+          url: "https://example.com/huge-runs",
+          browser: MOCK_BROWSER,
+          runs: 4_294_967_296,
+          executor: async (params) => {
+            calledWithIndex = params.runIndex;
+            throw new Error("stop-on-first-run");
+          },
+        },
+        {
+          executeIteration,
+          resolveBrowser: async () => MOCK_BROWSER,
+        },
+      ),
+    ).rejects.toThrow("stop-on-first-run");
+    expect(calledWithIndex).toBe(0);
+  });
+
+  it("executeLighthouseBatch Promise adapter stays silent by default and honors DEVTOOLS_LOG_LEVEL and DEVTOOLS_LOG_FORMAT", async () => {
+    const stdoutLines: string[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((...args) => {
+      stdoutLines.push(args.map(String).join(" "));
+    });
+    const errorSpy = spyOn(console, "error").mockImplementation((...args) => {
+      stderrLines.push(args.map(String).join(" "));
+    });
+    const fakeExecutor = async () =>
+      makeSingleIterationResult("https://example.com/obs");
+
+    try {
+      await executeLighthouseBatch({
+        url: "https://example.com/obs",
+        browser: MOCK_BROWSER,
+        runs: 1,
+        executor: fakeExecutor,
+      });
+      expect(stdoutLines).toEqual([]);
+      expect(stderrLines).toEqual([]);
+
+      await executeLighthouseBatch({
+        url: "https://example.com/obs",
+        browser: MOCK_BROWSER,
+        runs: 1,
+        env: {
+          DEVTOOLS_LOG_LEVEL: "Debug",
+          DEVTOOLS_LOG_FORMAT: "json",
+        },
+        executor: fakeExecutor,
+      });
+      expect(stdoutLines).toEqual([]);
+      expect(stderrLines.length).toBeGreaterThanOrEqual(1);
+      const parsed = JSON.parse(stderrLines[0] ?? "{}") as {
+        level?: string;
+        message?: string;
+      };
+      expect(parsed.level).toBe("DEBUG");
+      expect(parsed.message).toContain("Starting Lighthouse batch");
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+
+    await expect(
+      executeLighthouseBatch({
+        url: "https://example.com/obs",
+        browser: MOCK_BROWSER,
+        runs: 1,
+        env: { DEVTOOLS_LOG_LEVEL: "__proto__" },
+        executor: fakeExecutor,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeConfigError);
   });
 });

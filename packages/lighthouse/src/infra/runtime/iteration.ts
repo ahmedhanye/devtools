@@ -7,7 +7,11 @@ import {
   type BrowserResolution,
 } from "@devtools/browser";
 import { BunServices } from "@effect/platform-bun";
-import { formatSpanName, isStandaloneRuntime } from "@devtools/core/node";
+import {
+  createObservabilityLayerFromEnv,
+  formatSpanName,
+  isStandaloneRuntime,
+} from "@devtools/core/node";
 import * as Effect from "effect/Effect";
 import type { generateReport as LighthouseGenerateReport } from "lighthouse";
 import log from "lighthouse-logger";
@@ -468,5 +472,9 @@ export async function executeIteration(
   params: ExecuteIterationParams,
   deps: IterationDependencies = {},
 ): Promise<SingleIterationResult> {
-  return Effect.runPromise(executeIterationEffect(params, deps));
+  return Effect.runPromise(
+    executeIterationEffect(params, deps).pipe(
+      Effect.provide(createObservabilityLayerFromEnv(params.env)),
+    ),
+  );
 }

@@ -24,6 +24,7 @@ import {
   BrowserNotFoundError,
   InvalidBrowserPathError,
   runAbortableBrowserEffect,
+  withAbortSignal,
 } from "./errors";
 import type {
   BrowserResolution,
@@ -125,14 +126,6 @@ function makeVerifyEffect(
     });
 }
 
-function checkResolveSignal(
-  signal: AbortSignal | undefined,
-): Effect.Effect<void, BrowserAbortedError> {
-  return signal?.aborted
-    ? Effect.fail(new BrowserAbortedError("resolution", signal.reason))
-    : Effect.void;
-}
-
 /**
  * Iterates through candidate browser paths in order and returns the first candidate that passes verification.
  */
@@ -148,9 +141,7 @@ const findFirstRunnableCandidateEffect = (
 > =>
   Effect.gen(function* () {
     for (const candidate of candidates) {
-      yield* checkResolveSignal(signal);
       const check = yield* verify(candidate.path, timeoutMs, signal);
-      yield* checkResolveSignal(signal);
       if (check.valid && check.version) {
         return {
           executablePath: candidate.path,
@@ -177,7 +168,6 @@ const verifyExplicitCandidateOrFailEffect = (
 > =>
   Effect.gen(function* () {
     const check = yield* verify(candidatePath, timeoutMs, signal);
-    yield* checkResolveSignal(signal);
     if (check.valid && check.version) {
       return {
         executablePath: candidatePath,
@@ -263,7 +253,6 @@ const resolveManagedCacheTierEffect = (
           options?.env,
           timeoutMs,
         );
-    yield* checkResolveSignal(options?.signal);
     return cacheHit
       ? {
           executablePath: cacheHit.path,
@@ -303,7 +292,6 @@ const probeFallbackCandidatesEffect = (
     );
     if (systemHit) return systemHit;
 
-    yield* checkResolveSignal(signal);
     const customAlt = deps?.probeAlternativeBrowsers;
     const altCandidates = customAlt
       ? yield* Effect.tryPromise({
@@ -319,7 +307,6 @@ const probeFallbackCandidatesEffect = (
     );
     if (altHit) return altHit;
 
-    yield* checkResolveSignal(signal);
     const customToolCaches = deps?.probeToolCaches;
     const toolCandidates = customToolCaches
       ? yield* Effect.tryPromise({
@@ -347,36 +334,42 @@ export const resolveBrowserPathEffect = (
   BrowserResolveError,
   FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
-  Effect.gen(function* () {
-    yield* checkResolveSignal(options?.signal);
-    const seam: BrowserConfigSeam = { env: options?.env };
-    const timeoutMs = options?.timeoutMs ?? 3000;
-    const verify = makeVerifyEffect(deps, resolvePlatform(seam));
+  withAbortSignal(
+    "resolution",
+    options?.signal,
+    Effect.gen(function* () {
+      const seam: BrowserConfigSeam = { env: options?.env };
+      const timeoutMs = options?.timeoutMs ?? 3000;
+      const verify = makeVerifyEffect(deps, resolvePlatform(seam));
 
-    const explicitHit = yield* resolveExplicitTierEffect(
-      options,
-      seam,
-      verify,
-      timeoutMs,
-    );
-    if (explicitHit) return explicitHit;
-
-    const cacheHit = yield* resolveManagedCacheTierEffect(
-      options,
-      deps,
-      timeoutMs,
-    );
-    if (cacheHit) return cacheHit;
-
-    const fallbackHit = yield* probeFallbackCandidatesEffect(
-      seam,
-      options?.signal,
-      deps,
-      verify,
-      timeoutMs,
-    );
-    return fallbackHit ?? (yield* Effect.fail(new BrowserNotFoundError()));
-  }).pipe(Effect.withSpan(formatSpanName("browser", "resolve")));
+      const explicitHit = yield* resolveExplicitTierEffect(
+        options,
+        seam,
+        verify,
+        timeoutMs,
+      );
+      const hit =
+        explicitHit ??
+        (yield* resolveManagedCacheTierEffect(options, deps, timeoutMs)) ??
+        (yield* probeFallbackCandidatesEffect(
+          seam,
+          options?.signal,
+          deps,
+          verify,
+          timeoutMs,
+        ));
+      if (!hit) {
+        return yield* Effect.fail(new BrowserNotFoundError());
+      }
+      yield* Effect.logDebug("Resolved browser executable").pipe(
+        Effect.annotateLogs({
+          source: hit.source,
+          path: hit.executablePath,
+        }),
+      );
+      return hit;
+    }),
+  ).pipe(Effect.withSpan(formatSpanName("browser", "resolve")));
 
 function toBrowserStatusFailure(err: unknown): BrowserStatus {
   if (
@@ -443,6 +436,7 @@ export async function resolveBrowserPath(
     "resolution",
     resolveBrowserPathEffect(options, deps),
     options?.signal,
+    options?.env,
   );
 }
 
@@ -462,6 +456,7 @@ export async function getBrowserStatus(
       "resolution",
       getBrowserStatusEffect(options, deps),
       options?.signal,
+      options?.env,
     );
   } catch (err: unknown) {
     if (err instanceof BrowserAbortedError) {

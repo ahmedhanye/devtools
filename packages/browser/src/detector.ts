@@ -2,7 +2,10 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { BunServices } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
-import { formatSpanName } from "@devtools/core/node";
+import {
+  createObservabilityLayerFromEnv,
+  formatSpanName,
+} from "@devtools/core/node";
 import { getInstalledBrowsers } from "@puppeteer/browsers";
 import * as chromeLauncher from "chrome-launcher";
 import * as Effect from "effect/Effect";
@@ -169,6 +172,7 @@ export const verifyBrowserExecutableEffect = (
           ChildProcess.make(cmd, args, {
             stdout: "pipe",
             stderr: "ignore",
+            forceKillAfter: "100 millis",
           }),
         );
         const [code, stdout] = yield* Effect.all(
@@ -212,6 +216,7 @@ export async function verifyBrowserExecutable(
   timeoutMs = 3000,
   signal?: AbortSignal,
   platformName?: string,
+  env?: EnvMap,
 ): Promise<VerificationResult> {
   if (signal?.aborted) {
     return { valid: false };
@@ -220,7 +225,10 @@ export async function verifyBrowserExecutable(
     verifyBrowserExecutableEffect(executablePath, {
       timeoutMs,
       platformName,
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.provide(createObservabilityLayerFromEnv(env)),
+    ),
     signal ? { signal } : undefined,
   );
   if (Exit.isSuccess(exit) && !signal?.aborted) {
@@ -271,8 +279,14 @@ export function getManagedCacheDir(envOrSeam?: ManagedCacheDirOptions): string {
 
 function runWithBunServices<A>(
   effect: Effect.Effect<A, never, BunServices.BunServices>,
+  env?: EnvMap,
 ): Promise<A> {
-  return Effect.runPromise(effect.pipe(Effect.provide(BunServices.layer)));
+  return Effect.runPromise(
+    effect.pipe(
+      Effect.provide(BunServices.layer),
+      Effect.provide(createObservabilityLayerFromEnv(env)),
+    ),
+  );
 }
 
 const findFirstValidInstalled = (
@@ -364,6 +378,11 @@ export async function probeManagedCache(
   const exit = await Effect.runPromiseExit(
     probeManagedCacheEffect(cacheDir, envOrSeam, timeoutMs).pipe(
       Effect.provide(BunServices.layer),
+      Effect.provide(
+        createObservabilityLayerFromEnv(
+          resolveSeam(extractManagedSeam(envOrSeam))?.env,
+        ),
+      ),
     ),
     signal ? { signal } : undefined,
   );
@@ -514,6 +533,7 @@ export async function probeAlternativeBrowsers(
 ): Promise<Array<CandidateBrowser<"edge" | "brave">>> {
   return runWithBunServices(
     probeAlternativeBrowsersEffect(optionsOrEnv, platformOverride),
+    resolveSeam(optionsOrEnv, platformOverride)?.env,
   );
 }
 
@@ -685,5 +705,8 @@ export async function probeToolCaches(
   home?: string,
   envOrSeam?: ProbeToolCachesOptions,
 ): Promise<Array<CandidateBrowser<"playwright" | "puppeteer">>> {
-  return runWithBunServices(probeToolCachesEffect(home, envOrSeam));
+  return runWithBunServices(
+    probeToolCachesEffect(home, envOrSeam),
+    resolveSeam(envOrSeam)?.env,
+  );
 }

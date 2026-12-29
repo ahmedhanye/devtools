@@ -1,7 +1,10 @@
+import type { EnvMap } from "@devtools/core";
+import { createObservabilityLayerFromEnv } from "@devtools/core/node";
 import { BunServices } from "@effect/platform-bun";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 
 /**
@@ -136,19 +139,70 @@ export class UnsupportedBrowserPlatformError extends Schema.TaggedError<Unsuppor
 }
 
 /**
- * Runs a browser Effect on `BunServices.layer` with `AbortSignal` interruption
- * mapped consistently to {@link BrowserAbortedError}.
+ * Binds an optional `AbortSignal` to an Effect's lifetime so aborting interrupts
+ * the running fiber, runs scoped cleanup, detaches the abort listener, and fails
+ * with {@link BrowserAbortedError}.
+ */
+export function withAbortSignal<A, E, R>(
+  operation: BrowserAbortOperation,
+  signal: AbortSignal | undefined,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | BrowserAbortedError, R> {
+  if (!signal) {
+    return effect;
+  }
+  return Effect.scoped(
+    Effect.gen(function* () {
+      if (signal.aborted) {
+        return yield* Effect.fail(
+          new BrowserAbortedError(operation, signal.reason),
+        );
+      }
+      const fiber = yield* Effect.acquireRelease(
+        Effect.forkChild(effect),
+        (child) => Fiber.interrupt(child),
+      );
+      const onAbort = (): void => {
+        Effect.runFork(Fiber.interrupt(fiber));
+      };
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }),
+        () =>
+          Effect.sync(() => {
+            signal.removeEventListener("abort", onAbort);
+          }),
+      );
+      const exit = yield* Fiber.await(fiber);
+      if (signal.aborted) {
+        return yield* Effect.fail(
+          new BrowserAbortedError(operation, signal.reason),
+        );
+      }
+      return yield* exit;
+    }),
+  );
+}
+
+/**
+ * Runs a browser Effect on `BunServices.layer` with opt-in stderr observability
+ * and `AbortSignal` interruption mapped consistently to {@link BrowserAbortedError}.
  */
 export async function runAbortableBrowserEffect<A, E>(
   operation: BrowserAbortOperation,
   effect: Effect.Effect<A, E, BunServices.BunServices>,
   signal?: AbortSignal,
+  env?: EnvMap,
 ): Promise<A> {
   if (signal?.aborted) {
     throw new BrowserAbortedError(operation, signal.reason);
   }
   const exit = await Effect.runPromiseExit(
-    effect.pipe(Effect.provide(BunServices.layer)),
+    effect.pipe(
+      Effect.provide(BunServices.layer),
+      Effect.provide(createObservabilityLayerFromEnv(env)),
+    ),
     signal ? { signal } : undefined,
   );
   if (Exit.isSuccess(exit)) {

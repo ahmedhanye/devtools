@@ -1,8 +1,15 @@
 import { describe, expect, it } from "bun:test";
+import { BunPath } from "@effect/platform-bun";
 import { Launcher } from "chrome-launcher";
-import { InvalidBrowserPathError } from "../src/errors";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import { ChildProcessSpawner } from "effect/process";
+import { BrowserAbortedError, InvalidBrowserPathError } from "../src/errors";
 import {
   launchBrowserSession,
+  launchBrowserSessionEffect,
   type LaunchChromeOptions,
 } from "../src/launcher";
 import type { BrowserResolution } from "../src/types";
@@ -309,5 +316,114 @@ describe("launchBrowserSession", () => {
       expect(standardSession.port).toBe(49202);
     }
     expect(standardFlags).not.toContain("--no-sandbox");
+  });
+
+  it("keeps browser resolution interruptible outside acquireRelease and propagates session.kill() teardown failures", async () => {
+    const noopPlatform = Layer.mergeAll(
+      FileSystem.layerNoop({}),
+      BunPath.layer,
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("unused")),
+      ),
+    );
+
+    // 1. Fiber.interrupt cancels a pending resolveBrowser without waiting for it to settle
+    let releaseFiberResolve!: (res: BrowserResolution) => void;
+    let resolveStarted!: () => void;
+    const fiberResolveReady = new Promise<void>((resolve) => {
+      resolveStarted = resolve;
+    });
+    const interrupted = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          Effect.scoped(
+            launchBrowserSessionEffect(
+              {},
+              {
+                resolveBrowser: () =>
+                  new Promise<BrowserResolution>((resolve) => {
+                    releaseFiberResolve = resolve;
+                    resolveStarted();
+                  }),
+                launchChrome: async () => ({ port: 1, kill: async () => {} }),
+              },
+            ),
+          ),
+        );
+        yield* Effect.promise(() => fiberResolveReady);
+        yield* Fiber.interrupt(fiber);
+        return true;
+      }).pipe(Effect.provide(noopPlatform)),
+    );
+    expect(interrupted).toBe(true);
+    releaseFiberResolve(MOCK_BROWSER);
+
+    // 2. Aborting options.signal cancels a pending resolveBrowser immediately
+    const abortController = new AbortController();
+    let releaseSignalResolve!: (res: BrowserResolution) => void;
+    setTimeout(() => abortController.abort("cancel-resolve"), 20);
+    const signalErr = await Effect.runPromise(
+      Effect.flip(
+        Effect.scoped(
+          launchBrowserSessionEffect(
+            { signal: abortController.signal },
+            {
+              resolveBrowser: () =>
+                new Promise<BrowserResolution>((resolve) => {
+                  releaseSignalResolve = resolve;
+                }),
+            },
+          ),
+        ),
+      ).pipe(Effect.provide(noopPlatform)),
+    );
+    expect(signalErr).toBeInstanceOf(BrowserAbortedError);
+    releaseSignalResolve(MOCK_BROWSER);
+
+    // 3. session.kill() rejection propagates out of the scope finalizer instead of being swallowed
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* launchBrowserSessionEffect(
+              { browser: MOCK_BROWSER },
+              {
+                launchChrome: async () => ({
+                  port: 50010,
+                  kill: async () => {
+                    throw new Error("teardown failed");
+                  },
+                }),
+              },
+            );
+            return "body-ok";
+          }),
+        ).pipe(Effect.provide(noopPlatform)),
+      ),
+    ).rejects.toThrow("teardown failed");
+
+    // 4. Synchronous non-Error throw in session.kill() also propagates
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* launchBrowserSessionEffect(
+              { browser: MOCK_BROWSER },
+              {
+                launchChrome: async () => ({
+                  port: 50011,
+                  kill: () => {
+                    // oxlint-disable-next-line typescript/only-throw-error -- verifies non-Error normalization in finalizer
+                    throw "raw teardown boom";
+                  },
+                }),
+              },
+            );
+            return "body-ok";
+          }),
+        ).pipe(Effect.provide(noopPlatform)),
+      ),
+    ).rejects.toThrow("raw teardown boom");
   });
 });

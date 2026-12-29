@@ -39,7 +39,8 @@ Backend Effect runtimes stay silent by default so CLI `--json` and `--agent` std
 | `DEVTOOLS_LOG_LEVEL`  | `"None"`   | `All`, `Fatal`, `Error`, `Warn`, `Info`, `Debug`, `Trace`, `None` |
 | `DEVTOOLS_LOG_FORMAT` | `"pretty"` | `pretty`, `json`, `logfmt`                                        |
 
-- Route opt-in logs strictly to stderr via `createObservabilityLayer(config)` (`packages/core/src/node/observability.ts`), which sets `Logger.LogToStderr` to `true` and binds JSON/logfmt formatters with `Logger.withConsoleError`.
+- Route opt-in logs strictly to stderr via `createObservabilityLayer(config)` or `createObservabilityLayerFromEnv(env?)` (`packages/core/src/node/observability.ts`), which defaults to silent mode when `env` is omitted, sets `Logger.LogToStderr` to `true`, and binds JSON/logfmt formatters with `Logger.withConsoleError`.
+- Backend runtime adapters mount `createObservabilityLayerFromEnv(env)` directly; app-level composition roots (`apps/api`, `apps/cli`) wire runtime logging in follow-up slices `#203` and `#204`.
 - Format `effect/Tracer` span names with `formatSpanName` under canonical namespaces (`devtools.browser.*`, `devtools.lighthouse.*`, `devtools.db.*`) and keep span attributes bounded-cardinality.
 
 ## Workspace setup

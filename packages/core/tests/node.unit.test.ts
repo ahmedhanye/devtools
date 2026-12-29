@@ -17,6 +17,7 @@ import {
   createEnvConfigProvider,
   createMemorySignalSource,
   createObservabilityLayer,
+  createObservabilityLayerFromEnv,
   createTeardown,
   findWorkspaceRootEffect,
   formatSpanName,
@@ -684,6 +685,34 @@ describe("@devtools/core/node observability helpers", () => {
         value: "xml",
         allowed: "pretty, json, logfmt",
       },
+      {
+        label: "inherited constructor key on DEVTOOLS_LOG_LEVEL",
+        env: { DEVTOOLS_LOG_LEVEL: "constructor" },
+        key: "DEVTOOLS_LOG_LEVEL",
+        value: "constructor",
+        allowed: "All, Fatal, Error, Warn, Info, Debug, Trace, None",
+      },
+      {
+        label: "inherited __proto__ key on DEVTOOLS_LOG_LEVEL",
+        env: { DEVTOOLS_LOG_LEVEL: "__proto__" },
+        key: "DEVTOOLS_LOG_LEVEL",
+        value: "__proto__",
+        allowed: "All, Fatal, Error, Warn, Info, Debug, Trace, None",
+      },
+      {
+        label: "inherited constructor key on DEVTOOLS_LOG_FORMAT",
+        env: { DEVTOOLS_LOG_FORMAT: "constructor" },
+        key: "DEVTOOLS_LOG_FORMAT",
+        value: "constructor",
+        allowed: "pretty, json, logfmt",
+      },
+      {
+        label: "inherited __proto__ key on DEVTOOLS_LOG_FORMAT",
+        env: { DEVTOOLS_LOG_FORMAT: "__proto__" },
+        key: "DEVTOOLS_LOG_FORMAT",
+        value: "__proto__",
+        allowed: "pretty, json, logfmt",
+      },
     ];
 
     for (const testCase of cases) {
@@ -747,6 +776,60 @@ describe("@devtools/core/node observability helpers", () => {
         }
         if (logFormat === "logfmt") {
           expect(line).toContain("level=INFO");
+        }
+      }
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
+
+  it("createObservabilityLayerFromEnv defaults to silent, mounts stderr loggers, and fails on invalid env values", () => {
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      Effect.runSync(
+        Effect.logInfo("omitted env silent").pipe(
+          Effect.provide(createObservabilityLayerFromEnv()),
+        ),
+      );
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).not.toHaveBeenCalled();
+
+      Effect.runSync(
+        Effect.logInfo("from-env-json").pipe(
+          Effect.provide(
+            createObservabilityLayerFromEnv({
+              DEVTOOLS_LOG_LEVEL: "Info",
+              DEVTOOLS_LOG_FORMAT: "json",
+            }),
+          ),
+        ),
+      );
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      const line = (errSpy.mock.calls[0] ?? []).map(String).join(" ");
+      expect(line).toContain("from-env-json");
+      expect(() => JSON.parse(line)).not.toThrow();
+
+      const exit = Effect.runSyncExit(
+        Effect.logInfo("should-fail").pipe(
+          Effect.provide(
+            createObservabilityLayerFromEnv({
+              DEVTOOLS_LOG_LEVEL: "constructor",
+            }),
+          ),
+        ),
+      );
+      expect(exit._tag).toBe("Failure");
+      if (exit._tag === "Failure") {
+        const failure = exit.cause.reasons.find(
+          (reason) => reason._tag === "Fail",
+        );
+        expect(failure?._tag).toBe("Fail");
+        if (failure && failure._tag === "Fail") {
+          expect(failure.error).toBeInstanceOf(RuntimeConfigError);
         }
       }
     } finally {

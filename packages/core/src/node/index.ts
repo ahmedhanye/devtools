@@ -13,6 +13,7 @@ export {
 export {
   TRACER_SPAN_NAMESPACES,
   createObservabilityLayer,
+  createObservabilityLayerFromEnv,
   formatSpanName,
   resolveObservabilityConfig,
   type LogFormat,

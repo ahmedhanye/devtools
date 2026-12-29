@@ -1162,4 +1162,36 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("resolvePath resolves nested workspace target without opening SQLite and stays consistent after initialization", async () => {
+    const tmpDir = realpathSync(mkdtempSync(join(tmpdir(), "devtools-ws-")));
+    const nestedDir = join(tmpDir, "packages", "nested");
+    mkdirSync(join(tmpDir, ".git"), { recursive: true });
+    mkdirSync(nestedDir, { recursive: true });
+    const expectedDbPath = join(tmpDir, ".devtools", "devtools.db");
+
+    const managed = createManagedDatabase({
+      env: { NODE_ENV: "development" },
+      cwd: () => nestedDir,
+      isStandalone: false,
+      idleTimeoutMs: 0,
+    });
+    try {
+      expect(managed.db.path).toBe(join(nestedDir, ".devtools", "devtools.db"));
+      const resolvedBefore = await Effect.runPromise(managed.db.resolvePath);
+      expect(resolvedBefore).toBe(expectedDbPath);
+      expect(managed.db.path).toBe(expectedDbPath);
+      expect(existsSync(join(tmpDir, ".devtools"))).toBe(false);
+      expect(existsSync(join(nestedDir, ".devtools"))).toBe(false);
+
+      await Effect.runPromise(managed.db.ensureReady);
+      expect(await Effect.runPromise(managed.db.resolvePath)).toBe(
+        expectedDbPath,
+      );
+      expect(managed.db.path).toBe(expectedDbPath);
+    } finally {
+      await managed.dispose();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

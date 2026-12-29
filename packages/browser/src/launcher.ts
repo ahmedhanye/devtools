@@ -7,7 +7,11 @@ import type * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import type { ChildProcessSpawner } from "effect/process";
 import { resolveChromeSandboxDisabled } from "./config";
-import { BrowserAbortedError, runAbortableBrowserEffect } from "./errors";
+import {
+  BrowserAbortedError,
+  runAbortableBrowserEffect,
+  withAbortSignal,
+} from "./errors";
 import type {
   BrowserResolution,
   BrowserSource,
@@ -142,9 +146,6 @@ function resolveBrowserForLaunch(
   BrowserResolveError,
   FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > {
-  if (options.browser) {
-    return Effect.succeed(options.browser);
-  }
   const resolveOpts: ResolveBrowserOptions = {
     chromePath: options.chromePath,
     cacheDir: options.cacheDir,
@@ -191,6 +192,70 @@ function createBrowserSessionHandle(
   };
 }
 
+function resolveForLaunchEffect(
+  options: LaunchBrowserSessionOptions,
+  deps: BrowserSessionDependencies,
+): Effect.Effect<
+  BrowserResolution,
+  BrowserResolveError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  return Effect.gen(function* () {
+    yield* checkLaunchSignal(options.signal);
+    if (options.browser) {
+      return options.browser;
+    }
+    const browser = yield* withAbortSignal(
+      "launch",
+      options.signal,
+      resolveBrowserForLaunch(options, deps),
+    );
+    yield* checkLaunchSignal(options.signal);
+    return browser;
+  });
+}
+
+function acquireLaunchedSessionEffect(
+  browser: BrowserResolution,
+  options: LaunchBrowserSessionOptions,
+  deps: BrowserSessionDependencies,
+): Effect.Effect<BrowserSession, BrowserResolveError> {
+  return Effect.gen(function* () {
+    const launchChrome = deps.launchChrome ?? launch;
+    const chromeFlags = buildChromeFlags(options, deps);
+
+    const launchedChrome = yield* Effect.tryPromise({
+      try: () =>
+        launchChrome({
+          chromePath: browser.executablePath,
+          chromeFlags,
+          port: 0,
+          logLevel: "silent",
+          handleSIGINT: false,
+          ignoreDefaultFlags: true,
+        }),
+      catch: toLaunchError,
+    }).pipe(
+      Effect.tap((handle) =>
+        options.signal?.aborted
+          ? Effect.tryPromise(() => Promise.resolve(handle.kill())).pipe(
+              Effect.catch(() => Effect.void),
+            )
+          : Effect.void,
+      ),
+    );
+
+    yield* checkLaunchSignal(options.signal);
+    return createBrowserSessionHandle(launchedChrome, browser, options.signal);
+  });
+}
+
+const releaseBrowserSession = (session: BrowserSession): Effect.Effect<void> =>
+  Effect.tryPromise({
+    try: () => session.kill(),
+    catch: toLaunchError,
+  }).pipe(Effect.orDie);
+
 function acquireBrowserSessionEffect(
   options: LaunchBrowserSessionOptions = {},
   deps: BrowserSessionDependencies = {},
@@ -200,38 +265,10 @@ function acquireBrowserSessionEffect(
   FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > {
   return Effect.gen(function* () {
-    yield* checkLaunchSignal(options.signal);
-    const browser = yield* resolveBrowserForLaunch(options, deps);
-    yield* checkLaunchSignal(options.signal);
-
-    const launchChrome = deps.launchChrome ?? launch;
-    const chromeFlags = buildChromeFlags(options, deps);
-
-    const launchedChrome = yield* Effect.uninterruptible(
-      Effect.tryPromise({
-        try: () =>
-          launchChrome({
-            chromePath: browser.executablePath,
-            chromeFlags,
-            port: 0,
-            logLevel: "silent",
-            handleSIGINT: false,
-            ignoreDefaultFlags: true,
-          }),
-        catch: toLaunchError,
-      }).pipe(
-        Effect.tap((handle) =>
-          options.signal?.aborted
-            ? Effect.tryPromise(() => Promise.resolve(handle.kill())).pipe(
-                Effect.catch(() => Effect.void),
-              )
-            : Effect.void,
-        ),
-      ),
+    const browser = yield* resolveForLaunchEffect(options, deps);
+    return yield* Effect.uninterruptible(
+      acquireLaunchedSessionEffect(browser, options, deps),
     );
-
-    yield* checkLaunchSignal(options.signal);
-    return createBrowserSessionHandle(launchedChrome, browser, options.signal);
   }).pipe(Effect.withSpan(formatSpanName("browser", "launch")));
 }
 
@@ -250,11 +287,13 @@ export const launchBrowserSessionEffect = (
   | Path.Path
   | ChildProcessSpawner.ChildProcessSpawner
 > =>
-  Effect.acquireRelease(acquireBrowserSessionEffect(options, deps), (session) =>
-    Effect.tryPromise(() => session.kill()).pipe(
-      Effect.catch(() => Effect.void),
-    ),
-  );
+  Effect.gen(function* () {
+    const browser = yield* resolveForLaunchEffect(options, deps);
+    return yield* Effect.acquireRelease(
+      acquireLaunchedSessionEffect(browser, options, deps),
+      releaseBrowserSession,
+    );
+  }).pipe(Effect.withSpan(formatSpanName("browser", "launch")));
 
 /**
  * Resolves (unless pre-resolved) and launches an isolated headless Chromium session
@@ -275,5 +314,6 @@ export async function launchBrowserSession(
     "launch",
     acquireBrowserSessionEffect(options, deps),
     options.signal,
+    options.env,
   );
 }

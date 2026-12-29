@@ -10,9 +10,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { resolveManagedCacheDir } from "./config";
 import {
-  BrowserAbortedError,
+  type BrowserAbortedError,
   UnsupportedBrowserPlatformError,
   runAbortableBrowserEffect,
+  withAbortSignal,
 } from "./errors";
 import type { InstallBrowserOptions, InstalledBrowser } from "./types";
 
@@ -42,14 +43,6 @@ export interface BrowserInstallerDependencies {
 
 function toInstallError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
-}
-
-function checkInstallSignal(
-  signal: AbortSignal | undefined,
-): Effect.Effect<void, BrowserAbortedError> {
-  return signal?.aborted
-    ? Effect.fail(new BrowserAbortedError("installation", signal.reason))
-    : Effect.void;
 }
 
 function buildArchiveInstallOptions(
@@ -100,41 +93,41 @@ export const installBrowserEffect = (
   BrowserAbortedError | UnsupportedBrowserPlatformError | Error,
   FileSystem.FileSystem
 > =>
-  Effect.gen(function* () {
-    yield* checkInstallSignal(options?.signal);
-    const cacheDir = yield* ensureCacheDirEffect(options);
+  withAbortSignal(
+    "installation",
+    options?.signal,
+    Effect.gen(function* () {
+      const cacheDir = yield* ensureCacheDirEffect(options);
 
-    const resolveBuild = deps?.resolveBuildId ?? defaultResolveBuildId;
-    const runInstall = deps?.install ?? defaultInstall;
+      const resolveBuild = deps?.resolveBuildId ?? defaultResolveBuildId;
+      const runInstall = deps?.install ?? defaultInstall;
 
-    const platform = detectBrowserPlatform();
-    if (!platform) {
-      return yield* Effect.fail(new UnsupportedBrowserPlatformError());
-    }
+      const platform = detectBrowserPlatform();
+      if (!platform) {
+        return yield* Effect.fail(new UnsupportedBrowserPlatformError());
+      }
 
-    const buildId = yield* Effect.tryPromise({
-      try: () => resolveBuild(Browser.CHROMEHEADLESSSHELL, platform, "stable"),
-      catch: toInstallError,
-    });
+      const buildId = yield* Effect.tryPromise({
+        try: () =>
+          resolveBuild(Browser.CHROMEHEADLESSSHELL, platform, "stable"),
+        catch: toInstallError,
+      });
 
-    yield* checkInstallSignal(options?.signal);
+      const installed = yield* Effect.tryPromise({
+        try: () =>
+          runInstall(
+            buildArchiveInstallOptions(buildId, cacheDir, options?.onProgress),
+          ),
+        catch: toInstallError,
+      });
 
-    const installed = yield* Effect.tryPromise({
-      try: () =>
-        runInstall(
-          buildArchiveInstallOptions(buildId, cacheDir, options?.onProgress),
-        ),
-      catch: toInstallError,
-    });
-
-    yield* checkInstallSignal(options?.signal);
-
-    return {
-      executablePath: installed.executablePath,
-      buildId: installed.buildId,
-      browser: installed.browser,
-    };
-  }).pipe(Effect.withSpan(formatSpanName("browser", "install")));
+      return {
+        executablePath: installed.executablePath,
+        buildId: installed.buildId,
+        browser: installed.browser,
+      };
+    }),
+  ).pipe(Effect.withSpan(formatSpanName("browser", "install")));
 
 /**
  * Downloads and unpacks the `stable` build of `chrome-headless-shell` into the managed DevTools browser cache.
@@ -154,5 +147,6 @@ export async function installBrowser(
     "installation",
     installBrowserEffect(options, deps),
     options?.signal,
+    options?.env,
   );
 }

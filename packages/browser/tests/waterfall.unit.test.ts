@@ -1,14 +1,19 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BunPath } from "@effect/platform-bun";
+import { RuntimeConfigError } from "@devtools/core";
+import { BunPath, BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 import type { BrowserConfigSeam } from "../src/config";
-import { BrowserNotFoundError, InvalidBrowserPathError } from "../src/errors";
+import {
+  BrowserAbortedError,
+  BrowserNotFoundError,
+  InvalidBrowserPathError,
+} from "../src/errors";
 import {
   getBrowserStatus,
   resolveBrowserPath,
@@ -553,5 +558,96 @@ describe("Browser Resolution Waterfall", () => {
     if (!status.found) {
       expect(status.error).toContain("unexpected probe boom");
     }
+  });
+
+  test("resolveBrowserPathEffect aborts an active ChildProcess probe and cleans up the signal listener", async () => {
+    const slowBin = join(testDir, "slow-version.sh");
+    writeFileSync(slowBin, '#!/bin/sh\nsleep 2\necho "136.0.0"\n');
+    chmodSync(slowBin, 0o755);
+
+    const controller = new AbortController();
+    const removeSpy = spyOn(controller.signal, "removeEventListener");
+    const startedAt = Date.now();
+    setTimeout(() => controller.abort("cancel-probe"), 40);
+
+    const err = await Effect.runPromise(
+      Effect.flip(
+        resolveBrowserPathEffect({
+          chromePath: slowBin,
+          timeoutMs: 3000,
+          signal: controller.signal,
+        }),
+      ).pipe(Effect.provide(BunServices.layer)),
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(err).toBeInstanceOf(BrowserAbortedError);
+    expect(elapsedMs).toBeLessThan(1000);
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    removeSpy.mockRestore();
+  });
+
+  test("resolveBrowserPath Promise adapter stays silent by default and honors DEVTOOLS_LOG_LEVEL and DEVTOOLS_LOG_FORMAT", async () => {
+    const stdoutLines: string[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((...args) => {
+      stdoutLines.push(args.map(String).join(" "));
+    });
+    const errorSpy = spyOn(console, "error").mockImplementation((...args) => {
+      stderrLines.push(args.map(String).join(" "));
+    });
+    try {
+      await resolveBrowserPath(
+        {},
+        {
+          probeManagedCache: async () => ({
+            path: "/mock/chrome",
+            version: "136.0.0",
+          }),
+        },
+      );
+      expect(stdoutLines).toEqual([]);
+      expect(stderrLines).toEqual([]);
+
+      await resolveBrowserPath(
+        {
+          env: {
+            DEVTOOLS_LOG_LEVEL: "Debug",
+            DEVTOOLS_LOG_FORMAT: "json",
+          },
+        },
+        {
+          probeManagedCache: async () => ({
+            path: "/mock/chrome",
+            version: "136.0.0",
+          }),
+        },
+      );
+      expect(stdoutLines).toEqual([]);
+      expect(stderrLines.length).toBeGreaterThanOrEqual(1);
+      const parsed = JSON.parse(stderrLines[0] ?? "{}") as {
+        level?: string;
+        message?: string;
+      };
+      expect(parsed.level).toBe("DEBUG");
+      expect(parsed.message).toContain("Resolved browser executable");
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+
+    await expect(
+      resolveBrowserPath(
+        {
+          env: { DEVTOOLS_LOG_LEVEL: "constructor" },
+        },
+        {
+          probeManagedCache: async () => ({
+            path: "/mock/chrome",
+            version: "136.0.0",
+          }),
+        },
+      ),
+    ).rejects.toBeInstanceOf(RuntimeConfigError);
   });
 });

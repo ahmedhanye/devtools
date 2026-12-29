@@ -340,9 +340,13 @@ export async function startDaemon(
   });
 
   try {
+    // Resolve lazy database targets before registering the PID file so nested workspace CWDs agree with upgrade checks.
+    const resolvedDbPath = options.db
+      ? await Effect.runPromise(options.db.resolvePath)
+      : undefined;
     const pidDir = await Effect.runPromise(
       resolveDaemonPidPath({
-        dbPath: options.db?.path,
+        dbPath: resolvedDbPath,
         env: options.env ?? process.env,
       }).pipe(Effect.provide(BunDbPlatformLayer)),
     );

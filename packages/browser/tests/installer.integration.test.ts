@@ -2,9 +2,15 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UnsupportedBrowserPlatformError } from "../src/errors";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import {
+  BrowserAbortedError,
+  UnsupportedBrowserPlatformError,
+} from "../src/errors";
 import {
   installBrowser,
+  installBrowserEffect,
   type BrowserInstallerDependencies,
 } from "../src/installer";
 
@@ -215,6 +221,93 @@ describe("Browser Installer", () => {
       },
     );
     expect(ok.buildId).toBe("130.0.0");
+  });
+
+  test("installBrowserEffect aborts pending resolveBuildId and install waits immediately and cleans up signal listeners", async () => {
+    const noopFs = FileSystem.layerNoop({ makeDirectory: () => Effect.void });
+
+    const resolveController = new AbortController();
+    const removeResolveSpy = spyOn(
+      resolveController.signal,
+      "removeEventListener",
+    );
+    let releaseResolve!: (value: string) => void;
+    const resolveStarted = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        resolveController.abort("abort-resolve");
+        resolve();
+      }, 20);
+    });
+    const resolveError = await Effect.runPromise(
+      Effect.flip(
+        installBrowserEffect(
+          { cacheDir: "/virtual/cache", signal: resolveController.signal },
+          {
+            resolveBuildId: () =>
+              new Promise<string>((resolve) => {
+                releaseResolve = resolve;
+              }),
+            install: async () => ({
+              executablePath: "/virtual/cache/chrome",
+              buildId: "136.0.0",
+              browser: "chrome-headless-shell",
+            }),
+          },
+        ),
+      ).pipe(Effect.provide(noopFs)),
+    );
+    await resolveStarted;
+    expect(resolveError).toBeInstanceOf(BrowserAbortedError);
+    expect(removeResolveSpy).toHaveBeenCalledTimes(1);
+    releaseResolve("136.0.0");
+    removeResolveSpy.mockRestore();
+
+    const installController = new AbortController();
+    const removeInstallSpy = spyOn(
+      installController.signal,
+      "removeEventListener",
+    );
+    let releaseInstall!: (value: {
+      executablePath: string;
+      buildId: string;
+      browser: string;
+    }) => void;
+    setTimeout(() => installController.abort("abort-install"), 20);
+    const installError = await Effect.runPromise(
+      Effect.flip(
+        installBrowserEffect(
+          { cacheDir: "/virtual/cache", signal: installController.signal },
+          {
+            resolveBuildId: async () => "136.0.0",
+            install: () =>
+              new Promise((resolve) => {
+                releaseInstall = resolve;
+              }),
+          },
+        ),
+      ).pipe(Effect.provide(noopFs)),
+    );
+    expect(installError).toBeInstanceOf(BrowserAbortedError);
+    expect(removeInstallSpy).toHaveBeenCalledTimes(1);
+    releaseInstall({
+      executablePath: "/virtual/cache/chrome",
+      buildId: "136.0.0",
+      browser: "chrome-headless-shell",
+    });
+    removeInstallSpy.mockRestore();
+
+    // Pre-aborted signal fails immediately before creating the cache dir
+    const preAborted = new AbortController();
+    preAborted.abort("already-aborted");
+    const preError = await Effect.runPromise(
+      Effect.flip(
+        installBrowserEffect({
+          cacheDir: "/virtual/cache",
+          signal: preAborted.signal,
+        }),
+      ).pipe(Effect.provide(noopFs)),
+    );
+    expect(preError).toBeInstanceOf(BrowserAbortedError);
   });
 
   test("installBrowser fails with UnsupportedBrowserPlatformError on unsupported platforms", async () => {

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { BunServices } from "@effect/platform-bun";
+import { BunPath, BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import { ChildProcessSpawner } from "effect/process";
 import { DEFAULT_BROWSER_NOT_FOUND_MESSAGE } from "../src/errors";
 import * as browser from "../src/index";
 
@@ -74,9 +76,15 @@ describe("@devtools/browser exports", () => {
   });
 
   test("BrowserServiceLive exposes Effect-native browser operations", async () => {
-    const layer = browser.BrowserServiceLive.pipe(
-      Layer.provide(BunServices.layer),
+    const platformLayer = Layer.mergeAll(
+      FileSystem.layerNoop({ makeDirectory: () => Effect.void }),
+      BunPath.layer,
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("unused")),
+      ),
     );
+    const layer = browser.BrowserServiceLive.pipe(Layer.provide(platformLayer));
     const status = await Effect.runPromise(
       Effect.gen(function* () {
         const svc = yield* browser.BrowserService;
@@ -92,11 +100,11 @@ describe("@devtools/browser exports", () => {
         expect(resolved.source).toBe("managed-cache");
 
         const installed = yield* svc.installBrowser(
-          { cacheDir: "/tmp/devtools-svc-test-noop" },
+          { cacheDir: "/virtual/devtools-svc-test-noop" },
           {
             resolveBuildId: async () => "136.0.0",
             install: async () => ({
-              executablePath: "/tmp/devtools-svc-test-noop/chrome",
+              executablePath: "/virtual/devtools-svc-test-noop/chrome",
               buildId: "136.0.0",
               browser: "chrome-headless-shell",
             }),

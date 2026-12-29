@@ -55,7 +55,8 @@ function resolveOptionalEnumEnv<A>(
     if (raw === undefined || raw.length === 0) {
       return defaultValue;
     }
-    const mapped = lookup[raw.toLowerCase()];
+    const key = raw.toLowerCase();
+    const mapped = Object.hasOwn(lookup, key) ? lookup[key] : undefined;
     if (!mapped) {
       return yield* Effect.fail(
         new RuntimeConfigError({
@@ -130,6 +131,22 @@ export function createObservabilityLayer(
     Logger.layer([stderrLogger, Logger.tracerLogger], {
       mergeWithExisting: false,
     }),
+  );
+}
+
+/**
+ * Resolves `DEVTOOLS_LOG_LEVEL` and `DEVTOOLS_LOG_FORMAT` from an optional `env`
+ * map (defaulting to silent pretty mode when omitted) and builds the matching
+ * stderr observability layer so backend adapters can mount it directly.
+ *
+ * @param env - Optional explicit environment variable dictionary supplied by the caller.
+ * @returns Layer providing `References.MinimumLogLevel`, `Logger.LogToStderr`, and stderr loggers, or failing with {@link RuntimeConfigError}.
+ */
+export function createObservabilityLayerFromEnv(
+  env?: EnvMap,
+): Layer.Layer<never, RuntimeConfigError> {
+  return Layer.unwrap(
+    Effect.map(resolveObservabilityConfig(env ?? {}), createObservabilityLayer),
   );
 }
 

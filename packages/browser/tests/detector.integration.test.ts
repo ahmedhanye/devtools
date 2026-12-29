@@ -89,6 +89,19 @@ describe("Browser Detector & Executable Verification", () => {
     expect(result.valid).toBe(false);
   });
 
+  test("verifyBrowserExecutable force-kills candidates that ignore SIGTERM", async () => {
+    const mockBin = join(testDir, "mock-ignore-sigterm.sh");
+    writeFileSync(mockBin, '#!/bin/sh\ntrap "" TERM\nsleep 5\necho "done"\n');
+    chmodSync(mockBin, 0o755);
+
+    const startedAt = Date.now();
+    const result = await verifyBrowserExecutable(mockBin, 50);
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(result.valid).toBe(false);
+    expect(elapsedMs).toBeLessThan(1500);
+  });
+
   test("verifyBrowserExecutable does not deadlock when executable produces heavy stderr", async () => {
     const mockBin = join(testDir, "mock-noisy-stderr.sh");
     writeFileSync(

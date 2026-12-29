@@ -1,12 +1,12 @@
 import { resolveBrowserPath } from "@devtools/browser";
+import { createObservabilityLayerFromEnv } from "@devtools/core/node";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import {
   createAuditJobManagerWithPorts,
   createAuditJobManagerWithPortsEffect,
-  executeBatchWithPorts,
   executeBatchWithPortsEffect,
   type AuditJobManager,
   type AuditJobManagerOptions,
@@ -33,6 +33,7 @@ export { executeIterationEffect };
 
 const DEFAULT_BATCH_PORTS = {
   executeIteration,
+  executeIterationEffect,
   resolveBrowser: resolveBrowserPath,
   generateHtmlReport: generateLighthouseHtmlReport,
 };
@@ -59,7 +60,11 @@ export function executeLighthouseBatchEffect(
 export async function executeLighthouseBatch(
   options: ExecuteLighthouseBatchOptions,
 ): Promise<LighthouseBatchExecutionResult> {
-  return executeBatchWithPorts(options, DEFAULT_BATCH_PORTS);
+  return Effect.runPromise(
+    executeLighthouseBatchEffect(options).pipe(
+      Effect.provide(createObservabilityLayerFromEnv(options.env)),
+    ),
+  );
 }
 
 const DEFAULT_JOB_MANAGER_PORTS = {

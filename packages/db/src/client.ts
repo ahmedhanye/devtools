@@ -73,6 +73,7 @@ export type SyncOnly<T> = T extends {
  */
 export interface DatabaseService {
   readonly path: string;
+  readonly resolvePath: Effect.Effect<string>;
   readonly ensureReady: Effect.Effect<
     void,
     DatabaseCompatibilityError | DatabaseClosedError
@@ -319,6 +320,15 @@ const openPhysicalConnection = Effect.fnUntraced(function* (
   );
 });
 
+const resolveCanonicalTargetPath = (options: DatabaseOptions) =>
+  resolveDatabaseTargetPathEffect({
+    customPath: options.path,
+    memory: options.memory,
+    env: options.env,
+    cwd: options.cwd,
+    isStandalone: options.isStandalone,
+  }).pipe(Effect.flatMap(canonicalizeExistingPath));
+
 const makeDatabase = Effect.fn("db.makeDatabase")(function* (
   options: DatabaseOptions = {},
 ) {
@@ -341,14 +351,7 @@ const makeDatabase = Effect.fn("db.makeDatabase")(function* (
       Effect.provideService(Clock.Clock, clock),
     );
 
-  const rawTarget = yield* resolveDatabaseTargetPathEffect({
-    customPath: options.path,
-    memory: options.memory,
-    env: options.env,
-    cwd: options.cwd,
-    isStandalone: options.isStandalone,
-  });
-  const targetPath = yield* canonicalizeExistingPath(rawTarget);
+  const targetPath = yield* resolveCanonicalTargetPath(options);
   const isMemory = targetPath === ":memory:";
   const autoInit = options.autoInit ?? true;
   const busyTimeoutMs = assertNonNegativeInt(
@@ -569,6 +572,7 @@ const makeDatabase = Effect.fn("db.makeDatabase")(function* (
 
   return Database.of({
     path: targetPath,
+    resolvePath: Effect.succeed(targetPath),
     ensureReady,
     read,
     write,
@@ -665,10 +669,24 @@ export function createManagedDatabase(
     );
   };
 
+  const resolvePath: Effect.Effect<string> = Effect.suspend(() =>
+    cachedService !== null
+      ? Effect.succeed(cachedService.path)
+      : resolveCanonicalTargetPath(options).pipe(
+          Effect.tap((target) =>
+            Effect.sync(() => {
+              resolvedPath = target;
+            }),
+          ),
+          Effect.provide(BunDbPlatformLayer),
+        ),
+  );
+
   const db: DatabaseService = {
     get path() {
       return resolvedPath;
     },
+    resolvePath,
     ensureReady: runInRuntime((service) => service.ensureReady),
     read: <T>(fn: (devtoolsDb: DevtoolsDb) => SyncOnly<T>) =>
       runInRuntime((service) => service.read(fn)),

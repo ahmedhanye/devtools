@@ -218,7 +218,9 @@ export function createSqliteLighthouseStore(
     );
 
   return {
-    dbPath: dbService.path,
+    get dbPath() {
+      return dbService.path;
+    },
 
     resolveArtifactsDir(overrideDir) {
       return getArtifactsTargetDir(overrideDir);

@@ -3,6 +3,7 @@ import type {
   ResolveBrowserOptions,
 } from "@devtools/browser";
 import type { EnvMap } from "@devtools/core";
+import type * as Effect from "effect/Effect";
 import type {
   FindPreviousRunOptions,
   LighthouseAuditExecutionResult,
@@ -57,6 +58,12 @@ export type BrowserResolverPort = (
 export interface ExecuteBatchPorts {
   /** Default single-iteration executor when `options.executor` is omitted. */
   executeIteration: LighthouseIterationExecutor;
+  /** Optional Effect-native single-iteration executor composed directly inside the batch fiber. */
+  executeIterationEffect?:
+    | ((
+        params: ExecuteIterationParams,
+      ) => Effect.Effect<SingleIterationResult, unknown>)
+    | undefined;
   /** Default browser discovery resolver when `options.resolveBrowser` is omitted. */
   resolveBrowser: BrowserResolverPort;
   /** Optional HTML report renderer invoked once for the winning representative run. */
