@@ -4,8 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import {
   AuditJobManagerShutdownError,
+  type AuditJobManager,
   type AuditJobStreamEvent,
   type LighthouseAuditRunner,
   type LighthouseStore,
@@ -16,7 +19,14 @@ import {
   type NormalizedLighthouseAuditRequest,
 } from "../src/contracts";
 import { EMPTY_LIGHTHOUSE_RUN_SUMMARY } from "../src/domain";
-import { createAuditJobManager, createLighthouseStore } from "../src/wiring";
+import {
+  createAuditJobManager,
+  createAuditJobManagerEffect,
+  createLighthouseStore,
+  executeLighthouseBatchEffect,
+  LighthouseService,
+  LighthouseServiceLive,
+} from "../src/wiring";
 
 const DEFAULT_REQUEST: NormalizedLighthouseAuditRequest = {
   url: "https://example.com/",
@@ -58,6 +68,21 @@ function makeBatchResult(
       summary: { ...EMPTY_LIGHTHOUSE_RUN_SUMMARY },
     },
   };
+}
+
+function waitForTerminalEvent(
+  manager: AuditJobManager,
+  jobId: string,
+): Promise<AuditJobStreamEvent[]> {
+  const events: AuditJobStreamEvent[] = [];
+  return new Promise((resolve) => {
+    manager.subscribe(jobId, (ev) => {
+      events.push(ev);
+      if (ev.type === "complete" || ev.type === "error") {
+        resolve(events);
+      }
+    });
+  });
 }
 
 describe("AuditJobManager (packages/lighthouse)", () => {
@@ -142,8 +167,15 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
     // Late subscriber receives latestProgress replay immediately
     const events: AuditJobStreamEvent[] = [];
+    let resolveComplete!: () => void;
+    const completed = new Promise<void>((resolve) => {
+      resolveComplete = resolve;
+    });
     const sub = manager.subscribe(startResult.job.id, (ev) => {
       events.push(ev);
+      if (ev.type === "complete" || ev.type === "error") {
+        resolveComplete();
+      }
     });
     expect(sub?.initialTerminal).toBe(false);
     expect(events.map((e) => e.type)).toEqual(["progress"]);
@@ -152,7 +184,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     expect(events.map((e) => e.type)).toEqual(["progress", "progress"]);
 
     deferred.resolve(makeBatchResult());
-    await new Promise((r) => setTimeout(r, 15));
+    await completed;
 
     expect(manager.getActiveJob()).toBeNull();
     expect(capturedSignal?.aborted).toBe(false);
@@ -176,6 +208,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
   it("aborts an active job on shutdown(), preserves AuditCancelledError, and prevents persistence", async () => {
     const cancelErr = new AuditCancelledError("aborted by shutdown");
+    expect(cancelErr._tag).toBe("AuditCancelledError");
     const store = createLighthouseStore({
       db: managedDb.db,
       artifactsDir,
@@ -240,9 +273,10 @@ describe("AuditJobManager (packages/lighthouse)", () => {
 
     const res = await manager.startJob(DEFAULT_REQUEST);
     if (!res.started) throw new Error("expected start");
+    const done = waitForTerminalEvent(manager, res.job.id);
 
     hostController.abort();
-    await new Promise((r) => setTimeout(r, 15));
+    await done;
 
     expect(seenSignal?.aborted).toBe(true);
     expect(manager.isShuttingDown).toBe(true);
@@ -274,10 +308,9 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     const lateStart = await lateManager.startJob(DEFAULT_REQUEST);
     if (!lateStart.started) throw new Error("expected late start");
 
-    const lateEvents: AuditJobStreamEvent[] = [];
-    lateManager.subscribe(lateStart.job.id, (ev) => lateEvents.push(ev));
+    const lateDone = waitForTerminalEvent(lateManager, lateStart.job.id);
     releaseLate();
-    await new Promise((r) => setTimeout(r, 15));
+    const lateEvents = await lateDone;
 
     expect(await lateStore.listRuns()).toHaveLength(0);
     const lastEvent = lateEvents.at(-1);
@@ -303,7 +336,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     await preAbortedManager.shutdown();
   });
 
-  it("wraps persistence failures into INTERNAL_ERROR, clears retained job after jobRetentionMs, and clears old retained job on next start", async () => {
+  it("wraps persistence failures into INTERNAL_ERROR, clears retained job deterministically via TestClock, and clears old retained job on next start", async () => {
     const throwingStore = createLighthouseStore({
       db: managedDb.db,
       artifactsDir,
@@ -314,47 +347,44 @@ describe("AuditJobManager (packages/lighthouse)", () => {
         throw new Error("disk full");
       },
     };
-    const errManager = createAuditJobManager({
-      store: failingStore,
-      auditRunner: async () => makeBatchResult(),
-      jobRetentionMs: 80,
-    });
-    const failStart = await errManager.startJob(DEFAULT_REQUEST);
-    if (!failStart.started) throw new Error("expected failStart");
 
-    const failEvents: AuditJobStreamEvent[] = [];
-    let resolveFailEvent!: () => void;
-    const failEventSeen = new Promise<void>((resolve) => {
-      resolveFailEvent = resolve;
-    });
-    errManager.subscribe(failStart.job.id, (ev) => {
-      failEvents.push(ev);
-      if (ev.type === "error") {
-        resolveFailEvent();
-      }
-    });
-    await failEventSeen;
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const errManager = yield* createAuditJobManagerEffect({
+            store: failingStore,
+            auditRunner: async () => makeBatchResult(),
+            jobRetentionMs: 80,
+          });
+          const failStart = yield* Effect.promise(() =>
+            errManager.startJob(DEFAULT_REQUEST),
+          );
+          if (!failStart.started) throw new Error("expected failStart");
 
-    expect(failEvents.at(-1)).toEqual({
-      type: "error",
-      data: {
-        jobId: failStart.job.id,
-        status: "failed",
-        error: {
-          code: API_ERROR_CODES.INTERNAL_ERROR,
-          message: "Failed to persist completed audit results",
-        },
-      },
-    });
-    expect(errManager.hasJob(failStart.job.id)).toBe(true);
+          const failEvents = yield* Effect.promise(() =>
+            waitForTerminalEvent(errManager, failStart.job.id),
+          );
+          expect(failEvents.at(-1)).toEqual({
+            type: "error",
+            data: {
+              jobId: failStart.job.id,
+              status: "failed",
+              error: {
+                code: API_ERROR_CODES.INTERNAL_ERROR,
+                message: "Failed to persist completed audit results",
+              },
+            },
+          });
+          expect(errManager.hasJob(failStart.job.id)).toBe(true);
 
-    // Wait deterministically for retention timer expiry
-    const expiryDeadline = Date.now() + 1000;
-    while (errManager.hasJob(failStart.job.id) && Date.now() < expiryDeadline) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    expect(errManager.hasJob(failStart.job.id)).toBe(false);
-    await errManager.shutdown();
+          yield* TestClock.adjust(79);
+          expect(errManager.hasJob(failStart.job.id)).toBe(true);
+
+          yield* TestClock.adjust(1);
+          expect(errManager.hasJob(failStart.job.id)).toBe(false);
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+    );
 
     // AuditCancelledError thrown directly by persistBatch propagates without wrapping
     const abortCancelErr = new AuditCancelledError("aborted inside persist");
@@ -373,11 +403,10 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     if (!cancelPersistStart.started) {
       throw new Error("expected cancelPersistStart");
     }
-    const cancelPersistEvents: AuditJobStreamEvent[] = [];
-    cancelPersistManager.subscribe(cancelPersistStart.job.id, (ev) =>
-      cancelPersistEvents.push(ev),
+    const cancelPersistEvents = await waitForTerminalEvent(
+      cancelPersistManager,
+      cancelPersistStart.job.id,
     );
-    await new Promise((r) => setTimeout(r, 15));
     expect(cancelPersistEvents.at(-1)).toEqual({
       type: "error",
       data: {
@@ -402,7 +431,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     });
     const first = await okManager.startJob(DEFAULT_REQUEST);
     if (!first.started) throw new Error("expected first");
-    await new Promise((r) => setTimeout(r, 15));
+    await waitForTerminalEvent(okManager, first.job.id);
     expect(okManager.hasJob(first.job.id)).toBe(true);
 
     const second = await okManager.startJob(DEFAULT_REQUEST);
@@ -470,7 +499,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     await firstCompleted;
     const secondStartResult = await secondStartPromise;
     await secondStarted;
-    await new Promise((r) => setTimeout(r, 0));
+    await Promise.resolve();
 
     expect(secondStartResult?.started).toBe(true);
     if (secondStartResult?.started) {
@@ -583,7 +612,14 @@ describe("AuditJobManager (packages/lighthouse)", () => {
       .catch((err: unknown) => err);
     const shutdownPromise = shutdownManager.shutdown();
     releaseShutdownReady();
-    expect(await inFlightStart).toBeInstanceOf(AuditJobManagerShutdownError);
+    const shutdownErr = await inFlightStart;
+    expect(shutdownErr).toBeInstanceOf(AuditJobManagerShutdownError);
+    expect((shutdownErr as AuditJobManagerShutdownError)._tag).toBe(
+      "AuditJobManagerShutdownError",
+    );
+    expect((shutdownErr as AuditJobManagerShutdownError).code).toBe(
+      "AUDIT_JOB_MANAGER_SHUTDOWN",
+    );
     await shutdownPromise;
 
     let rejectShutdownReady!: (err: Error) => void;
@@ -609,5 +645,48 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     expect(await inFlightReject).toBeInstanceOf(AuditJobManagerShutdownError);
     expect(await secondWaiter).toBeInstanceOf(AuditJobManagerShutdownError);
     await rejectShutdownPromise;
+  });
+
+  it("exposes LighthouseServiceLive and executeLighthouseBatchEffect wired to runtime adapters", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* LighthouseService;
+          const store = service.createStore({
+            db: managedDb.db,
+            artifactsDir,
+          });
+          expect(yield* Effect.promise(() => store.resolveArtifactsDir())).toBe(
+            artifactsDir,
+          );
+
+          const manager = yield* service.createJobManager({
+            store,
+            auditRunner: async () => makeBatchResult(),
+          });
+          expect(manager.getActiveJob()).toBeNull();
+
+          const batch = yield* service.executeBatch({
+            url: "https://example.com/service",
+            executor: async () => ({
+              lhr: { finalDisplayedUrl: "https://example.com/service" },
+              reportJson: "{}",
+              reportHtml: "<html>service</html>",
+            }),
+          });
+          expect(batch.reportHtml).toBe("<html>service</html>");
+
+          const direct = yield* executeLighthouseBatchEffect({
+            url: "https://example.com/direct",
+            executor: async () => ({
+              lhr: { finalDisplayedUrl: "https://example.com/direct" },
+              reportJson: "{}",
+              reportHtml: "<html>direct</html>",
+            }),
+          });
+          expect(direct.validatedUrl).toBe("https://example.com/direct");
+        }),
+      ).pipe(Effect.provide(LighthouseServiceLive)),
+    );
   });
 });

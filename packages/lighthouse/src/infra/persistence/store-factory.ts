@@ -1,22 +1,28 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { BunServices } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
+import { formatSpanName } from "@devtools/core/node";
 import type { DatabaseService } from "@devtools/db";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import type {
   ExecuteLighthouseBatchOptions,
   LighthouseStore,
 } from "../../application";
 import {
   resolveArtifactsTargetDir,
-  resolveSafeHtmlReportPath,
+  resolveArtifactsTargetDirEffect,
+  resolveSafeHtmlReportPathEffect,
 } from "../../config";
 import type {
   LighthouseAuditExecutionResult,
   LighthouseBatchExecutionResult,
+  LighthouseProgressEvent,
 } from "../../contracts";
-import { computeRunDeltas, throwIfAborted } from "../../domain";
+import { computeRunDeltas, failIfAborted, throwIfAborted } from "../../domain";
 import {
   findPreviousLighthouseRun,
   getLatestLighthouseRun,
@@ -33,13 +39,60 @@ export interface LighthouseStoreOptions {
   /** Caller-borrowed `@devtools/db` `Database` service (scope owned by the caller). */
   db: DatabaseService;
   /** Optional explicit artifacts base directory override. */
-  artifactsDir?: string;
+  artifactsDir?: string | undefined;
   /** Optional isolated environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
   /** Optional working directory getter seam overriding `process.cwd()`. */
-  cwd?: () => string;
+  cwd?: (() => string) | undefined;
   /** Optional standalone binary runtime seam overriding `Bun.isStandaloneExecutable`. */
-  isStandalone?: boolean;
+  isStandalone?: boolean | undefined;
+}
+
+function unwrapPlatformCause(err: unknown): unknown {
+  if (PlatformError.isPlatformError(err) && err.reason.cause instanceof Error) {
+    return err.reason.cause;
+  }
+  return err;
+}
+
+function writeBatchTransaction(
+  dbService: DatabaseService,
+  batch: LighthouseBatchExecutionResult,
+  runId: string,
+  jsonReportPath: string,
+  htmlReportPath: string,
+  signal: AbortSignal | undefined,
+) {
+  const { normalized } = batch;
+  return dbService.write((tx) => {
+    throwIfAborted(signal);
+    const previous = findPreviousLighthouseRun(tx, {
+      url: batch.validatedUrl,
+      formFactor: batch.formFactor,
+    });
+    const inserted = insertLighthouseRun(tx, {
+      id: runId,
+      url: batch.validatedUrl,
+      finalUrl: normalized.finalUrl || batch.validatedUrl,
+      formFactor: batch.formFactor,
+      throttlingMethod: batch.throttlingMethod,
+      performanceScore: normalized.scores.performanceScore,
+      accessibilityScore: normalized.scores.accessibilityScore,
+      bestPracticesScore: normalized.scores.bestPracticesScore,
+      seoScore: normalized.scores.seoScore,
+      lcpMs: normalized.metrics.lcpMs,
+      cls: normalized.metrics.cls,
+      tbtMs: normalized.metrics.tbtMs,
+      fcpMs: normalized.metrics.fcpMs,
+      siMs: normalized.metrics.siMs,
+      ttfbMs: normalized.metrics.ttfbMs,
+      summaryJson: normalized.summary,
+      jsonReportPath,
+      htmlReportPath,
+      durationMs: batch.durationMs,
+    });
+    return { run: inserted, previousRun: previous };
+  });
 }
 
 /**
@@ -58,7 +111,15 @@ export function createSqliteLighthouseStore(
 ): LighthouseStore {
   const dbService = options.db;
 
-  const getArtifactsTargetDir = (overrideDir?: string): string =>
+  const getArtifactsTargetDirEffect = (overrideDir?: string) =>
+    resolveArtifactsTargetDirEffect({
+      customDir: overrideDir ?? options.artifactsDir,
+      env: options.env,
+      cwd: options.cwd,
+      isStandalone: options.isStandalone,
+    });
+
+  const getArtifactsTargetDir = (overrideDir?: string): Promise<string> =>
     resolveArtifactsTargetDir({
       customDir: overrideDir ?? options.artifactsDir,
       env: options.env,
@@ -75,67 +136,61 @@ export function createSqliteLighthouseStore(
       ),
     );
 
-  const persistBatch: LighthouseStore["persistBatch"] = async (
-    batch,
-    persistOptions = {},
-  ) => {
-    throwIfAborted(persistOptions.signal);
+  const persistBatchEffect = Effect.fn(
+    formatSpanName("lighthouse", "store.persistBatch"),
+  )(function* (
+    batch: LighthouseBatchExecutionResult,
+    persistOptions: {
+      artifactsDir?: string | undefined;
+      onProgress?: ((event: LighthouseProgressEvent) => void) | undefined;
+      signal?: AbortSignal | undefined;
+    },
+  ) {
+    yield* failIfAborted(persistOptions.signal);
+    const fs = yield* FileSystem.FileSystem;
+    const pathService = yield* Path.Path;
 
     const runId = randomUUID();
-    const baseArtifactsDir = getArtifactsTargetDir(persistOptions.artifactsDir);
-    const runArtifactDir = join(baseArtifactsDir, runId);
-    const jsonReportPath = join(runArtifactDir, "report.json");
-    const htmlReportPath = join(runArtifactDir, "report.html");
+    const baseArtifactsDir = yield* getArtifactsTargetDirEffect(
+      persistOptions.artifactsDir,
+    );
+    const runArtifactDir = pathService.join(baseArtifactsDir, runId);
+    const jsonReportPath = pathService.join(runArtifactDir, "report.json");
+    const htmlReportPath = pathService.join(runArtifactDir, "report.html");
     const { normalized } = batch;
 
-    let run: LighthouseAuditExecutionResult["run"];
-    let previousRun: LighthouseAuditExecutionResult["previousRun"];
-    try {
-      mkdirSync(runArtifactDir, { recursive: true });
-      writeFileSync(jsonReportPath, batch.reportJson, "utf-8");
-      writeFileSync(htmlReportPath, batch.reportHtml, "utf-8");
+    yield* Effect.annotateCurrentSpan({
+      formFactor: batch.formFactor,
+      throttlingMethod: batch.throttlingMethod,
+      totalRuns: batch.totalRuns,
+    });
 
-      const txResult = await Effect.runPromise(
-        dbService.write((tx) => {
-          throwIfAborted(persistOptions.signal);
-          const previous = findPreviousLighthouseRun(tx, {
-            url: batch.validatedUrl,
-            formFactor: batch.formFactor,
-          });
-          const inserted = insertLighthouseRun(tx, {
-            id: runId,
-            url: batch.validatedUrl,
-            finalUrl: normalized.finalUrl || batch.validatedUrl,
-            formFactor: batch.formFactor,
-            throttlingMethod: batch.throttlingMethod,
-            performanceScore: normalized.scores.performanceScore,
-            accessibilityScore: normalized.scores.accessibilityScore,
-            bestPracticesScore: normalized.scores.bestPracticesScore,
-            seoScore: normalized.scores.seoScore,
-            lcpMs: normalized.metrics.lcpMs,
-            cls: normalized.metrics.cls,
-            tbtMs: normalized.metrics.tbtMs,
-            fcpMs: normalized.metrics.fcpMs,
-            siMs: normalized.metrics.siMs,
-            ttfbMs: normalized.metrics.ttfbMs,
-            summaryJson: normalized.summary,
-            jsonReportPath,
-            htmlReportPath,
-            durationMs: batch.durationMs,
-          });
-          return { run: inserted, previousRun: previous };
-        }),
+    const txResult = yield* Effect.gen(function* () {
+      yield* fs.makeDirectory(runArtifactDir, { recursive: true });
+      yield* fs.writeFileString(jsonReportPath, batch.reportJson);
+      yield* fs.writeFileString(htmlReportPath, batch.reportHtml);
+      return yield* writeBatchTransaction(
+        dbService,
+        batch,
+        runId,
+        jsonReportPath,
+        htmlReportPath,
+        persistOptions.signal,
       );
-      run = txResult.run;
-      previousRun = txResult.previousRun;
-    } catch (err: unknown) {
-      try {
-        rmSync(runArtifactDir, { recursive: true, force: true });
-      } catch {
-        // Ignore rollback cleanup errors so the primary failure propagates intact
-      }
-      throw err;
-    }
+    }).pipe(
+      Effect.catchCause((cause) =>
+        fs
+          .remove(runArtifactDir, { recursive: true, force: true })
+          .pipe(
+            Effect.ignore,
+            Effect.andThen(
+              Cause.hasFails(cause)
+                ? Effect.fail(unwrapPlatformCause(Cause.squash(cause)))
+                : Effect.failCause(cause),
+            ),
+          ),
+      ),
+    );
 
     persistOptions.onProgress?.({
       stage: "complete",
@@ -145,15 +200,27 @@ export function createSqliteLighthouseStore(
     });
 
     return {
-      run,
-      previousRun,
+      run: txResult.run,
+      previousRun: txResult.previousRun,
       normalized,
       representativeRunIndex: batch.representativeRunIndex,
-    };
-  };
+    } satisfies LighthouseAuditExecutionResult;
+  });
+
+  const persistBatch: LighthouseStore["persistBatch"] = (
+    batch,
+    persistOptions = {},
+  ) =>
+    Effect.runPromise(
+      persistBatchEffect(batch, persistOptions).pipe(
+        Effect.provide(BunServices.layer),
+      ),
+    );
 
   return {
-    dbPath: dbService.path,
+    get dbPath() {
+      return dbService.path;
+    },
 
     resolveArtifactsDir(overrideDir) {
       return getArtifactsTargetDir(overrideDir);
@@ -210,9 +277,14 @@ export function createSqliteLighthouseStore(
 
     async resolveReportHtmlPath(idOrPrefix) {
       const run = await getRun(idOrPrefix);
-      const safePath = resolveSafeHtmlReportPath(
-        run.htmlReportPath,
-        getArtifactsTargetDir(),
+      const safePath = await Effect.runPromise(
+        Effect.gen(function* () {
+          const artifactsDir = yield* getArtifactsTargetDirEffect();
+          return yield* resolveSafeHtmlReportPathEffect(
+            run.htmlReportPath,
+            artifactsDir,
+          );
+        }).pipe(Effect.provide(BunServices.layer)),
       );
       return { run, safePath };
     },
@@ -220,9 +292,10 @@ export function createSqliteLighthouseStore(
     persistBatch,
 
     async runAudit(auditOptions) {
+      const resolvedEnv = auditOptions.env ?? options.env;
       const batch = await runBatch({
         ...auditOptions,
-        env: auditOptions.env ?? options.env,
+        ...(resolvedEnv !== undefined ? { env: resolvedEnv } : {}),
       });
       throwIfAborted(auditOptions.signal);
       return persistBatch(batch, {

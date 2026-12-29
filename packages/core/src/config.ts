@@ -1,6 +1,6 @@
 import pkg from "../package.json";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 import { extractSchemaIssues } from "./schema";
 
 /**
@@ -15,38 +15,66 @@ export const APP_VERSION: string = pkg.version;
 export type EnvMap = Record<string, string | undefined>;
 
 /**
+ * Reusable Effect Schema for trimmed non-empty strings.
+ *
+ * @internal
+ */
+export const TrimmedNonEmptyStringSchema = Schema.Trim.pipe(
+  Schema.check(Schema.isMinLength(1)),
+);
+
+/**
+ * Reusable Effect Schema for TCP port integers between 0 (ephemeral) and 65535.
+ *
+ * @internal
+ */
+export const ValidPortSchema = Schema.Int.pipe(
+  Schema.check(Schema.isBetween({ minimum: 0, maximum: 65535 })),
+);
+
+const RawRuntimeConfigSchema = Schema.Struct({
+  host: Schema.optionalKey(TrimmedNonEmptyStringSchema),
+  port: Schema.optionalKey(ValidPortSchema),
+  staticDir: Schema.optionalKey(TrimmedNonEmptyStringSchema),
+});
+
+const DecodedRuntimeConfigSchema = Schema.Struct({
+  /**
+   * Loopback or network hostname to bind the HTTP listener to.
+   * @defaultValue "127.0.0.1"
+   */
+  host: TrimmedNonEmptyStringSchema,
+  /**
+   * TCP port number between 0 (ephemeral) and 65535.
+   * @defaultValue 4000
+   */
+  port: ValidPortSchema,
+  /**
+   * Optional filesystem path to the pre-rendered frontend static export directory.
+   */
+  staticDir: Schema.optionalKey(TrimmedNonEmptyStringSchema),
+});
+
+/**
  * Effect Schema validating runtime binding and static asset serving configuration
  * for the loopback daemon and standalone HTTP server.
  *
  * @remarks
  * Rejects unrecognized keys when decoded with `STRICT_DECODE_OPTIONS` and
  * defaults to loopback (`127.0.0.1:4000`). Port `0` is explicitly permitted
- * to request an OS-assigned ephemeral port during testing.
+ * to request an OS-assigned ephemeral port during testing. Uses only
+ * `effect/Schema` and `effect/SchemaGetter` so `@devtools/core` stays browser-safe.
  */
-export const RuntimeConfigSchema = Schema.Struct({
-  /**
-   * Loopback or network hostname to bind the HTTP listener to.
-   * @defaultValue "127.0.0.1"
-   */
-  host: Schema.Trim.pipe(
-    Schema.check(Schema.isMinLength(1)),
-    Schema.withDecodingDefaultKey(Effect.succeed("127.0.0.1")),
-  ),
-  /**
-   * TCP port number between 0 (ephemeral) and 65535.
-   * @defaultValue 4000
-   */
-  port: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: 65535 })),
-    Schema.withDecodingDefaultKey(Effect.succeed(4000)),
-  ),
-  /**
-   * Optional filesystem path to the pre-rendered frontend static export directory.
-   */
-  staticDir: Schema.optionalKey(
-    Schema.Trim.pipe(Schema.check(Schema.isMinLength(1))),
-  ),
-});
+export const RuntimeConfigSchema = RawRuntimeConfigSchema.pipe(
+  Schema.decodeTo(DecodedRuntimeConfigSchema, {
+    decode: SchemaGetter.transform((raw) => ({
+      host: raw.host ?? "127.0.0.1",
+      port: raw.port ?? 4000,
+      ...(raw.staticDir !== undefined ? { staticDir: raw.staticDir } : {}),
+    })),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
 
 /**
  * Validated runtime configuration inferred from {@link RuntimeConfigSchema}.
@@ -54,14 +82,19 @@ export const RuntimeConfigSchema = Schema.Struct({
 export type RuntimeConfig = typeof RuntimeConfigSchema.Type;
 
 /**
- * Typed error raised when shared runtime configuration (`HOST`, `PORT`, or explicit overrides)
- * fails {@link RuntimeConfigSchema} validation.
+ * Typed error raised when shared runtime configuration (`HOST`, `PORT`,
+ * `DEVTOOLS_STATIC_DIR`, observability env vars, or explicit overrides)
+ * fails validation.
  */
-export class RuntimeConfigError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "RuntimeConfigError";
-  }
+export class RuntimeConfigError extends Schema.TaggedError<RuntimeConfigError>()(
+  "RuntimeConfigError",
+  {
+    message: Schema.String,
+    cause: Schema.optionalKey(Schema.Unknown),
+  },
+) {
+  readonly code = "RUNTIME_CONFIG_ERROR";
+  override readonly name = "RuntimeConfigError";
 }
 
 /**
@@ -102,10 +135,10 @@ export function formatRuntimeConfigError(
       context.portOverride !== undefined
         ? `port number "${context.portOverride}"`
         : `environment variable PORT="${String(context.envPort)}"`;
-    return new RuntimeConfigError(
-      `Invalid ${label}: must be an integer between 0 and 65535`,
-      { cause: error },
-    );
+    return new RuntimeConfigError({
+      message: `Invalid ${label}: must be an integer between 0 and 65535`,
+      cause: error,
+    });
   }
 
   const hostIssue = issues.find((issue) => issue.path.includes("host"));
@@ -114,19 +147,20 @@ export function formatRuntimeConfigError(
       context.hostOverride !== undefined
         ? `${context.hostOptionLabel ?? "host"} "${context.hostOverride}"`
         : `environment variable HOST="${String(context.envHost)}"`;
-    return new RuntimeConfigError(
-      `Invalid ${hostLabel}: must be a non-empty hostname or IP address`,
-      { cause: error },
-    );
+    return new RuntimeConfigError({
+      message: `Invalid ${hostLabel}: must be a non-empty hostname or IP address`,
+      cause: error,
+    });
   }
 
   const firstIssue = issues[0];
-  return new RuntimeConfigError(
-    firstIssue?.message ??
+  return new RuntimeConfigError({
+    message:
+      firstIssue?.message ??
       context.fallbackMessage ??
       "Invalid runtime configuration",
-    { cause: error },
-  );
+    cause: error,
+  });
 }
 
 /**

@@ -62,7 +62,7 @@ describe("API database compatibility error mapping (apps/api)", () => {
 
   it("maps locked and daemon_active DatabaseCompatibilityError to 503 SERVICE_UNAVAILABLE", async () => {
     const store = {
-      resolveArtifactsDir: () => "/tmp/artifacts",
+      resolveArtifactsDir: async () => "/tmp/artifacts",
       listRunsWithTotal: async () => {
         throw new DatabaseCompatibilityError({
           reason: new DatabaseDaemonActiveReason({
@@ -168,7 +168,7 @@ describe("API database compatibility error mapping (apps/api)", () => {
       releaseReady = resolve;
     });
     const store = {
-      resolveArtifactsDir: () => "/tmp/artifacts",
+      resolveArtifactsDir: async () => "/tmp/artifacts",
       ensureReady: async () => {
         releaseEntered();
         await readyGate;

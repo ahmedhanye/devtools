@@ -70,7 +70,7 @@ describe("Lighthouse Run Domain Serializers", () => {
     return dir;
   }
 
-  it("serializes list items from LighthouseRunListRecord without exposing disk paths or summaryJson", () => {
+  it("serializes list items from LighthouseRunListRecord without exposing disk paths or summaryJson", async () => {
     const artifactsDir = createTempDir();
     const runDir = join(artifactsDir, "run-1");
     mkdirSync(runDir, { recursive: true });
@@ -99,8 +99,8 @@ describe("Lighthouse Run Domain Serializers", () => {
       createdAt: record.createdAt,
     };
 
-    const canonicalBase = resolveCanonicalArtifactsDir(artifactsDir);
-    const dto = serializeLighthouseRunListItem(
+    const canonicalBase = await resolveCanonicalArtifactsDir(artifactsDir);
+    const dto = await serializeLighthouseRunListItem(
       listRecord,
       artifactsDir,
       canonicalBase,
@@ -113,7 +113,7 @@ describe("Lighthouse Run Domain Serializers", () => {
     expect("summaryJson" in dto).toBe(false);
   });
 
-  it("marks hasHtmlReport false when canonicalBase is null, report is missing, or symlink escapes artifactsDir", () => {
+  it("marks hasHtmlReport false when canonicalBase is null, report is missing, or symlink escapes artifactsDir", async () => {
     const artifactsDir = createTempDir();
     const outsideDir = createTempDir();
     const runDir = join(artifactsDir, "run-1");
@@ -126,17 +126,19 @@ describe("Lighthouse Run Domain Serializers", () => {
 
     const record = makeRecord(artifactsDir, { htmlReportPath: escapedSymlink });
     expect(
-      serializeLighthouseRunListItem(record, artifactsDir, null).hasHtmlReport,
+      (await serializeLighthouseRunListItem(record, artifactsDir, null))
+        .hasHtmlReport,
     ).toBe(false);
     expect(
-      serializeLighthouseRunListItem(record, artifactsDir).hasHtmlReport,
+      (await serializeLighthouseRunListItem(record, artifactsDir))
+        .hasHtmlReport,
     ).toBe(false);
   });
 
-  it("serializes run detail reusing parsed summaryJson or defaulting empty summary when null", () => {
+  it("serializes run detail reusing parsed summaryJson or defaulting empty summary when null", async () => {
     const artifactsDir = createTempDir();
     const record = makeRecord(artifactsDir, { summaryJson: null });
-    const detail = serializeLighthouseRunDetail(record, artifactsDir);
+    const detail = await serializeLighthouseRunDetail(record, artifactsDir);
     expect(detail.summary).toEqual(EMPTY_LIGHTHOUSE_RUN_SUMMARY);
     expect(detail.hasHtmlReport).toBe(false);
 
@@ -148,7 +150,8 @@ describe("Lighthouse Run Domain Serializers", () => {
       summaryJson: customSummary,
     });
     expect(
-      serializeLighthouseRunDetail(withSummary, artifactsDir, null).summary,
+      (await serializeLighthouseRunDetail(withSummary, artifactsDir, null))
+        .summary,
     ).toEqual(customSummary);
   });
 

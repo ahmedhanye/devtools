@@ -131,24 +131,25 @@ export function createApp(options: CreateAppOptions = {}) {
     return jsonApiError(c, 500, API_ERROR_CODES.INTERNAL_ERROR, message);
   });
 
+  const hostEnv = options.env ?? process.env;
   let ownedDb: ManagedDatabase | undefined;
   let store: LighthouseStore;
   if (options.store) {
     store = options.store;
   } else {
     const dbService =
-      options.db ?? (ownedDb = createManagedDatabase({ env: options.env })).db;
+      options.db ?? (ownedDb = createManagedDatabase({ env: hostEnv })).db;
     store = createLighthouseStore({
       db: dbService,
       artifactsDir: options.artifactsDir,
-      env: options.env,
+      env: hostEnv,
     });
   }
 
   const lighthouseRoutes = createLighthouseRoutes({
     store,
     signal: options.signal,
-    env: options.env,
+    env: hostEnv,
     auditRunner: options.auditRunner,
     jobRetentionMs: options.jobRetentionMs,
     keepaliveIntervalMs: options.keepaliveIntervalMs,

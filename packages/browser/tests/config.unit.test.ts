@@ -120,11 +120,17 @@ describe("packages/browser/src/config", () => {
       expect(res.programFilesX86).toBe("D:\\ProgramFilesX86");
     });
 
-    it("falls back to standard Windows defaults when unset", () => {
+    it("falls back to standard Windows defaults when unset and preserves literal empty string", () => {
       const seam: BrowserConfigSeam = { env: {} };
       const res = resolveWindowsProgramFiles(seam);
       expect(res.programFiles).toBe("C:\\Program Files");
       expect(res.programFilesX86).toBe("C:\\Program Files (x86)");
+
+      const empty = resolveWindowsProgramFiles({
+        env: { PROGRAMFILES: "", "PROGRAMFILES(X86)": "" },
+      });
+      expect(empty.programFiles).toBe("");
+      expect(empty.programFilesX86).toBe("");
     });
   });
 
@@ -282,19 +288,29 @@ describe("packages/browser/src/config", () => {
       ).toBe(false);
     });
 
-    it("delegates to default process.env and process.getuid when seams are omitted", () => {
-      expect(resolveChromeSandboxDisabled({ env: {} })).toBe(
-        resolveChromeSandboxDisabled({
-          env: {},
-          getuid: process.getuid,
-        }),
-      );
-      expect(resolveChromeSandboxDisabled()).toBe(
-        resolveChromeSandboxDisabled({
-          env: process.env,
-          getuid: process.getuid,
-        }),
-      );
+    it("ignores ambient process.env and delegates to process.getuid when seams are omitted", () => {
+      const original = process.env.CHROME_NO_SANDBOX;
+      process.env.CHROME_NO_SANDBOX = "1";
+      try {
+        expect(resolveChromeSandboxDisabled({ env: {} })).toBe(
+          resolveChromeSandboxDisabled({
+            env: {},
+            getuid: process.getuid,
+          }),
+        );
+        expect(resolveChromeSandboxDisabled()).toBe(
+          resolveChromeSandboxDisabled({
+            env: {},
+            getuid: process.getuid,
+          }),
+        );
+      } finally {
+        if (original !== undefined) {
+          process.env.CHROME_NO_SANDBOX = original;
+        } else {
+          delete process.env.CHROME_NO_SANDBOX;
+        }
+      }
     });
   });
 });

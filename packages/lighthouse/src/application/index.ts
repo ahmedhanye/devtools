@@ -1,7 +1,11 @@
-export { executeBatchWithPorts } from "./execute-batch";
+export {
+  executeBatchWithPorts,
+  executeBatchWithPortsEffect,
+} from "./execute-batch";
 export {
   AuditJobManagerShutdownError,
   createAuditJobManagerWithPorts,
+  createAuditJobManagerWithPortsEffect,
   type AuditJobManager,
   type AuditJobManagerOptions,
   type AuditJobStreamEvent,

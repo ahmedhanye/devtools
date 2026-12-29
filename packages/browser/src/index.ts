@@ -7,14 +7,29 @@ export {
   resolveChromeSandboxDisabled,
   type ResolveChromeSandboxOptions,
 } from "./config";
-export { BrowserNotFoundError, InvalidBrowserPathError } from "./errors";
-export { installBrowser } from "./installer";
+export {
+  probeAlternativeBrowsersEffect,
+  probeManagedCacheEffect,
+  probeSystemInstallationsEffect,
+  probeToolCachesEffect,
+  verifyBrowserExecutableEffect,
+  type VerifyBrowserOptions,
+} from "./detector";
+export {
+  BrowserAbortedError,
+  BrowserNotFoundError,
+  InvalidBrowserPathError,
+  UnsupportedBrowserPlatformError,
+} from "./errors";
+export { installBrowser, installBrowserEffect } from "./installer";
 export {
   launchBrowserSession,
+  launchBrowserSessionEffect,
   type BrowserSession,
   type BrowserSessionDependencies,
   type LaunchBrowserSessionOptions,
 } from "./launcher";
+export { BrowserService, BrowserServiceLive } from "./service";
 export type {
   BrowserResolution,
   BrowserSource,
@@ -23,4 +38,10 @@ export type {
   InstalledBrowser,
   ResolveBrowserOptions,
 } from "./types";
-export { getBrowserStatus, resolveBrowserPath } from "./waterfall";
+export {
+  getBrowserStatus,
+  getBrowserStatusEffect,
+  resolveBrowserPath,
+  resolveBrowserPathEffect,
+  type BrowserResolveError,
+} from "./waterfall";

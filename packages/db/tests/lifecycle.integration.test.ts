@@ -815,7 +815,12 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       const dbPath = join(tmpDir, "devtools.db");
       const pidDir = await runPlatform(resolveDaemonPidPath({ dbPath }));
       expect(pidDir).toBe(join(tmpDir, "daemons"));
-      expect(await runPlatform(resolveDaemonPidPath())).toBeNull();
+      expect(
+        await runPlatform(resolveDaemonPidPath({ env: { NODE_ENV: "test" } })),
+      ).toBeNull();
+      expect(
+        await runPlatform(resolveDaemonPidPath({ isStandalone: false })),
+      ).not.toBeNull();
       expect(
         await runPlatform(resolveDaemonPidPath({ dbPath: ":memory:" })),
       ).toBeNull();
@@ -1077,8 +1082,8 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       await withDatabase(
         { path: linkDbPath, idleTimeoutMs: 0 },
         async (upgradeHandle) => {
-          expect(upgradeHandle.path).toBe(realDbPath);
           await Effect.runPromise(upgradeHandle.ensureReady);
+          expect(upgradeHandle.path).toBe(realDbPath);
           expect(existsSync(join(realDir, "backups"))).toBe(true);
           expect(existsSync(join(aliasDir, "backups"))).toBe(false);
         },
@@ -1154,6 +1159,38 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         ),
       ).rejects.toMatchObject({ kind: "unwritable" });
     } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolvePath resolves nested workspace target without opening SQLite and stays consistent after initialization", async () => {
+    const tmpDir = realpathSync(mkdtempSync(join(tmpdir(), "devtools-ws-")));
+    const nestedDir = join(tmpDir, "packages", "nested");
+    mkdirSync(join(tmpDir, ".git"), { recursive: true });
+    mkdirSync(nestedDir, { recursive: true });
+    const expectedDbPath = join(tmpDir, ".devtools", "devtools.db");
+
+    const managed = createManagedDatabase({
+      env: { NODE_ENV: "development" },
+      cwd: () => nestedDir,
+      isStandalone: false,
+      idleTimeoutMs: 0,
+    });
+    try {
+      expect(managed.db.path).toBe(join(nestedDir, ".devtools", "devtools.db"));
+      const resolvedBefore = await Effect.runPromise(managed.db.resolvePath);
+      expect(resolvedBefore).toBe(expectedDbPath);
+      expect(managed.db.path).toBe(expectedDbPath);
+      expect(existsSync(join(tmpDir, ".devtools"))).toBe(false);
+      expect(existsSync(join(nestedDir, ".devtools"))).toBe(false);
+
+      await Effect.runPromise(managed.db.ensureReady);
+      expect(await Effect.runPromise(managed.db.resolvePath)).toBe(
+        expectedDbPath,
+      );
+      expect(managed.db.path).toBe(expectedDbPath);
+    } finally {
+      await managed.dispose();
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });

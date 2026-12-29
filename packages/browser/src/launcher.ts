@@ -1,12 +1,26 @@
 import type { EnvMap } from "@devtools/core";
+import { formatSpanName } from "@devtools/core/node";
 import { launch, Launcher } from "chrome-launcher";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
+import type { ChildProcessSpawner } from "effect/process";
 import { resolveChromeSandboxDisabled } from "./config";
+import {
+  BrowserAbortedError,
+  runAbortableBrowserEffect,
+  withAbortSignal,
+} from "./errors";
 import type {
   BrowserResolution,
   BrowserSource,
   ResolveBrowserOptions,
 } from "./types";
-import { resolveBrowserPath } from "./waterfall";
+import {
+  resolveBrowserPathEffect,
+  type BrowserResolveError,
+} from "./waterfall";
 
 /**
  * Minimal handle returned by an underlying Chrome launcher implementation.
@@ -31,9 +45,9 @@ export interface LaunchChromeOptions {
   /** Launcher logging verbosity level. */
   logLevel: "silent";
   /** Whether `chrome-launcher` installs process-level `SIGINT` handlers. */
-  handleSIGINT?: boolean;
+  handleSIGINT?: boolean | undefined;
   /** Whether `chrome-launcher` skips prepending duplicate default flags. */
-  ignoreDefaultFlags?: boolean;
+  ignoreDefaultFlags?: boolean | undefined;
 }
 
 /**
@@ -59,19 +73,19 @@ export interface BrowserSession {
  */
 export interface LaunchBrowserSessionOptions {
   /** Pre-resolved browser metadata to skip redundant discovery across multi-run batches. */
-  browser?: BrowserResolution;
+  browser?: BrowserResolution | undefined;
   /** Explicit Chromium executable override (`--chrome-path`). */
-  chromePath?: string;
+  chromePath?: string | undefined;
   /** Custom managed browser cache directory overriding `~/.devtools/browsers`. */
-  cacheDir?: string;
+  cacheDir?: string | undefined;
   /** Explicit override to force `--no-sandbox` (`true`) or keep sandboxing enabled (`false`). */
-  disableSandbox?: boolean;
+  disableSandbox?: boolean | undefined;
   /** Additional Chromium CLI flags appended after standard headless defaults. */
-  additionalFlags?: readonly string[];
+  additionalFlags?: readonly string[] | undefined;
   /** Isolated environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
   /** Optional cancellation signal aborting browser resolution, launch, and active sessions. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -79,64 +93,42 @@ export interface LaunchBrowserSessionOptions {
  */
 export interface BrowserSessionDependencies {
   /** Overrides browser discovery when `options.browser` is not pre-resolved. */
-  resolveBrowser?: (
-    options?: ResolveBrowserOptions,
-  ) => Promise<BrowserResolution>;
+  resolveBrowser?:
+    | ((options?: ResolveBrowserOptions) => Promise<BrowserResolution>)
+    | undefined;
   /** Overrides `chrome-launcher` process creation. */
-  launchChrome?: (
-    options: LaunchChromeOptions,
-  ) => Promise<LaunchedChromeHandle>;
+  launchChrome?:
+    | ((options: LaunchChromeOptions) => Promise<LaunchedChromeHandle>)
+    | undefined;
   /** Overrides `Launcher.defaultFlags()`. */
-  defaultFlags?: () => string[];
+  defaultFlags?: (() => string[]) | undefined;
   /** Overrides `process.getuid` when evaluating sandbox policy. */
-  getuid?: () => number | undefined;
+  getuid?: (() => number | undefined) | undefined;
 }
 
-function throwIfLaunchAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new Error("Browser launch was aborted", {
-      cause: signal.reason,
-    });
-  }
+function checkLaunchSignal(
+  signal: AbortSignal | undefined,
+): Effect.Effect<void, BrowserAbortedError> {
+  return signal?.aborted
+    ? Effect.fail(new BrowserAbortedError("launch", signal.reason))
+    : Effect.void;
 }
 
-/**
- * Resolves (unless pre-resolved) and launches an isolated headless Chromium session
- * on an ephemeral port (`port: 0`) with `ignoreDefaultFlags: true`, `handleSIGINT: false`,
- * sandbox policy enforcement, and `AbortSignal` teardown.
- *
- * @param options - Optional pre-resolved browser metadata, sandbox override, flags, env, and abort signal.
- * @param deps - Optional dependency injection seams for hermetic unit testing.
- * @returns Active {@link BrowserSession} handle.
- * @throws {Error} When `options.signal` is aborted or browser discovery/launch fails.
- */
-export async function launchBrowserSession(
-  options: LaunchBrowserSessionOptions = {},
-  deps: BrowserSessionDependencies = {},
-): Promise<BrowserSession> {
-  throwIfLaunchAborted(options.signal);
+function toLaunchError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
 
-  const browser =
-    options.browser ??
-    (await (deps.resolveBrowser ?? resolveBrowserPath)({
-      chromePath: options.chromePath,
-      cacheDir: options.cacheDir,
-      env: options.env,
-      ...(options.signal ? { signal: options.signal } : {}),
-    }));
-
-  throwIfLaunchAborted(options.signal);
-
+function buildChromeFlags(
+  options: LaunchBrowserSessionOptions,
+  deps: BrowserSessionDependencies,
+): string[] {
   const disableSandbox = resolveChromeSandboxDisabled({
     disableSandbox: options.disableSandbox,
     env: options.env,
     getuid: deps.getuid,
   });
-
   const getDefaultFlags = deps.defaultFlags ?? (() => Launcher.defaultFlags());
-  const launchChrome = deps.launchChrome ?? launch;
-
-  const chromeFlags = [
+  return [
     ...getDefaultFlags(),
     "--headless=new",
     ...(disableSandbox ? ["--no-sandbox"] : []),
@@ -144,21 +136,36 @@ export async function launchBrowserSession(
     "--disable-dev-shm-usage",
     ...(options.additionalFlags ?? []),
   ];
+}
 
-  const launchedChrome = await launchChrome({
-    chromePath: browser.executablePath,
-    chromeFlags,
-    port: 0,
-    logLevel: "silent",
-    handleSIGINT: false,
-    ignoreDefaultFlags: true,
-  });
+function resolveBrowserForLaunch(
+  options: LaunchBrowserSessionOptions,
+  deps: BrowserSessionDependencies,
+): Effect.Effect<
+  BrowserResolution,
+  BrowserResolveError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  const resolveOpts: ResolveBrowserOptions = {
+    chromePath: options.chromePath,
+    cacheDir: options.cacheDir,
+    env: options.env,
+    ...(options.signal ? { signal: options.signal } : {}),
+  };
+  const customResolve = deps.resolveBrowser;
+  return customResolve
+    ? Effect.tryPromise({
+        try: () => customResolve(resolveOpts),
+        catch: toLaunchError,
+      })
+    : resolveBrowserPathEffect(resolveOpts);
+}
 
-  if (options.signal?.aborted) {
-    await launchedChrome.kill();
-    throwIfLaunchAborted(options.signal);
-  }
-
+function createBrowserSessionHandle(
+  launchedChrome: LaunchedChromeHandle,
+  browser: BrowserResolution,
+  signal: AbortSignal | undefined,
+): BrowserSession {
   const onAbort = (): void => {
     try {
       void Promise.resolve(launchedChrome.kill()).catch(() => {});
@@ -166,10 +173,10 @@ export async function launchBrowserSession(
       // Final session kill() retries process termination
     }
   };
-  options.signal?.addEventListener("abort", onAbort, { once: true });
+  signal?.addEventListener("abort", onAbort, { once: true });
 
   const kill = async (): Promise<void> => {
-    options.signal?.removeEventListener("abort", onAbort);
+    signal?.removeEventListener("abort", onAbort);
     await launchedChrome.kill();
   };
 
@@ -183,4 +190,130 @@ export async function launchBrowserSession(
       await kill();
     },
   };
+}
+
+function resolveForLaunchEffect(
+  options: LaunchBrowserSessionOptions,
+  deps: BrowserSessionDependencies,
+): Effect.Effect<
+  BrowserResolution,
+  BrowserResolveError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  return Effect.gen(function* () {
+    yield* checkLaunchSignal(options.signal);
+    if (options.browser) {
+      return options.browser;
+    }
+    const browser = yield* withAbortSignal(
+      "launch",
+      options.signal,
+      resolveBrowserForLaunch(options, deps),
+    );
+    yield* checkLaunchSignal(options.signal);
+    return browser;
+  });
+}
+
+function acquireLaunchedSessionEffect(
+  browser: BrowserResolution,
+  options: LaunchBrowserSessionOptions,
+  deps: BrowserSessionDependencies,
+): Effect.Effect<BrowserSession, BrowserResolveError> {
+  return Effect.gen(function* () {
+    const launchChrome = deps.launchChrome ?? launch;
+    const chromeFlags = buildChromeFlags(options, deps);
+
+    const launchedChrome = yield* Effect.tryPromise({
+      try: () =>
+        launchChrome({
+          chromePath: browser.executablePath,
+          chromeFlags,
+          port: 0,
+          logLevel: "silent",
+          handleSIGINT: false,
+          ignoreDefaultFlags: true,
+        }),
+      catch: toLaunchError,
+    }).pipe(
+      Effect.tap((handle) =>
+        options.signal?.aborted
+          ? Effect.tryPromise(() => Promise.resolve(handle.kill())).pipe(
+              Effect.catch(() => Effect.void),
+            )
+          : Effect.void,
+      ),
+    );
+
+    yield* checkLaunchSignal(options.signal);
+    return createBrowserSessionHandle(launchedChrome, browser, options.signal);
+  });
+}
+
+const releaseBrowserSession = (session: BrowserSession): Effect.Effect<void> =>
+  Effect.tryPromise({
+    try: () => session.kill(),
+    catch: toLaunchError,
+  }).pipe(Effect.orDie);
+
+function acquireBrowserSessionEffect(
+  options: LaunchBrowserSessionOptions = {},
+  deps: BrowserSessionDependencies = {},
+): Effect.Effect<
+  BrowserSession,
+  BrowserResolveError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  return Effect.gen(function* () {
+    const browser = yield* resolveForLaunchEffect(options, deps);
+    return yield* Effect.uninterruptible(
+      acquireLaunchedSessionEffect(browser, options, deps),
+    );
+  }).pipe(Effect.withSpan(formatSpanName("browser", "launch")));
+}
+
+/**
+ * Resolves (unless pre-resolved) and launches a scope-managed headless Chromium session
+ * whose `Scope` finalizer detaches abort listeners and terminates the browser process.
+ */
+export const launchBrowserSessionEffect = (
+  options: LaunchBrowserSessionOptions = {},
+  deps: BrowserSessionDependencies = {},
+): Effect.Effect<
+  BrowserSession,
+  BrowserResolveError,
+  | Scope.Scope
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const browser = yield* resolveForLaunchEffect(options, deps);
+    return yield* Effect.acquireRelease(
+      acquireLaunchedSessionEffect(browser, options, deps),
+      releaseBrowserSession,
+    );
+  }).pipe(Effect.withSpan(formatSpanName("browser", "launch")));
+
+/**
+ * Resolves (unless pre-resolved) and launches an isolated headless Chromium session
+ * on an ephemeral port (`port: 0`) with `ignoreDefaultFlags: true`, `handleSIGINT: false`,
+ * sandbox policy enforcement, and `AbortSignal` teardown.
+ *
+ * @param options - Optional pre-resolved browser metadata, sandbox override, flags, env, and abort signal.
+ * @param deps - Optional dependency injection seams for hermetic unit testing.
+ * @returns Active {@link BrowserSession} handle.
+ * @throws {@link BrowserAbortedError} When `options.signal` is aborted.
+ * @throws {Error} When browser discovery or launch fails.
+ */
+export async function launchBrowserSession(
+  options: LaunchBrowserSessionOptions = {},
+  deps: BrowserSessionDependencies = {},
+): Promise<BrowserSession> {
+  return runAbortableBrowserEffect(
+    "launch",
+    acquireBrowserSessionEffect(options, deps),
+    options.signal,
+    options.env,
+  );
 }

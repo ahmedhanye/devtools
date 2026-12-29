@@ -28,24 +28,24 @@ function extractPublicRunFields(
  *
  * @param row - Persisted SQLite run row (with or without `summaryJson`).
  * @param artifactsDir - Artifacts root directory used to check `hasHtmlReport`.
- * @param preResolvedCanonicalBase - Optional canonical artifacts directory from {@link resolveCanonicalArtifactsDir} to hoist repeated `realpathSync` calls.
- * @returns Sanitized API list item DTO.
+ * @param preResolvedCanonicalBase - Optional canonical artifacts directory from {@link resolveCanonicalArtifactsDir} to hoist repeated `realPath` calls.
+ * @returns Promise resolving to a sanitized API list item DTO.
  */
-export function serializeLighthouseRunListItem(
+export async function serializeLighthouseRunListItem(
   row: LighthouseRunListRecord,
   artifactsDir: string,
   preResolvedCanonicalBase?: string | null,
-): LighthouseRunListItem {
+): Promise<LighthouseRunListItem> {
   const { publicFields, createdAt } = extractPublicRunFields(row);
   return {
     ...publicFields,
     createdAt: new Date(createdAt).toISOString(),
     hasHtmlReport:
-      resolveSafeHtmlReportPath(
+      (await resolveSafeHtmlReportPath(
         row.htmlReportPath,
         artifactsDir,
         preResolvedCanonicalBase,
-      ) !== null,
+      )) !== null,
   };
 }
 
@@ -55,20 +55,20 @@ export function serializeLighthouseRunListItem(
  *
  * @param row - Full persisted SQLite run record.
  * @param artifactsDir - Artifacts root directory used to check `hasHtmlReport`.
- * @param preResolvedCanonicalBase - Optional canonical artifacts directory to avoid redundant `realpathSync` lookups.
- * @returns Sanitized API detail DTO.
+ * @param preResolvedCanonicalBase - Optional canonical artifacts directory to avoid redundant `realPath` lookups.
+ * @returns Promise resolving to a sanitized API detail DTO.
  */
-export function serializeLighthouseRunDetail(
+export async function serializeLighthouseRunDetail(
   row: LighthouseRunRecord,
   artifactsDir: string,
   preResolvedCanonicalBase?: string | null,
-): LighthouseRunDetail {
+): Promise<LighthouseRunDetail> {
   return {
-    ...serializeLighthouseRunListItem(
+    ...(await serializeLighthouseRunListItem(
       row,
       artifactsDir,
       preResolvedCanonicalBase,
-    ),
+    )),
     summary: row.summaryJson ?? EMPTY_LIGHTHOUSE_RUN_SUMMARY,
   };
 }

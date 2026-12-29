@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { formatSpanName } from "@devtools/core/node";
 import {
   Browser,
   detectBrowserPlatform,
@@ -6,7 +6,15 @@ import {
   resolveBuildId as defaultResolveBuildId,
   type InstallOptions,
 } from "@puppeteer/browsers";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { resolveManagedCacheDir } from "./config";
+import {
+  type BrowserAbortedError,
+  UnsupportedBrowserPlatformError,
+  runAbortableBrowserEffect,
+  withAbortSignal,
+} from "./errors";
 import type { InstallBrowserOptions, InstalledBrowser } from "./types";
 
 /**
@@ -15,56 +23,111 @@ import type { InstallBrowserOptions, InstalledBrowser } from "./types";
 export type InstallResult = InstalledBrowser;
 
 /**
- * Injectable dependency seam for {@link installBrowser} allowing unit tests to mock
- * network build resolution and archive downloads.
+ * Injectable dependency seam for {@link installBrowser} and {@link installBrowserEffect}
+ * allowing unit tests to mock network build resolution and archive downloads.
  */
 export interface BrowserInstallerDependencies {
   /** Overrides `@puppeteer/browsers` `resolveBuildId` network lookup. */
-  resolveBuildId?: (
-    browser: Browser,
-    platform: ReturnType<typeof detectBrowserPlatform>,
-    tag: string,
-  ) => Promise<string>;
+  resolveBuildId?:
+    | ((
+        browser: Browser,
+        platform: ReturnType<typeof detectBrowserPlatform>,
+        tag: string,
+      ) => Promise<string>)
+    | undefined;
   /** Overrides `@puppeteer/browsers` `install` archive download and extraction. */
-  install?: (
-    options: InstallOptions & { unpack?: true },
-  ) => Promise<InstallResult>;
+  install?:
+    | ((options: InstallOptions & { unpack?: true }) => Promise<InstallResult>)
+    | undefined;
 }
 
-function createInstallAbortError(signal: AbortSignal): Error {
-  return new Error("Browser installation was aborted", {
-    cause: signal.reason,
-  });
+function toInstallError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
 }
 
-async function raceWithAbort<T>(
-  promise: Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  if (!signal) {
-    return promise;
-  }
-  if (signal.aborted) {
-    throw createInstallAbortError(signal);
-  }
-  let onAbort: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        onAbort = () => {
-          void promise.catch(() => {});
-          reject(createInstallAbortError(signal));
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (onAbort) {
-      signal.removeEventListener("abort", onAbort);
-    }
-  }
+function buildArchiveInstallOptions(
+  buildId: string,
+  cacheDir: string,
+  onProgress: InstallBrowserOptions["onProgress"],
+): InstallOptions & { unpack: true } {
+  return {
+    browser: Browser.CHROMEHEADLESSSHELL,
+    buildId,
+    cacheDir,
+    unpack: true,
+    ...(onProgress
+      ? {
+          downloadProgressCallback: (
+            downloadedBytes: number,
+            totalBytes: number,
+          ) => {
+            onProgress(downloadedBytes, totalBytes);
+          },
+        }
+      : {}),
+  };
 }
+
+function ensureCacheDirEffect(
+  options: InstallBrowserOptions | undefined,
+): Effect.Effect<string, Error, FileSystem.FileSystem> {
+  const cacheDir =
+    options?.cacheDir ??
+    resolveManagedCacheDir(undefined, { env: options?.env });
+  return Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs
+      .makeDirectory(cacheDir, { recursive: true })
+      .pipe(Effect.mapError(toInstallError), Effect.as(cacheDir)),
+  );
+}
+
+/**
+ * Downloads and unpacks the `stable` build of `chrome-headless-shell` into the managed DevTools browser cache
+ * using Effect `FileSystem` and structured interruption.
+ */
+export const installBrowserEffect = (
+  options?: InstallBrowserOptions,
+  deps?: BrowserInstallerDependencies,
+): Effect.Effect<
+  InstalledBrowser,
+  BrowserAbortedError | UnsupportedBrowserPlatformError | Error,
+  FileSystem.FileSystem
+> =>
+  withAbortSignal(
+    "installation",
+    options?.signal,
+    Effect.gen(function* () {
+      const cacheDir = yield* ensureCacheDirEffect(options);
+
+      const resolveBuild = deps?.resolveBuildId ?? defaultResolveBuildId;
+      const runInstall = deps?.install ?? defaultInstall;
+
+      const platform = detectBrowserPlatform();
+      if (!platform) {
+        return yield* Effect.fail(new UnsupportedBrowserPlatformError());
+      }
+
+      const buildId = yield* Effect.tryPromise({
+        try: () =>
+          resolveBuild(Browser.CHROMEHEADLESSSHELL, platform, "stable"),
+        catch: toInstallError,
+      });
+
+      const installed = yield* Effect.tryPromise({
+        try: () =>
+          runInstall(
+            buildArchiveInstallOptions(buildId, cacheDir, options?.onProgress),
+          ),
+        catch: toInstallError,
+      });
+
+      return {
+        executablePath: installed.executablePath,
+        buildId: installed.buildId,
+        browser: installed.browser,
+      };
+    }),
+  ).pipe(Effect.withSpan(formatSpanName("browser", "install")));
 
 /**
  * Downloads and unpacks the `stable` build of `chrome-headless-shell` into the managed DevTools browser cache.
@@ -72,52 +135,18 @@ async function raceWithAbort<T>(
  * @param options - Optional cache directory override, cancellation signal, and download progress callback.
  * @param deps - Optional dependency injection seam for testing without network I/O.
  * @returns Metadata describing the installed browser executable, build ID, and browser type.
- * @throws {@link Error} If the current OS/architecture platform is unsupported, aborted via `signal`, or archive download fails.
+ * @throws {@link BrowserAbortedError} If aborted via `options.signal`.
+ * @throws {@link UnsupportedBrowserPlatformError} If the current OS/architecture platform is unsupported.
+ * @throws {@link Error} If cache creation or archive download fails.
  */
 export async function installBrowser(
   options?: InstallBrowserOptions,
   deps?: BrowserInstallerDependencies,
 ): Promise<InstalledBrowser> {
-  if (options?.signal?.aborted) {
-    throw createInstallAbortError(options.signal);
-  }
-
-  const cacheDir =
-    options?.cacheDir ??
-    resolveManagedCacheDir(undefined, { env: options?.env });
-  mkdirSync(cacheDir, { recursive: true });
-
-  const resolveBuild = deps?.resolveBuildId ?? defaultResolveBuildId;
-  const runInstall = deps?.install ?? defaultInstall;
-
-  const platform = detectBrowserPlatform();
-  if (!platform) {
-    throw new Error("Unsupported platform for browser installation");
-  }
-
-  const buildId = await raceWithAbort(
-    resolveBuild(Browser.CHROMEHEADLESSSHELL, platform, "stable"),
+  return runAbortableBrowserEffect(
+    "installation",
+    installBrowserEffect(options, deps),
     options?.signal,
+    options?.env,
   );
-
-  const installed = await raceWithAbort(
-    runInstall({
-      browser: Browser.CHROMEHEADLESSSHELL,
-      buildId,
-      cacheDir,
-      unpack: true,
-      downloadProgressCallback: options?.onProgress
-        ? (downloadedBytes: number, totalBytes: number) => {
-            options.onProgress?.(downloadedBytes, totalBytes);
-          }
-        : undefined,
-    }),
-    options?.signal,
-  );
-
-  return {
-    executablePath: installed.executablePath,
-    buildId: installed.buildId,
-    browser: installed.browser,
-  };
 }

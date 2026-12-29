@@ -11,7 +11,7 @@ import reportStylesCss from "lighthouse/report/assets/styles.css" with { type: "
 import virtualDirsJson from "./virtual-dirs.json" with { type: "json" };
 
 /**
- * Complete list of canonical locale message files bundled in `lighthouse@13.5.0`.
+ * Complete list of canonical locale message files bundled in `lighthouse@13.7.0`.
  *
  * In compiled Bun binaries, `fs.readdirSync('/$bunfs/root/locales/')` fails with `ENOENT`.
  * This list provides the static fallback list of filenames so Lighthouse's format module

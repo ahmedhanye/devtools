@@ -3,6 +3,7 @@ import type {
   ResolveBrowserOptions,
 } from "@devtools/browser";
 import type { EnvMap } from "@devtools/core";
+import type * as Effect from "effect/Effect";
 import type {
   FindPreviousRunOptions,
   LighthouseAuditExecutionResult,
@@ -27,14 +28,14 @@ export interface ExecuteIterationParams {
   formFactor: LighthouseFormFactor;
   throttlingMethod: LighthouseThrottlingMethod;
   categories: readonly string[];
-  browser?: BrowserResolution;
-  chromePath?: string;
-  disableSandbox?: boolean;
-  env?: EnvMap;
+  browser?: BrowserResolution | undefined;
+  chromePath?: string | undefined;
+  disableSandbox?: boolean | undefined;
+  env?: EnvMap | undefined;
   runIndex: number;
   totalRuns: number;
-  onProgress?: (event: LighthouseProgressEvent) => void;
-  signal?: AbortSignal;
+  onProgress?: ((event: LighthouseProgressEvent) => void) | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -57,10 +58,18 @@ export type BrowserResolverPort = (
 export interface ExecuteBatchPorts {
   /** Default single-iteration executor when `options.executor` is omitted. */
   executeIteration: LighthouseIterationExecutor;
+  /** Optional Effect-native single-iteration executor composed directly inside the batch fiber. */
+  executeIterationEffect?:
+    | ((
+        params: ExecuteIterationParams,
+      ) => Effect.Effect<SingleIterationResult, unknown>)
+    | undefined;
   /** Default browser discovery resolver when `options.resolveBrowser` is omitted. */
   resolveBrowser: BrowserResolverPort;
   /** Optional HTML report renderer invoked once for the winning representative run. */
-  generateHtmlReport?: (lhr: RawLighthouseResult) => Promise<string> | string;
+  generateHtmlReport?:
+    | ((lhr: RawLighthouseResult) => Promise<string> | string)
+    | undefined;
 }
 
 /**
@@ -70,31 +79,31 @@ export interface RunLighthouseAuditOptions {
   /** Target URL to audit (`http://` or `https://`). */
   url: string;
   /** Device emulation preset (`"mobile"` or `"desktop"`). Defaults to `"mobile"`. */
-  formFactor?: LighthouseFormFactor;
+  formFactor?: LighthouseFormFactor | undefined;
   /** Network/CPU throttling method. Defaults to `"simulate"`. */
-  throttlingMethod?: LighthouseThrottlingMethod;
+  throttlingMethod?: LighthouseThrottlingMethod | undefined;
   /** Number of audit iterations to run before selecting the Representative Run. Defaults to `1`. */
-  runs?: number;
+  runs?: number | undefined;
   /** Explicit list of Lighthouse categories to audit. Defaults to the 4 standard categories. */
-  categories?: readonly string[];
+  categories?: readonly string[] | undefined;
   /** Optional pre-resolved browser metadata overriding discovery across multi-run batches. */
-  browser?: BrowserResolution;
+  browser?: BrowserResolution | undefined;
   /** Optional explicit Chromium binary path override (`--chrome-path`). */
-  chromePath?: string;
+  chromePath?: string | undefined;
   /** Optional flag to force disable or enable Chromium sandboxing (`--no-sandbox`). */
-  disableSandbox?: boolean;
+  disableSandbox?: boolean | undefined;
   /** Optional explicit artifacts base directory override. */
-  artifactsDir?: string;
+  artifactsDir?: string | undefined;
   /** Optional isolated environment map seam overriding `process.env`. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
   /** Optional browser resolver seam overriding default Chromium discovery. */
-  resolveBrowser?: BrowserResolverPort;
+  resolveBrowser?: BrowserResolverPort | undefined;
   /** Optional progress callback invoked across audit stages and multi-run iterations. */
-  onProgress?: (event: LighthouseProgressEvent) => void;
+  onProgress?: ((event: LighthouseProgressEvent) => void) | undefined;
   /** Optional cancellation signal aborting Chrome launch and multi-run iteration loops. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** Optional injectable single-iteration executor seam for hermetic unit testing. */
-  executor?: LighthouseIterationExecutor;
+  executor?: LighthouseIterationExecutor | undefined;
 }
 
 /**
@@ -112,7 +121,7 @@ export interface LighthouseStore {
   /** Resolved SQLite target path (`":memory:"` or absolute filesystem path). */
   readonly dbPath: string;
   /** Resolves the cold report artifacts root directory path without creating directories on disk. */
-  resolveArtifactsDir(overrideDir?: string): string;
+  resolveArtifactsDir(overrideDir?: string): Promise<string>;
   /** Eagerly opens the underlying SQLite handle and verifies schema readiness. */
   ensureReady(): Promise<void>;
   /** Inserts a canonical {@link NewLighthouseRunRecord} inside an immediate write transaction. */
@@ -150,9 +159,9 @@ export interface LighthouseStore {
   persistBatch(
     batch: LighthouseBatchExecutionResult,
     options?: {
-      artifactsDir?: string;
-      onProgress?: (event: LighthouseProgressEvent) => void;
-      signal?: AbortSignal;
+      artifactsDir?: string | undefined;
+      onProgress?: ((event: LighthouseProgressEvent) => void) | undefined;
+      signal?: AbortSignal | undefined;
     },
   ): Promise<LighthouseAuditExecutionResult>;
   /** Executes a multi-run Lighthouse audit batch and persists its representative run unless aborted. */

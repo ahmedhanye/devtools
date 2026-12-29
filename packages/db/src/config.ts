@@ -1,10 +1,34 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
-import { findWorkspaceRoot, isStandaloneRuntime } from "@devtools/core/node";
+import {
+  findWorkspaceRootEffect,
+  isStandaloneRuntime,
+  normalizeOptionalEnvString,
+  readOptionalEnvStrings,
+} from "@devtools/core/node";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+
+const configPlatformLayer: Layer.Layer<FileSystem.FileSystem | Path.Path> =
+  Layer.mergeAll(BunFileSystem.layer, BunPath.layer);
+
+function getDefaultPathService(): Path.Path {
+  return Effect.runSync(
+    Effect.map(Path.Path, (service) => service).pipe(
+      Effect.provide(BunPath.layer),
+    ),
+  );
+}
+
+const DB_ENV_KEYS = [
+  "DEVTOOLS_DB_PATH",
+  "DATABASE_URL",
+  "NODE_ENV",
+  "BUN_ENV",
+] as const;
 
 /**
  * Configuration seam options for {@link resolveDatabaseTargetPath} and {@link resolveDatabasePath}.
@@ -16,15 +40,15 @@ import * as Path from "effect/Path";
  */
 export interface ResolveDatabasePathOptions {
   /** Explicit filesystem path or `":memory:"` override. */
-  customPath?: string;
+  customPath?: string | undefined;
   /** Force an isolated in-memory database (`":memory:"`), overriding environment and path defaults. */
-  memory?: boolean;
-  /** Isolated environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  memory?: boolean | undefined;
+  /** Explicit environment variable map (defaults to `{}`; never reads `process.env`). */
+  env?: EnvMap | undefined;
   /** Optional working directory getter seam overriding `process.cwd()`. */
-  cwd?: () => string;
+  cwd?: (() => string) | undefined;
   /** Optional standalone binary runtime seam overriding `Bun.isStandaloneExecutable`. */
-  isStandalone?: boolean;
+  isStandalone?: boolean | undefined;
 }
 
 /**
@@ -93,80 +117,157 @@ export const ensureParentDirectory = Effect.fnUntraced(function* (
 function normalizeResolutionInput(
   customPathOrOptions?: string | ResolveDatabasePathOptions,
   maybeEnv?: EnvMap,
-): {
-  customPath?: string;
-  memory?: boolean;
-  env: EnvMap;
-  cwd?: () => string;
-  isStandalone?: boolean;
-} {
+): ResolveDatabasePathOptions & { env: EnvMap } {
   if (typeof customPathOrOptions === "object" && customPathOrOptions !== null) {
     return {
-      customPath: customPathOrOptions.customPath,
-      memory: customPathOrOptions.memory,
-      env: customPathOrOptions.env ?? process.env,
-      cwd: customPathOrOptions.cwd,
-      isStandalone: customPathOrOptions.isStandalone,
+      ...customPathOrOptions,
+      env: customPathOrOptions.env ?? {},
     };
   }
   return {
     customPath: customPathOrOptions,
-    env: maybeEnv ?? process.env,
+    env: maybeEnv ?? {},
   };
 }
 
-/**
- * Computes the resolved SQLite database target path without creating directories on disk.
- *
- * @remarks
- * Remains synchronous so `packages/db/drizzle.config.ts` and `drizzle-kit check`
- * can import it directly without starting an Effect runtime.
- *
- * @param customPathOrOptions - Optional explicit path string or {@link ResolveDatabasePathOptions} seam object.
- * @param maybeEnv - Optional environment map when the first argument is a path string.
- * @returns Resolved absolute filesystem path to the SQLite database file, or `":memory:"`.
- */
-export function resolveDatabaseTargetPath(
-  customPathOrOptions?: string | ResolveDatabasePathOptions,
-  maybeEnv?: EnvMap,
-): string {
-  const {
-    customPath,
-    memory,
-    env: currentEnv,
-    cwd: customCwd,
-    isStandalone,
-  } = normalizeResolutionInput(customPathOrOptions, maybeEnv);
+function resolveExplicitDatabasePath(
+  input: ResolveDatabasePathOptions & { env: EnvMap },
+  envConfig: Partial<Record<(typeof DB_ENV_KEYS)[number], string | undefined>>,
+  pathService: Path.Path,
+  currentCwd: string,
+): string | null {
+  const envPath =
+    normalizeOptionalEnvString(input.customPath) ??
+    envConfig.DEVTOOLS_DB_PATH ??
+    envConfig.DATABASE_URL;
+  if (!envPath) {
+    return null;
+  }
+  return envPath === ":memory:"
+    ? ":memory:"
+    : pathService.resolve(currentCwd, envPath);
+}
 
-  if (memory === true) {
+/**
+ * Resolves the static (non-workspace-discovery) tiers of database path resolution.
+ * Returns `null` when local development requires workspace root lookup.
+ */
+function resolveStaticDatabaseTargetPath(
+  input: ResolveDatabasePathOptions & { env: EnvMap },
+  pathService: Path.Path,
+  currentCwd: string,
+): string | null {
+  if (input.memory === true) {
     return ":memory:";
   }
 
-  const currentCwd = customCwd ? customCwd() : process.cwd();
-
-  // 1. Explicit override via argument or environment variable
-  const envPath =
-    customPath ?? currentEnv.DEVTOOLS_DB_PATH ?? currentEnv.DATABASE_URL;
-  if (envPath) {
-    return envPath === ":memory:" ? ":memory:" : resolve(currentCwd, envPath);
+  const envConfig = readOptionalEnvStrings(input.env, DB_ENV_KEYS);
+  const explicit = resolveExplicitDatabasePath(
+    input,
+    envConfig,
+    pathService,
+    currentCwd,
+  );
+  if (explicit !== null) {
+    return explicit;
   }
 
   // 2. Automated test environment
-  if (currentEnv.NODE_ENV === "test" || currentEnv.BUN_ENV === "test") {
+  if (envConfig.NODE_ENV === "test" || envConfig.BUN_ENV === "test") {
     return ":memory:";
   }
 
   // 3. Standalone compiled executable or production default: ~/.devtools/devtools.db
   if (
-    isStandaloneRuntime(isStandalone) ||
-    currentEnv.NODE_ENV === "production"
+    isStandaloneRuntime(input.isStandalone) ||
+    envConfig.NODE_ENV === "production"
   ) {
-    return join(homedir(), ".devtools", "devtools.db");
+    return pathService.join(homedir(), ".devtools", "devtools.db");
   }
 
+  return null;
+}
+
+/**
+ * Synchronously computes the initial SQLite target path for `createManagedDatabase`
+ * before the first Effect execution canonicalizes the workspace root and symlinks.
+ *
+ * @remarks
+ * Uses `BunPath.layer` for explicit `options.path`, env overrides, test, and
+ * standalone/production tiers, and falls back to `<cwd>/.devtools/devtools.db` in
+ * local development until `makeDatabase` runs `findWorkspaceRootEffect`.
+ */
+export function resolveInitialDatabasePath(
+  customPathOrOptions?: string | ResolveDatabasePathOptions,
+  maybeEnv?: EnvMap,
+): string {
+  const input = normalizeResolutionInput(customPathOrOptions, maybeEnv);
+  const pathService = getDefaultPathService();
+  const currentCwd = input.cwd ? input.cwd() : process.cwd();
+  const staticTier = resolveStaticDatabaseTargetPath(
+    input,
+    pathService,
+    currentCwd,
+  );
+  if (staticTier !== null) {
+    return staticTier;
+  }
+  return pathService.resolve(currentCwd, ".devtools", "devtools.db");
+}
+
+/**
+ * Effect-native resolver computing the SQLite database target path without creating
+ * directories on disk.
+ *
+ * @remarks
+ * Reads environment variables exclusively from the explicit `env` seam through
+ * `ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })`, treating
+ * empty or whitespace-only `DEVTOOLS_DB_PATH` / `DATABASE_URL` values as unset.
+ */
+export const resolveDatabaseTargetPathEffect = Effect.fn(
+  "db.resolveDatabaseTargetPath",
+)(function* (
+  customPathOrOptions?: string | ResolveDatabasePathOptions,
+  maybeEnv?: EnvMap,
+) {
+  const input = normalizeResolutionInput(customPathOrOptions, maybeEnv);
+  const pathService = yield* Path.Path;
+  const currentCwd = input.cwd ? input.cwd() : process.cwd();
+  const staticTier = resolveStaticDatabaseTargetPath(
+    input,
+    pathService,
+    currentCwd,
+  );
+  if (staticTier !== null) {
+    return staticTier;
+  }
   // 4. Local Development (in-repo database anchored to workspace root)
-  const root = findWorkspaceRoot(currentCwd) ?? currentCwd;
-  return resolve(root, ".devtools", "devtools.db");
+  const root = (yield* findWorkspaceRootEffect(currentCwd)) ?? currentCwd;
+  return pathService.resolve(root, ".devtools", "devtools.db");
+});
+
+/**
+ * Computes the resolved SQLite database target path without creating directories on disk.
+ *
+ * @remarks
+ * Thin Promise adapter over {@link resolveDatabaseTargetPathEffect}. Reads
+ * environment variables exclusively from the explicit `env` seam through
+ * `ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })`, treating
+ * empty or whitespace-only `DEVTOOLS_DB_PATH` / `DATABASE_URL` values as unset.
+ *
+ * @param customPathOrOptions - Optional explicit path string or {@link ResolveDatabasePathOptions} seam object.
+ * @param maybeEnv - Optional environment map when the first argument is a path string.
+ * @returns Promise resolving to the absolute filesystem path to the SQLite database file, or `":memory:"`.
+ */
+export async function resolveDatabaseTargetPath(
+  customPathOrOptions?: string | ResolveDatabasePathOptions,
+  maybeEnv?: EnvMap,
+): Promise<string> {
+  return Effect.runPromise(
+    resolveDatabaseTargetPathEffect(customPathOrOptions, maybeEnv).pipe(
+      Effect.provide(configPlatformLayer),
+    ),
+  );
 }
 
 /**
@@ -179,7 +280,7 @@ export const resolveDatabasePath = Effect.fn("db.resolveDatabasePath")(
     maybeEnv?: EnvMap,
   ) {
     return yield* ensureParentDirectory(
-      resolveDatabaseTargetPath(customPathOrOptions, maybeEnv),
+      yield* resolveDatabaseTargetPathEffect(customPathOrOptions, maybeEnv),
     );
   },
 );

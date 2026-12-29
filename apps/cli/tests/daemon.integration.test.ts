@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -603,6 +604,56 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     } finally {
       await Bun.sleep(10);
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("registers daemon PID beside workspace root database when passed an uninitialized db from a nested workspace directory", async () => {
+    const tmpWorkspace = realpathSync(
+      mkdtempSync(join(tmpdir(), "devtools-daemon-nested-ws-")),
+    );
+    const nestedDir = join(tmpWorkspace, "packages", "nested");
+    const staticDir = join(tmpWorkspace, "static");
+    mkdirSync(join(tmpWorkspace, ".git"), { recursive: true });
+    mkdirSync(nestedDir, { recursive: true });
+    mkdirSync(staticDir, { recursive: true });
+    writeFileSync(join(staticDir, "index.html"), "<html></html>");
+
+    const lazyDb = createManagedDatabase({
+      env: { NODE_ENV: "development" },
+      cwd: () => nestedDir,
+      isStandalone: false,
+      idleTimeoutMs: 0,
+    });
+    try {
+      expect(lazyDb.db.path).toBe(join(nestedDir, ".devtools", "devtools.db"));
+      activeDaemon = await startDaemon({
+        port: 0,
+        host: "127.0.0.1",
+        staticDir,
+        db: lazyDb.db,
+        env: { NODE_ENV: "development" },
+      });
+
+      const rootDaemonsDir = join(tmpWorkspace, ".devtools", "daemons");
+      const nestedDaemonsDir = join(nestedDir, ".devtools", "daemons");
+      expect(existsSync(rootDaemonsDir)).toBe(true);
+      expect(
+        readdirSync(rootDaemonsDir).filter((name) => name.endsWith(".json")),
+      ).toHaveLength(1);
+      expect(existsSync(nestedDaemonsDir)).toBe(false);
+      expect(existsSync(join(tmpWorkspace, ".devtools", "devtools.db"))).toBe(
+        false,
+      );
+      expect(lazyDb.db.path).toBe(
+        join(tmpWorkspace, ".devtools", "devtools.db"),
+      );
+    } finally {
+      if (activeDaemon) {
+        await activeDaemon.stop();
+        activeDaemon = null;
+      }
+      await lazyDb.dispose();
+      rmSync(tmpWorkspace, { recursive: true, force: true });
     }
   });
 });

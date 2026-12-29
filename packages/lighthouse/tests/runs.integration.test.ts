@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -78,7 +79,7 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
 
   it("exposes dbPath, resolveArtifactsDir without creating dirs, ensureReady, and never owns db lifecycle", async () => {
     expect(store.dbPath).toBe(":memory:");
-    expect(store.resolveArtifactsDir()).toBe(artifactsDir);
+    expect(await store.resolveArtifactsDir()).toBe(artifactsDir);
     await store.ensureReady();
 
     const missingArtifacts = join(artifactsDir, "lazy-non-existent-artifacts");
@@ -93,12 +94,45 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
       expect(
         (await wrappedStore.resolveReportHtmlPath("caller-owned-1")).safePath,
       ).toBeNull();
-      expect(wrappedStore.resolveArtifactsDir()).toBe(missingArtifacts);
+      expect(await wrappedStore.resolveArtifactsDir()).toBe(missingArtifacts);
       expect(existsSync(missingArtifacts)).toBe(false);
       expect("close" in wrappedStore).toBe(false);
       expect(await Effect.runPromise(callerDb.db.read(() => true))).toBe(true);
     } finally {
       await callerDb.dispose();
+    }
+  });
+
+  it("reads store.dbPath dynamically so lazy database target resolution updates store.dbPath", async () => {
+    const tmpWorkspace = realpathSync(
+      mkdtempSync(join(tmpdir(), "devtools-lh-lazy-db-")),
+    );
+    const nestedDir = join(tmpWorkspace, "packages", "nested");
+    mkdirSync(join(tmpWorkspace, ".git"), { recursive: true });
+    mkdirSync(nestedDir, { recursive: true });
+
+    const lazyDb = createManagedDatabase({
+      env: { NODE_ENV: "development" },
+      cwd: () => nestedDir,
+      isStandalone: false,
+      idleTimeoutMs: 0,
+    });
+    try {
+      const lazyStore = createLighthouseStore({
+        db: lazyDb.db,
+        artifactsDir,
+      });
+      expect(lazyStore.dbPath).toBe(
+        join(nestedDir, ".devtools", "devtools.db"),
+      );
+      await Effect.runPromise(lazyDb.db.resolvePath);
+      expect(lazyStore.dbPath).toBe(
+        join(tmpWorkspace, ".devtools", "devtools.db"),
+      );
+      expect(existsSync(join(tmpWorkspace, ".devtools"))).toBe(false);
+    } finally {
+      await lazyDb.dispose();
+      rmSync(tmpWorkspace, { recursive: true, force: true });
     }
   });
 
@@ -794,6 +828,9 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
       ).rejects.toBeInstanceOf(AuditCancelledError);
       expect(await delayedStore.listRuns()).toEqual([]);
       expect(readdirSync(artifactsDir)).toEqual([]);
+
+      const persisted = await store.persistBatch(batch);
+      expect(persisted.run.url).toBe(sample.url);
     });
   });
 });

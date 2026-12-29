@@ -132,23 +132,120 @@
     },
     {
       "files": [
-        "**/packages/db/src/config.ts",
-        "**/packages/browser/src/config.ts",
-        "**/packages/lighthouse/src/config/artifacts-config.ts"
+        "packages/core/src/**",
+        "packages/db/src/**",
+        "packages/browser/src/**",
+        "packages/lighthouse/src/**"
       ],
-      "plugins": ["node"],
       "rules": {
-        "node/no-process-env": "off"
+        "no-restricted-imports": [
+          "deny",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Use effect/FileSystem instead of node:fs in migrated backend packages."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Use effect/FileSystem instead of node:fs/promises in migrated backend packages."
+              },
+              {
+                "name": "node:path",
+                "message": "Use effect/Path instead of node:path in migrated backend packages."
+              },
+              {
+                "name": "node:child_process",
+                "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "deny",
+          {
+            "object": "Bun",
+            "property": "spawn",
+            "message": "Use effect/process/ChildProcessSpawner instead of Bun.spawn in migrated backend packages."
+          },
+          {
+            "object": "ConfigProvider",
+            "property": "fromEnv",
+            "message": "Use createEnvConfigProvider (ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })) instead of ambient ConfigProvider.fromEnv()."
+          }
+        ]
       }
     },
     {
-      "files": [
-        "**/packages/browser/src/detector.ts",
-        "**/packages/browser/src/waterfall.ts",
-        "**/packages/lighthouse/src/application/execute-batch.ts"
-      ],
+      "files": ["**/packages/core/src/**"],
+      "excludeFiles": ["**/packages/core/src/node/**"],
       "rules": {
-        "no-await-in-loop": "off"
+        "no-restricted-imports": [
+          "deny",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Use effect/FileSystem instead of node:fs in migrated backend packages."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Use effect/FileSystem instead of node:fs/promises in migrated backend packages."
+              },
+              {
+                "name": "node:path",
+                "message": "Use effect/Path instead of node:path in migrated backend packages."
+              },
+              {
+                "name": "node:child_process",
+                "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "effect",
+                  "effect/**",
+                  "@effect/*",
+                  "!effect/Schema",
+                  "!effect/SchemaIssue",
+                  "!effect/SchemaAST",
+                  "!effect/SchemaGetter",
+                  "!effect/SchemaTransformation",
+                  "!effect/SchemaParser",
+                  "!effect/StandardSchema",
+                  "!effect/JsonSchema"
+                ],
+                "caseSensitive": true,
+                "message": "@devtools/core root may only import the 8 stable Effect schema subpaths (effect/Schema, effect/SchemaIssue, effect/SchemaAST, effect/SchemaGetter, effect/SchemaTransformation, effect/SchemaParser, effect/StandardSchema, effect/JsonSchema)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/packages/lighthouse/src/infra/runtime/virtual-fs.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "deny",
+          {
+            "paths": [
+              {
+                "name": "node:fs/promises",
+                "message": "Use effect/FileSystem instead of node:fs/promises in migrated backend packages."
+              },
+              {
+                "name": "node:path",
+                "message": "Use effect/Path instead of node:path in migrated backend packages."
+              },
+              {
+                "name": "node:child_process",
+                "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              }
+            ]
+          }
+        ]
       }
     },
     {

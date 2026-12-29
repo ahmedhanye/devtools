@@ -1,12 +1,18 @@
 import {
-  launchBrowserSession,
+  launchBrowserSessionEffect,
   resolveBrowserPath,
-  type BrowserResolution,
   type BrowserSession,
   type BrowserSessionDependencies,
   type ResolveBrowserOptions,
+  type BrowserResolution,
 } from "@devtools/browser";
-import { isStandaloneRuntime } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
+import {
+  createObservabilityLayerFromEnv,
+  formatSpanName,
+  isStandaloneRuntime,
+} from "@devtools/core/node";
+import * as Effect from "effect/Effect";
 import type { generateReport as LighthouseGenerateReport } from "lighthouse";
 import log from "lighthouse-logger";
 import type { ExecuteIterationParams } from "../../application";
@@ -18,7 +24,7 @@ import {
   type RawLighthouseResult,
   type SingleIterationResult,
 } from "../../contracts";
-import { throwIfAborted } from "../../domain";
+import { failIfAborted, runWithAbortCheck } from "../../domain";
 import { ensureLighthouseVirtualFs } from "./virtual-fs";
 
 /**
@@ -51,27 +57,29 @@ export interface StatusEventSource {
 }
 
 /**
- * Injectable seams for {@link executeIteration} to support hermetic unit tests.
+ * Injectable seams for {@link executeIteration} and {@link executeIterationEffect} to support hermetic unit tests.
  */
 export interface IterationDependencies {
-  onProgress?: (event: LighthouseProgressEvent) => void;
-  resolveBrowser?: (
-    options?: ResolveBrowserOptions,
-  ) => Promise<BrowserResolution>;
-  launchChrome?: BrowserSessionDependencies["launchChrome"];
-  statusEvents?: StatusEventSource;
-  isStandalone?: boolean;
-  runLighthouse?: (
-    url: string,
-    flags: Record<string, unknown>,
-    config: LighthouseConfigShape,
-  ) => Promise<
-    | {
-        lhr: RawLighthouseResult;
-        report: string | string[];
-      }
-    | undefined
-  >;
+  onProgress?: ((event: LighthouseProgressEvent) => void) | undefined;
+  resolveBrowser?:
+    | ((options?: ResolveBrowserOptions) => Promise<BrowserResolution>)
+    | undefined;
+  launchChrome?: BrowserSessionDependencies["launchChrome"] | undefined;
+  statusEvents?: StatusEventSource | undefined;
+  isStandalone?: boolean | undefined;
+  runLighthouse?:
+    | ((
+        url: string,
+        flags: Record<string, unknown>,
+        config: LighthouseConfigShape,
+      ) => Promise<
+        | {
+            lhr: RawLighthouseResult;
+            report: string | string[];
+          }
+        | undefined
+      >)
+    | undefined;
 }
 
 interface LighthouseRuntime {
@@ -89,8 +97,8 @@ export function resetLighthouseRuntimeCache(): void {
 }
 
 async function loadLighthouseRuntime(options?: {
-  isStandalone?: boolean;
-  onLoading?: () => void;
+  isStandalone?: boolean | undefined;
+  onLoading?: (() => void) | undefined;
 }): Promise<LighthouseRuntime> {
   if (cachedLighthouseRuntime) {
     return cachedLighthouseRuntime;
@@ -255,102 +263,116 @@ export function extractReportStrings(
   return { reportJson, reportHtml };
 }
 
-async function runLighthouseWithStatus(options: {
+function runLighthouseWithStatusEffect(options: {
   runLh: NonNullable<IterationDependencies["runLighthouse"]>;
   params: ExecuteIterationParams;
   port: number;
   statusEmitter: StatusEventSource;
   emitStage: (stage: LighthouseProgressEvent["stage"], message: string) => void;
-}): Promise<SingleIterationResult> {
+}): Effect.Effect<SingleIterationResult, unknown> {
   const { runLh, params, port, statusEmitter, emitStage } = options;
-  let reachedAnalyzing = false;
-  let lastKey = "";
-  const handleStatus = (payload: unknown): void => {
-    const msg =
-      Array.isArray(payload) && typeof payload[1] === "string"
-        ? payload[1]
-        : "";
-    const mapped = mapLighthouseStatusToProgress(msg);
-    if (!mapped || (reachedAnalyzing && mapped.stage === "navigating")) {
-      return;
-    }
-    const key = `${mapped.stage}:${mapped.message}`;
-    if (key === lastKey) {
-      return;
-    }
-    lastKey = key;
-    if (mapped.stage === "analyzing") {
-      reachedAnalyzing = true;
-    }
-    emitStage(mapped.stage, mapped.message);
-  };
+  return Effect.scoped(
+    Effect.gen(function* () {
+      let reachedAnalyzing = false;
+      let lastKey = "";
+      const handleStatus = (payload: unknown): void => {
+        const msg =
+          Array.isArray(payload) && typeof payload[1] === "string"
+            ? payload[1]
+            : "";
+        const mapped = mapLighthouseStatusToProgress(msg);
+        if (!mapped || (reachedAnalyzing && mapped.stage === "navigating")) {
+          return;
+        }
+        const key = `${mapped.stage}:${mapped.message}`;
+        if (key === lastKey) {
+          return;
+        }
+        lastKey = key;
+        if (mapped.stage === "analyzing") {
+          reachedAnalyzing = true;
+        }
+        emitStage(mapped.stage, mapped.message);
+      };
 
-  emitStage("navigating", `Navigating to ${params.url}`);
-  const config = buildLighthouseConfig({
-    formFactor: params.formFactor,
-    throttlingMethod: params.throttlingMethod,
-    categories: params.categories,
-  });
+      emitStage("navigating", `Navigating to ${params.url}`);
+      const config = buildLighthouseConfig({
+        formFactor: params.formFactor,
+        throttlingMethod: params.throttlingMethod,
+        categories: params.categories,
+      });
 
-  statusEmitter.on("status", handleStatus);
-  let runnerResult: Awaited<ReturnType<typeof runLh>>;
-  try {
-    runnerResult = await runLh(
-      params.url,
-      {
-        port,
-        hostname: "127.0.0.1",
-        output: "json",
-        logLevel: "silent",
-        enableErrorReporting: false,
-      },
-      config,
-    );
-  } finally {
-    statusEmitter.off("status", handleStatus);
-  }
-  throwIfAborted(params.signal);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          statusEmitter.on("status", handleStatus);
+          return handleStatus;
+        }),
+        (listener) =>
+          Effect.sync(() => {
+            statusEmitter.off("status", listener);
+          }),
+      );
 
-  if (!runnerResult || !runnerResult.lhr) {
-    throw new WorkerExecutionError(
-      "Lighthouse returned an empty runner result",
-    );
-  }
-  if (!reachedAnalyzing) {
-    emitStage("analyzing", "Analyzing Core Web Vitals and running audits");
-  }
+      const runnerResult = yield* Effect.tryPromise({
+        try: () =>
+          runLh(
+            params.url,
+            {
+              port,
+              hostname: "127.0.0.1",
+              output: "json",
+              logLevel: "silent",
+              enableErrorReporting: false,
+            },
+            config,
+          ),
+        catch: (err) => err,
+      });
+      yield* failIfAborted(params.signal);
 
-  const reportJson = Array.isArray(runnerResult.report)
-    ? String(runnerResult.report[0])
-    : typeof runnerResult.report === "string"
-      ? runnerResult.report
-      : JSON.stringify(runnerResult.lhr, null, 2);
+      if (!runnerResult || !runnerResult.lhr) {
+        return yield* Effect.fail(
+          new WorkerExecutionError(
+            "Lighthouse returned an empty runner result",
+          ),
+        );
+      }
+      if (!reachedAnalyzing) {
+        emitStage("analyzing", "Analyzing Core Web Vitals and running audits");
+      }
 
-  return {
-    lhr: runnerResult.lhr,
-    reportJson,
-    ...(Array.isArray(runnerResult.report) && runnerResult.report.length >= 2
-      ? { reportHtml: String(runnerResult.report[1]) }
-      : {}),
-  };
+      const reportJson = Array.isArray(runnerResult.report)
+        ? String(runnerResult.report[0])
+        : typeof runnerResult.report === "string"
+          ? runnerResult.report
+          : JSON.stringify(runnerResult.lhr, null, 2);
+
+      return {
+        lhr: runnerResult.lhr,
+        reportJson,
+        ...(Array.isArray(runnerResult.report) &&
+        runnerResult.report.length >= 2
+          ? { reportHtml: String(runnerResult.report[1]) }
+          : {}),
+      };
+    }),
+  );
 }
 
 /**
- * Executes a single isolated Lighthouse iteration: resolves the Chromium binary via
- * `@devtools/browser`, launches headless Chrome on an ephemeral port (`port: 0`), runs
- * `lighthouse@13.5.0` with telemetry disabled (`enableErrorReporting: false`), and
- * guarantees `launchedChrome.kill()` inside a `finally` block.
- *
- * @param params - Iteration execution parameters.
- * @param deps - Optional dependency injection seams for browser resolution, Chrome launch, and Lighthouse execution.
- * @returns The completed {@link SingleIterationResult} containing the parsed LHR and JSON/HTML reports.
- * @throws {@link WorkerExecutionError} When browser resolution fails, Chrome fails to launch, or Lighthouse returns an empty result.
+ * Effect-native single isolated Lighthouse iteration with `Effect.acquireRelease`
+ * finalization for both the Chrome session and `lighthouse-logger` listener.
  */
-export async function executeIteration(
-  params: ExecuteIterationParams,
-  deps: IterationDependencies = {},
-): Promise<SingleIterationResult> {
-  throwIfAborted(params.signal);
+export const executeIterationEffect = Effect.fn(
+  formatSpanName("lighthouse", "iteration"),
+)(function* (params: ExecuteIterationParams, deps: IterationDependencies = {}) {
+  yield* failIfAborted(params.signal);
+  yield* Effect.annotateCurrentSpan({
+    formFactor: params.formFactor,
+    throttlingMethod: params.throttlingMethod,
+    runIndex: params.runIndex,
+    totalRuns: params.totalRuns,
+  });
 
   const emitStage = (
     stage: LighthouseProgressEvent["stage"],
@@ -367,11 +389,15 @@ export async function executeIteration(
 
   let runLh = deps.runLighthouse;
   if (!runLh) {
-    const runtime = await loadLighthouseRuntime({
-      isStandalone: deps.isStandalone,
-      onLoading: () => {
-        emitStage("locating_browser", "Loading Lighthouse runtime...");
-      },
+    const runtime = yield* Effect.tryPromise({
+      try: () =>
+        loadLighthouseRuntime({
+          isStandalone: deps.isStandalone,
+          onLoading: () => {
+            emitStage("locating_browser", "Loading Lighthouse runtime...");
+          },
+        }),
+      catch: (err) => err,
     });
     runLh = runtime.runLh;
   }
@@ -380,17 +406,15 @@ export async function executeIteration(
   if (!browser) {
     emitStage("locating_browser", "Resolving Chromium executable");
     const resolveBrowser = deps.resolveBrowser ?? resolveBrowserPath;
-    try {
-      browser = await resolveBrowser({
-        chromePath: params.chromePath,
-        env: params.env,
-        ...(params.signal ? { signal: params.signal } : {}),
-      });
-    } catch (err: unknown) {
-      throwIfAborted(params.signal);
-      throw err;
-    }
-    throwIfAborted(params.signal);
+    browser = yield* runWithAbortCheck(
+      () =>
+        resolveBrowser({
+          chromePath: params.chromePath,
+          env: params.env,
+          ...(params.signal ? { signal: params.signal } : {}),
+        }),
+      params.signal,
+    );
   }
 
   emitStage(
@@ -398,36 +422,59 @@ export async function executeIteration(
     `Launching headless Chromium (${browser.version})`,
   );
 
-  let session: BrowserSession;
-  try {
-    session = await launchBrowserSession(
-      {
-        browser,
-        disableSandbox: params.disableSandbox,
-        env: params.env,
-        signal: params.signal,
-      },
-      {
-        launchChrome: deps.launchChrome,
-      },
-    );
-  } catch (err: unknown) {
-    throwIfAborted(params.signal);
-    throw err;
-  }
+  const resolvedRunLh = runLh;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const session: BrowserSession = yield* launchBrowserSessionEffect(
+        {
+          browser,
+          disableSandbox: params.disableSandbox,
+          env: params.env,
+          signal: params.signal,
+        },
+        {
+          launchChrome: deps.launchChrome,
+        },
+      ).pipe(
+        Effect.provide(BunServices.layer),
+        Effect.catch((err) =>
+          failIfAborted(params.signal).pipe(Effect.andThen(Effect.fail(err))),
+        ),
+      );
 
-  try {
-    return await runLighthouseWithStatus({
-      runLh,
-      params,
-      port: session.port,
-      statusEmitter: deps.statusEvents ?? log.events,
-      emitStage,
-    });
-  } catch (err: unknown) {
-    throwIfAborted(params.signal);
-    throw err;
-  } finally {
-    await session.kill();
-  }
+      return yield* runLighthouseWithStatusEffect({
+        runLh: resolvedRunLh,
+        params,
+        port: session.port,
+        statusEmitter: deps.statusEvents ?? log.events,
+        emitStage,
+      }).pipe(
+        Effect.catch((err) =>
+          failIfAborted(params.signal).pipe(Effect.andThen(Effect.fail(err))),
+        ),
+      );
+    }),
+  );
+});
+
+/**
+ * Executes a single isolated Lighthouse iteration: resolves the Chromium binary via
+ * `@devtools/browser`, launches headless Chrome on an ephemeral port (`port: 0`), runs
+ * `lighthouse@13.7.0` with telemetry disabled (`enableErrorReporting: false`), and
+ * guarantees `launchedChrome.kill()` via `Effect.acquireRelease`.
+ *
+ * @param params - Iteration execution parameters.
+ * @param deps - Optional dependency injection seams for browser resolution, Chrome launch, and Lighthouse execution.
+ * @returns The completed {@link SingleIterationResult} containing the parsed LHR and JSON/HTML reports.
+ * @throws {@link WorkerExecutionError} When browser resolution fails, Chrome fails to launch, or Lighthouse returns an empty result.
+ */
+export async function executeIteration(
+  params: ExecuteIterationParams,
+  deps: IterationDependencies = {},
+): Promise<SingleIterationResult> {
+  return Effect.runPromise(
+    executeIterationEffect(params, deps).pipe(
+      Effect.provide(createObservabilityLayerFromEnv(params.env)),
+    ),
+  );
 }

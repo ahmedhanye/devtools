@@ -186,13 +186,16 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
 
   const withResolvedRun = async (
     c: Context<{ Bindings: ApiBindings }>,
-    handler: (row: LighthouseRunRecord, artifactsDir: string) => Response,
+    handler: (
+      row: LighthouseRunRecord,
+      artifactsDir: string,
+    ) => Response | Promise<Response>,
   ): Promise<Response> => {
     const resolved = await resolveRunByParam(c, (id) => store.getRun(id));
     if (!resolved.ok) {
       return resolved.response;
     }
-    return handler(resolved.value, store.resolveArtifactsDir());
+    return handler(resolved.value, await store.resolveArtifactsDir());
   };
 
   const router = new Hono<{ Bindings: ApiBindings }>()
@@ -357,8 +360,9 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
 
       const limit = parsed.data.limit ?? 50;
       const offset = parsed.data.offset ?? 0;
-      const artifactsDir = store.resolveArtifactsDir();
-      const canonicalArtifactsDir = resolveCanonicalArtifactsDir(artifactsDir);
+      const artifactsDir = await store.resolveArtifactsDir();
+      const canonicalArtifactsDir =
+        await resolveCanonicalArtifactsDir(artifactsDir);
       const { runs, total } = await store.listRunsWithTotal({
         url: parsed.data.url,
         search: parsed.data.search,
@@ -373,11 +377,13 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
           ListLighthouseRunsResponseSchema,
           STRICT_DECODE_OPTIONS,
         )({
-          runs: runs.map((row) =>
-            serializeLighthouseRunListItem(
-              row,
-              artifactsDir,
-              canonicalArtifactsDir,
+          runs: await Promise.all(
+            runs.map((row) =>
+              serializeLighthouseRunListItem(
+                row,
+                artifactsDir,
+                canonicalArtifactsDir,
+              ),
             ),
           ),
           total,
@@ -388,12 +394,12 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
       );
     })
     .get("/runs/:id", (c) => {
-      return withResolvedRun(c, (row, artifactsDir) =>
+      return withResolvedRun(c, async (row, artifactsDir) =>
         c.json(
           Schema.decodeUnknownSync(
             LighthouseRunDetailSchema,
             STRICT_DECODE_OPTIONS,
-          )(serializeLighthouseRunDetail(row, artifactsDir)),
+          )(await serializeLighthouseRunDetail(row, artifactsDir)),
           200,
         ),
       );
@@ -435,19 +441,20 @@ export function createLighthouseRoutes(options: LighthouseRoutesOptions) {
         return diffResult.response;
       }
 
-      const artifactsDir = store.resolveArtifactsDir();
-      const canonicalArtifactsDir = resolveCanonicalArtifactsDir(artifactsDir);
+      const artifactsDir = await store.resolveArtifactsDir();
+      const canonicalArtifactsDir =
+        await resolveCanonicalArtifactsDir(artifactsDir);
       return c.json(
         Schema.decodeUnknownSync(
           LighthouseDiffResponseSchema,
           STRICT_DECODE_OPTIONS,
         )({
-          baseline: serializeLighthouseRunDetail(
+          baseline: await serializeLighthouseRunDetail(
             diffResult.value.baseline,
             artifactsDir,
             canonicalArtifactsDir,
           ),
-          comparison: serializeLighthouseRunDetail(
+          comparison: await serializeLighthouseRunDetail(
             diffResult.value.comparison,
             artifactsDir,
             canonicalArtifactsDir,
