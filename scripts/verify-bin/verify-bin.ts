@@ -50,7 +50,7 @@ export function parseVerifyBinArgs(argv: readonly string[]): VerifyBinOptions {
   };
 }
 
-function assertCheck(cond: unknown, message: string): void {
+function assertCheck(cond: unknown, message: string): asserts cond {
   if (!cond) {
     throw new Error(message);
   }
@@ -66,6 +66,54 @@ function assertJsonField(raw: string, field: string, expected?: unknown): void {
     expected !== undefined ? actual === expected : Boolean(actual),
     `Unexpected ${field} in JSON output: ${raw}`,
   );
+}
+
+function assertApiNotFoundResponse(raw: string): void {
+  const parsed: unknown = JSON.parse(raw);
+  assertCheck(
+    typeof parsed === "object" &&
+      parsed !== null &&
+      Object.keys(parsed).length === 1,
+    `Unexpected API 404 error envelope: ${raw}`,
+  );
+  const errorObj: unknown = Reflect.get(parsed, "error");
+  assertCheck(
+    typeof errorObj === "object" && errorObj !== null,
+    `Unexpected API 404 error envelope: ${raw}`,
+  );
+  const errorKeys = Object.keys(errorObj);
+  const hasValidKeys =
+    errorKeys.length > 0 &&
+    errorKeys.every((k) => k === "code" || k === "message" || k === "details");
+  const code = Reflect.get(errorObj, "code");
+  const message = Reflect.get(errorObj, "message");
+  assertCheck(
+    hasValidKeys &&
+      code === "NOT_FOUND" &&
+      typeof message === "string" &&
+      message.length > 0,
+    `Unexpected API 404 error envelope: ${raw}`,
+  );
+}
+
+async function fetchChecked(
+  url: string,
+  expectedStatus: number,
+  contentTypeIncludes?: string,
+): Promise<Response> {
+  const res = await fetch(url);
+  assertCheck(
+    res.status === expectedStatus,
+    `GET ${url} returned ${res.status} (expected ${expectedStatus})`,
+  );
+  if (contentTypeIncludes) {
+    const contentType = res.headers.get("content-type") ?? "";
+    assertCheck(
+      contentType.includes(contentTypeIncludes),
+      `GET ${url} content-type was ${contentType} (expected ${contentTypeIncludes})`,
+    );
+  }
+  return res;
 }
 
 async function runCmd(
@@ -252,13 +300,47 @@ export async function verifyStandaloneBinary(
         Boolean(port),
         `devtools web failed to bind port. stdout=${buf}`,
       );
-      const htmlRes = await fetch(`http://127.0.0.1:${port}/`);
-      assertCheck(htmlRes.status === 200, `GET / returned ${htmlRes.status}`);
-      const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
+      const baseUrl = `http://127.0.0.1:${port}`;
+      const htmlRes = await fetchChecked(`${baseUrl}/`, 200, "text/html");
+      const htmlBody = await htmlRes.text();
+      const staticAssetPath = htmlBody.match(
+        /\/_next\/static\/[^"'\s)\\]+/,
+      )?.[0];
       assertCheck(
-        healthRes.status === 200,
-        `GET /api/health returned ${healthRes.status}`,
+        Boolean(staticAssetPath),
+        "GET / HTML did not reference an embedded /_next/static/ asset",
       );
+      const assetRes = await fetchChecked(`${baseUrl}${staticAssetPath}`, 200);
+      assertCheck(
+        (await assetRes.arrayBuffer()).byteLength > 0,
+        `GET ${staticAssetPath} returned empty body`,
+      );
+
+      const static404Res = await fetchChecked(
+        `${baseUrl}/__devtools_verify_missing__`,
+        404,
+        "text/html",
+      );
+      assertCheck(
+        (await static404Res.text()).trim().length > 0,
+        "GET /__devtools_verify_missing__ returned empty 404.html body",
+      );
+
+      await fetchChecked(`${baseUrl}/api/health`, 200);
+
+      const activeRes = await fetchChecked(
+        `${baseUrl}/api/lighthouse/audits/active`,
+        200,
+        "application/json",
+      );
+      assertJsonField(await activeRes.text(), "active", false);
+
+      const api404Res = await fetchChecked(
+        `${baseUrl}/api/__devtools_verify_missing__`,
+        404,
+        "application/json",
+      );
+      assertApiNotFoundResponse(await api404Res.text());
     } finally {
       webProc.kill("SIGTERM");
       await webProc.exited;

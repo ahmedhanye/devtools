@@ -166,11 +166,12 @@
         "patterns": ["packages/lighthouse/src/infra/**"]
       },
       {
+        "name": "lighthouse-serializers",
+        "patterns": ["packages/lighthouse/src/serializers.ts"]
+      },
+      {
         "name": "lighthouse-wiring",
-        "patterns": [
-          "packages/lighthouse/src/wiring.ts",
-          "packages/lighthouse/src/serializers.ts"
-        ]
+        "patterns": ["packages/lighthouse/src/wiring.ts"]
       },
       {
         "name": "api-shared",
@@ -287,6 +288,15 @@
         "allowTypeOnly": ["lighthouse-application"]
       },
       {
+        "from": "lighthouse-serializers",
+        "allow": [
+          "core",
+          "lighthouse-contracts",
+          "lighthouse-domain",
+          "lighthouse-config"
+        ]
+      },
+      {
         "from": "lighthouse-wiring",
         "allow": [
           "core",
@@ -297,7 +307,8 @@
           "lighthouse-domain",
           "lighthouse-application",
           "lighthouse-config",
-          "lighthouse-internals"
+          "lighthouse-internals",
+          "lighthouse-serializers"
         ],
         "allowTypeOnly": ["db"]
       },
@@ -314,13 +325,12 @@
         "allow": [
           "api-shared",
           "core",
-          "core-node",
           "lighthouse-schemas",
           "lighthouse-contracts",
           "lighthouse-domain",
           "lighthouse-application",
           "lighthouse-config",
-          "lighthouse-wiring"
+          "lighthouse-serializers"
         ]
       },
       {
