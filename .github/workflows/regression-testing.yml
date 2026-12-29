@@ -84,6 +84,7 @@ jobs:
               - 'bun.lock'
               - 'mise.toml'
               - 'tsconfig*.json'
+              - '.github/workflows/regression-testing.yml'
             storybook:
               - 'apps/frontend/**'
               - '!apps/frontend/**/*.test.ts'
@@ -472,26 +473,8 @@ jobs:
             turbo-${{ runner.os }}-test-frontend-${{ hashFiles('bun.lock') }}-
             turbo-${{ runner.os }}-test-frontend-
 
-      - name: Resolve installed Playwright version
-        id: playwright-version
-        run: |
-          VERSION=$(bun --cwd apps/frontend -e 'console.log(require("playwright/package.json").version)')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Playwright Chromium headless shell cache
-        id: playwright-cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-
       - name: Install Playwright Chromium headless shell and OS dependencies
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: bunx playwright install chromium --only-shell --with-deps
-
-      - name: Install Playwright OS dependencies (cache hit)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: bunx playwright install-deps chromium-headless-shell
+        run: bun --cwd apps/frontend playwright install chromium --only-shell --with-deps
 
       - name: Execute frontend coverage and dark-mode accessibility checks
         timeout-minutes: 5
