@@ -1,6 +1,7 @@
 {
   "printWidth": 80,
   "sortPackageJson": false,
+  "sortImports": true,
   "overrides": [
     {
       "files": ["apps/frontend/**/*.{ts,tsx,css}"],

@@ -1,0 +1,98 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const PLUGIN_PATH = path.resolve(import.meta.dir, "devtools-hygiene.mjs");
+
+interface LintDiagnostic {
+  code: string;
+  message: string;
+}
+
+async function runPluginOnFiles(
+  rules: Record<string, "error" | "warn" | "off">,
+  files: Record<string, string>,
+): Promise<LintDiagnostic[]> {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "devtools-hygiene-int-"));
+  try {
+    const filePaths: string[] = [];
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(dir, rel);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, content, "utf8");
+      filePaths.push(full);
+    }
+    const configPath = path.join(dir, ".oxlintrc.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        jsPlugins: [PLUGIN_PATH],
+        categories: {
+          correctness: "off",
+          suspicious: "off",
+          pedantic: "off",
+          style: "off",
+          perf: "off",
+          restriction: "off",
+          nursery: "off",
+        },
+        rules,
+      }),
+      "utf8",
+    );
+    const proc = Bun.spawn(
+      [
+        "bunx",
+        "oxlint",
+        "-c",
+        configPath,
+        "--disable-nested-config",
+        "--format=json",
+        ...filePaths,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    const out = await new Response(proc.stdout).text();
+    const err = await new Response(proc.stderr).text();
+    await proc.exited;
+    if (!out.trim().startsWith("{")) {
+      throw new Error(`Unexpected oxlint output: ${out}\n${err}`);
+    }
+    const parsed = JSON.parse(out) as { diagnostics?: LintDiagnostic[] };
+    return parsed.diagnostics ?? [];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("devtools-hygiene oxlint plugin (Integration)", () => {
+  test("loads in real oxlint and reports all four rules cleanly", async () => {
+    const diagnostics = await runPluginOnFiles(
+      {
+        "devtools/oxlint-disable-format": "error",
+        "devtools/no-internal-barrel-reexport": "error",
+        "devtools/no-unit-test-runtime": "error",
+        "devtools/no-prohibited-test-selector": "error",
+      },
+      {
+        "apps/frontend/src/features/demo/ui/barrel.ts":
+          'export { Demo } from "./demo";\n',
+        "src/sample.ts":
+          "// oxlint-disable-next-line no-control-regex\nexport const x = 1;\n",
+        "tests/bad.unit.test.ts": [
+          "const s = Bun.serve({ fetch: () => new Response('ok') });",
+          "const el = document.querySelector('.foo');",
+          "export { s, el };",
+        ].join("\n"),
+      },
+    );
+    const codes = diagnostics.map((d) => d.code).toSorted();
+    expect(codes).toEqual([
+      "devtools(no-internal-barrel-reexport)",
+      "devtools(no-prohibited-test-selector)",
+      "devtools(no-unit-test-runtime)",
+      "devtools(oxlint-disable-format)",
+    ]);
+  });
+});

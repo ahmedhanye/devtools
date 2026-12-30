@@ -9,6 +9,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { parseCliFlags } from "../shared/parse-cli-flags";
+
 /**
  * Parsed CLI options for `verify-bin.ts`.
  */
@@ -24,41 +26,31 @@ export interface VerifyBinOptions {
  * Parses CLI flags for `verify-bin.ts`.
  */
 export function parseVerifyBinArgs(argv: readonly string[]): VerifyBinOptions {
-  const flags = new Map<string, string | boolean>();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
-    if (arg === "--with-lighthouse") {
-      flags.set("with-lighthouse", true);
-    } else if (arg.startsWith("--") && arg.includes("=")) {
-      const eqIndex = arg.indexOf("=");
-      const k = arg.slice(2, eqIndex);
-      const v = arg.slice(eqIndex + 1);
-      if (k) flags.set(k, v);
-    } else if (arg.startsWith("--") && argv[i + 1]) {
-      flags.set(arg.slice(2), argv[++i] ?? "");
-    }
-  }
+  const flags = parseCliFlags(argv, new Set(["with-lighthouse"]));
   const str = (k: string): string | undefined => {
     const v = flags.get(k);
     return typeof v === "string" ? v : undefined;
   };
+  const binPath = str("bin");
+  const archivePath = str("archive");
+  const chromePath = str("chrome-path");
   return {
-    binPath: str("bin"),
-    archivePath: str("archive"),
+    ...(binPath !== undefined ? { binPath } : {}),
+    ...(archivePath !== undefined ? { archivePath } : {}),
     withLighthouse: flags.get("with-lighthouse") === true,
-    chromePath: str("chrome-path"),
+    ...(chromePath !== undefined ? { chromePath } : {}),
   };
 }
 
 function assertCheck(cond: unknown, message: string): asserts cond {
-  if (!cond) {
+  if (cond === false || cond == null || cond === "" || cond === 0) {
     throw new Error(message);
   }
 }
 
 function assertJsonField(raw: string, field: string, expected?: unknown): void {
   const parsed: unknown = JSON.parse(raw);
-  const actual =
+  const actual: unknown =
     typeof parsed === "object" && parsed !== null
       ? Reflect.get(parsed, field)
       : undefined;
@@ -85,8 +77,8 @@ function assertApiNotFoundResponse(raw: string): void {
   const hasValidKeys =
     errorKeys.length > 0 &&
     errorKeys.every((k) => k === "code" || k === "message" || k === "details");
-  const code = Reflect.get(errorObj, "code");
-  const message = Reflect.get(errorObj, "message");
+  const code: unknown = Reflect.get(errorObj, "code");
+  const message: unknown = Reflect.get(errorObj, "message");
   assertCheck(
     hasValidKeys &&
       code === "NOT_FOUND" &&
@@ -96,17 +88,30 @@ function assertApiNotFoundResponse(raw: string): void {
   );
 }
 
+/**
+ * Ensures `verify-bin.ts` only sends HTTP requests to the local loopback address.
+ */
+export function assertLoopbackUrl(url: string): void {
+  const parsedUrl = new URL(url);
+  assertCheck(
+    parsedUrl.hostname === "127.0.0.1",
+    `Refusing to fetch non-loopback URL: ${url}`,
+  );
+}
+
 async function fetchChecked(
   url: string,
   expectedStatus: number,
   contentTypeIncludes?: string,
 ): Promise<Response> {
+  assertLoopbackUrl(url);
+  // fallow-ignore-next-line security-sink -- fetchChecked enforces loopback 127.0.0.1 host before calling fetch
   const res = await fetch(url);
   assertCheck(
     res.status === expectedStatus,
     `GET ${url} returned ${res.status} (expected ${expectedStatus})`,
   );
-  if (contentTypeIncludes) {
+  if (contentTypeIncludes !== undefined && contentTypeIncludes.length > 0) {
     const contentType = res.headers.get("content-type") ?? "";
     assertCheck(
       contentType.includes(contentTypeIncludes),
@@ -133,22 +138,25 @@ async function runCmd(
 async function readChunkWithTimeout(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   remainingMs: number,
-): Promise<{ value?: Uint8Array; done: boolean }> {
+): Promise<{ value?: Uint8Array | undefined; done: boolean }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
   try {
     const result = await Promise.race([
       reader.read(),
-      new Promise<{ value?: Uint8Array; done: boolean }>((resolveTimeout) => {
-        timer = setTimeout(
-          () => {
-            timedOut = true;
-            resolveTimeout({ done: true });
-          },
-          Math.max(0, remainingMs),
-        );
-      }),
+      new Promise<{ value?: Uint8Array | undefined; done: boolean }>(
+        (resolveTimeout) => {
+          timer = setTimeout(
+            () => {
+              timedOut = true;
+              resolveTimeout({ done: true });
+            },
+            Math.max(0, remainingMs),
+          );
+        },
+      ),
     ]);
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- timedOut flips inside setTimeout callback while stream read awaits
     if (timedOut) {
       await reader.cancel();
     }
@@ -171,7 +179,7 @@ export async function verifyStandaloneBinary(
 
   try {
     const targetBin = join(tmpDir, "devtools");
-    if (options.archivePath) {
+    if (options.archivePath !== undefined && options.archivePath.length > 0) {
       const resolvedArchive = resolve(options.archivePath);
       assertCheck(
         existsSync(resolvedArchive),
@@ -194,11 +202,14 @@ export async function verifyStandaloneBinary(
     chmodSync(targetBin, 0o755);
 
     // Plant hostile CWD files to verify autoloadDotenv: false & autoloadBunfig: false
+    // fallow-ignore-next-line security-sink -- static filename inside mkdtempSync temp directory
     writeFileSync(
       join(workDir, ".env"),
       "PORT=59999\nDEVTOOLS_STATIC_DIR=/nonexistent-hostile\n",
     );
+    // fallow-ignore-next-line security-sink -- static filename inside mkdtempSync temp directory
     writeFileSync(join(workDir, "bunfig.toml"), 'preload = ["./evil.js"]\n');
+    // fallow-ignore-next-line security-sink -- static filename inside mkdtempSync temp directory
     writeFileSync(
       join(workDir, "evil.js"),
       'throw new Error("Hostile bunfig preload executed!");\n',
@@ -207,7 +218,8 @@ export async function verifyStandaloneBinary(
     const isolatedEnv: Record<string, string | undefined> = {
       HOME: homeDir,
       PATH: process.env.PATH,
-      ...(process.env.DEVTOOLS_BROWSERS_DIR
+      ...(process.env.DEVTOOLS_BROWSERS_DIR !== undefined &&
+      process.env.DEVTOOLS_BROWSERS_DIR.length > 0
         ? { DEVTOOLS_BROWSERS_DIR: process.env.DEVTOOLS_BROWSERS_DIR }
         : {}),
     };
@@ -287,14 +299,14 @@ export async function verifyStandaloneBinary(
       const deadline = Date.now() + (options.webStartupTimeoutMs ?? 10_000);
       let streamDone = false;
       while (!port && !streamDone && Date.now() < deadline) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- Incremental stream read until port banner appears.
+        // oxlint-disable-next-line no-await-in-loop -- Incremental stream read until port banner appears.
         const { value, done } = await readChunkWithTimeout(
           reader,
           deadline - Date.now(),
         );
         streamDone = done;
         buf += new TextDecoder().decode(value);
-        port = buf.match(/http:\/\/127\.0\.0\.1:(\d+)/)?.[1] ?? "";
+        port = /http:\/\/127\.0\.0\.1:(\d+)/.exec(buf)?.[1] ?? "";
       }
       assertCheck(
         Boolean(port),
@@ -303,8 +315,8 @@ export async function verifyStandaloneBinary(
       const baseUrl = `http://127.0.0.1:${port}`;
       const htmlRes = await fetchChecked(`${baseUrl}/`, 200, "text/html");
       const htmlBody = await htmlRes.text();
-      const staticAssetPath = htmlBody.match(
-        /\/_next\/static\/[^"'\s)\\]+/,
+      const staticAssetPath = /\/_next\/static\/[^"'\s)\\]+/.exec(
+        htmlBody,
       )?.[0];
       assertCheck(
         Boolean(staticAssetPath),
@@ -347,7 +359,7 @@ export async function verifyStandaloneBinary(
     }
 
     // 5. Optional 1-fixture headless Chromium Lighthouse audit
-    if (options.withLighthouse) {
+    if (options.withLighthouse === true) {
       const fixtureServer = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
@@ -365,7 +377,9 @@ export async function verifyStandaloneBinary(
           `http://127.0.0.1:${fixtureServer.port}/`,
           "--no-sandbox",
           "--json",
-          ...(options.chromePath ? ["--chrome-path", options.chromePath] : []),
+          ...(options.chromePath !== undefined && options.chromePath.length > 0
+            ? ["--chrome-path", options.chromePath]
+            : []),
         ];
         const lh = await runCmd(lhArgs, workDir, isolatedEnv);
         assertCheck(
@@ -378,6 +392,7 @@ export async function verifyStandaloneBinary(
       }
     }
   } finally {
+    // fallow-ignore-next-line security-sink -- removes only mkdtempSync temp directory created in this function
     rmSync(tmpDir, { recursive: true, force: true });
   }
 }

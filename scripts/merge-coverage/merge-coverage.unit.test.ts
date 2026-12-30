@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
 import {
+  DEFAULT_MIN_FUNCTION_COVERAGE,
+  DEFAULT_MIN_LINE_COVERAGE,
+  computeLcovTotals,
   discoverLcovEntries,
   filterWorkspaceLcovRecords,
   isScriptLcov,
@@ -99,6 +103,9 @@ describe("merge-coverage", () => {
 
   it("enforces path-component boundaries in isScriptLcov", () => {
     expect(isScriptLcov("lcov.info", "/tmp/repo/coverage/scripts")).toBe(true);
+    expect(
+      isScriptLcov("lcov.info", "/tmp/repo/coverage/scripts-integration"),
+    ).toBe(true);
     expect(isScriptLcov("python-lcov.info", "/tmp/repo/coverage/scripts")).toBe(
       false,
     );
@@ -156,6 +163,105 @@ describe("merge-coverage", () => {
     expect(merged).not.toContain("packages/db/src/b.ts");
     expect(merged).not.toContain("ignored.ts");
     expect(merged).not.toContain("skip.ts");
+  });
+
+  it("computes aggregate line and function totals from summary counters and raw hits", () => {
+    const withCounters = [
+      "TN:",
+      "SF:src/a.ts",
+      "LF:10",
+      "LH:8",
+      "FNF:4",
+      "FNH:3",
+      "end_of_record",
+      "TN:",
+      "SF:src/b.ts",
+      "LF:10",
+      "LH:6",
+      "FNF:1",
+      "FNH:1",
+      "end_of_record",
+    ].join("\n");
+    expect(computeLcovTotals(withCounters)).toEqual({
+      linesFound: 20,
+      linesHit: 14,
+      functionsFound: 5,
+      functionsHit: 4,
+      linePercent: 70,
+      functionPercent: 80,
+    });
+
+    const withRawHits = [
+      "TN:",
+      "SF:src/raw.ts",
+      "FNDA:2,coveredFn",
+      "FNDA:0,missedFn",
+      "DA:1,1",
+      "DA:2,0",
+      "end_of_record",
+    ].join("\n");
+    expect(computeLcovTotals(withRawHits)).toEqual({
+      linesFound: 2,
+      linesHit: 1,
+      functionsFound: 2,
+      functionsHit: 1,
+      linePercent: 50,
+      functionPercent: 50,
+    });
+    expect(computeLcovTotals("")).toEqual({
+      linesFound: 0,
+      linesHit: 0,
+      functionsFound: 0,
+      functionsHit: 0,
+      linePercent: 100,
+      functionPercent: 100,
+    });
+  });
+
+  it("enforces aggregate coverage thresholds in mergeCoverage", () => {
+    expect(DEFAULT_MIN_LINE_COVERAGE).toBe(60);
+    expect(DEFAULT_MIN_FUNCTION_COVERAGE).toBe(60);
+
+    const repoRoot = makeTempRepo();
+    fs.mkdirSync(path.join(repoRoot, "packages/core/coverage"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(repoRoot, "packages/core/coverage/lcov.info"),
+      "TN:\nSF:src/low.ts\nLF:10\nLH:5\nFNF:10\nFNH:8\nend_of_record\n",
+    );
+    expect(() => mergeCoverage({ repoRoot })).toThrow(
+      /Coverage threshold failed: lines 50\.00% \(min 60%\), functions 80\.00% \(min 60%\)/,
+    );
+    expect(fs.existsSync(path.join(repoRoot, "coverage/lcov.info"))).toBe(
+      false,
+    );
+
+    fs.writeFileSync(
+      path.join(repoRoot, "packages/core/coverage/lcov.info"),
+      "TN:\nSF:src/low-fn.ts\nLF:10\nLH:8\nFNF:10\nFNH:4\nend_of_record\n",
+    );
+    expect(() => mergeCoverage({ repoRoot })).toThrow(
+      /Coverage threshold failed: lines 80\.00% \(min 60%\), functions 40\.00% \(min 60%\)/,
+    );
+
+    expect(
+      mergeCoverage({ repoRoot, minLines: 60, minFunctions: 40 }).totals
+        .functionPercent,
+    ).toBe(40);
+
+    // Exercise default omitted options parameter
+    const prevCwd = process.cwd();
+    fs.writeFileSync(
+      path.join(repoRoot, "packages/core/coverage/lcov.info"),
+      "TN:\nSF:src/ok.ts\nLF:10\nLH:10\nFNF:2\nFNH:2\nend_of_record\n",
+    );
+    try {
+      process.chdir(repoRoot);
+      expect(mergeCoverage().mergedCount).toBe(1);
+    } finally {
+      process.chdir(prevCwd);
+    }
   });
 
   it("throws when no LCOV files are found unless allowEmpty is true", () => {

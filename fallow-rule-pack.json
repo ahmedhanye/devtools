@@ -1,0 +1,48 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/rule-pack-schema.json",
+  "version": 1,
+  "name": "devtools-runtime-policy",
+  "description": "Declarative runtime boundaries for Effect v4 schema purity and Node host-env centralization.",
+  "rules": [
+    {
+      "id": "no-direct-node-os",
+      "kind": "banned-import",
+      "specifiers": ["node:os", "os"],
+      "files": [
+        "packages/core/src/**",
+        "packages/db/src/**",
+        "packages/browser/src/**",
+        "packages/lighthouse/src/**",
+        "apps/api/src/**",
+        "apps/cli/src/**"
+      ],
+      "exclude": ["packages/core/src/node/host-env.ts"],
+      "message": "Import host environment helpers from @devtools/core/node instead of node:os.",
+      "severity": "error"
+    },
+    {
+      "id": "no-direct-node-crypto",
+      "kind": "banned-import",
+      "specifiers": ["node:crypto", "crypto"],
+      "files": [
+        "packages/core/src/**",
+        "packages/db/src/**",
+        "packages/browser/src/**",
+        "packages/lighthouse/src/**",
+        "apps/api/src/**",
+        "apps/cli/src/**"
+      ],
+      "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto.",
+      "severity": "error"
+    },
+    {
+      "id": "no-effect-cli-outside-app",
+      "kind": "banned-import",
+      "specifiers": ["effect/cli"],
+      "files": ["apps/cli/src/**"],
+      "exclude": ["apps/cli/src/app/**"],
+      "message": "Keep effect/cli private inside apps/cli/src/app/**.",
+      "severity": "error"
+    }
+  ]
+}

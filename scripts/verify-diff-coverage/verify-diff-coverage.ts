@@ -80,10 +80,10 @@ export function isTypeOnlySource(
   sourceText: string,
   filePath = "file.ts",
 ): boolean {
-  if (!sourceText || !sourceText.trim()) {
+  if (!sourceText.trim()) {
     return true;
   }
-  if (typeof Bun !== "undefined" && Bun.Transpiler) {
+  if (typeof Bun !== "undefined" && typeof Bun.Transpiler === "function") {
     try {
       const loader =
         filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? "tsx" : "ts";
@@ -101,12 +101,21 @@ export function isTypeOnlySource(
  * Checks whether a repository file consists exclusively of type definitions.
  */
 export function isTypeOnlyFile(filePath: string): boolean {
-  if (!fs.existsSync(filePath)) {
+  const resolvedRoot = path.resolve(process.cwd());
+  const resolvedFile = path.resolve(filePath);
+  if (
+    resolvedFile !== resolvedRoot &&
+    !resolvedFile.startsWith(`${resolvedRoot}${path.sep}`)
+  ) {
+    return false;
+  }
+  if (!fs.existsSync(resolvedFile)) {
     return false;
   }
   try {
-    const content = fs.readFileSync(filePath, "utf8");
-    return isTypeOnlySource(content, filePath);
+    // fallow-ignore-next-line security-sink -- resolvedFile is confined within repository cwd
+    const content = fs.readFileSync(resolvedFile, "utf8");
+    return isTypeOnlySource(content, resolvedFile);
   } catch {
     return false;
   }
@@ -120,7 +129,7 @@ export function parseLcov(
   lcovContent: string,
 ): Map<string, Map<number, number>> {
   const result = new Map<string, Map<number, number>>();
-  if (!lcovContent || !lcovContent.trim()) {
+  if (!lcovContent.trim()) {
     return result;
   }
 
@@ -135,7 +144,11 @@ export function parseLcov(
       currentFile = normalizePath(line.slice(3).trim());
       currentLines = result.get(currentFile) ?? new Map<number, number>();
       result.set(currentFile, currentLines);
-    } else if (line.startsWith("DA:") && currentFile) {
+    } else if (
+      line.startsWith("DA:") &&
+      currentFile !== null &&
+      currentFile.length > 0
+    ) {
       const parts = line.slice(3).split(",");
       const lineNum = Number.parseInt(parts[0] ?? "", 10);
       const hits = Number.parseInt(parts[1] ?? "", 10);
@@ -156,7 +169,7 @@ export function parseLcov(
  */
 export function parseGitDiff(diffText: string): Map<string, number[]> {
   const result = new Map<string, number[]>();
-  if (!diffText || !diffText.trim()) {
+  if (!diffText.trim()) {
     return result;
   }
 
@@ -184,13 +197,12 @@ export function parseGitDiff(diffText: string): Map<string, number[]> {
     } else if (line.startsWith("@@ ")) {
       // e.g. @@ -10,3 +10,4 @@ or @@ -1 +1 @@
       inHunk = true;
-      const match = line.match(
-        /^@@\s+-[0-9]+(?:,[0-9]+)?\s+\+([0-9]+)(?:,([0-9]+))?\s+@@/,
-      );
-      if (match && match[1]) {
+      const match =
+        /^@@\s+-[0-9]+(?:,[0-9]+)?\s+\+([0-9]+)(?:,([0-9]+))?\s+@@/.exec(line);
+      if (match?.[1] !== undefined && match[1].length > 0) {
         currentLineInNew = Number.parseInt(match[1], 10);
       }
-    } else if (currentFile && inHunk) {
+    } else if (currentFile !== null && currentFile.length > 0 && inHunk) {
       if (line.startsWith("\\")) {
         // e.g. "\ No newline at end of file"; metadata line, does not represent source lines
         continue;
@@ -362,9 +374,18 @@ export interface VerifyDiffCoverageOptions {
 export function verifyDiffCoverage(
   options: VerifyDiffCoverageOptions = {},
 ): number {
-  const baseRef = options.baseRef || "origin/main";
-  const headRef = options.headRef || "HEAD";
-  const lcovPath = options.lcovPath || "coverage/lcov.info";
+  const baseRef =
+    options.baseRef !== undefined && options.baseRef.length > 0
+      ? options.baseRef
+      : "origin/main";
+  const headRef =
+    options.headRef !== undefined && options.headRef.length > 0
+      ? options.headRef
+      : "HEAD";
+  const lcovPath =
+    options.lcovPath !== undefined && options.lcovPath.length > 0
+      ? options.lcovPath
+      : "coverage/lcov.info";
   const threshold = options.threshold ?? 100;
   const outputFile = options.outputFile ?? null;
 
@@ -391,8 +412,9 @@ export function verifyDiffCoverage(
 
   let mergeBaseRef = baseRef;
   const mbCmd = gitCommand(["merge-base", baseRef, headRef]);
-  if (mbCmd.status === 0 && mbCmd.stdout && mbCmd.stdout.trim()) {
-    mergeBaseRef = mbCmd.stdout.trim();
+  const mbStdout = mbCmd.stdout?.trim();
+  if (mbCmd.status === 0 && mbStdout !== undefined && mbStdout.length > 0) {
+    mergeBaseRef = mbStdout;
   }
 
   const untrackedFilesMap = new Map<string, number[]>();
@@ -405,7 +427,8 @@ export function verifyDiffCoverage(
     ]);
     if (
       status.status === 0 &&
-      status.stdout &&
+      status.stdout !== undefined &&
+      status.stdout.length > 0 &&
       status.stdout.trim().length > 0
     ) {
       diffArgs = [mergeBaseRef];
@@ -442,11 +465,15 @@ export function verifyDiffCoverage(
 
   let diffText = "";
   if (gitDiffCmd.status === 0) {
-    diffText = gitDiffCmd.stdout || "";
+    diffText = gitDiffCmd.stdout ?? "";
     // If diff between baseRef and headRef is empty, check working tree against mergeBaseRef
     if (!diffText.trim()) {
       const workingDiff = gitCommand(["diff", "-U0", mergeBaseRef]);
-      if (workingDiff.status === 0 && workingDiff.stdout) {
+      if (
+        workingDiff.status === 0 &&
+        workingDiff.stdout !== undefined &&
+        workingDiff.stdout.length > 0
+      ) {
         diffText = workingDiff.stdout;
       }
     }
@@ -455,7 +482,13 @@ export function verifyDiffCoverage(
     error(
       `Error: Could not diff against "${baseRef}...${headRef}". ` +
         `Ensure the base ref exists locally (e.g. run "git fetch origin ${cleanBase}").\n` +
-        `Git error: ${gitDiffCmd.stderr || gitDiffCmd.stdout || "unknown error"}`,
+        `Git error: ${
+          (gitDiffCmd.stderr?.length ?? 0) > 0
+            ? gitDiffCmd.stderr
+            : (gitDiffCmd.stdout?.length ?? 0) > 0
+              ? gitDiffCmd.stdout
+              : "unknown error"
+        }`,
     );
     return 1;
   }
@@ -475,7 +508,7 @@ export function verifyDiffCoverage(
 
   log(summary);
 
-  if (outputFile) {
+  if (outputFile !== null && outputFile.length > 0) {
     mkdir(path.dirname(outputFile), { recursive: true });
     writeFile(outputFile, summary, "utf8");
     log(`Coverage summary written to ${outputFile}`);
@@ -502,7 +535,10 @@ export async function runCli(
   > & { env?: Record<string, string | undefined> } = {},
 ): Promise<number> {
   const env = options.env ?? process.env;
-  let baseRef = env.BASE_REF || "origin/main";
+  let baseRef =
+    env.BASE_REF !== undefined && env.BASE_REF.length > 0
+      ? env.BASE_REF
+      : "origin/main";
   let headRef = "HEAD";
   let lcovPath = "coverage/lcov.info";
   let threshold = 100;
@@ -511,19 +547,31 @@ export async function runCli(
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     const nextArg = args[i + 1];
-    if (arg === "--base" && nextArg) {
+    if (arg === "--base" && nextArg !== undefined && nextArg.length > 0) {
       baseRef = nextArg;
       i++;
-    } else if (arg === "--head" && nextArg) {
+    } else if (
+      arg === "--head" &&
+      nextArg !== undefined &&
+      nextArg.length > 0
+    ) {
       headRef = nextArg;
       i++;
-    } else if (arg === "--lcov" && nextArg) {
+    } else if (
+      arg === "--lcov" &&
+      nextArg !== undefined &&
+      nextArg.length > 0
+    ) {
       lcovPath = nextArg;
       i++;
-    } else if (arg === "--min" && nextArg) {
+    } else if (arg === "--min" && nextArg !== undefined && nextArg.length > 0) {
       threshold = Number.parseFloat(nextArg);
       i++;
-    } else if (arg === "--output" && nextArg) {
+    } else if (
+      arg === "--output" &&
+      nextArg !== undefined &&
+      nextArg.length > 0
+    ) {
       outputFile = nextArg;
       i++;
     }
@@ -539,16 +587,4 @@ export async function runCli(
   });
 }
 
-if (import.meta.main) {
-  runCli()
-    .then((exitCode) => {
-      if (exitCode !== 0) {
-        process.exit(exitCode);
-      }
-      return undefined;
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exit(1);
-    });
-}
+if (import.meta.main) process.exit(await runCli());

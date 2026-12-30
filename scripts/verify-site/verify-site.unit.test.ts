@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
 import {
   resolveStaticTarget,
   runVerifySiteCli,
@@ -59,7 +60,7 @@ function seedValidExport(
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
-    if (dir) {
+    if (dir !== undefined && dir.length > 0) {
       rmSync(dir, { recursive: true, force: true });
     }
   }

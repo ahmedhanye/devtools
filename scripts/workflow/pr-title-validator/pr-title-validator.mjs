@@ -24,8 +24,15 @@ const ISSUE_REF_REGEX = /(?:^|\s|\()#\d+\b/;
 const UPPER_START_REGEX = /^[\p{Lu}\p{Lt}]/u;
 
 const DEFAULT_CLI_IO = {
-  log: (msg) => console.log(msg),
-  error: (msg) => console.error(msg),
+  /** @param {string} msg - Message to log. */
+  log: (msg) => {
+    console.log(msg);
+  },
+  /** @param {string} msg - Error message to log. */
+  error: (msg) => {
+    console.error(msg);
+  },
+  /** @param {number} code - Exit code. */
   exit: (code) => process.exit(code),
 };
 
@@ -39,7 +46,7 @@ const DEFAULT_CLI_IO = {
 export function validatePrTitleHeader(rawTitle, options = {}) {
   const title = rawTitle.trim();
   const prNumber = options.prNumber ?? 0;
-  const isDependabot = (options.author || "").trim() === "dependabot[bot]";
+  const isDependabot = (options.author ?? "").trim() === "dependabot[bot]";
   const maxLength = prNumber > 0 ? 72 - ` (#${prNumber})`.length : 65;
   const errors = [];
 
@@ -58,19 +65,20 @@ export function validatePrTitleHeader(rawTitle, options = {}) {
     };
   }
 
-  const [, type = "", scope, , subject = ""] = match;
+  const [, type = "", , , subject = ""] = match;
   if (type !== type.toLowerCase() || !ALLOWED_TYPES.has(type)) {
     errors.push(
       `PR title type "${type}" must be lowercase and one of: ${[...ALLOWED_TYPES].join(", ")}.`,
     );
   }
 
-  if (scope !== undefined) {
-    if (!scope) {
+  const rawScope = match.at(2);
+  if (rawScope !== undefined) {
+    if (rawScope.length === 0) {
       errors.push('PR title scope "()" must not be empty.');
-    } else if (!CLEAN_SCOPE_REGEX.test(scope)) {
+    } else if (!CLEAN_SCOPE_REGEX.test(rawScope)) {
       errors.push(
-        `Scope "${scope}" must be flat lowercase letters, numbers, or hyphens.`,
+        `Scope "${rawScope}" must be flat lowercase letters, numbers, or hyphens.`,
       );
     }
   }
@@ -125,13 +133,14 @@ export function validatePrTitleHeader(rawTitle, options = {}) {
 export function runPrTitleCli(isMain, env = process.env, io = DEFAULT_CLI_IO) {
   if (!isMain) return 0;
 
-  const rawTitle = env.PR_TITLE || "";
+  const rawTitle = env.PR_TITLE ?? "";
   const title = rawTitle.trim();
-  const prNumber = Number(env.PR_NUMBER || 0);
-  const author = env.PR_AUTHOR || "";
+  const rawPrNumber = env.PR_NUMBER ?? "";
+  const prNumber = Number(rawPrNumber.length > 0 ? rawPrNumber : 0);
+  const author = env.PR_AUTHOR ?? "";
   const result = validatePrTitleHeader(rawTitle, { prNumber, author });
 
-  if (!result.valid) {
+  if (result.valid !== true) {
     for (const error of result.errors) {
       io.error(`::error::${error}`);
     }
@@ -139,7 +148,7 @@ export function runPrTitleCli(isMain, env = process.env, io = DEFAULT_CLI_IO) {
     return 1;
   }
 
-  if (result.isDependabot && result.length > result.maxLength) {
+  if (result.isDependabot === true && result.length > result.maxLength) {
     io.log(
       `PR title valid (${result.length} chars, length cap exempted for dependabot[bot]): ${title}`,
     );

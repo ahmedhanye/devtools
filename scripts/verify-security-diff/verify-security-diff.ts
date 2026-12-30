@@ -2,7 +2,14 @@ import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import path from "node:path";
 
 const SECURITY_SOURCE_PATTERN =
-  /^(apps|packages|site)\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/s;
+  /^(apps|packages|site|scripts)\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/s;
+const USAGE = [
+  "Usage: verify-security-diff.ts [--sarif-file <path>] [-h | --help]",
+  "",
+  "Options:",
+  "  --sarif-file <path>  Write Fallow security SARIF output to <path>",
+  "  -h, --help           Show this help message",
+].join("\n");
 
 export interface GitCommandResult {
   status: number | null;
@@ -18,15 +25,16 @@ export type SpawnSyncFn = (
 
 export interface VerifySecurityDiffOptions {
   baseRef?: string;
+  sarifFile?: string;
   spawn?: SpawnSyncFn;
   gitCommand?: (args: string[]) => GitCommandResult;
-  runFallow?: (baseRef: string) => number;
+  runFallow?: (baseRef: string, sarifFile?: string) => number;
   log?: (message: string) => void;
   error?: (message: string) => void;
 }
 
 /**
- * Returns true if the repository-relative path is a JS/TS source file under apps/, packages/, or site/.
+ * Returns true if the repository-relative path is a JS/TS source file under apps/, packages/, site/, or scripts/.
  */
 export function isSecurityScannedSourceFile(filePath: string): boolean {
   const normalized = filePath.replaceAll("\\", "/");
@@ -57,28 +65,27 @@ export function defaultGitCommand(
 export function defaultRunFallow(
   baseRef: string,
   spawn: SpawnSyncFn = spawnSync,
+  sarifFile?: string,
 ): number {
   const fallowBin = path.resolve(process.cwd(), "node_modules/.bin/fallow");
-  const res = spawn(
-    fallowBin,
-    [
-      "security",
-      "--gate",
-      "new",
-      "--changed-since",
-      baseRef,
-      "--workspace",
-      "apps/*,packages/*,site",
-    ],
-    {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        FALLOW_UPDATE_CHECK: "off",
-        FALLOW_TELEMETRY_DISABLED: "1",
-      },
+  const args = [
+    "security",
+    "--gate",
+    "newly-reachable",
+    "--changed-since",
+    baseRef,
+  ];
+  if (sarifFile !== undefined && sarifFile.length > 0) {
+    args.push("--sarif-file", sarifFile);
+  }
+  const res = spawn(fallowBin, args, {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      FALLOW_UPDATE_CHECK: "off",
+      FALLOW_TELEMETRY_DISABLED: "1",
     },
-  );
+  });
   return res.status ?? 1;
 }
 
@@ -113,17 +120,23 @@ function collectUntrackedFiles(
 }
 
 /**
- * Runs `fallow security --gate new` only when JS/TS files under apps/, packages/, or site/ changed.
+ * Runs `fallow security --gate newly-reachable` only when JS/TS files under apps/, packages/, site/, or scripts/ changed.
  */
 export function verifySecurityDiff(
   options: VerifySecurityDiffOptions = {},
 ): number {
-  const baseRef = options.baseRef || "origin/main";
+  const baseRef =
+    options.baseRef !== undefined && options.baseRef.length > 0
+      ? options.baseRef
+      : "origin/main";
+  const sarifFile = options.sarifFile;
   const spawn = options.spawn ?? spawnSync;
   const gitCommand =
     options.gitCommand ?? ((args) => defaultGitCommand(args, spawn));
   const runFallow =
-    options.runFallow ?? ((targetBase) => defaultRunFallow(targetBase, spawn));
+    options.runFallow ??
+    ((targetBase, targetSarif) =>
+      defaultRunFallow(targetBase, spawn, targetSarif));
   const log = options.log ?? console.log;
   const error = options.error ?? console.error;
 
@@ -149,23 +162,60 @@ export function verifySecurityDiff(
 
   if (!allCandidates.some(isSecurityScannedSourceFile)) {
     log(
-      "Security gate: SKIPPED (no JS/TS source files changed under apps/, packages/, or site/).",
+      "Security gate: SKIPPED (no JS/TS source files changed under apps/, packages/, site/, or scripts/).",
     );
     return 0;
   }
 
-  return runFallow(baseRef);
+  return runFallow(baseRef, sarifFile);
 }
 
 /**
- * CLI entry point reading BASE_REF from environment.
+ * CLI entry point reading BASE_REF and optional SARIF_FILE/`--sarif-file` arguments.
  */
 export function runCli(
   options: Omit<VerifySecurityDiffOptions, "baseRef"> = {},
+  argv: readonly string[] = process.argv.slice(2),
 ): number {
+  const log = options.log ?? console.log;
+  const error = options.error ?? console.error;
+  let sarifFile =
+    options.sarifFile ??
+    (process.env.SARIF_FILE !== undefined && process.env.SARIF_FILE.length > 0
+      ? process.env.SARIF_FILE
+      : undefined);
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") {
+      log(USAGE);
+      return 0;
+    }
+    if (arg === "--sarif-file") {
+      const nextArg = argv[i + 1];
+      if (
+        nextArg === undefined ||
+        nextArg.length === 0 ||
+        nextArg.startsWith("-")
+      ) {
+        error(
+          `[verify-security-diff] Missing value for --sarif-file\n${USAGE}`,
+        );
+        return 2;
+      }
+      sarifFile = nextArg;
+      i++;
+    } else {
+      error(`[verify-security-diff] Unknown argument: ${arg}\n${USAGE}`);
+      return 2;
+    }
+  }
   return verifySecurityDiff({
     ...options,
-    baseRef: process.env.BASE_REF || "origin/main",
+    ...(sarifFile !== undefined ? { sarifFile } : {}),
+    baseRef:
+      process.env.BASE_REF !== undefined && process.env.BASE_REF.length > 0
+        ? process.env.BASE_REF
+        : "origin/main",
   });
 }
 

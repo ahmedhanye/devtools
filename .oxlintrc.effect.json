@@ -1,0 +1,140 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "off"
+  },
+  "plugins": ["effecttsgo"],
+  "rules": {
+    "effecttsgo/any-unknown-in-error-context": "deny",
+    "effecttsgo/class-self-mismatch": "deny",
+    "effecttsgo/duplicate-package": "deny",
+    "effecttsgo/effect-fn-implicit-any": "deny",
+    "effecttsgo/empty-schema-struct-in-tool": "deny",
+    "effecttsgo/error-payload-shadows-name": "deny",
+    "effecttsgo/experimental-api-usage": "deny",
+    "effecttsgo/floating-effect": "deny",
+    "effecttsgo/floating-effect-in-vitest": "deny",
+    "effecttsgo/generic-effect-services": "deny",
+    "effecttsgo/missing-effect-context": "deny",
+    "effecttsgo/missing-effect-error": "deny",
+    "effecttsgo/missing-layer-context": "deny",
+    "effecttsgo/missing-return-yield-star": "deny",
+    "effecttsgo/missing-star-in-yield-effect-gen": "deny",
+    "effecttsgo/non-object-effect-service-type": "deny",
+    "effecttsgo/obsolete-match-import": "deny",
+    "effecttsgo/obsolete-schema-import": "deny",
+    "effecttsgo/outdated-api": "deny",
+    "effecttsgo/overridden-schema-constructor": "deny",
+    "effecttsgo/promise-in-effect-success": "deny",
+    "effecttsgo/schema-class-missing-brand": "deny",
+    "effecttsgo/schema-class-object-literal": "deny",
+    "effecttsgo/schema-literal-non-finite": "deny",
+    "effecttsgo/schema-opaque-instance-member": "deny",
+    "effecttsgo/unsafe-effect-type-assertion": "deny",
+    "effecttsgo/unstable-api-usage": "off",
+
+    "effecttsgo/catch-unfailable-effect": "deny",
+    "effecttsgo/effect-fn-iife": "deny",
+    "effecttsgo/effect-gen-uses-adapter": "deny",
+    "effecttsgo/effect-in-failure": "deny",
+    "effecttsgo/effect-in-void-success": "deny",
+    "effecttsgo/effect-try-without-catch": "deny",
+    "effecttsgo/global-error-in-effect-catch": "deny",
+    "effecttsgo/global-error-in-effect-failure": "deny",
+    "effecttsgo/layer-merge-all-with-dependencies": "deny",
+    "effecttsgo/lazy-effect": "deny",
+    "effecttsgo/lazy-promise-in-effect-sync": "deny",
+    "effecttsgo/leaking-requirements": "deny",
+    "effecttsgo/multiple-effect-provide": "deny",
+    "effecttsgo/prefer-unsafe-constructor": "deny",
+    "effecttsgo/return-effect-in-gen": "deny",
+    "effecttsgo/run-effect-inside-effect": "deny",
+    "effecttsgo/schema-sync-in-effect": "deny",
+    "effecttsgo/scope-in-layer-effect": "deny",
+    "effecttsgo/strict-effect-provide": "deny",
+    "effecttsgo/try-catch-in-effect-gen": "deny",
+    "effecttsgo/unknown-in-effect-catch": "deny",
+
+    "effecttsgo/abort-controller-in-effect": "deny",
+    "effecttsgo/async-function": "off",
+    "effecttsgo/crypto-random-uuid": "deny",
+    "effecttsgo/crypto-random-uuid-in-effect": "deny",
+    "effecttsgo/extends-native-error": "deny",
+    "effecttsgo/global-console": "deny",
+    "effecttsgo/global-console-in-effect": "deny",
+    "effecttsgo/global-date": "deny",
+    "effecttsgo/global-date-in-effect": "deny",
+    "effecttsgo/global-fetch": "deny",
+    "effecttsgo/global-fetch-in-effect": "deny",
+    "effecttsgo/global-json": "deny",
+    "effecttsgo/global-json-in-effect": "deny",
+    "effecttsgo/global-random": "deny",
+    "effecttsgo/global-random-in-effect": "deny",
+    "effecttsgo/global-timers": "deny",
+    "effecttsgo/global-timers-in-effect": "deny",
+    "effecttsgo/instance-of-schema": "deny",
+    "effecttsgo/new-promise": "deny",
+    "effecttsgo/node-builtin-import": "deny",
+    "effecttsgo/prefer-effect-array": "off",
+    "effecttsgo/prefer-effect-number": "off",
+    "effecttsgo/prefer-effect-record": "off",
+    "effecttsgo/prefer-effect-string": "off",
+    "effecttsgo/process-env": "deny",
+    "effecttsgo/process-env-in-effect": "deny",
+    "effecttsgo/promise-all-in-effect": "deny",
+    "effecttsgo/promise-race-in-effect": "deny",
+    "effecttsgo/schema-sync": "deny"
+  },
+  "overrides": [
+    {
+      "files": ["**/packages/core/src/node/signals.ts"],
+      "rules": {
+        "effecttsgo/global-console": "off"
+      }
+    },
+    {
+      "files": ["**/packages/core/src/node/host-env.ts"],
+      "rules": {
+        "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
+      "files": ["**/packages/lighthouse/src/infra/runtime/virtual-fs.ts"],
+      "rules": {
+        "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
+      "files": ["**/apps/api/src/app/create-app.ts"],
+      "rules": {
+        "effecttsgo/any-unknown-in-error-context": "off"
+      }
+    },
+    {
+      "files": [
+        "**/packages/browser/src/errors.ts",
+        "**/packages/browser/src/detector.ts",
+        "**/apps/api/src/app/create-app.ts",
+        "**/apps/api/src/app/server.ts",
+        "**/apps/cli/src/app/cli-preflight.ts",
+        "**/apps/cli/src/app/main.ts",
+        "**/apps/cli/src/app/program.ts",
+        "**/apps/cli/src/daemon/daemon.ts",
+        "**/apps/cli/src/commands/web/port.ts"
+      ],
+      "rules": {
+        "effecttsgo/strict-effect-provide": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.next/**",
+    "**/.source/**",
+    "**/.turbo/**",
+    "**/coverage/**"
+  ]
+}

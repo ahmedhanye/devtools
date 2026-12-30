@@ -189,7 +189,7 @@ function checkHtmlLinks(
     const pageDir = path.posix.dirname(relativeFile.split(path.sep).join("/"));
     for (const match of html.matchAll(ATTR_PATTERN)) {
       const rawUrl = match[1];
-      if (!rawUrl || isIgnoredUrl(rawUrl)) {
+      if (rawUrl === undefined || rawUrl.length === 0 || isIgnoredUrl(rawUrl)) {
         continue;
       }
       const cleanUrl = stripQueryAndHash(rawUrl);

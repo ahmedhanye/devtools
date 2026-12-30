@@ -6,18 +6,20 @@ export default {
   plugins: [
     {
       rules: {
+        /** @param {{ subject?: string | null }} parsed - Parsed commit header. */
         "no-issue-refs-in-subject": (parsed) => {
           const { subject } = parsed;
-          if (!subject) return [true];
+          if (subject == null || subject.length === 0) return [true];
           const hasIssueRef = /(?:^|\s|\()#\d+\b/.test(subject);
           return [
             !hasIssueRef,
             'Commit subject contains an issue reference ("#123"). Track issues in pull request descriptions instead of commit subjects.',
           ];
         },
+        /** @param {{ scope?: string | null }} parsed - Parsed commit header. */
         "clean-scope-syntax": (parsed) => {
           const { scope } = parsed;
-          if (!scope) return [true];
+          if (scope == null || scope.length === 0) return [true];
           const isClean = CLEAN_SCOPE_PATTERN.test(scope);
           return [
             isClean,
