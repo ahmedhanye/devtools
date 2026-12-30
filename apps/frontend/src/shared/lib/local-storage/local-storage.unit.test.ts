@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import { createLocalStorageStore, useLocalStorage } from "./local-storage";
 
 interface CounterState {
@@ -11,7 +12,7 @@ function createCounterStore(key = "test-counter") {
     key,
     defaultValue: { count: 0 },
     parse: (raw) => {
-      if (!raw) {
+      if (raw === null || raw.length === 0) {
         return { count: 0 };
       }
       try {
@@ -61,13 +62,13 @@ describe("createLocalStorageStore", () => {
     store.setValue({ count: 3 });
     expect(window.localStorage.getItem("test-counter")).toBe('{"count":3}');
     expect(store.getSnapshot()).toEqual({ count: 3 });
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
 
     // Equal value via custom isEqual does not notify or break referential stability
     const stableRef = store.getSnapshot();
     store.setValue({ count: 3 });
     expect(store.getSnapshot()).toBe(stableRef);
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
 
     unsubscribe();
   });
@@ -92,7 +93,7 @@ describe("createLocalStorageStore", () => {
         newValue: '{"count":7}',
       }),
     );
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
     expect(store.getSnapshot()).toEqual({ count: 7 });
 
     window.localStorage.removeItem("test-counter");
@@ -111,7 +112,7 @@ describe("createLocalStorageStore", () => {
     const listener = vi.fn();
     const unsubscribe = store.subscribe(listener);
 
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
     expect(store.getSnapshot()).toEqual({ count: 4 });
     unsubscribe();
   });
@@ -145,7 +146,7 @@ describe("createLocalStorageStore", () => {
 
     store.setValue({ count: 11 }, throwingEnv);
     expect(store.getSnapshot(throwingEnv)).toEqual({ count: 11 });
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
 
     // Matching StorageEvent clears in-memory fallback and re-reads storage
     window.dispatchEvent(
@@ -192,7 +193,7 @@ describe("createLocalStorageStore", () => {
     const second = store.getSnapshot();
     expect(first).toEqual({ count: 0 });
     expect(second).toBe(first);
-    expect(parse).toHaveBeenCalledTimes(1);
+    expect(parse).toHaveBeenCalledOnce();
 
     const { result, unmount } = renderHook(() => useLocalStorage(store));
     expect(result.current[0]).toBe(first);
@@ -221,7 +222,7 @@ describe("createLocalStorageStore", () => {
         newValue: '{"count":12}',
       }),
     );
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
 
     unsubscribe();
   });

@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Button } from "../button";
 import {
   DropdownMenu,
@@ -13,7 +16,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 function ActionMenu({ onSelect }: { onSelect: (action: string) => void }) {
   return (
@@ -24,13 +26,19 @@ function ActionMenu({ onSelect }: { onSelect: (action: string) => void }) {
       <DropdownMenuContent>
         <DropdownMenuGroup>
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => onSelect("refresh")}>
+          <DropdownMenuItem
+            onClick={() => {
+              onSelect("refresh");
+            }}
+          >
             Refresh
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
-            onClick={() => onSelect("delete")}
+            onClick={() => {
+              onSelect("delete");
+            }}
           >
             Delete
           </DropdownMenuItem>
@@ -124,27 +132,29 @@ export const Open = meta.story({
   },
 });
 
+function RadioGroupSelectionStory() {
+  const [value, setValue] = useState("system");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="outline">Select Mode</Button>}
+      />
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={value} onValueChange={setValue}>
+          <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export const RadioGroupSelection = meta.story({
   parameters: {
     chromatic: chromaticDisableSnapshot,
   },
-  render: () => {
-    const [value, setValue] = useState("system");
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button variant="outline">Select Mode</Button>}
-        />
-        <DropdownMenuContent align="end">
-          <DropdownMenuRadioGroup value={value} onValueChange={setValue}>
-            <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  },
+  render: () => <RadioGroupSelectionStory />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);

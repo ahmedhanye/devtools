@@ -1,7 +1,9 @@
 import { useState } from "react";
-import preview from "#storybook/preview";
-import { OptionSelect } from "./option-select";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+
+import preview from "#storybook/preview";
+
+import { OptionSelect } from "./option-select";
 
 const ITEMS = {
   all: "All Options",
@@ -26,7 +28,7 @@ function OptionSelectHarness({ withLabel }: { withLabel: boolean }) {
       items={ITEMS}
       options={OPTIONS}
       onValueChange={(next) => {
-        if (next) setVal(next);
+        if (next !== null && next.length > 0) setVal(next);
       }}
       triggerClassName="w-48"
     />

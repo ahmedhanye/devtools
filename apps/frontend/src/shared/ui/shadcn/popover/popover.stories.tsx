@@ -1,5 +1,8 @@
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Button } from "../button";
 import {
   Popover,
@@ -9,7 +12,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "./popover";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Shared/Shadcn/Popover",
@@ -67,6 +69,24 @@ export const Default = meta.story({
       );
     });
   },
+});
+
+export const Open = meta.story({
+  render: () => (
+    <Popover defaultOpen>
+      <PopoverTrigger
+        render={<Button variant="outline">Open Popover</Button>}
+      />
+      <PopoverContent>
+        <PopoverHeader>
+          <PopoverTitle>Filter URLs</PopoverTitle>
+          <PopoverDescription>
+            Pick one or more audited URLs to compare.
+          </PopoverDescription>
+        </PopoverHeader>
+      </PopoverContent>
+    </Popover>
+  ),
 });
 
 export const FlushPadding = meta.story({

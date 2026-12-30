@@ -1,8 +1,10 @@
 import { useEffect } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import preview from "#storybook/preview";
 import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
+
 import { ThemeSwitcher } from "./theme-switcher";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 function applyGlobalTheme(isDark: boolean) {
   setThemeMode("system");

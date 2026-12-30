@@ -1,3 +1,13 @@
+import {
+  DEVTOOLS_LOGO_CSS_PALETTE,
+  DEVTOOLS_LOGO_GLYPH_PATH,
+  DEVTOOLS_LOGO_STROKE_WIDTH,
+  DEVTOOLS_LOGO_VIEW_BOX,
+  getDevToolsLogoRects,
+} from "@devtools/core";
+
+const LOGO_RECTS = getDevToolsLogoRects(DEVTOOLS_LOGO_CSS_PALETTE);
+
 /**
  * Square DevTools beveled gold keycap prompt SVG icon shared across the shell header and dashboard hero.
  *
@@ -8,30 +18,17 @@ export function DevToolsLogoIcon({ size = 22 }: { readonly size?: number }) {
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox={DEVTOOLS_LOGO_VIEW_BOX}
       fill="none"
       aria-hidden="true"
     >
-      <rect
-        x="0"
-        y="0"
-        width="24"
-        height="24"
-        rx="3"
-        fill="var(--brand-keycap-bevel)"
-      />
-      <rect
-        x="0"
-        y="0"
-        width="24"
-        height="21"
-        rx="3"
-        fill="var(--brand-keycap)"
-      />
+      {LOGO_RECTS.map(({ key, ...rectProps }) => (
+        <rect key={key} {...rectProps} />
+      ))}
       <path
-        d="M6 7.5L10.5 10.8L6 14.2M12.5 14.2H18"
-        stroke="var(--brand-keycap-ink)"
-        strokeWidth="2.2"
+        d={DEVTOOLS_LOGO_GLYPH_PATH}
+        stroke={DEVTOOLS_LOGO_CSS_PALETTE.ink}
+        strokeWidth={DEVTOOLS_LOGO_STROKE_WIDTH}
         strokeLinecap="square"
       />
     </svg>

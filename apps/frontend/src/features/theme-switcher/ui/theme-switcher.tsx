@@ -1,6 +1,7 @@
 "use client";
 
 import { Monitor, Moon, Sun } from "lucide-react";
+
 import { transitionThemeMode, useIsMounted, useTheme } from "@/shared/lib";
 import {
   Button,
@@ -37,7 +38,7 @@ export function ThemeSwitcher() {
       <DropdownMenuContent align="end">
         <DropdownMenuRadioGroup
           value={isMounted ? mode : "system"}
-          onValueChange={(next) => {
+          onValueChange={(next: unknown) => {
             if (next === "light" || next === "dark" || next === "system") {
               transitionThemeMode(next);
             }

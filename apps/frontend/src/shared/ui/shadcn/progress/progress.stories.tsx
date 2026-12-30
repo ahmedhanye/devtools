@@ -1,4 +1,5 @@
 import preview from "#storybook/preview";
+
 import { Progress, ProgressLabel, ProgressValue } from "./progress";
 
 const meta = preview.meta({

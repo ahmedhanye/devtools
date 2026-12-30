@@ -1,18 +1,21 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import * as Schema from "effect/Schema";
 import {
   LighthouseFormFactorSchema,
   type LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import * as Schema from "effect/Schema";
+import type * as React from "react";
+import { useCallback, useMemo, useState } from "react";
+
 import {
   extractDistinctUrls,
   lighthouseQueries,
 } from "@/entities/lighthouse-run";
 import { updateNativeSearchParams, useNativeSearchParams } from "@/shared/lib";
 import type { MultiSelectOption } from "@/shared/ui";
+
 import {
   type CompareDeviceRule,
   type CompareSortDir,
@@ -51,13 +54,15 @@ function syncCompareSearchParams(
   nextBaselineId: string | null,
 ) {
   const validBaseline =
-    nextBaselineId && nextIds.includes(nextBaselineId)
+    nextBaselineId !== null &&
+    nextBaselineId.length > 0 &&
+    nextIds.includes(nextBaselineId)
       ? nextBaselineId
       : (nextIds[0] ?? null);
   updateNativeSearchParams(
     (params) => {
       params.set("runs", nextIds.join(","));
-      if (validBaseline) {
+      if (validBaseline !== null && validBaseline.length > 0) {
         params.set("baseline", validBaseline);
       } else {
         params.delete("baseline");
@@ -119,7 +124,7 @@ function summarizeMissingQueries(
   const refetchByRunId = new Map<string, () => Promise<unknown>>();
   for (const [idx, query] of missingRunQueries.entries()) {
     const runId = missingIds[idx];
-    if (runId && query.error) {
+    if (runId !== undefined && runId.length > 0 && query.error) {
       failedMissingRuns.push({
         runId,
         message: query.error.message,
@@ -282,16 +287,16 @@ function useCompareDerivedSelection({
   const baselineRunId = baselineRun?.id ?? null;
 
   const diffTargetRun = useMemo(() => {
-    if (!baselineRunId || sortedRuns.length < 2) {
+    if (baselineRunId === null || sortedRuns.length < 2) {
       return null;
     }
     if (sortedRuns.length === 2) {
       return sortedRuns.find((run) => run.id !== baselineRunId) ?? null;
     }
-    if (focusedDiffRunId && focusedDiffRunId !== baselineRunId) {
-      return sortedRuns.find((run) => run.id === focusedDiffRunId) ?? null;
+    if (focusedDiffRunId === null || focusedDiffRunId === baselineRunId) {
+      return null;
     }
-    return null;
+    return sortedRuns.find((run) => run.id === focusedDiffRunId) ?? null;
   }, [baselineRunId, focusedDiffRunId, sortedRuns]);
 
   const fallbackDiffTargetId = useMemo(
@@ -366,7 +371,9 @@ function useCompareSelectionActions(deps: CompareSelectionActionsDeps) {
   );
 
   const handlePresetUrl = useCallback(
-    (url: string) => applyUrlSelection([url]),
+    (url: string) => {
+      applyUrlSelection([url]);
+    },
     [applyUrlSelection],
   );
 
@@ -403,7 +410,9 @@ function useCompareSelectionActions(deps: CompareSelectionActionsDeps) {
   );
 
   const handleSetBaseline = useCallback(
-    (runId: string) => syncCompareSearchParams(effectiveRunIds, runId),
+    (runId: string) => {
+      syncCompareSearchParams(effectiveRunIds, runId);
+    },
     [effectiveRunIds],
   );
 
@@ -421,9 +430,10 @@ function useCompareSelectionActions(deps: CompareSelectionActionsDeps) {
   );
 
   const handleSwapTwoBaseline = useCallback(() => {
-    const other = baselineRunId
-      ? sortedRuns.find((run) => run.id !== baselineRunId)
-      : undefined;
+    const other =
+      baselineRunId !== null && baselineRunId.length > 0
+        ? sortedRuns.find((run) => run.id !== baselineRunId)
+        : undefined;
     if (other) {
       syncCompareSearchParams(effectiveRunIds, other.id);
     }
@@ -458,7 +468,28 @@ function useCompareSelectionActions(deps: CompareSelectionActionsDeps) {
 /**
  * Manages Compare workspace URL query params, selection presets, sorting, and diff focus.
  */
-export function useCompareController() {
+export function useCompareController(): {
+  isListPending: boolean;
+  listErrorMessage: string | null;
+  failedMissingRuns: FailedMissingRun[];
+  hasAnyRuns: boolean;
+  handleRetryList: () => void;
+  handleRetryMissingRun: (runId: string) => void;
+  builder: CompareBuilderModel;
+  chronoRuns: readonly LighthouseRunListItem[];
+  sortedRuns: readonly LighthouseRunListItem[];
+  baselineRun: LighthouseRunListItem | null;
+  sortKey: CompareSortKey;
+  sortDir: CompareSortDir;
+  diffTargetRun: LighthouseRunListItem | null;
+  fallbackDiffTargetId: string | null;
+  setFocusedDiffRunId: React.Dispatch<React.SetStateAction<string | null>>;
+  handleSort: (nextKey: CompareSortKey) => void;
+  handleSwapTwoBaseline: () => void;
+  handleSetBaseline: (runId: string) => void;
+  handleRemoveRun: (runId: string) => void;
+  handleCollapseDiff: () => void;
+} {
   const searchParams = useNativeSearchParams();
   const [deviceRule, setDeviceRule] = useState<CompareDeviceRule>("all");
   const [sortKey, setSortKey] = useState<CompareSortKey>("createdAt");

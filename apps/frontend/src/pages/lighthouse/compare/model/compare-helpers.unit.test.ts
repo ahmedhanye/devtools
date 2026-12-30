@@ -1,5 +1,6 @@
 import type { LighthouseRunListItem } from "@devtools/lighthouse/schemas";
 import { describe, expect, it, vi } from "vitest";
+
 import {
   buildChartInspectHandlers,
   extractAreaClickRunId,

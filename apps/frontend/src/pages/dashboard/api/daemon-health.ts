@@ -1,5 +1,6 @@
 import { type HealthResponse, HealthResponseSchema } from "@devtools/core";
 import { queryOptions } from "@tanstack/react-query";
+
 import { fetchJson } from "@/shared/api";
 
 /**
@@ -20,7 +21,14 @@ function getDaemonHealth(signal?: AbortSignal): Promise<HealthResponse> {
  *
  * @returns Query options for `GET /api/health` with retries disabled for immediate offline detection.
  */
-export function daemonHealthQueryOptions() {
+export function daemonHealthQueryOptions(): ReturnType<
+  typeof queryOptions<
+    HealthResponse,
+    Error,
+    HealthResponse,
+    readonly ["daemon", "health"]
+  >
+> {
   return queryOptions({
     queryKey: ["daemon", "health"] as const,
     queryFn: ({ signal }) => getDaemonHealth(signal),

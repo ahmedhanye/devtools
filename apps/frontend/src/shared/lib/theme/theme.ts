@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+
 import {
   createLocalStorageStore,
   resolveBrowserWindow,
@@ -70,7 +71,9 @@ function resolveMatchMedia(
     return env.matchMedia;
   }
   const win = resolveBrowserWindow(env);
-  return win?.matchMedia?.bind(win);
+  return win && typeof win.matchMedia === "function"
+    ? win.matchMedia.bind(win)
+    : undefined;
 }
 
 function resolvePrefersDark(env?: ThemeEnvironment): boolean {

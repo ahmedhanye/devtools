@@ -4,6 +4,7 @@ import type {
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
 import { describe, expect, it } from "vitest";
+
 import {
   buildCompareTrendData,
   buildImprovedVerdict,

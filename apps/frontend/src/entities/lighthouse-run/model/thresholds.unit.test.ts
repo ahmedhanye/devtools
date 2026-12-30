@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   LighthouseCategoryIdSchema,
   LighthouseFormFactorSchema,
@@ -6,6 +5,8 @@ import {
   type LighthouseRunListItem,
   LighthouseThrottlingMethodSchema,
 } from "@devtools/lighthouse/schemas";
+import { describe, expect, it } from "vitest";
+
 import {
   ACTIVE_PROGRESS_STAGE_ORDER,
   buildActiveJobUrl,

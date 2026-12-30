@@ -1,7 +1,9 @@
+import { expect, userEvent, within } from "storybook/test";
+
 import { desktopModes } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
-import { expect, userEvent, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Shared/Shadcn/Tabs",

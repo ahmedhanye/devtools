@@ -1,4 +1,5 @@
 import preview from "#storybook/preview";
+
 import { MetricDeltaBadge } from "./metric-delta-badge";
 
 const meta = preview.meta({

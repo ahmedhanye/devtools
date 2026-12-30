@@ -1,9 +1,11 @@
-import { createElement, type ReactNode } from "react";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { ApiRequestError } from "@/shared/api";
+
 import {
   extractConflictJobId,
   getSubmitErrorMessage,
@@ -133,7 +135,7 @@ describe("useTriggerAuditForm", () => {
     act(() => {
       result.current.handleSubmit({
         preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      } as unknown as React.SubmitEvent<HTMLFormElement>);
     });
     expect(result.current.submissionErrorMessage).toBeTruthy();
 
@@ -163,12 +165,16 @@ describe("useTriggerAuditForm", () => {
     act(() => {
       result.current.handleSubmit({
         preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      } as unknown as React.SubmitEvent<HTMLFormElement>);
     });
 
-    await waitFor(() => expect(onJobStarted).toHaveBeenCalledTimes(1));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onJobStarted.mock.calls[0]?.[0]?.id).toBe("job-new-1");
+    await waitFor(() => {
+      expect(onJobStarted).toHaveBeenCalledOnce();
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(
+      (onJobStarted.mock.calls[0]?.[0] as { id?: string } | undefined)?.id,
+    ).toBe("job-new-1");
   });
 
   it("clears 409 conflict blocker once post-conflict active-job poll confirms no job is active", async () => {
@@ -244,15 +250,19 @@ describe("useTriggerAuditForm", () => {
       { wrapper: createWrapper(client) },
     );
 
-    await waitFor(() => expect(result.current.effectiveActiveJobId).toBeNull());
+    await waitFor(() => {
+      expect(result.current.effectiveActiveJobId).toBeNull();
+    });
 
     act(() => {
       result.current.handleSubmit({
         preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      } as unknown as React.SubmitEvent<HTMLFormElement>);
     });
 
-    await waitFor(() => expect(result.current.activeJob?.id).toBe("job-409"));
+    await waitFor(() => {
+      expect(result.current.activeJob?.id).toBe("job-409");
+    });
     expect(result.current.effectiveActiveJobId).toBe("job-409");
     expect(result.current.submissionErrorMessage).toBeNull();
 
@@ -263,8 +273,12 @@ describe("useTriggerAuditForm", () => {
       });
     });
 
-    await waitFor(() => expect(result.current.activeJob).toBeNull());
-    await waitFor(() => expect(result.current.effectiveActiveJobId).toBeNull());
+    await waitFor(() => {
+      expect(result.current.activeJob).toBeNull();
+    });
+    await waitFor(() => {
+      expect(result.current.effectiveActiveJobId).toBeNull();
+    });
     expect(result.current.submissionErrorMessage).toBeNull();
   });
 
@@ -319,14 +333,14 @@ describe("useTriggerAuditForm", () => {
     act(() => {
       result.current.handleSubmit({
         preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      } as unknown as React.SubmitEvent<HTMLFormElement>);
     });
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(result.current.submissionErrorMessage).toBe(
         "Runner failed to start",
-      ),
-    );
+      );
+    });
 
     act(() => {
       result.current.handleUrlChange({
@@ -338,13 +352,13 @@ describe("useTriggerAuditForm", () => {
     act(() => {
       result.current.handleSubmit({
         preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      } as unknown as React.SubmitEvent<HTMLFormElement>);
     });
-    await waitFor(() =>
+    await waitFor(() => {
       expect(result.current.submissionErrorMessage).toBe(
         "Runner failed to start",
-      ),
-    );
+      );
+    });
 
     act(() => {
       result.current.handleToggleCategory("seo");
@@ -401,10 +415,12 @@ describe("useTriggerAuditForm", () => {
     act(() => {
       result.current.handleSubmit({
         preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      } as unknown as React.SubmitEvent<HTMLFormElement>);
     });
 
-    await waitFor(() => expect(result.current.isPending).toBe(true));
+    await waitFor(() => {
+      expect(result.current.isPending).toBe(true);
+    });
 
     act(() => {
       result.current.handleUrlChange({
@@ -419,9 +435,9 @@ describe("useTriggerAuditForm", () => {
       rejectPost?.(new Error("Request timed out"));
     });
 
-    await waitFor(() =>
-      expect(result.current.submissionErrorMessage).toBe("Request timed out"),
-    );
+    await waitFor(() => {
+      expect(result.current.submissionErrorMessage).toBe("Request timed out");
+    });
     expect(result.current.isPending).toBe(false);
 
     act(() => {

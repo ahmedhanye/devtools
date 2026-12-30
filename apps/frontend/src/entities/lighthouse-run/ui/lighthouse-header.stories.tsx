@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect } from "react";
+import type * as React from "react";
+import { expect, fn, userEvent, within } from "storybook/test";
+
 import preview from "#storybook/preview";
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { LighthouseHeader } from "./lighthouse-header";
-import { expect, fn, userEvent, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Entities/LighthouseRun/LighthouseHeader",
@@ -29,6 +32,19 @@ export const Default = meta.story({
   },
 });
 
+function CompareActiveStory(
+  args: React.ComponentProps<typeof LighthouseHeader>,
+) {
+  useLayoutEffect(() => {
+    const prevHref = window.location.href;
+    updateNativeSearchParams("?runs=r1,r2&baseline=r1", { replace: true });
+    return () => {
+      window.history.replaceState({}, "", prevHref);
+    };
+  }, []);
+  return <LighthouseHeader {...args} />;
+}
+
 export const CompareActive = meta.story({
   parameters: {
     nextjs: {
@@ -40,19 +56,7 @@ export const CompareActive = meta.story({
     activeView: "compare",
     onNewAudit: fn(),
   },
-  render: (args) => {
-    const [prevHref] = useState(() => {
-      const prev = window.location.href;
-      updateNativeSearchParams("?runs=r1,r2&baseline=r1", { replace: true });
-      return prev;
-    });
-    useEffect(() => {
-      return () => {
-        window.history.replaceState({}, "", prevHref);
-      };
-    }, [prevHref]);
-    return <LighthouseHeader {...args} />;
-  },
+  render: (args) => <CompareActiveStory {...args} />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await step(

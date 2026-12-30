@@ -1,8 +1,9 @@
 "use client";
 
-import * as React from "react";
-import { useCallback, useMemo, useRef, useState } from "react";
 import { ChevronsUpDown, SearchIcon } from "lucide-react";
+import * as React from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
+
 import { cn } from "@/shared/lib";
 import { Button } from "@/shared/ui/shadcn/button";
 import { Checkbox } from "@/shared/ui/shadcn/checkbox";
@@ -17,6 +18,7 @@ import {
   PopoverTrigger,
 } from "@/shared/ui/shadcn/popover";
 import { ScrollArea } from "@/shared/ui/shadcn/scroll-area";
+
 import {
   filterComboboxOptions,
   getNextOptionIndex,
@@ -85,7 +87,7 @@ function ComboboxOptionRow({
   );
 
   return (
-    <div role="listitem" className="group/row flex w-full items-center gap-1">
+    <li className="group/row flex w-full items-center gap-1">
       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm select-none hover:bg-accent hover:text-accent-foreground has-focus-visible:bg-accent has-focus-visible:text-accent-foreground">
         <Checkbox
           checked={selected}
@@ -95,7 +97,8 @@ function ComboboxOptionRow({
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{option.label}</div>
-            {option.description ? (
+            {option.description !== undefined &&
+            option.description.length > 0 ? (
               <div className="truncate text-xs text-muted-foreground">
                 {option.description}
               </div>
@@ -108,7 +111,9 @@ function ComboboxOptionRow({
           ) : null}
         </div>
       </label>
-      {onlyActionLabel && onSelectOnly ? (
+      {onlyActionLabel !== undefined &&
+      onlyActionLabel.length > 0 &&
+      onSelectOnly ? (
         <button
           type="button"
           onClick={handleOnlyClick}
@@ -118,7 +123,7 @@ function ComboboxOptionRow({
           {onlyActionLabel}
         </button>
       ) : null}
-    </div>
+    </li>
   );
 }
 
@@ -133,7 +138,7 @@ function FooterActionButton({
   onClick: () => void;
   className: string;
 }) {
-  if (!label) {
+  if (label === undefined || label.length === 0) {
     return null;
   }
   return (
@@ -171,7 +176,11 @@ function ComboboxFooter({
   onSelectAll,
   onClearAll,
 }: ComboboxFooterProps) {
-  if (!selectAllLabel && !clearLabel && !footerText) {
+  if (
+    (selectAllLabel === undefined || selectAllLabel.length === 0) &&
+    (clearLabel === undefined || clearLabel.length === 0) &&
+    (footerText === undefined || footerText.length === 0)
+  ) {
     return null;
   }
   return (
@@ -245,7 +254,7 @@ interface ComboboxPopoverBodyProps extends ComboboxFooterProps {
 }
 
 function useComboboxSearchNavigation(optionCount: number) {
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const focusOptionAt = useCallback((index: number) => {
     const checkboxes =
@@ -299,7 +308,9 @@ function ComboboxPopoverBody({
         <InputGroup>
           <InputGroupInput
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+            }}
             onKeyDown={handleSearchKeyDown}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
@@ -314,11 +325,10 @@ function ComboboxPopoverBody({
           {filteredOptions.length === 0 ? (
             <div className="py-6 text-center text-sm">{emptyText}</div>
           ) : (
-            <div
+            <ul
               ref={listRef}
-              role="list"
               aria-label="Options"
-              className="flex flex-col"
+              className="m-0 flex list-none flex-col p-0"
             >
               {filteredOptions.map((option, index) => (
                 <ComboboxOptionRow
@@ -329,11 +339,15 @@ function ComboboxPopoverBody({
                   selected={selectedSet.has(option.value)}
                   onlyActionLabel={onlyActionLabel}
                   onToggle={onToggle}
-                  onSelectOnly={onlyActionLabel ? onSelectOnly : undefined}
+                  onSelectOnly={
+                    onlyActionLabel !== undefined && onlyActionLabel.length > 0
+                      ? onSelectOnly
+                      : undefined
+                  }
                   onFocusOption={focusOptionAt}
                 />
               ))}
-            </div>
+            </ul>
           )}
         </div>
       </ScrollArea>
@@ -418,6 +432,7 @@ export function MultiSelectCombobox({
   className,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = useState(false);
+  const popoverId = useId();
 
   const state = useComboboxState({
     options,
@@ -435,6 +450,7 @@ export function MultiSelectCombobox({
             variant="outline"
             role="combobox"
             aria-expanded={open}
+            aria-controls={popoverId}
             aria-label={ariaLabel ?? placeholder}
             className={cn("w-full justify-between", className)}
           />
@@ -443,7 +459,12 @@ export function MultiSelectCombobox({
         <span className="truncate font-normal">{state.triggerSummary}</span>
         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent align="start" padding="none" className="w-80">
+      <PopoverContent
+        id={popoverId}
+        align="start"
+        padding="none"
+        className="w-80"
+      >
         <ComboboxPopoverBody
           options={options}
           selectedSet={state.selectedSet}

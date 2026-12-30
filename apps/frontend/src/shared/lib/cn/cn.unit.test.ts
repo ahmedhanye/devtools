@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { cn } from "./cn";
 
 describe("cn utility", () => {
@@ -9,7 +10,7 @@ describe("cn utility", () => {
   });
 
   it("handles conditional classes and falsy values", () => {
-    const isHidden = false;
+    const isHidden = false as boolean;
     expect(
       cn("flex", isHidden && "hidden", null, undefined, "items-center"),
     ).toBe("flex items-center");

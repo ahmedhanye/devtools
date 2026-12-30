@@ -1,10 +1,11 @@
 "use client";
 
-import * as React from "react";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { PanelLeftIcon } from "lucide-react";
+import * as React from "react";
+
 import { cn, useIsMobile, type LocalStorageStore } from "@/shared/lib";
 import { Button } from "@/shared/ui/shadcn/button";
 import { Input } from "@/shared/ui/shadcn/input";
@@ -22,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/ui/shadcn/tooltip";
+
 import { sidebarStorageStore } from "./sidebar-storage";
 
 const SIDEBAR_WIDTH = "16rem";
@@ -89,7 +91,11 @@ function SidebarProvider({
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
+    if (isMobile) {
+      setOpenMobile((open) => !open);
+    } else {
+      setOpen((open) => !open);
+    }
   }, [isMobile, setOpen, setOpenMobile]);
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
@@ -502,7 +508,12 @@ function SidebarMenuButton({
       },
       props,
     ),
-    render: !tooltip ? render : <TooltipTrigger render={render} />,
+    render:
+      tooltip === undefined || tooltip === "" ? (
+        render
+      ) : (
+        <TooltipTrigger render={render} />
+      ),
     state: {
       slot: "sidebar-menu-button",
       sidebar: "menu-button",
@@ -511,7 +522,7 @@ function SidebarMenuButton({
     },
   });
 
-  if (!tooltip) {
+  if (tooltip === undefined || tooltip === "") {
     return menuButtonElement;
   }
 

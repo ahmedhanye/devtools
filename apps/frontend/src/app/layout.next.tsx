@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
-import type * as React from "react";
 import { Geist, Geist_Mono, JetBrains_Mono } from "next/font/google";
+import type * as React from "react";
+
 import { THEME_INIT_SCRIPT } from "@/shared/lib";
+
 import { AppShell } from "./layouts/app-shell";
 import { QueryProvider } from "./providers/query-provider";
+
 import "./globals.css";
 
 const geistSans = Geist({

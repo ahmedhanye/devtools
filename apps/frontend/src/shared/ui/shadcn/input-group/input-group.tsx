@@ -1,11 +1,13 @@
 "use client";
 
-import * as React from "react";
 import type { VariantProps } from "class-variance-authority";
+import * as React from "react";
+
 import { cn } from "@/shared/lib";
 import { Button } from "@/shared/ui/shadcn/button";
 import { Input } from "@/shared/ui/shadcn/input";
 import { Textarea } from "@/shared/ui/shadcn/textarea";
+
 import {
   inputGroupAddonVariants,
   inputGroupButtonVariants,
@@ -31,6 +33,7 @@ function InputGroupAddon({
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- mouse click-to-focus delegation to adjacent input; keyboard users tab directly to the control
     <div
       role="group"
       data-slot="input-group-addon"

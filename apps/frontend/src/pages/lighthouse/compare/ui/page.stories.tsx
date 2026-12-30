@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import type * as React from "react";
 import type {
   LighthouseDiffResponse,
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
+import { useEffect, useState } from "react";
+import type * as React from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
@@ -13,8 +15,8 @@ import {
 } from "#storybook/utils/story-query-provider";
 import { shortRunId } from "@/entities/lighthouse-run";
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { ComparePage } from "./page";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -570,6 +572,15 @@ export const PartialMissingRunAndTruncatedHistoryNotice = meta.story({
     await expect(
       canvas.getByText("Comparison Matrix (2 Runs)"),
     ).toBeInTheDocument();
+
+    // Exercise Retry and Remove handlers in the missing-run alert
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByText("Some selected runs could not be loaded"),
+      ).not.toBeInTheDocument();
+    });
   },
 });
 
@@ -886,6 +897,18 @@ export const ChartPointAndBarInspect = meta.story({
 
     const inspectGroup = await canvas.findByRole("group", {
       name: "Inspect charted runs",
+    });
+
+    await step("Hover chart surface to activate trend tooltip", async () => {
+      const chartApp = await canvas.findByRole("application");
+      const rect = chartApp.getBoundingClientRect();
+      await userEvent.pointer({
+        target: chartApp,
+        coords: {
+          clientX: rect.left + rect.width * 0.5,
+          clientY: rect.top + rect.height * 0.5,
+        },
+      });
     });
 
     await step(

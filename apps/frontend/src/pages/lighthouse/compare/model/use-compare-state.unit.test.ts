@@ -1,12 +1,14 @@
-import { createElement, type ReactNode } from "react";
 import type {
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { useCompareController } from "./use-compare-state";
 
 function makeRun(
@@ -126,7 +128,9 @@ describe("useCompareController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.isListPending).toBe(false));
+    await waitFor(() => {
+      expect(result.current.isListPending).toBe(false);
+    });
     expect(result.current.hasAnyRuns).toBe(true);
     expect(result.current.chronoRuns.map((run) => run.id)).toEqual([
       "cmp-1",
@@ -264,11 +268,11 @@ describe("useCompareController", () => {
       result.current.builder.onAddSpecificRun("cmp-extra");
     });
     expect(window.location.search).toBe("?runs=cmp-extra&baseline=cmp-extra");
-    await waitFor(() =>
+    await waitFor(() => {
       expect(result.current.chronoRuns.map((run) => run.id)).toEqual([
         "cmp-extra",
-      ]),
-    );
+      ]);
+    });
 
     act(() => {
       result.current.builder.onUrlsChange(["https://shop.example.com/"]);
@@ -312,15 +316,17 @@ describe("useCompareController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
-      expect(result.current.listErrorMessage).toBe("Runs query unavailable"),
-    );
+    await waitFor(() => {
+      expect(result.current.listErrorMessage).toBe("Runs query unavailable");
+    });
 
     failList = false;
     act(() => {
       result.current.handleRetryList();
     });
-    await waitFor(() => expect(result.current.sortedRuns).toHaveLength(3));
+    await waitFor(() => {
+      expect(result.current.sortedRuns).toHaveLength(3);
+    });
 
     act(() => {
       result.current.setFocusedDiffRunId("cmp-2");
@@ -361,7 +367,9 @@ describe("useCompareController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.isListPending).toBe(false));
+    await waitFor(() => {
+      expect(result.current.isListPending).toBe(false);
+    });
 
     act(() => {
       result.current.handleSort("createdAt");
@@ -416,11 +424,11 @@ describe("useCompareController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(result.current.failedMissingRuns).toEqual([
         { runId: "cmp-extra", message: "Detail run unavailable" },
-      ]),
-    );
+      ]);
+    });
     expect(result.current.listErrorMessage).toBeNull();
     expect(result.current.hasAnyRuns).toBe(true);
     expect(result.current.builder.totalStoredCount).toBe(105);
@@ -431,8 +439,12 @@ describe("useCompareController", () => {
       result.current.handleRetryMissingRun("cmp-extra");
     });
 
-    await waitFor(() => expect(result.current.failedMissingRuns).toEqual([]));
-    await waitFor(() => expect(result.current.isListPending).toBe(false));
+    await waitFor(() => {
+      expect(result.current.failedMissingRuns).toEqual([]);
+    });
+    await waitFor(() => {
+      expect(result.current.isListPending).toBe(false);
+    });
     expect(result.current.baselineRun?.id).toBe("cmp-extra");
     expect(result.current.chronoRuns.map((run) => run.id)).toEqual([
       "cmp-extra",

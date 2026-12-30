@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+
 import {
   getSearchParamsSnapshot,
   getServerSearchParamsSnapshot,
@@ -201,8 +202,12 @@ describe("useNativeSearchParams hook", () => {
       delete window.history;
       // @ts-expect-error simulating SSR
       delete window.dispatchEvent;
-      expect(() => updateNativeSearchParams("id=1")).not.toThrow();
-      expect(() => notifySearchParamsChange()).not.toThrow();
+      expect(() => {
+        updateNativeSearchParams("id=1");
+      }).not.toThrow();
+      expect(() => {
+        notifySearchParamsChange();
+      }).not.toThrow();
     } finally {
       Object.defineProperty(window, "history", {
         value: originalHistory,

@@ -1,7 +1,5 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import Link from "next/link";
 import type {
   AuditJob,
   AuditSseErrorEvent,
@@ -19,6 +17,9 @@ import {
   LoaderCircle,
   RotateCw,
 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+
 import {
   ACTIVE_PROGRESS_STAGE_ORDER,
   buildHistoryUrl,
@@ -49,6 +50,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/shared/ui";
+
 import {
   parseTargetUrl,
   resolveIterationState,
@@ -112,7 +114,11 @@ function TraceStepItem({
     </TraceLine>
   );
 
-  if (state === "active" && liveMessage) {
+  if (
+    state === "active" &&
+    liveMessage !== undefined &&
+    liveMessage.length > 0
+  ) {
     return (
       <TraceCollapsible defaultOpen>
         {line}
@@ -284,9 +290,9 @@ function NestedActivityRail({
             isCompleting={isCompleting}
             description={description}
             expandedOverride={expandedOverrides[r]}
-            onOpenChange={(nextOpen) =>
-              setExpandedOverrides((prev) => ({ ...prev, [r]: nextOpen }))
-            }
+            onOpenChange={(nextOpen) => {
+              setExpandedOverrides((prev) => ({ ...prev, [r]: nextOpen }));
+            }}
           />
         ))}
 
@@ -361,14 +367,14 @@ function RadialTelemetryDial({ pct }: { pct: number }) {
 }
 
 function TargetUrlFooter({ url }: { url: string | null }) {
-  const urlParts = url ? parseTargetUrl(url) : null;
+  const urlParts = url !== null && url.length > 0 ? parseTargetUrl(url) : null;
 
   return (
     <div className="flex w-full min-w-0 flex-col items-center gap-2 border-t border-border bg-muted/15 px-5 py-4">
       <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
         Target URL
       </span>
-      {url && urlParts ? (
+      {url !== null && url.length > 0 && urlParts ? (
         <>
           <a
             href={url}
@@ -720,11 +726,11 @@ export function RunPage({ reportSrcDoc }: { reportSrcDoc?: string } = {}) {
     );
   }, []);
 
-  if (jobId) {
+  if (jobId !== null && jobId.length > 0) {
     return <LiveJobTracker key={jobId} jobId={jobId} />;
   }
 
-  if (!runId) {
+  if (runId === null || runId.length === 0) {
     return <MissingRunSelectionEmptyState />;
   }
 

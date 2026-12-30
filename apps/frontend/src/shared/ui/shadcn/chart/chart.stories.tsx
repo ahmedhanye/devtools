@@ -8,7 +8,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+
 import preview from "#storybook/preview";
+
 import {
   type ChartConfig,
   ChartContainer,
@@ -158,6 +160,7 @@ export const TooltipAndLegend = meta.story({
           payload={SINGLE_VARIANT_PAYLOAD}
         />
         <ChartLegendContent
+          // oxlint-disable-next-line typescript/no-deprecated -- exercises ChartLegendContent top padding branch matching Recharts Legend prop
           verticalAlign="top"
           payload={LEGEND_PREVIEW_PAYLOAD}
         />

@@ -1,8 +1,9 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import * as React from "react";
+
 import { ActiveAuditJobIndicator } from "@/features/lighthouse/active-audit-job";
 import { ThemeSwitcher } from "@/features/theme-switcher";
 import {
@@ -26,6 +27,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/shared/ui";
+
 import {
   PLATFORM_NAV_ITEMS,
   isNavItemActive,
@@ -38,10 +40,10 @@ function HeaderBreadcrumbs({ pathname }: { pathname: string | null }) {
   return (
     <Breadcrumb>
       <BreadcrumbList>
-        {spec.parentLabel ? (
+        {spec.parentLabel !== undefined && spec.parentLabel.length > 0 ? (
           <>
             <BreadcrumbItem>
-              {spec.parentHref ? (
+              {spec.parentHref !== undefined && spec.parentHref.length > 0 ? (
                 <BreadcrumbLink render={<Link href={spec.parentHref} />}>
                   {spec.parentLabel}
                 </BreadcrumbLink>

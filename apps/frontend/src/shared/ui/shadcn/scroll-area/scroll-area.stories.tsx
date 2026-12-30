@@ -1,4 +1,5 @@
 import preview from "#storybook/preview";
+
 import { ScrollArea, ScrollBar } from "./scroll-area";
 
 const meta = preview.meta({

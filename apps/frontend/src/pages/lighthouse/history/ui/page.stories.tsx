@@ -1,16 +1,18 @@
-import type * as React from "react";
 import type {
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
+import type * as React from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
+
 import { HistoryPage } from "./page";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -117,9 +119,19 @@ function createListFetchHandler(
 
     const filtered = runsSource.filter((run) => {
       if (search && !run.url.toLowerCase().includes(search)) return false;
-      if (urlParam && run.url !== urlParam) return false;
-      if (formFactor && run.formFactor !== formFactor) return false;
-      if (throttlingMethod && run.throttlingMethod !== throttlingMethod) {
+      if (urlParam !== null && urlParam.length > 0 && run.url !== urlParam)
+        return false;
+      if (
+        formFactor !== null &&
+        formFactor.length > 0 &&
+        run.formFactor !== formFactor
+      )
+        return false;
+      if (
+        throttlingMethod !== null &&
+        throttlingMethod.length > 0 &&
+        run.throttlingMethod !== throttlingMethod
+      ) {
         return false;
       }
       return true;

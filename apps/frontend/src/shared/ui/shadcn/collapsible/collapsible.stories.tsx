@@ -1,12 +1,14 @@
+import { expect, userEvent, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Button } from "../button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "./collapsible";
-import { expect, userEvent, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Shared/Shadcn/Collapsible",

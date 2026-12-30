@@ -1,5 +1,8 @@
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { desktopModes } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import {
   Select,
   SelectContent,
@@ -10,7 +13,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./select";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const THROTTLING_ITEMS = {
   simulate: "Simulate (Lantern)",

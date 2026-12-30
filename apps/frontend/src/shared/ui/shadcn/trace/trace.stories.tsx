@@ -1,5 +1,8 @@
 import { Circle, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import { expect, userEvent, within } from "storybook/test";
+
 import preview from "#storybook/preview";
+
 import {
   Trace,
   TraceCollapsible,
@@ -10,7 +13,6 @@ import {
   TraceLine,
   TraceTitle,
 } from "./trace";
-import { expect, userEvent, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Shared/Shadcn/Trace",

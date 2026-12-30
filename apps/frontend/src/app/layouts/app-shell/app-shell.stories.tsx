@@ -1,4 +1,6 @@
 import type * as React from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
@@ -6,8 +8,8 @@ import {
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
+
 import { AppShell } from "./app-shell";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const shellFetchHandler: StoryFetchHandler = async () =>
   new Response(

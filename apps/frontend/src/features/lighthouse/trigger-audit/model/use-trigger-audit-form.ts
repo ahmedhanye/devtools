@@ -1,11 +1,6 @@
 "use client";
 
-import type * as React from "react";
-import { useCallback, useMemo, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { STRICT_DECODE_OPTIONS, extractSchemaIssues } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import {
   type AuditJob,
   DEFAULT_LIGHTHOUSE_CATEGORIES,
@@ -15,6 +10,12 @@ import {
   LighthouseThrottlingMethodSchema,
   TriggerLighthouseAuditRequestSchema,
 } from "@devtools/lighthouse/schemas";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Schema from "effect/Schema";
+import { usePathname, useRouter } from "next/navigation";
+import type * as React from "react";
+import { useCallback, useMemo, useState } from "react";
+
 import {
   buildActiveJobUrl,
   extractDistinctUrls,
@@ -52,10 +53,14 @@ export function getSubmitErrorMessage(
   mutationError: unknown,
   conflictJobId: string | null,
 ): string | null {
-  if (validationError) {
+  if (validationError !== null && validationError.length > 0) {
     return validationError;
   }
-  if (!mutationError || conflictJobId) {
+  if (
+    mutationError == null ||
+    mutationError === false ||
+    (conflictJobId !== null && conflictJobId.length > 0)
+  ) {
     return null;
   }
   return mutationError instanceof Error
@@ -97,7 +102,11 @@ function useTriggerAuditFields(initialUrl: string, onFieldEdit: () => void) {
   }, []);
 
   const handleRunsChange = useCallback((value: string | null) => {
-    if (value && Object.hasOwn(TRIGGER_ITERATION_ITEMS, value)) {
+    if (
+      value !== null &&
+      value.length > 0 &&
+      Object.hasOwn(TRIGGER_ITERATION_ITEMS, value)
+    ) {
       setRuns(value);
     }
   }, []);
@@ -170,7 +179,7 @@ function useTriggerAuditMutation({
     },
     onError: (error) => {
       const activeId = extractConflictJobId(error);
-      if (activeId) {
+      if (activeId !== null && activeId.length > 0) {
         const recordedAtUpdateCount =
           queryClient.getQueryState(lighthouseQueries.activeJob().queryKey)
             ?.dataUpdateCount ?? 0;
@@ -219,7 +228,27 @@ export function useTriggerAuditForm({
   initialUrl: string;
   onClose: () => void;
   onJobStarted?: (job: AuditJob) => void;
-}) {
+}): {
+  url: string;
+  setUrl: (nextUrl: string) => void;
+  formFactor: LighthouseFormFactor;
+  setFormFactor: React.Dispatch<React.SetStateAction<LighthouseFormFactor>>;
+  throttlingMethod: LighthouseThrottlingMethod;
+  runs: string;
+  categories: LighthouseCategoryId[];
+  validationError: string | null;
+  setValidationError: React.Dispatch<React.SetStateAction<string | null>>;
+  handleUrlChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  handleThrottlingChange: (value: string | null) => void;
+  handleRunsChange: (value: string | null) => void;
+  handleToggleCategory: (categoryId: LighthouseCategoryId) => void;
+  quickTargetUrls: readonly { url: string; label: string; count: number }[];
+  activeJob: AuditJob | null;
+  effectiveActiveJobId: string | null;
+  isPending: boolean;
+  submissionErrorMessage: string | null;
+  handleSubmit: (event: React.SubmitEvent<HTMLFormElement>) => void;
+} {
   const queryClient = useQueryClient();
   const [conflict, setConflict] = useState<ConflictState | null>(null);
 
@@ -255,7 +284,7 @@ export function useTriggerAuditForm({
   } = fields;
 
   const handleSubmit = useCallback(
-    (event: React.FormEvent<HTMLFormElement>) => {
+    (event: React.SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
       setValidationError(null);
       setConflict(null);

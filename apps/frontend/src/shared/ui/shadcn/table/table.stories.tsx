@@ -1,4 +1,5 @@
 import preview from "#storybook/preview";
+
 import {
   Table,
   TableBody,

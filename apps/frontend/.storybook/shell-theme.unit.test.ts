@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   SHELL_THEME_STORAGE_KEY,
   getShellTheme,

@@ -38,7 +38,7 @@ export function getPayloadConfigFromPayload(
   config: ChartConfig,
   payload: object,
   key: string,
-) {
+): ChartConfig[string] | undefined {
   const nested =
     "payload" in payload
       ? (payload as { payload?: unknown }).payload
@@ -52,7 +52,7 @@ export function resolveItemLookupKey(
   explicitKey: string | undefined,
   item: ChartPayloadLike,
 ): string {
-  if (explicitKey) {
+  if (explicitKey !== undefined && explicitKey.length > 0) {
     return explicitKey;
   }
   return resolvePayloadKey(item.name ?? item.dataKey);
@@ -63,8 +63,11 @@ export function resolveTooltipTitle(
   item: ChartPayloadLike,
   label: unknown,
   labelKey?: string,
-) {
-  if (!labelKey && typeof label === "string") {
+): React.ReactNode {
+  if (
+    (labelKey === undefined || labelKey.length === 0) &&
+    typeof label === "string"
+  ) {
     const labelConfig = config[label];
     return labelConfig ? labelConfig.label : label;
   }
@@ -86,14 +89,14 @@ export function resolveIndicatorColor(
   item: ChartPayloadLike,
   itemConfig: ChartConfig[string] | undefined,
 ): string | undefined {
-  if (color) {
+  if (color !== undefined && color.length > 0) {
     return color;
   }
   const payloadFill = readStringField(item.payload, "fill");
-  if (payloadFill) {
+  if (payloadFill !== undefined && payloadFill.length > 0) {
     return payloadFill;
   }
-  if (item.color) {
+  if (item.color !== undefined && item.color.length > 0) {
     return item.color;
   }
   return itemConfig?.color;

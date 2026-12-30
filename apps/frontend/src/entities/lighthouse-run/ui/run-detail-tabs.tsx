@@ -1,7 +1,5 @@
 "use client";
 
-import type * as React from "react";
-import Link from "next/link";
 import type {
   AttributedElement,
   ClsCulprit,
@@ -23,6 +21,9 @@ import {
   Monitor,
   Smartphone,
 } from "lucide-react";
+import Link from "next/link";
+import type * as React from "react";
+
 import { cn } from "@/shared/lib";
 import {
   Alert,
@@ -54,6 +55,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/shared/ui";
+
 import { getLighthouseReportUrl } from "../api/lighthouse-api";
 import {
   buildPhaseSegments,
@@ -259,7 +261,12 @@ function CoreWebVitalsGrid({ run }: { run: LighthouseRunListItem }) {
   );
 }
 
+function hasText(value: string | null): value is string {
+  return value !== null && value.length > 0;
+}
+
 function AttributedLcpElementBox({ element }: { element: AttributedElement }) {
+  const showMeta = hasText(element.path) || hasText(element.lhId);
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-tile p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -277,18 +284,18 @@ function AttributedLcpElementBox({ element }: { element: AttributedElement }) {
         <span className="font-medium">Selector: </span>
         <code className="font-mono">{element.selector}</code>
       </div>
-      {element.nodeLabel ? (
+      {hasText(element.nodeLabel) ? (
         <div>
           <span className="font-medium">Node Label: </span>
           <span>{element.nodeLabel}</span>
         </div>
       ) : null}
-      {element.snippet ? (
+      {hasText(element.snippet) ? (
         <pre className="overflow-x-auto rounded border border-border bg-background p-2 font-mono text-xs">
           {element.snippet}
         </pre>
       ) : null}
-      {element.path || element.lhId ? (
+      {showMeta ? (
         <div className="font-mono text-muted-foreground">
           Path: {element.path ?? "—"} · lhId: {element.lhId ?? "—"}
         </div>
@@ -524,7 +531,8 @@ function DiagnosticsGrid({
               </code>
               <Badge variant="warning">Shift {culprit.score}</Badge>
             </div>
-            {culprit.element.snippet ? (
+            {culprit.element.snippet !== null &&
+            culprit.element.snippet.length > 0 ? (
               <pre className="overflow-x-auto rounded border border-border bg-background p-2 font-mono text-xs">
                 {culprit.element.snippet}
               </pre>
@@ -535,7 +543,9 @@ function DiagnosticsGrid({
                 className="text-muted-foreground"
               >
                 • {cause.cause}
-                {cause.url ? ` (${shortUrlLabel(cause.url)})` : ""}
+                {cause.url !== null && cause.url.length > 0
+                  ? ` (${shortUrlLabel(cause.url)})`
+                  : ""}
               </div>
             ))}
           </div>
@@ -555,7 +565,8 @@ function DiagnosticsGrid({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="text-xs">{audit.title}</strong>
               <div className="flex items-center gap-1">
-                {audit.displayValue ? (
+                {audit.displayValue !== null &&
+                audit.displayValue.length > 0 ? (
                   <Badge variant="outline">{audit.displayValue}</Badge>
                 ) : null}
                 <Badge variant="destructive">{audit.category ?? "audit"}</Badge>
@@ -847,7 +858,7 @@ export function RunDetailBody({
   onTabChange: (nextTab: unknown) => void;
   onRetry: () => void;
 }) {
-  if (errorMessage) {
+  if (errorMessage !== null && errorMessage.length > 0) {
     return (
       <LighthouseEmptyNotice
         icon={<AlertCircle />}

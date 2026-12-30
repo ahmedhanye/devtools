@@ -71,7 +71,10 @@ export function RadialGauge({
   const dashOffset = GAUGE_CIRCUMFERENCE * (1 - clampedRatio);
   const formattedValue = value === null ? "N/A" : String(Math.round(value));
   const strokeWidth = STROKE_WIDTH_BY_SIZE[size];
-  const ariaLabel = label ? `${label}: ${formattedValue}` : formattedValue;
+  const ariaLabel =
+    label !== undefined && label.length > 0
+      ? `${label}: ${formattedValue}`
+      : formattedValue;
 
   return (
     <div
@@ -129,7 +132,7 @@ export function RadialGauge({
           </span>
         ) : null}
       </div>
-      {label ? (
+      {label !== undefined && label.length > 0 ? (
         <span className="text-center text-xs font-medium text-muted-foreground">
           {label}
         </span>

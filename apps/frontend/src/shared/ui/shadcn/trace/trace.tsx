@@ -1,6 +1,8 @@
-import type * as React from "react";
 import { ChevronRightIcon } from "lucide-react";
+import type * as React from "react";
+
 import { cn } from "@/shared/lib";
+
 import {
   Collapsible,
   CollapsibleContent,

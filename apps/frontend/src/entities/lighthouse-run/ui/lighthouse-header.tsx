@@ -1,16 +1,18 @@
 "use client";
 
-import type * as React from "react";
-import { useCallback } from "react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus } from "lucide-react";
+import type * as React from "react";
+import { useCallback } from "react";
+
 import {
   cn,
   isPlainPrimaryClick,
   updateNativeSearchParams,
 } from "@/shared/lib";
 import { Button } from "@/shared/ui";
+
 import { buildCompareUrl, buildHistoryUrl } from "../model/thresholds";
 
 /**
@@ -49,7 +51,7 @@ export function LighthouseHeader({
       <div className="flex flex-wrap items-center gap-2">
         <nav
           aria-label="Lighthouse sections"
-          className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted p-1 text-muted-foreground"
+          className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted p-2 text-muted-foreground"
         >
           <Link
             href={buildHistoryUrl()}

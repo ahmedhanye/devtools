@@ -12,12 +12,14 @@ const MOBILE_MEDIA_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`;
  * @returns Cleanup function removing the media query listener.
  */
 export function subscribeMobileMedia(callback: () => void): () => void {
-  if (typeof window === "undefined" || !window.matchMedia) {
+  if (typeof window === "undefined" || !("matchMedia" in window)) {
     return () => {};
   }
   const mql = window.matchMedia(MOBILE_MEDIA_QUERY);
   mql.addEventListener("change", callback);
-  return () => mql.removeEventListener("change", callback);
+  return () => {
+    mql.removeEventListener("change", callback);
+  };
 }
 
 /**
@@ -26,7 +28,7 @@ export function subscribeMobileMedia(callback: () => void): () => void {
  * @returns `true` if the viewport width is below `768px`, `false` otherwise or during SSR.
  */
 export function getMobileSnapshot(): boolean {
-  if (typeof window === "undefined" || !window.matchMedia) {
+  if (typeof window === "undefined" || !("matchMedia" in window)) {
     return false;
   }
   return window.matchMedia(MOBILE_MEDIA_QUERY).matches;

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vitest";
+
 import { ApiRequestError, fetchJson } from "./http-client";
 
 const SampleSchema = Schema.Struct({

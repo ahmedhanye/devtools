@@ -1,5 +1,4 @@
 import { STRICT_DECODE_OPTIONS } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import {
   type ActiveAuditJobResponse,
   ActiveAuditJobResponseSchema,
@@ -21,6 +20,8 @@ import {
   type TriggerLighthouseAuditResponse,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
+import * as Schema from "effect/Schema";
+
 import { fetchJson } from "@/shared/api";
 
 const LIGHTHOUSE_API_BASE = "/api/lighthouse";
@@ -60,10 +61,10 @@ export function buildLighthouseRunsQueryString(
   query: ListLighthouseRunsQuery = {},
 ): string {
   const params = new URLSearchParams();
-  if (query.url) {
+  if (query.url !== undefined && query.url.length > 0) {
     params.set("url", query.url);
   }
-  if (query.search) {
+  if (query.search !== undefined && query.search.length > 0) {
     params.set("search", query.search);
   }
   if (query.formFactor) {

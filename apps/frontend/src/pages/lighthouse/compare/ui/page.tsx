@@ -1,15 +1,5 @@
 "use client";
 
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-import Link from "next/link";
-import type * as RechartsModule from "recharts";
 import type {
   InsightDiffItem,
   LighthouseDiffResponse,
@@ -26,6 +16,17 @@ import {
   Plus,
   X,
 } from "lucide-react";
+import Link from "next/link";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import type * as RechartsModule from "recharts";
+
 import {
   buildHistoryUrl,
   computeDelta,
@@ -78,6 +79,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/shared/ui";
+
 import {
   buildChartInspectHandlers,
   type CompareDeviceRule,
@@ -406,6 +408,16 @@ function SingleMetricTooltipRows({
   );
 }
 
+function getTooltipRun(
+  active: boolean | undefined,
+  payload: CompareTrendTooltipProps["payload"],
+  runsById: CompareTrendTooltipProps["runsById"],
+): LighthouseRunListItem | undefined {
+  if (active !== true) return undefined;
+  const runId = extractRunIdFromPayload(payload);
+  return runId !== null && runId.length > 0 ? runsById.get(runId) : undefined;
+}
+
 function CompareTrendTooltip({
   active,
   payload,
@@ -415,8 +427,7 @@ function CompareTrendTooltip({
   visibleSeries,
   baselineRun,
 }: CompareTrendTooltipProps) {
-  const runId = active ? extractRunIdFromPayload(payload) : null;
-  const run = runId ? runsById.get(runId) : undefined;
+  const run = getTooltipRun(active, payload, runsById);
   if (!run) {
     return null;
   }
@@ -947,7 +958,9 @@ function CompareTrendChart({
                   size="xs"
                   variant="ghost"
                   aria-label={`Inspect run ${shortRunId(datum.runId)} (${datum.axisLabel})`}
-                  onClick={() => onInspectRun(datum.runId)}
+                  onClick={() => {
+                    onInspectRun(datum.runId);
+                  }}
                 >
                   <span className="font-mono tabular-nums">
                     {shortRunId(datum.runId)}
@@ -1013,7 +1026,9 @@ function SelectedRunSidebarItem({
             type="button"
             variant="ghost"
             size="xs"
-            onClick={() => onSetBaseline(run.id)}
+            onClick={() => {
+              onSetBaseline(run.id);
+            }}
           >
             Set Base
           </Button>
@@ -1023,7 +1038,9 @@ function SelectedRunSidebarItem({
           variant="ghost"
           size="icon-xs"
           aria-label={`Remove ${shortUrlLabel(run.url)} from comparison`}
-          onClick={() => onRemove(run.id)}
+          onClick={() => {
+            onRemove(run.id);
+          }}
         >
           <X className="size-3.5" />
         </Button>
@@ -1089,7 +1106,9 @@ function QuickPresetsSection({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => onPresetUrl(entry.url)}
+            onClick={() => {
+              onPresetUrl(entry.url);
+            }}
             className="w-full justify-between"
           >
             <span className="truncate">{entry.label}</span>
@@ -1398,7 +1417,7 @@ function MetricDeltaCell({
       <div className="flex flex-col items-center justify-center gap-1">
         <span
           className={
-            mono
+            mono === true
               ? "font-mono text-xs font-medium tabular-nums"
               : "text-sm font-semibold tabular-nums"
           }
@@ -1453,7 +1472,9 @@ function CompareMatrixRow({
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => onSetBaseline(run.id)}
+            onClick={() => {
+              onSetBaseline(run.id);
+            }}
           >
             Set Base
           </Button>
@@ -1530,7 +1551,9 @@ function CompareMatrixRow({
               variant="outline"
               size="xs"
               className="w-full"
-              onClick={() => onInspect(run.id)}
+              onClick={() => {
+                onInspect(run.id);
+              }}
             >
               Inspect
             </Button>
@@ -1540,7 +1563,9 @@ function CompareMatrixRow({
                 size="xs"
                 variant={isFocused ? "default" : "outline"}
                 className="w-full"
-                onClick={() => onFocusDiff(run.id)}
+                onClick={() => {
+                  onFocusDiff(run.id);
+                }}
               >
                 Diff Insights
               </Button>
@@ -1551,7 +1576,9 @@ function CompareMatrixRow({
             size="icon-xs"
             variant="outline"
             aria-label={`Remove run ${run.id}`}
-            onClick={() => onRemove(run.id)}
+            onClick={() => {
+              onRemove(run.id);
+            }}
           >
             <X className="size-3.5" />
           </Button>
@@ -1747,7 +1774,7 @@ function DiffMetricStripCell({
       <div
         className={cn(
           "flex flex-wrap items-baseline gap-1 tabular-nums",
-          mono && "font-mono text-xs",
+          mono === true && "font-mono text-xs",
         )}
       >
         <span className="text-xs whitespace-nowrap text-muted-foreground">
@@ -1803,14 +1830,16 @@ function InsightAuditStatusRow({
           <ItemIcon className={iconClass} />
           <span className="truncate">{item.title}</span>
         </span>
-        {savings ? <Badge variant={badgeTone}>{savings}</Badge> : null}
+        {savings !== null && savings.length > 0 ? (
+          <Badge variant={badgeTone}>{savings}</Badge>
+        ) : null}
       </div>
       <div className="font-mono text-xs tabular-nums">
         <span className="text-muted-foreground">{beforeVal}</span>{" "}
         <span className="text-muted-foreground">→</span>{" "}
         <strong className="font-semibold text-foreground">{afterVal}</strong>
       </div>
-      {description ? (
+      {description !== undefined && description.length > 0 ? (
         <p className="line-clamp-2 text-xs text-muted-foreground">
           {formatInsightDescription(description)}
         </p>
@@ -2007,7 +2036,7 @@ function DiffQueryContent({
       </div>
     );
   }
-  if (errorMessage) {
+  if (errorMessage !== null && errorMessage.length > 0) {
     return (
       <Empty>
         <EmptyHeader>
@@ -2058,12 +2087,14 @@ function CompareDiffPanel({
           Click <strong>Diff Insights</strong> on any row above to compare
           resolved and regressed Insight Audits against Baseline.
         </span>
-        {fallbackTargetId ? (
+        {fallbackTargetId !== null && fallbackTargetId.length > 0 ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => onFocusLatest(fallbackTargetId)}
+            onClick={() => {
+              onFocusLatest(fallbackTargetId);
+            }}
           >
             Diff Latest vs Baseline
           </Button>
@@ -2128,6 +2159,146 @@ function CompareDiffPanel({
   );
 }
 
+function CompareWorkspaceContent({
+  cmp,
+  onInspectRun,
+}: {
+  cmp: ReturnType<typeof useCompareController>;
+  onInspectRun: (runId: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+      <CompareBuilderSidebar builder={cmp.builder} />
+
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        {cmp.failedMissingRuns.length > 0 ? (
+          <Alert variant="destructive">
+            <AlertCircle className="size-4" />
+            <AlertTitle>Some selected runs could not be loaded</AlertTitle>
+            <AlertDescription>
+              <div className="flex flex-col gap-2">
+                {cmp.failedMissingRuns.map((failure) => (
+                  <div
+                    key={failure.runId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span>
+                      Run <span className="font-mono">{failure.runId}</span>:{" "}
+                      {failure.message}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          cmp.handleRetryMissingRun(failure.runId);
+                        }}
+                      >
+                        Retry
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          cmp.handleRemoveRun(failure.runId);
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <CompareTrendChart
+          runs={cmp.chronoRuns}
+          baselineRun={cmp.baselineRun}
+          onInspectRun={onInspectRun}
+        />
+
+        <CompareMatrixCard
+          sortedRuns={cmp.sortedRuns}
+          baselineRun={cmp.baselineRun}
+          sortKey={cmp.sortKey}
+          sortDir={cmp.sortDir}
+          focusedDiffRunId={cmp.diffTargetRun?.id ?? null}
+          onSort={cmp.handleSort}
+          onSwapBaseline={cmp.handleSwapTwoBaseline}
+          onSetBaseline={cmp.handleSetBaseline}
+          onFocusDiff={cmp.setFocusedDiffRunId}
+          onInspect={onInspectRun}
+          onRemove={cmp.handleRemoveRun}
+        />
+
+        {cmp.baselineRun && cmp.sortedRuns.length >= 2 ? (
+          <CompareDiffPanel
+            baselineRun={cmp.baselineRun}
+            targetRun={cmp.diffTargetRun}
+            allowCollapse={cmp.sortedRuns.length > 2}
+            fallbackTargetId={cmp.fallbackDiffTargetId}
+            onFocusLatest={cmp.setFocusedDiffRunId}
+            onCollapse={cmp.handleCollapseDiff}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function CompareBody({
+  cmp,
+  onInspectRun,
+}: {
+  cmp: ReturnType<typeof useCompareController>;
+  onInspectRun: (runId: string) => void;
+}): ReactNode {
+  if (cmp.isListPending) {
+    return (
+      <>
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </>
+    );
+  }
+  if (cmp.listErrorMessage !== null && cmp.listErrorMessage.length > 0) {
+    return (
+      <LighthouseEmptyNotice
+        icon={<AlertCircle />}
+        title="Unable to load Audit Runs"
+        description={cmp.listErrorMessage}
+        action={
+          <Button type="button" variant="outline" onClick={cmp.handleRetryList}>
+            Retry
+          </Button>
+        }
+      />
+    );
+  }
+  if (!cmp.hasAnyRuns) {
+    return (
+      <LighthouseEmptyNotice
+        icon={<GitCompare />}
+        title="No Audit Runs available to compare"
+        description="Trigger at least two Lighthouse audits to inspect score trends, metric deltas, and Insight Audit transitions."
+        action={
+          <Link
+            href={buildHistoryUrl()}
+            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
+          >
+            Go to Audit History
+          </Link>
+        }
+      />
+    );
+  }
+  return <CompareWorkspaceContent cmp={cmp} onInspectRun={onInspectRun} />;
+}
+
 /**
  * Interactive multi-run comparison workspace (`/lighthouse/compare`).
  */
@@ -2146,125 +2317,7 @@ export function ComparePage() {
     }
   }, []);
 
-  let body: ReactNode;
-  if (cmp.isListPending) {
-    body = (
-      <>
-        <Skeleton className="h-48 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </>
-    );
-  } else if (cmp.listErrorMessage) {
-    body = (
-      <LighthouseEmptyNotice
-        icon={<AlertCircle />}
-        title="Unable to load Audit Runs"
-        description={cmp.listErrorMessage}
-        action={
-          <Button type="button" variant="outline" onClick={cmp.handleRetryList}>
-            Retry
-          </Button>
-        }
-      />
-    );
-  } else if (!cmp.hasAnyRuns) {
-    body = (
-      <LighthouseEmptyNotice
-        icon={<GitCompare />}
-        title="No Audit Runs available to compare"
-        description="Trigger at least two Lighthouse audits to inspect score trends, metric deltas, and Insight Audit transitions."
-        action={
-          <Link
-            href={buildHistoryUrl()}
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            Go to Audit History
-          </Link>
-        }
-      />
-    );
-  } else {
-    body = (
-      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-        <CompareBuilderSidebar builder={cmp.builder} />
-
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          {cmp.failedMissingRuns.length > 0 ? (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Some selected runs could not be loaded</AlertTitle>
-              <AlertDescription>
-                <div className="flex flex-col gap-2">
-                  {cmp.failedMissingRuns.map((failure) => (
-                    <div
-                      key={failure.runId}
-                      className="flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <span>
-                        Run <span className="font-mono">{failure.runId}</span>:{" "}
-                        {failure.message}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() =>
-                            cmp.handleRetryMissingRun(failure.runId)
-                          }
-                        >
-                          Retry
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => cmp.handleRemoveRun(failure.runId)}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          <CompareTrendChart
-            runs={cmp.chronoRuns}
-            baselineRun={cmp.baselineRun}
-            onInspectRun={setInspectorRunId}
-          />
-
-          <CompareMatrixCard
-            sortedRuns={cmp.sortedRuns}
-            baselineRun={cmp.baselineRun}
-            sortKey={cmp.sortKey}
-            sortDir={cmp.sortDir}
-            focusedDiffRunId={cmp.diffTargetRun?.id ?? null}
-            onSort={cmp.handleSort}
-            onSwapBaseline={cmp.handleSwapTwoBaseline}
-            onSetBaseline={cmp.handleSetBaseline}
-            onFocusDiff={cmp.setFocusedDiffRunId}
-            onInspect={setInspectorRunId}
-            onRemove={cmp.handleRemoveRun}
-          />
-
-          {cmp.baselineRun && cmp.sortedRuns.length >= 2 ? (
-            <CompareDiffPanel
-              baselineRun={cmp.baselineRun}
-              targetRun={cmp.diffTargetRun}
-              allowCollapse={cmp.sortedRuns.length > 2}
-              fallbackTargetId={cmp.fallbackDiffTargetId}
-              onFocusLatest={cmp.setFocusedDiffRunId}
-              onCollapse={cmp.handleCollapseDiff}
-            />
-          ) : null}
-        </div>
-      </div>
-    );
-  }
+  const body = <CompareBody cmp={cmp} onInspectRun={setInspectorRunId} />;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">

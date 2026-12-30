@@ -1,4 +1,5 @@
 import path from "node:path";
+
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
@@ -21,6 +22,11 @@ export default defineConfig({
       reporter: ["text", "lcov", "json", "json-summary"],
       reportsDirectory: "./coverage",
       reportOnFailure: true,
+      thresholds: {
+        lines: 95,
+        functions: 95,
+        branches: 90,
+      },
       exclude: [
         "**/*.test.{ts,tsx}",
         "**/*.stories.{ts,tsx}",

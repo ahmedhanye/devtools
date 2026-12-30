@@ -2,6 +2,7 @@ import type {
   LighthouseFormFactor,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
+
 import {
   selectDefaultCompareSelection,
   sortChronologicalRuns,
@@ -25,7 +26,7 @@ export type CompareSortDir = "asc" | "desc";
  * Parses comma-separated run IDs from the `?runs=` query parameter while preserving unique order.
  */
 export function parseCompareRunsParam(raw: string | null): string[] {
-  if (!raw) {
+  if (raw === null || raw.length === 0) {
     return [];
   }
   const seen = new Set<string>();
@@ -51,7 +52,9 @@ export function resolveEffectiveCompareSelection(params: {
   if (params.runsParam !== null) {
     const explicitIds = parseCompareRunsParam(params.runsParam);
     const baselineId =
-      params.baselineParam && explicitIds.includes(params.baselineParam)
+      params.baselineParam !== null &&
+      params.baselineParam.length > 0 &&
+      explicitIds.includes(params.baselineParam)
         ? params.baselineParam
         : (explicitIds[0] ?? null);
     return { runIds: explicitIds, baselineId, isExplicit: true };
@@ -59,7 +62,9 @@ export function resolveEffectiveCompareSelection(params: {
 
   const defaults = selectDefaultCompareSelection(params.availableRuns);
   const baselineId =
-    params.baselineParam && defaults.runIds.includes(params.baselineParam)
+    params.baselineParam !== null &&
+    params.baselineParam.length > 0 &&
+    defaults.runIds.includes(params.baselineParam)
       ? params.baselineParam
       : defaults.baselineId;
   return {
@@ -222,17 +227,20 @@ export function extractAreaClickRunId(
 export function buildChartInspectHandlers(
   chartData: readonly { runId: string }[],
   onInspectRun: (runId: string) => void,
-) {
+): {
+  onBarClick: (barData: unknown) => void;
+  onAreaChartClick: (chartState: unknown) => void;
+} {
   return {
-    onBarClick: (barData: unknown) => {
+    onBarClick: (barData: unknown): void => {
       const targetId = extractBarClickRunId(barData);
-      if (targetId) {
+      if (targetId !== null && targetId.length > 0) {
         onInspectRun(targetId);
       }
     },
-    onAreaChartClick: (chartState: unknown) => {
+    onAreaChartClick: (chartState: unknown): void => {
       const targetId = extractAreaClickRunId(chartState, chartData);
-      if (targetId) {
+      if (targetId !== null && targetId.length > 0) {
         onInspectRun(targetId);
       }
     },

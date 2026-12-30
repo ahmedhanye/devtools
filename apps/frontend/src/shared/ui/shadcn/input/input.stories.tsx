@@ -1,5 +1,6 @@
 import { desktopModes } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Input } from "./input";
 
 const meta = preview.meta({

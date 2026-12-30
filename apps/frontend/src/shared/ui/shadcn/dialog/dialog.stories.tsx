@@ -1,5 +1,8 @@
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Button } from "../button";
 import {
   Dialog,
@@ -11,7 +14,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "./dialog";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 function renderDialog() {
   return (

@@ -1,7 +1,8 @@
-import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { useRunInspector } from "./use-run-inspector";
 
 function createWrapper(client: QueryClient) {
@@ -101,9 +102,9 @@ describe("useRunInspector", () => {
       { wrapper: createWrapper(client) },
     );
 
-    await waitFor(() =>
-      expect(result.current.run?.url).toBe("https://shop.example.com/"),
-    );
+    await waitFor(() => {
+      expect(result.current.run?.url).toBe("https://shop.example.com/");
+    });
     expect(result.current.descriptionText).toContain(
       "https://shop.example.com/",
     );
@@ -111,6 +112,8 @@ describe("useRunInspector", () => {
     act(() => {
       result.current.handleRetry();
     });
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
   });
 });

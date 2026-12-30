@@ -1,8 +1,9 @@
-import { createElement, type ReactNode } from "react";
 import type { LighthouseRunListItem } from "@devtools/lighthouse/schemas";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { HISTORY_PAGE_SIZE, useHistoryController } from "./use-history-filters";
 
 function makeRun(
@@ -77,9 +78,19 @@ describe("useHistoryController", () => {
 
       const filtered = allRuns.filter((run) => {
         if (search && !run.url.toLowerCase().includes(search)) return false;
-        if (urlParam && run.url !== urlParam) return false;
-        if (formFactor && run.formFactor !== formFactor) return false;
-        if (throttlingMethod && run.throttlingMethod !== throttlingMethod) {
+        if (urlParam !== null && urlParam.length > 0 && run.url !== urlParam)
+          return false;
+        if (
+          formFactor !== null &&
+          formFactor.length > 0 &&
+          run.formFactor !== formFactor
+        )
+          return false;
+        if (
+          throttlingMethod !== null &&
+          throttlingMethod.length > 0 &&
+          run.throttlingMethod !== throttlingMethod
+        ) {
           return false;
         }
         return true;
@@ -104,9 +115,9 @@ describe("useHistoryController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
-      expect(result.current.tableState.isPending).toBe(false),
-    );
+    await waitFor(() => {
+      expect(result.current.tableState.isPending).toBe(false);
+    });
     expect(result.current.latestRun?.id).toBe("run-1");
     expect(result.current.total).toBe(2);
     expect(result.current.filters.hasFilters).toBe(false);
@@ -136,7 +147,9 @@ describe("useHistoryController", () => {
     expect(result.current.filters.search).toBe("checkout");
     expect(result.current.filters.hasFilters).toBe(true);
     expect(result.current.tableState.offset).toBe(0);
-    await waitFor(() => expect(result.current.total).toBe(1));
+    await waitFor(() => {
+      expect(result.current.total).toBe(1);
+    });
 
     act(() => {
       result.current.filters.onUrlChange("https://shop.example.com/");
@@ -185,7 +198,9 @@ describe("useHistoryController", () => {
     });
     expect(result.current.filters.hasFilters).toBe(false);
     expect(result.current.filters.search).toBe("");
-    await waitFor(() => expect(result.current.total).toBe(2));
+    await waitFor(() => {
+      expect(result.current.total).toBe(2);
+    });
     expect(
       requestedUrls.some((url) => url.includes("throttlingMethod=devtools")),
     ).toBe(true);
@@ -224,18 +239,20 @@ describe("useHistoryController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(result.current.tableState.errorMessage).toBe(
         "Database temporarily locked",
-      ),
-    );
+      );
+    });
     expect(result.current.tableState.allVisibleChecked).toBe(false);
 
     failHistory = false;
     act(() => {
       result.current.tableState.onRetry();
     });
-    await waitFor(() => expect(result.current.tableState.runs).toHaveLength(2));
+    await waitFor(() => {
+      expect(result.current.tableState.runs).toHaveLength(2);
+    });
     expect(result.current.tableState.errorMessage).toBeNull();
 
     act(() => {
@@ -303,9 +320,9 @@ describe("useHistoryController", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
-      expect(result.current.tableState.isPending).toBe(false),
-    );
+    await waitFor(() => {
+      expect(result.current.tableState.isPending).toBe(false);
+    });
     expect(result.current.tableState.isPlaceholderData).toBe(false);
 
     act(() => {
@@ -314,9 +331,9 @@ describe("useHistoryController", () => {
       } as React.ChangeEvent<HTMLInputElement>);
     });
 
-    await waitFor(() =>
-      expect(result.current.tableState.isPlaceholderData).toBe(true),
-    );
+    await waitFor(() => {
+      expect(result.current.tableState.isPlaceholderData).toBe(true);
+    });
 
     await act(async () => {
       resolveFiltered?.(
@@ -332,9 +349,9 @@ describe("useHistoryController", () => {
       );
     });
 
-    await waitFor(() =>
-      expect(result.current.tableState.isPlaceholderData).toBe(false),
-    );
+    await waitFor(() => {
+      expect(result.current.tableState.isPlaceholderData).toBe(false);
+    });
     expect(result.current.total).toBe(1);
 
     unmount();

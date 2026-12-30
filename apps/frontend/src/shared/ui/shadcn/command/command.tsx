@@ -1,8 +1,9 @@
 "use client";
 
-import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { CheckIcon, SearchIcon } from "lucide-react";
+import * as React from "react";
+
 import { cn } from "@/shared/lib";
 import {
   Dialog,
@@ -138,7 +139,6 @@ function CommandSeparator({
     <div
       data-slot="command-separator"
       role="none"
-      aria-hidden="true"
       className={cn("-mx-1 h-px bg-border", className)}
       {...props}
     />

@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot, desktopModes } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import {
   MultiSelectCombobox,
   type MultiSelectOption,
 } from "./multi-select-combobox";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const SAMPLE_OPTIONS: readonly MultiSelectOption[] = [
   {
