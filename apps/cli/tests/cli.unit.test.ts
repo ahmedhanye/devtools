@@ -10,53 +10,63 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database as BunSqliteDatabase } from "bun:sqlite";
-import { Command, CommanderError } from "commander";
 import { APP_VERSION } from "@devtools/core";
 import {
   createBufferOutput,
   createMemorySignalSource,
 } from "@devtools/core/node";
 import { BunDbPlatformLayer, initializeBaselineSchema } from "@devtools/db";
+import { BunServices } from "@effect/platform-bun";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { createProgram, executeCliMain, runCli } from "../src/app";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stdio from "effect/Stdio";
+import * as Terminal from "effect/Terminal";
+import * as TestConsole from "effect/testing/TestConsole";
+import { executeCliMain, runCli, runCliEffect } from "../src/app";
 import * as programModule from "../src/app/program";
-import { createLazyLighthouseStore } from "../src/app/program";
-import { registerWebCommand, runWebCommand } from "../src/commands/web";
+import { createLazyLighthouseStoreEffect } from "../src/app/program";
+import { runWebCommand } from "../src/commands/web";
 
 describe("CLI Program Configuration & Seam Tests (Unit)", () => {
-  test("createProgram initializes command options and metadata", () => {
-    const program = createProgram();
-    expect(program.name()).toBe("devtools");
-    expect(program.version()).toBe(APP_VERSION);
+  test("runCli exposes web command options and metadata", async () => {
+    const versionOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "--version"], {
+        env: { NO_COLOR: "1" },
+        output: versionOut,
+      }),
+    ).toBe(0);
+    expect(versionOut.stdout.join("\n").trim()).toBe(APP_VERSION);
 
-    const webCommand = program.commands.find((cmd) => cmd.name() === "web");
-    expect(webCommand).toBeDefined();
-
-    const optionNames = webCommand?.options.map((opt) => opt.name());
-    expect(optionNames).toContain("port");
-    expect(optionNames).toContain("host");
-    expect(optionNames).toContain("static-dir");
+    const webHelpOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "web", "--help"], {
+        env: { NO_COLOR: "1" },
+        output: webHelpOut,
+      }),
+    ).toBe(0);
+    const webHelp = webHelpOut.stdout.join("\n");
+    expect(webHelp).toContain("--port");
+    expect(webHelp).toContain("--host");
+    expect(webHelp).toContain("--static-dir");
   });
 
-  test("createProgram parses web options accurately", () => {
-    const program = createProgram();
-    const webCommand = program.commands.find((cmd) => cmd.name() === "web");
-    webCommand?.action(() => {});
-    program.parse(["web", "--port", "5000", "--host", "0.0.0.0"], {
-      from: "user",
-    });
-    expect(webCommand?.opts().port).toBe(5000);
-    expect(webCommand?.opts().host).toBe("0.0.0.0");
-  });
-
-  test("createProgram rejects invalid port argument", () => {
-    const program = createProgram();
-    const webCommand = program.commands.find((cmd) => cmd.name() === "web");
-    webCommand?.exitOverride();
-    webCommand?.configureOutput({ writeErr: () => {} });
-    expect(() => {
-      program.parse(["web", "--port", "4000abc"], { from: "user" });
-    }).toThrow();
+  test("runCli parses web options and rejects invalid port argument before preflight", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "web", "--port", "4000abc"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
+    );
+    expect(exitCode).toBe(1);
+    expect(output.stderr.join("\n")).toContain(
+      'Invalid value for flag --port: "4000abc"',
+    );
   });
 
   test("runWebCommand exports correctly as a callable async function", () => {
@@ -71,22 +81,17 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     });
     const occupiedPort = blocker.port ?? 0;
     const output = createBufferOutput();
-    const exitCodes: number[] = [];
 
     try {
-      const result = await runWebCommand(
+      const outcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
-          // Avoid hanging on @inquirer/prompts when test runner executes inside a PTY
           confirm: async () => false,
           output,
-          exit: (code) => {
-            exitCodes.push(code);
-          },
         },
       );
-      expect(result).toBeUndefined();
-      expect(exitCodes).toEqual([1]);
+      expect(outcome.instance).toBeUndefined();
+      expect(outcome.exitCode).toBe(1);
       expect(output.stderr.length).toBeGreaterThan(0);
     } finally {
       await blocker.stop(true);
@@ -101,155 +106,81 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     });
     const occupiedPort = blocker.port ?? 0;
     const output = createBufferOutput();
-    const signals = createMemorySignalSource();
-    const exitCodes: number[] = [];
 
     try {
-      const instance = await runWebCommand(
+      const outcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => true,
           confirm: async () => true,
           output,
-          signals,
-          exit: (code) => {
-            exitCodes.push(code);
-          },
         },
       );
-      expect(instance).toBeDefined();
-      expect(instance?.port).not.toBe(occupiedPort);
-      expect(exitCodes).toEqual([]);
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.instance).toBeDefined();
+      expect(outcome.instance?.port).not.toBe(occupiedPort);
       expect(output.stdout.join("\n")).toContain(
-        `DevTools daemon listening on http://127.0.0.1:${instance?.port}`,
+        `DevTools daemon listening on http://127.0.0.1:${outcome.instance?.port}`,
       );
-      await instance?.stop();
+      await outcome.instance?.stop();
     } finally {
       await blocker.stop(true);
     }
   });
 
-  test("runWebCommand registers shutdown handler and logs to stderr on signal", async () => {
+  test("runCli registers shutdown handler, logs to stderr on signal, and exits 0 cleanly", async () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
-    const exitCodes: Array<number | undefined> = [];
 
-    const instance = await runWebCommand(
-      { port: 0, host: "127.0.0.1" },
+    const cliPromise = runCli(
+      ["bun", "devtools", "web", "--port", "0", "--host", "127.0.0.1"],
       {
+        env: { NO_COLOR: "1" },
         signals,
         output,
-        exit: (code) => {
-          exitCodes.push(code);
-        },
       },
     );
-    expect(instance).toBeDefined();
-    expect(signals.listenerCount("SIGINT")).toBe(1);
-    expect(signals.listenerCount("SIGTERM")).toBe(1);
+
+    const deadline = Date.now() + 5000;
+    while (
+      Date.now() < deadline &&
+      !output.stdout.join("\n").includes("DevTools daemon listening on")
+    ) {
+      await Bun.sleep(10);
+    }
     expect(output.stdout.join("\n")).toContain(
       "DevTools daemon listening on http://127.0.0.1:",
     );
+    expect(signals.listenerCount("SIGINT")).toBe(1);
+    expect(signals.listenerCount("SIGTERM")).toBe(1);
 
     signals.emit("SIGTERM");
-    await Bun.sleep(20);
+    const exitCode = await cliPromise;
     expect(output.stderr.join("\n")).toContain(
       "Received SIGTERM. Shutting down",
     );
-    expect(exitCodes).toEqual([0]);
+    expect(exitCode).toBe(0);
     expect(signals.listenerCount("SIGTERM")).toBe(0);
   });
 
-  test("runWebCommand detaches default process signal handlers when stopped programmatically", async () => {
+  test("runWebCommand does not attach process signal handlers when stopped programmatically", async () => {
     const beforeSigint = process.listenerCount("SIGINT");
     const beforeSigterm = process.listenerCount("SIGTERM");
-    const origLog = console.log;
-    console.log = () => {};
-    try {
-      const instance = await runWebCommand(
-        { port: 0, host: "127.0.0.1" },
-        { exit: () => {} },
-      );
-      expect(instance).toBeDefined();
-      expect(process.listenerCount("SIGINT")).toBe(beforeSigint + 1);
-      expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm + 1);
-
-      await instance?.stop();
-      expect(process.listenerCount("SIGINT")).toBe(beforeSigint);
-      expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm);
-    } finally {
-      console.log = origLog;
-    }
-  });
-
-  test("runWebCommand logs formatted error and exits 1 when daemon teardown rejects", async () => {
-    const signals = createMemorySignalSource();
     const output = createBufferOutput();
-    const exitCodes: Array<number | undefined> = [];
-
-    const instance = await runWebCommand(
+    const outcome = await runWebCommand(
       { port: 0, host: "127.0.0.1" },
-      {
-        signals,
-        output,
-        startDaemon: () => ({
-          server: {} as never,
-          port: 4000,
-          hostname: "127.0.0.1",
-          staticDir: "/tmp/static",
-          stop: () => {
-            throw new Error("boom-work");
-          },
-        }),
-        exit: (code) => {
-          exitCodes.push(code);
-        },
-      },
+      { output },
     );
-    expect(instance).toBeDefined();
-
-    signals.emit("SIGTERM");
-    await Bun.sleep(20);
-    expect(output.stderr.join("\n")).toContain(
-      "Error during daemon shutdown: boom-work",
-    );
-    expect(exitCodes).toEqual([1]);
-
-    const signals2 = createMemorySignalSource();
-    const output2 = createBufferOutput();
-    const exitCodes2: Array<number | undefined> = [];
-    await runWebCommand(
-      { port: 0, host: "127.0.0.1" },
-      {
-        signals: signals2,
-        output: output2,
-        startDaemon: () => ({
-          server: {} as never,
-          port: 4000,
-          hostname: "127.0.0.1",
-          staticDir: "/tmp/static",
-          stop: () => {
-            // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error throw test
-            throw "raw-shutdown-err";
-          },
-        }),
-        exit: (code) => {
-          exitCodes2.push(code);
-        },
-      },
-    );
-    signals2.emit("SIGINT");
-    await Bun.sleep(20);
-    expect(output2.stderr.join("\n")).toContain(
-      "Error during daemon shutdown: raw-shutdown-err",
-    );
-    expect(exitCodes2).toEqual([1]);
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.instance).toBeDefined();
+    expect(process.listenerCount("SIGINT")).toBe(beforeSigint);
+    expect(process.listenerCount("SIGTERM")).toBe(beforeSigterm);
+    await outcome.instance?.stop();
   });
 
   test("runWebCommand resolves configuration through options.env seam without reading global process.env", async () => {
     const output = createBufferOutput();
-    const signals = createMemorySignalSource();
-    const instance = await runWebCommand(
+    const outcome = await runWebCommand(
       {
         env: {
           PORT: "0",
@@ -257,14 +188,15 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           NODE_ENV: "test",
         },
       },
-      { output, signals, exit: () => {} },
+      { output },
     );
-    expect(instance).toBeDefined();
-    expect(instance?.hostname).toBe("127.0.0.1");
-    await instance?.stop();
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.instance).toBeDefined();
+    expect(outcome.instance?.hostname).toBe("127.0.0.1");
+    await outcome.instance?.stop();
   });
 
-  test("runWebCommand logs actionable config errors and calls deps.exit(1) without monkey-patching process.exit", async () => {
+  test("runWebCommand logs actionable config errors and returns exitCode 1", async () => {
     const cases = [
       {
         options: { env: { PORT: "99999" } },
@@ -283,21 +215,15 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     ];
 
     for (const testCase of cases) {
-      let exitCode: number | undefined;
       const output = createBufferOutput();
-      const result = await runWebCommand(testCase.options, {
-        output,
-        exit: (code) => {
-          exitCode = code;
-        },
-      });
-      expect(result).toBeUndefined();
-      expect(exitCode).toBe(1);
+      const outcome = await runWebCommand(testCase.options, { output });
+      expect(outcome.instance).toBeUndefined();
+      expect(outcome.exitCode).toBe(1);
       expect(output.stderr.join("\n")).toContain(testCase.expected);
     }
   });
 
-  test("runWebCommand returns undefined and calls deps.exit(1) on port conflict when user declines", async () => {
+  test("runWebCommand returns exitCode 1 on port conflict when user declines", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -306,30 +232,26 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       },
     });
     const occupiedPort = blocker.port ?? 0;
-    let exitCode: number | undefined;
     const output = createBufferOutput();
 
     try {
-      const result = await runWebCommand(
+      const outcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => true,
           confirm: async () => false,
           output,
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
-      expect(result).toBeUndefined();
-      expect(exitCode).toBe(1);
+      expect(outcome.instance).toBeUndefined();
+      expect(outcome.exitCode).toBe(1);
       expect(output.stderr.join("\n")).toContain("Aborted server start.");
     } finally {
       await blocker.stop(true);
     }
   });
 
-  test("runWebCommand returns undefined and calls deps.exit(1) when interactive prompt throws", async () => {
+  test("runWebCommand returns exitCode 1 when interactive prompt throws", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -338,11 +260,10 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       },
     });
     const occupiedPort = blocker.port ?? 0;
-    let exitCode: number | undefined;
     const output = createBufferOutput();
 
     try {
-      const result = await runWebCommand(
+      const outcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => true,
@@ -350,13 +271,10 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
             throw new Error("terminal aborted");
           },
           output,
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
-      expect(result).toBeUndefined();
-      expect(exitCode).toBe(1);
+      expect(outcome.instance).toBeUndefined();
+      expect(outcome.exitCode).toBe(1);
       expect(output.stderr.join("\n")).toContain(
         "Error: Interactive port conflict prompt failed: terminal aborted",
       );
@@ -365,7 +283,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     }
   });
 
-  test("runWebCommand treats ExitPromptError and aborted signal during port prompt as clean Ctrl+C cancel", async () => {
+  test("runWebCommand treats QuitError and aborted signal during port prompt as exitCode 130", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -376,33 +294,26 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     const occupiedPort = blocker.port ?? 0;
 
     try {
-      // Case A: ExitPromptError without aborted host signal exits 130 cleanly
-      let exitCodeA: number | undefined;
       const outputA = createBufferOutput();
-      const resultA = await runWebCommand(
+      const outcomeA = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => true,
           confirm: async () => {
             throw Object.assign(new Error("User force closed the prompt"), {
-              name: "ExitPromptError",
+              _tag: "QuitError",
             });
           },
           output: outputA,
-          exit: (code) => {
-            exitCodeA = code;
-          },
         },
       );
-      expect(resultA).toBeUndefined();
+      expect(outcomeA.instance).toBeUndefined();
       expect(outputA.stderr).toEqual([]);
-      expect(exitCodeA).toBe(130);
+      expect(outcomeA.exitCode).toBe(130);
 
-      // Case B: Already-aborted signal suppresses exit() so main.ts owns exit 130
-      let exitCodeB: number | undefined;
       const outputB = createBufferOutput();
       const controller = new AbortController();
-      const resultB = await runWebCommand(
+      const outcomeB = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => true,
@@ -412,20 +323,17 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
             throw new Error("prompt closed");
           },
           output: outputB,
-          exit: (code) => {
-            exitCodeB = code;
-          },
         },
       );
-      expect(resultB).toBeUndefined();
+      expect(outcomeB.instance).toBeUndefined();
       expect(outputB.stderr).toEqual([]);
-      expect(exitCodeB).toBeUndefined();
+      expect(outcomeB.exitCode).toBe(130);
     } finally {
       await blocker.stop(true);
     }
   });
 
-  test("runWebCommand returns undefined and calls deps.exit(1) on port conflict in non-interactive mode", async () => {
+  test("runWebCommand returns exitCode 1 on port conflict in non-interactive mode", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -434,22 +342,18 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       },
     });
     const occupiedPort = blocker.port ?? 0;
-    let exitCode: number | undefined;
     const output = createBufferOutput();
 
     try {
-      const result = await runWebCommand(
+      const outcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => false,
           output,
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
-      expect(result).toBeUndefined();
-      expect(exitCode).toBe(1);
+      expect(outcome.instance).toBeUndefined();
+      expect(outcome.exitCode).toBe(1);
       expect(output.stderr.join("\n")).toContain(
         `Port ${occupiedPort} is already in use`,
       );
@@ -458,7 +362,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     }
   });
 
-  test("runWebCommand returns undefined and calls deps.exit(1) when no port available in range", async () => {
+  test("runCliEffect guards Prompt.Confirm behind TTY flags and handles QuitError as 130", async () => {
     const blocker = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -467,23 +371,93 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       },
     });
     const occupiedPort = blocker.port ?? 0;
-    let exitCode: number | undefined;
+
+    try {
+      const nonTtyOut = createBufferOutput();
+      const nonTtyLayer = Layer.mergeAll(
+        BunServices.layer,
+        Stdio.layerTest({}),
+        TestConsole.layer,
+      );
+      const nonTtyCode = await Effect.runPromise(
+        runCliEffect(
+          ["web", "--port", String(occupiedPort), "--host", "127.0.0.1"],
+          {
+            env: { NO_COLOR: "1" },
+            output: nonTtyOut,
+            isStdinTTY: false,
+            isStdoutTTY: false,
+            isStderrTTY: false,
+          },
+        ).pipe(Effect.provide(nonTtyLayer)),
+      );
+      expect(nonTtyCode).toBe(1);
+      expect(nonTtyOut.stderr.join("\n")).toContain(
+        `Port ${occupiedPort} is already in use`,
+      );
+
+      const quitTerminal = Terminal.make({
+        columns: Effect.succeed(80),
+        rows: Effect.succeed(24),
+        size: Effect.die("unused"),
+        readInput: Effect.gen(function* () {
+          const queue = yield* Queue.unbounded<
+            Terminal.UserInput,
+            Cause.Done
+          >();
+          yield* Queue.end(queue);
+          return queue;
+        }),
+        readLine: Effect.fail(new Terminal.QuitError()),
+        display: () => Effect.void,
+      });
+      const ttyLayer = Layer.mergeAll(
+        BunServices.layer,
+        Stdio.layerTest({}),
+        TestConsole.layer,
+        Layer.succeed(Terminal.Terminal, quitTerminal),
+      );
+      const ttyOut = createBufferOutput();
+      const ttyCode = await Effect.runPromise(
+        runCliEffect(
+          ["web", "--port", String(occupiedPort), "--host", "127.0.0.1"],
+          {
+            env: { NO_COLOR: "1" },
+            output: ttyOut,
+            isStdinTTY: true,
+            isStdoutTTY: true,
+            isStderrTTY: true,
+          },
+        ).pipe(Effect.provide(ttyLayer)),
+      );
+      expect(ttyCode).toBe(130);
+    } finally {
+      await blocker.stop(true);
+    }
+  });
+
+  test("runWebCommand returns exitCode 1 when no port available in range", async () => {
+    const blocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch() {
+        return new Response("busy");
+      },
+    });
+    const occupiedPort = blocker.port ?? 0;
     const output = createBufferOutput();
 
     try {
-      const result = await runWebCommand(
+      const outcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => true,
           findNextAvailablePort: () => null,
           output,
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
-      expect(result).toBeUndefined();
-      expect(exitCode).toBe(1);
+      expect(outcome.instance).toBeUndefined();
+      expect(outcome.exitCode).toBe(1);
       expect(output.stderr.join("\n")).toContain(
         "no available port was found in range",
       );
@@ -495,15 +469,12 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
   test("runWebCommand forwards borrowed getDb and disposes it after instance.stop() in LIFO order", async () => {
     const order: string[] = [];
     const output = createBufferOutput();
-    const signals = createMemorySignalSource();
     const fakeDb = { path: ":memory:" } as never;
 
-    const instance = await runWebCommand(
+    const outcome = await runWebCommand(
       { port: 0, host: "127.0.0.1" },
       {
         output,
-        signals,
-        exit: () => {},
         getDb: () => fakeDb,
         disposeDb: async () => {
           order.push("disposeDb");
@@ -522,156 +493,152 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         },
       },
     );
-    expect(instance).toBeDefined();
-    await instance?.stop();
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.instance).toBeDefined();
+    await outcome.instance?.stop();
     expect(order).toEqual(["stopDaemon", "disposeDb"]);
   });
 
-  test("runWebCommand returns undefined and calls deps.exit(1) when startDaemon throws", async () => {
-    let exitCode: number | undefined;
+  test("runWebCommand returns exitCode 1 when startDaemon throws", async () => {
     const output = createBufferOutput();
 
-    const result = await runWebCommand(
+    const outcome = await runWebCommand(
       { port: 0, staticDir: "/path/that/does/not/exist/at/all" },
-      {
-        output,
-        exit: (code) => {
-          exitCode = code;
-        },
-      },
+      { output },
     );
-    expect(result).toBeUndefined();
-    expect(exitCode).toBe(1);
+    expect(outcome.instance).toBeUndefined();
+    expect(outcome.exitCode).toBe(1);
     expect(output.stderr.join("\n")).toContain(
       "Static assets directory not found",
     );
   });
 
-  test("runCli dispatches help, flag errors, and subcommands via deps seams without monkey-patching process globals", async () => {
-    const noArgSignals = createMemorySignalSource();
-    const noArgOutput = createBufferOutput();
-    await runCli(["bun", "devtools"], {
-      signals: noArgSignals,
-      output: noArgOutput,
-      exit: () => {},
-    });
-    expect(noArgOutput.stdout.join("\n")).toContain("Usage: devtools");
-    expect(noArgOutput.stdout.join("\n")).toContain("Commands:");
-    expect(noArgSignals.listenerCount("SIGINT")).toBe(0);
-    expect(noArgSignals.listenerCount("SIGTERM")).toBe(0);
-
-    const helpSignals = createMemorySignalSource();
-    const helpOutput = createBufferOutput();
-    const helpExitCodes: number[] = [];
-    await runCli(["bun", "devtools", "--help"], {
-      signals: helpSignals,
-      output: helpOutput,
-      exit: (code) => {
-        helpExitCodes.push(code);
-      },
-    });
-    expect(helpExitCodes).toEqual([0]);
-    expect(helpOutput.stdout.join("\n")).toContain("Usage: devtools");
-
-    const errSignals = createMemorySignalSource();
-    const errOutput = createBufferOutput();
-    const errExitCodes: number[] = [];
-    await runCli(["bun", "devtools", "--unknown-flag"], {
-      signals: errSignals,
-      output: errOutput,
-      exit: (code) => {
-        errExitCodes.push(code);
-      },
-    });
-    expect(errExitCodes).toEqual([1]);
-    expect(errOutput.stderr.join("\n")).toContain("unknown option");
-
-    await expect(
-      runCli(["bun", "devtools"], {
-        signals: createMemorySignalSource(),
-        output: {
-          writeStdout: () => {
-            throw new Error("stdout broken");
-          },
-          writeStderr: () => {},
-        },
-        exit: () => {},
-      }),
-    ).rejects.toThrow("stdout broken");
-
-    const origConsoleLog = console.log;
-    const listStdout: string[] = [];
-    console.log = (msg: string) => {
-      listStdout.push(msg);
-    };
-    const subSignals = createMemorySignalSource();
-    const subOutput = createBufferOutput();
-    const subExitCodes: number[] = [];
-    try {
-      let resolveSubExited!: () => void;
-      const subExited = new Promise<void>((resolve) => {
-        resolveSubExited = resolve;
-      });
-      const cliPromise = runCli(["bun", "devtools", "lighthouse", "list"], {
-        signals: subSignals,
-        output: subOutput,
-        exit: (code) => {
-          subExitCodes.push(code);
-          resolveSubExited();
-        },
-      });
-      subSignals.emit("SIGINT");
-      await Promise.all([cliPromise, subExited]);
-      expect(listStdout.join("\n")).not.toContain("Usage: devtools [options]");
-      expect(subExitCodes).toEqual([130]);
-      expect(subSignals.listenerCount("SIGINT")).toBe(0);
-    } finally {
-      console.log = origConsoleLog;
-    }
-
-    const webSignals = createMemorySignalSource();
-    const webOutput = createBufferOutput();
-    const webExitCodes: number[] = [];
-    let resolveWebExited!: () => void;
-    const webExited = new Promise<void>((resolve) => {
-      resolveWebExited = resolve;
-    });
-    await runCli(
-      ["bun", "devtools", "web", "--port", "0", "--host", "127.0.0.1"],
-      {
-        signals: webSignals,
-        output: webOutput,
-        exit: (code) => {
-          webExitCodes.push(code);
-          resolveWebExited();
-        },
-      },
+  test("runCli dispatches help, flag errors, and subcommands via deps seams without calling process.exit", async () => {
+    const exitSpy = spyOn(process, "exit").mockImplementation(
+      (() => undefined) as never,
     );
-    // Outer CLI listener was detached onDaemonStarted; only daemon's listener remains
-    expect(webSignals.listenerCount("SIGINT")).toBe(1);
-    expect(webSignals.listenerCount("SIGTERM")).toBe(1);
-    webSignals.emit("SIGTERM");
-    await webExited;
-    expect(webExitCodes).toEqual([0]);
-    expect(webSignals.listenerCount("SIGTERM")).toBe(0);
+    try {
+      const noArgSignals = createMemorySignalSource();
+      const noArgOutput = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools"], {
+          env: { NO_COLOR: "1" },
+          signals: noArgSignals,
+          output: noArgOutput,
+        }),
+      ).toBe(0);
+      expect(noArgOutput.stdout.join("\n")).toContain("USAGE");
+      expect(noArgOutput.stdout.join("\n")).toContain("COMMANDS");
+      expect(noArgSignals.listenerCount("SIGINT")).toBe(0);
+      expect(noArgSignals.listenerCount("SIGTERM")).toBe(0);
+
+      const helpSignals = createMemorySignalSource();
+      const helpOutput = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "--help"], {
+          env: { NO_COLOR: "1" },
+          signals: helpSignals,
+          output: helpOutput,
+        }),
+      ).toBe(0);
+      expect(helpOutput.stdout.join("\n")).toContain("USAGE");
+      expect(helpOutput.stdout.join("\n")).toContain("devtools");
+
+      const errSignals = createMemorySignalSource();
+      const errOutput = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "--unknown-flag"], {
+          env: { NO_COLOR: "1" },
+          signals: errSignals,
+          output: errOutput,
+        }),
+      ).toBe(1);
+      expect(errOutput.stderr.join("\n")).toContain("Unrecognized flag");
+
+      expect(
+        await runCli(["bun", "devtools"], {
+          env: { NO_COLOR: "1" },
+          signals: createMemorySignalSource(),
+          output: {
+            writeStdout: () => {
+              throw new Error("stdout broken");
+            },
+            writeStderr: () => {},
+          },
+        }),
+      ).toBe(1);
+
+      // root --version / -V prints version only; update --version 0.2.0 exits 1
+      const versionOut = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "-V"], {
+          env: { NO_COLOR: "1" },
+          output: versionOut,
+        }),
+      ).toBe(0);
+      expect(versionOut.stdout.join("\n").trim()).toBe(APP_VERSION);
+
+      const updateVerOut = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "update", "--version", "0.2.0"], {
+          env: { NO_COLOR: "1" },
+          output: updateVerOut,
+        }),
+      ).toBe(1);
+
+      // --wizard is disabled via CliConfig.layer
+      const wizardOut = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "--wizard"], {
+          env: { NO_COLOR: "1" },
+          output: wizardOut,
+        }),
+      ).toBe(1);
+
+      expect(exitSpy).not.toHaveBeenCalled();
+    } finally {
+      exitSpy.mockRestore();
+    }
   });
 
-  test("createLazyLighthouseStore dynamically opens, replaces, and disposes SQLite handles", async () => {
-    const controller = createLazyLighthouseStore();
+  test("runCli forwards --log-level debug to stderr observability without corrupting --json stdout", async () => {
+    const output = createBufferOutput();
+    const code = await runCli(
+      [
+        "bun",
+        "devtools",
+        "--log-level",
+        "debug",
+        "browser",
+        "status",
+        "--json",
+        "--chrome-path",
+        "/nonexistent-browser-binary",
+      ],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
+    );
+    expect(code).toBe(1);
+    const parsed = JSON.parse(output.stdout.join("\n"));
+    expect(parsed.found).toBe(false);
+  });
+
+  test("createLazyLighthouseStoreEffect dynamically opens, replaces, and disposes SQLite handles", async () => {
+    const controller = createLazyLighthouseStoreEffect({});
     await controller.closeStore();
     const store1 = await controller.openStore({
       env: { DEVTOOLS_DB_PATH: ":memory:" },
     });
     expect(await store1.listRuns()).toEqual([]);
 
-    // Same target path reuses the single active DB handle without closing it
     const storeSame = await controller.openStore({
       env: { DEVTOOLS_DB_PATH: ":memory:" },
     });
     expect(await storeSame.listRuns()).toEqual([]);
     expect(await store1.listRuns()).toEqual([]);
 
-    // Different target path disposes the prior DB handle
     const store2 = await controller.openStore({
       env: { DEVTOOLS_DB_PATH: "/tmp/devtools-lazy-replace-unused.db" },
     });
@@ -687,7 +654,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     await controller.closeStore();
   });
 
-  test("createLazyLighthouseStore reuses preflight ManagedDatabase when DEVTOOLS_DB_PATH is a symlink", async () => {
+  test("createLazyLighthouseStoreEffect reuses preflight ManagedDatabase when DEVTOOLS_DB_PATH is a symlink", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-lazy-symlink-"));
     try {
       const realPath = join(tmpDir, "real.db");
@@ -696,7 +663,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       symlinkSync(realPath, linkPath);
       const canonicalPath = realpathSync(realPath);
 
-      const controller = createLazyLighthouseStore({
+      const controller = createLazyLighthouseStoreEffect({
         DEVTOOLS_DB_PATH: linkPath,
       });
       try {
@@ -720,20 +687,18 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
 
   test("runWebCommand disposes borrowed preflight DB on early config and port-conflict exits", async () => {
     const configEvents: string[] = [];
-    const configResult = await runWebCommand(
+    const configOutcome = await runWebCommand(
       { env: { PORT: "99999" } },
       {
         output: createBufferOutput(),
         disposeDb: async () => {
           configEvents.push("disposeDb");
         },
-        exit: (code) => {
-          configEvents.push(`exit:${code}`);
-        },
       },
     );
-    expect(configResult).toBeUndefined();
-    expect(configEvents).toEqual(["disposeDb", "exit:1"]);
+    expect(configOutcome.instance).toBeUndefined();
+    expect(configOutcome.exitCode).toBe(1);
+    expect(configEvents).toEqual(["disposeDb"]);
 
     const blocker = Bun.serve({
       port: 0,
@@ -745,7 +710,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     const occupiedPort = blocker.port ?? 0;
     const conflictEvents: string[] = [];
     try {
-      const conflictResult = await runWebCommand(
+      const conflictOutcome = await runWebCommand(
         { port: occupiedPort, host: "127.0.0.1" },
         {
           isInteractive: () => false,
@@ -753,13 +718,11 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           disposeDb: async () => {
             conflictEvents.push("disposeDb");
           },
-          exit: (code) => {
-            conflictEvents.push(`exit:${code}`);
-          },
         },
       );
-      expect(conflictResult).toBeUndefined();
-      expect(conflictEvents).toEqual(["disposeDb", "exit:1"]);
+      expect(conflictOutcome.instance).toBeUndefined();
+      expect(conflictOutcome.exitCode).toBe(1);
+      expect(conflictEvents).toEqual(["disposeDb"]);
     } finally {
       await blocker.stop(true);
     }
@@ -776,141 +739,41 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       argv: ["bun", "devtools"],
       signals: createMemorySignalSource(),
       output: okOutput,
+      env: { NO_COLOR: "1" },
       exit: (code) => {
         okExitCodes.push(code);
       },
     });
-    expect(okOutput.stdout.join("\n")).toContain("Usage: devtools");
-    expect(okExitCodes).toEqual([]);
+    expect(okOutput.stdout.join("\n")).toContain("USAGE");
+    expect(okExitCodes).toEqual([0]);
 
-    const fatalStderr: string[] = [];
+    const fatalOutput = createBufferOutput();
     const fatalExitCodes: number[] = [];
     await executeCliMain(true, {
       argv: ["bun", "devtools"],
       signals: createMemorySignalSource(),
       output: {
         writeStdout: () => {
-          throw new Error("fatal cli boom");
+          throw new Error("stdout broken");
         },
         writeStderr: (msg) => {
-          fatalStderr.push(msg);
+          fatalOutput.writeStderr(msg);
         },
       },
+      env: { NO_COLOR: "1" },
       exit: (code) => {
         fatalExitCodes.push(code);
       },
     });
-    expect(fatalStderr.join("\n")).toContain("fatal cli boom");
     expect(fatalExitCodes).toEqual([1]);
   });
 
-  test("registerWebCommand dispatches parsed options and env seam to injected runWebCommand seam", async () => {
-    const defaultProgram = new Command();
-    expect(registerWebCommand(defaultProgram, { exit: () => {} }).name()).toBe(
-      "web",
-    );
-
-    const program = new Command();
-    const env = { PORT: "4123" };
-    const output = createBufferOutput();
-    const controller = new AbortController();
-    const calls: Array<{
-      opts?: {
-        port?: number;
-        host?: string;
-        staticDir?: string;
-        env?: Record<string, string | undefined>;
-      };
-      output?: unknown;
-      signal?: AbortSignal;
-    }> = [];
-    const webCmd = registerWebCommand(program, {
-      env,
-      output,
-      signal: controller.signal,
-      exit: () => {},
-      runWebCommand: async (opts, deps) => {
-        calls.push({ opts, output: deps.output, signal: deps.signal });
-        return undefined;
-      },
-    });
-
-    await program.parseAsync(
-      [
-        "web",
-        "--port",
-        "4123",
-        "--host",
-        "127.0.0.1",
-        "--static-dir",
-        "/tmp/w",
-      ],
-      { from: "user" },
-    );
-    expect(calls).toEqual([
-      {
-        opts: { port: 4123, host: "127.0.0.1", staticDir: "/tmp/w", env },
-        output,
-        signal: controller.signal,
-      },
-    ]);
-
-    calls.length = 0;
-    const explicitEnv = { PORT: "4999" };
-    webCmd.hook("preAction", () => {
-      webCmd.setOptionValue("env", explicitEnv);
-    });
-    await program.parseAsync(["web", "--port", "4999"], { from: "user" });
-    expect(calls).toEqual([
-      {
-        opts: {
-          port: 4999,
-          env: explicitEnv,
-        },
-        output,
-        signal: controller.signal,
-      },
-    ]);
-  });
-
-  test("runWebCommand invokes injected exit(1) without calling process.exit on rejected conflict", async () => {
-    const blocker = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      routes: { "/": new Response("occupied") },
-    });
-    const output = createBufferOutput();
-    const exitCodes: number[] = [];
-    const exitSpy = spyOn(process, "exit").mockImplementation(
-      (() => undefined) as never,
-    );
-
-    try {
-      const result = await runWebCommand(
-        { port: blocker.port ?? 0, host: "127.0.0.1" },
-        {
-          confirm: async () => false,
-          output,
-          exit: (code) => {
-            exitCodes.push(code);
-          },
-        },
-      );
-      expect(result).toBeUndefined();
-      expect(exitCodes).toEqual([1]);
-      expect(exitSpy).not.toHaveBeenCalled();
-    } finally {
-      exitSpy.mockRestore();
-      await blocker.stop(true);
-    }
-  });
-
-  test("runCli propagates output capture, deferred teardown, and single exit to nested subcommands", async () => {
+  test("runCli runs deferred store teardown before returning on help, parse errors, and preflight errors", async () => {
     const events: string[] = [];
-    const origCreateLazy = programModule.createLazyLighthouseStore;
+    const origCreateLazy = programModule.createLazyLighthouseStoreEffect;
     const storeSpy = spyOn(
       programModule,
-      "createLazyLighthouseStore",
+      "createLazyLighthouseStoreEffect",
     ).mockImplementation((env) => {
       const inner = origCreateLazy(env);
       return {
@@ -921,419 +784,636 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         },
       };
     });
-    const processExitSpy = spyOn(process, "exit").mockImplementation(((
-      code?: number,
-    ) => {
-      events.push(`process.exit:${code}`);
-      return undefined;
-    }) as never);
 
     try {
       const helpOutput = createBufferOutput();
-      await runCli(["bun", "devtools", "lighthouse", "--help"], {
-        signals: createMemorySignalSource(),
-        output: helpOutput,
-        exit: (code) => {
-          events.push(`exit:${code}`);
+      const helpCode = await runCli(
+        ["bun", "devtools", "lighthouse", "--help"],
+        {
+          env: { NO_COLOR: "1" },
+          signals: createMemorySignalSource(),
+          output: helpOutput,
         },
-      });
-      expect(events).toEqual(["closeStore", "exit:0"]);
-      expect(helpOutput.stdout.join("\n")).toContain(
-        "Usage: devtools lighthouse",
       );
+      expect(helpCode).toBe(0);
+      expect(events).toEqual(["closeStore"]);
+      expect(helpOutput.stdout.join("\n")).toContain("devtools lighthouse");
       expect(helpOutput.stderr.join("\n")).toBe("");
-      expect(processExitSpy).not.toHaveBeenCalled();
 
       events.length = 0;
       const errOutput = createBufferOutput();
-      await runCli(["bun", "devtools", "browser", "status", "--unknown-flag"], {
-        signals: createMemorySignalSource(),
-        output: errOutput,
-        exit: (code) => {
-          events.push(`exit:${code}`);
-        },
-      });
-      expect(events).toEqual(["closeStore", "exit:1"]);
-      expect(errOutput.stderr.join("\n")).toContain(
-        "unknown option '--unknown-flag'",
-      );
-      expect(processExitSpy).not.toHaveBeenCalled();
-    } finally {
-      processExitSpy.mockRestore();
-      storeSpy.mockRestore();
-    }
-  });
-
-  test("standalone createProgram preflight throws CommanderError without calling process.exit", async () => {
-    const tmpDir = mkdtempSync(
-      join(tmpdir(), "devtools-cli-standalone-preflight-"),
-    );
-    const dbPath = join(tmpDir, "corrupt.db");
-    const exitSpy = spyOn(process, "exit").mockImplementation(
-      (() => undefined) as never,
-    );
-    const consoleErrSpy = spyOn(console, "error").mockImplementation(() => {});
-
-    try {
-      writeFileSync(dbPath, "corrupted bytes");
-      const program = createProgram({ env: { DEVTOOLS_DB_PATH: dbPath } });
-      let caught: unknown;
-      try {
-        await program.parseAsync(["node", "devtools", "lighthouse", "list"]);
-      } catch (err) {
-        caught = err;
-      }
-      expect(caught).toBeInstanceOf(CommanderError);
-      expect((caught as CommanderError).code).toBe("DATABASE_PREFLIGHT_FAILED");
-      expect((caught as CommanderError).exitCode).toBe(1);
-      expect(exitSpy).not.toHaveBeenCalled();
-    } finally {
-      consoleErrSpy.mockRestore();
-      exitSpy.mockRestore();
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("runCli and executeCliMain fall back to process.exit when deps is omitted", async () => {
-    const origArgv = process.argv;
-    const exitSpy = spyOn(process, "exit").mockImplementation(
-      (() => undefined) as never,
-    );
-    const stderrSpy = spyOn(process.stderr, "write").mockImplementation(
-      () => true,
-    );
-
-    try {
-      await runCli(["bun", "devtools", "--unknown-flag"]);
-      expect(exitSpy).toHaveBeenCalledTimes(1);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-
-      exitSpy.mockClear();
-      process.argv = ["bun", "devtools", "--unknown-flag"];
-      await executeCliMain(true);
-      expect(exitSpy).toHaveBeenCalledTimes(1);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    } finally {
-      process.argv = origArgv;
-      stderrSpy.mockRestore();
-      exitSpy.mockRestore();
-    }
-  });
-
-  test("runCli runs deferred teardown before process.exit on Commander and preflight errors when deps.exit is omitted", async () => {
-    const events: string[] = [];
-    const origCreateLazy = programModule.createLazyLighthouseStore;
-    const storeSpy = spyOn(
-      programModule,
-      "createLazyLighthouseStore",
-    ).mockImplementation((env) => {
-      const inner = origCreateLazy(env);
-      return {
-        ...inner,
-        closeStore: async () => {
-          await inner.closeStore();
-          events.push("closeStore");
-        },
-      };
-    });
-    const exitSpy = spyOn(process, "exit").mockImplementation(((
-      code?: number,
-    ) => {
-      events.push(`process.exit:${code}`);
-      return undefined;
-    }) as never);
-
-    try {
-      await runCli(["bun", "devtools", "--help"], {
-        signals: createMemorySignalSource(),
-        output: createBufferOutput(),
-      });
-      expect(events).toEqual(["closeStore", "process.exit:0"]);
-
-      events.length = 0;
-      await runCli(["bun", "devtools", "--unknown-flag"], {
-        signals: createMemorySignalSource(),
-        output: createBufferOutput(),
-      });
-      expect(events).toEqual(["closeStore", "process.exit:1"]);
-    } finally {
-      exitSpy.mockRestore();
-      storeSpy.mockRestore();
-    }
-
-    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-preflight-exit-"));
-    const dbPath = join(tmpDir, "corrupt.db");
-    try {
-      const corruptDb = new BunSqliteDatabase(dbPath, { create: true });
-      corruptDb.exec("CREATE TABLE unrelated_table (id INTEGER PRIMARY KEY)");
-      corruptDb.close(true);
-
-      const preflightEvents: string[] = [];
-      const preflightStoreSpy = spyOn(
-        programModule,
-        "createLazyLighthouseStore",
-      ).mockImplementation((env) => {
-        const inner = origCreateLazy(env);
-        return {
-          ...inner,
-          closeStore: async () => {
-            await inner.closeStore();
-            preflightEvents.push("closeStore");
-          },
-        };
-      });
-      const preflightExitSpy = spyOn(process, "exit").mockImplementation(((
-        code?: number,
-      ) => {
-        preflightEvents.push(`process.exit:${code}`);
-        return undefined;
-      }) as never);
-
-      try {
-        await runCli(["bun", "devtools", "lighthouse", "list"], {
-          env: { DEVTOOLS_DB_PATH: dbPath },
-          signals: createMemorySignalSource(),
-          output: createBufferOutput(),
-        });
-        expect(preflightEvents).toEqual(["closeStore", "process.exit:1"]);
-      } finally {
-        preflightExitSpy.mockRestore();
-        preflightStoreSpy.mockRestore();
-      }
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("createProgram forwards update errors to output.writeStderr and calls exit(1)", async () => {
-    const output = createBufferOutput();
-    const exitCodes: number[] = [];
-    const program = createProgram({
-      output,
-      exit: (code = 1) => {
-        exitCodes.push(code);
-      },
-      env: {},
-    });
-
-    await program.parseAsync(["update"], { from: "user" });
-    expect(exitCodes).toEqual([1]);
-    expect(output.stderr.join("\n")).toContain("standalone");
-  });
-
-  test("runCli awaits DB disposal before exiting on non-zero Lighthouse command exits", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-dispose-exit-"));
-    const dbPath = join(tmpDir, "devtools.db");
-    const seed = new BunSqliteDatabase(dbPath, { create: true });
-    await Effect.runPromise(
-      initializeBaselineSchema(seed).pipe(Effect.provide(BunDbPlatformLayer)),
-    );
-    seed.close(true);
-
-    const events: string[] = [];
-    const origCreateLazy = programModule.createLazyLighthouseStore;
-    const storeSpy = spyOn(
-      programModule,
-      "createLazyLighthouseStore",
-    ).mockImplementation((env) => {
-      const inner = origCreateLazy(env);
-      return {
-        ...inner,
-        closeStore: async () => {
-          await inner.closeStore();
-          events.push("closeStore");
-        },
-      };
-    });
-
-    try {
-      await runCli(
-        ["bun", "devtools", "lighthouse", "diff", "missing1", "missing2"],
+      const errCode = await runCli(
+        ["bun", "devtools", "browser", "status", "--unknown-flag"],
         {
-          env: { DEVTOOLS_DB_PATH: dbPath },
+          env: { NO_COLOR: "1" },
           signals: createMemorySignalSource(),
-          output: createBufferOutput(),
-          exit: (code = 1) => {
-            expect(existsSync(`${dbPath}-wal`)).toBe(false);
-            expect(existsSync(`${dbPath}-shm`)).toBe(false);
-            events.push(`exit:${code}`);
-          },
+          output: errOutput,
         },
       );
-      expect(events).toEqual(["closeStore", "exit:1"]);
+      expect(errCode).toBe(1);
+      expect(events).toEqual(["closeStore"]);
+      expect(errOutput.stderr.join("\n")).toContain("Unrecognized flag");
 
-      // Also verify process.exit fallback runs only after closeStore when deps.exit is omitted.
-      const fallbackEvents: string[] = [];
-      storeSpy.mockImplementation((env) => {
-        const inner = origCreateLazy(env);
-        return {
-          ...inner,
-          closeStore: async () => {
-            await inner.closeStore();
-            fallbackEvents.push("closeStore");
-          },
-        };
-      });
-      const exitSpy = spyOn(process, "exit").mockImplementation(((
-        code?: number,
-      ) => {
-        fallbackEvents.push(`process.exit:${code}`);
-        return undefined;
-      }) as never);
+      const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-dispose-exit-"));
+      const dbPath = join(tmpDir, "devtools.db");
       try {
-        await runCli(
+        const seed = new BunSqliteDatabase(dbPath, { create: true });
+        await Effect.runPromise(
+          initializeBaselineSchema(seed).pipe(
+            Effect.provide(BunDbPlatformLayer),
+          ),
+        );
+        seed.close(true);
+
+        events.length = 0;
+        const diffCode = await runCli(
           ["bun", "devtools", "lighthouse", "diff", "missing1", "missing2"],
           {
-            env: { DEVTOOLS_DB_PATH: dbPath },
+            env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
             signals: createMemorySignalSource(),
             output: createBufferOutput(),
           },
         );
-        expect(fallbackEvents).toEqual(["closeStore", "process.exit:1"]);
+        expect(diffCode).toBe(1);
+        expect(events).toEqual(["closeStore"]);
+        expect(existsSync(`${dbPath}-wal`)).toBe(false);
+        expect(existsSync(`${dbPath}-shm`)).toBe(false);
       } finally {
-        exitSpy.mockRestore();
+        rmSync(tmpDir, { recursive: true, force: true });
       }
     } finally {
       storeSpy.mockRestore();
-      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  test("standalone createProgram default exit throws CommanderError on non-zero exit and returns normally on 0", async () => {
-    const exitSpy = spyOn(process, "exit").mockImplementation(
-      (() => undefined) as never,
+  test("runCli forwards update errors to output.writeStderr and returns 1", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(["bun", "devtools", "update"], {
+      output,
+      env: { NO_COLOR: "1" },
+    });
+    expect(exitCode).toBe(1);
+    expect(output.stderr.join("\n")).toContain("standalone");
+  });
+
+  test("executeCliMain uses second-signal force exit via injected exit port", async () => {
+    const signals = createMemorySignalSource();
+    const output = createBufferOutput();
+    const exits: number[] = [];
+
+    const mainPromise = executeCliMain(true, {
+      argv: ["bun", "devtools", "web", "--port", "0", "--host", "127.0.0.1"],
+      signals,
+      output,
+      env: { NO_COLOR: "1" },
+      exit: (code) => {
+        exits.push(code);
+      },
+    });
+
+    const deadline = Date.now() + 5000;
+    while (
+      Date.now() < deadline &&
+      !output.stdout.join("\n").includes("DevTools daemon listening on")
+    ) {
+      await Bun.sleep(10);
+    }
+
+    signals.emit("SIGINT");
+    signals.emit("SIGTERM");
+    const code = await mainPromise;
+    expect(exits).toContain(143);
+    expect(code).toBe(0);
+  });
+
+  test("runCliEffect covers external signal abort, daemon teardown error, and validation edge cases", async () => {
+    // Already-aborted external signal
+    const abortedAc = new AbortController();
+    abortedAc.abort(new Error("pre-aborted"));
+    const abortedOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "browser", "status", "--json"], {
+        env: { NO_COLOR: "1" },
+        signal: abortedAc.signal,
+        output: abortedOut,
+      }),
+    ).toBe(130);
+
+    // Non-aborted external signal attaches and detaches cleanly
+    const liveAc = new AbortController();
+    expect(
+      await runCli(["bun", "devtools", "--help"], {
+        env: { NO_COLOR: "1" },
+        signal: liveAc.signal,
+        output: createBufferOutput(),
+      }),
+    ).toBe(0);
+
+    // Invalid DEVTOOLS_LOG_LEVEL and DEVTOOLS_LOG_FORMAT emit formatted stderr errors on non-preflight commands
+    const badLogOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "browser", "status", "--json"], {
+        env: { NO_COLOR: "1", DEVTOOLS_LOG_LEVEL: "INVALID_LEVEL" },
+        output: badLogOut,
+      }),
+    ).toBe(1);
+    expect(badLogOut.stdout).toEqual([]);
+    expect(badLogOut.stderr.join("\n")).toContain("DEVTOOLS_LOG_LEVEL");
+
+    const badFormatOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "browser", "status", "--json"], {
+        env: { DEVTOOLS_LOG_FORMAT: "bogus" },
+        isStderrTTY: true,
+        output: badFormatOut,
+      }),
+    ).toBe(1);
+    expect(badFormatOut.stdout).toEqual([]);
+    expect(badFormatOut.stderr.join("\n")).toContain("DEVTOOLS_LOG_FORMAT");
+    expect(badFormatOut.stderr.join("\n")).toContain("\x1b[31m");
+
+    const badUpdateFormatOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "update", "--check"], {
+        env: { NO_COLOR: "1", DEVTOOLS_LOG_FORMAT: "bogus" },
+        output: badUpdateFormatOut,
+      }),
+    ).toBe(1);
+    expect(badUpdateFormatOut.stdout).toEqual([]);
+    expect(badUpdateFormatOut.stderr.join("\n")).toContain(
+      "DEVTOOLS_LOG_FORMAT",
     );
-    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-default-exit-"));
+
+    // Split-TTY error helpDoc follows stderr TTY independently of stdout TTY
+    const splitStdoutTty = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "--unknown-flag"], {
+        env: {},
+        isStdoutTTY: true,
+        isStderrTTY: false,
+        output: splitStdoutTty,
+      }),
+    ).toBe(1);
+    expect(splitStdoutTty.stdout).toEqual([]);
+    // oxlint-disable-next-line no-control-regex -- assert ANSI absence on non-TTY stderr
+    expect(/\x1b\[/.test(splitStdoutTty.stderr.join("\n"))).toBe(false);
+
+    const splitStderrTty = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "--unknown-flag"], {
+        env: {},
+        isStdoutTTY: false,
+        isStderrTTY: true,
+        output: splitStderrTty,
+      }),
+    ).toBe(1);
+    expect(splitStderrTty.stdout).toEqual([]);
+    expect(splitStderrTty.stderr.join("\n")).toContain("\x1b[1mDESCRIPTION");
+    expect(splitStderrTty.stderr.join("\n")).toContain("\x1b[1mUSAGE");
+    expect(splitStderrTty.stderr.join("\n")).toContain("\x1b[1mFLAGS");
+
+    // Error color suppression honors TERM=dumb, FORCE_COLOR=0, and NO_COLOR=1 overriding FORCE_COLOR=1
+    for (const suppressedEnv of [
+      { TERM: "dumb" },
+      { FORCE_COLOR: "0" },
+      { NO_COLOR: "1", FORCE_COLOR: "1" },
+    ]) {
+      const supOut = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "--unknown-flag"], {
+          env: suppressedEnv,
+          isStdoutTTY: true,
+          isStderrTTY: true,
+          output: supOut,
+        }),
+      ).toBe(1);
+      expect(supOut.stdout).toEqual([]);
+      // oxlint-disable-next-line no-control-regex -- assert ANSI absence on suppressed stderr
+      expect(/\x1b\[/.test(supOut.stderr.join("\n"))).toBe(false);
+    }
+
+    // Omitted-output runCli path bypasses Bun console.error ANSI wrapping under NO_COLOR=1 + FORCE_COLOR=1
+    const capturedRawErr: string[] = [];
+    const rawErrSpy = spyOn(process.stderr, "write").mockImplementation(
+      (chunk) => {
+        capturedRawErr.push(String(chunk));
+        return true;
+      },
+    );
     try {
-      const failOutput = createBufferOutput();
-      const failProgram = createProgram({ output: failOutput, env: {} });
-      let caught: unknown;
-      try {
-        await failProgram.parseAsync([
-          "node",
+      expect(
+        await runCli(["bun", "devtools", "--unknown-flag"], {
+          env: { NO_COLOR: "1", FORCE_COLOR: "1" },
+          isStdoutTTY: true,
+          isStderrTTY: true,
+        }),
+      ).toBe(1);
+      // oxlint-disable-next-line no-control-regex -- assert Bun console.error did not wrap stderr
+      expect(/\x1b\[/.test(capturedRawErr.join(""))).toBe(false);
+      expect(capturedRawErr.join("")).toContain("Unrecognized flag");
+    } finally {
+      rawErrSpy.mockRestore();
+    }
+
+    // Invalid --port > 65535 and whitespace-only --static-dir
+    const badPortOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "web", "--port", "99999"], {
+        env: { NO_COLOR: "1" },
+        output: badPortOut,
+      }),
+    ).toBe(1);
+    expect(badPortOut.stderr.join("\n")).toContain(
+      "Invalid value for flag --port",
+    );
+
+    const blankStaticOut = createBufferOutput();
+    expect(
+      await runCli(["bun", "devtools", "web", "--static-dir", "   "], {
+        env: { NO_COLOR: "1" },
+        output: blankStaticOut,
+      }),
+    ).toBe(1);
+    expect(blankStaticOut.stderr.join("\n")).toContain(
+      "Invalid value for flag --static-dir",
+    );
+
+    // Non-daemon SIGINT message formatting
+    const sigSource = createMemorySignalSource();
+    const sigOut = createBufferOutput();
+    const listPromise = runCli(
+      ["bun", "devtools", "lighthouse", "list", "--json"],
+      {
+        env: { NO_COLOR: "1", DEVTOOLS_DB_PATH: ":memory:" },
+        signals: sigSource,
+        output: sigOut,
+      },
+    );
+    sigSource.emit("SIGINT");
+    expect(await listPromise).toBe(130);
+
+    // runWebCommand with omitted deps.output and non-Error prompt rejection
+    const blocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("busy"),
+    });
+    try {
+      const noOutOutcome = await runWebCommand(
+        { port: blocker.port ?? 0, host: "127.0.0.1" },
+        { isInteractive: () => false },
+      );
+      expect(noOutOutcome.exitCode).toBe(1);
+
+      const nonObjErrOut = createBufferOutput();
+      const nonObjErrOutcome = await runWebCommand(
+        { port: blocker.port ?? 0, host: "127.0.0.1" },
+        {
+          isInteractive: () => true,
+          output: nonObjErrOut,
+          confirm: async () => {
+            // oxlint-disable-next-line typescript/only-throw-error -- intentional null throw test
+            throw null;
+          },
+        },
+      );
+      expect(nonObjErrOutcome.exitCode).toBe(1);
+    } finally {
+      await blocker.stop(true);
+    }
+
+    // executeCliMain fatal stderr fallback when deps.output is omitted
+    const stderrSpy = spyOn(process.stderr, "write").mockImplementation(
+      () => true,
+    );
+    const exits: number[] = [];
+    try {
+      await executeCliMain(true, {
+        argv: ["bun", "devtools", "--unknown-flag"],
+        signals: createMemorySignalSource(),
+        env: { NO_COLOR: "1" },
+        exit: (c) => {
+          exits.push(c);
+        },
+      });
+      expect(exits).toEqual([1]);
+    } finally {
+      stderrSpy.mockRestore();
+    }
+
+    // browser install routed through runCli (aborted immediately so no network access)
+    const installAc = new AbortController();
+    installAc.abort(new Error("cancel install"));
+    const installOut = createBufferOutput();
+    expect(
+      await runCli(
+        [
+          "bun",
           "devtools",
           "browser",
-          "status",
-          "--chrome-path",
-          "/nonexistent-path",
-        ]);
-      } catch (err) {
-        caught = err;
-      }
-      expect(caught).toBeInstanceOf(CommanderError);
-      expect((caught as CommanderError).exitCode).toBe(1);
-      expect((caught as CommanderError).code).toBe("COMMAND_EXIT");
-      expect((caught as CommanderError).message).toBe(
-        "Command exited with code 1",
-      );
-      expect(failOutput.stderr.join("\n")).toContain("/nonexistent-path");
-      expect(exitSpy).not.toHaveBeenCalled();
-
-      const reportPath = join(tmpDir, "report.html");
-      writeFileSync(reportPath, "<html></html>");
-      const notUsed = async () => {
-        throw new Error("not used");
-      };
-      const okOutput = createBufferOutput();
-      const okProgram = createProgram({
-        output: okOutput,
-        env: { CI: "true" },
-        preflightDb: false,
-        openStore: () => ({
-          dbPath: ":memory:",
-          resolveArtifactsDir: async () => tmpDir,
-          ensureReady: async () => {},
-          insertRun: notUsed,
-          listRuns: async () => [],
-          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
-          getRun: async () => ({ htmlReportPath: reportPath }) as never,
-          findPreviousRun: async () => null,
-          diffRuns: notUsed,
-          resolveReportHtmlPath: notUsed,
-          persistBatch: notUsed,
-          runAudit: notUsed,
-        }),
-      });
-      await expect(
-        okProgram.parseAsync(["node", "devtools", "lighthouse", "open", "r1"]),
-      ).resolves.toBeDefined();
-      expect(okOutput.stdout.join("\n")).toContain(`file://${reportPath}`);
-      expect(exitSpy).not.toHaveBeenCalled();
-    } finally {
-      exitSpy.mockRestore();
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("standalone createProgram disposes fallbackStore when parseAsync rejects on non-zero exit", async () => {
-    const tmpDir = mkdtempSync(
-      join(tmpdir(), "devtools-cli-standalone-dispose-"),
-    );
-    const dbPath = join(tmpDir, "devtools.db");
-    const seed = new BunSqliteDatabase(dbPath, { create: true });
-    await Effect.runPromise(
-      initializeBaselineSchema(seed).pipe(Effect.provide(BunDbPlatformLayer)),
-    );
-    seed.close(true);
-
-    let closeStoreCalls = 0;
-    let activeDbAtClose = false;
-    let walExistedBeforeClose = false;
-    let shmExistedBeforeClose = false;
-    const origCreateLazy = programModule.createLazyLighthouseStore;
-    const storeSpy = spyOn(
-      programModule,
-      "createLazyLighthouseStore",
-    ).mockImplementation((env) => {
-      const inner = origCreateLazy(env);
-      return {
-        ...inner,
-        closeStore: async () => {
-          closeStoreCalls += 1;
-          activeDbAtClose = inner.getActiveDb() !== undefined;
-          walExistedBeforeClose = existsSync(`${dbPath}-wal`);
-          shmExistedBeforeClose = existsSync(`${dbPath}-shm`);
-          await inner.closeStore();
+          "install",
+          "--path",
+          "/tmp/devtools-unused-install",
+        ],
+        {
+          env: { NO_COLOR: "1" },
+          signal: installAc.signal,
+          output: installOut,
         },
-      };
+      ),
+    ).toBe(130);
+
+    // runWebCommand interactive port conflict without confirm port
+    const conflictBlocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("busy"),
     });
+    try {
+      const noConfirmOut = createBufferOutput();
+      const noConfirmRes = await runWebCommand(
+        { port: conflictBlocker.port ?? 0, host: "127.0.0.1" },
+        { isInteractive: () => true, output: noConfirmOut },
+      );
+      expect(noConfirmRes.exitCode).toBe(1);
+      expect(noConfirmOut.stderr.join("\n")).toContain("already in use");
+    } finally {
+      await conflictBlocker.stop(true);
+    }
+
+    // executeCliMain defaultExit fallback when deps.exit is omitted
     const exitSpy = spyOn(process, "exit").mockImplementation(
       (() => undefined) as never,
     );
-
     try {
-      const program = createProgram({
-        output: createBufferOutput(),
-        env: { DEVTOOLS_DB_PATH: dbPath },
+      const defaultExitOut = createBufferOutput();
+      await executeCliMain(true, {
+        argv: ["bun", "devtools", "--unknown-flag"],
+        signals: createMemorySignalSource(),
+        output: defaultExitOut,
+        env: { NO_COLOR: "1" },
       });
-      let caught: unknown;
-      try {
-        await program.parseAsync([
-          "node",
-          "devtools",
-          "lighthouse",
-          "diff",
-          "missing1",
-          "missing2",
-        ]);
-      } catch (err) {
-        caught = err;
-      }
-
-      expect(caught).toBeInstanceOf(CommanderError);
-      expect((caught as CommanderError).exitCode).toBe(1);
-      expect((caught as CommanderError).code).toBe("COMMAND_EXIT");
-      expect(closeStoreCalls).toBe(1);
-      expect(activeDbAtClose).toBe(true);
-      expect(walExistedBeforeClose).toBe(true);
-      expect(shmExistedBeforeClose).toBe(true);
-      expect(existsSync(`${dbPath}-wal`)).toBe(false);
-      expect(existsSync(`${dbPath}-shm`)).toBe(false);
-      expect(exitSpy).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalledWith(1);
     } finally {
       exitSpy.mockRestore();
-      storeSpy.mockRestore();
-      rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    // executeCliMain fatal .catch handler when runCli rejects
+    const fatalOut = createBufferOutput();
+    const fatalExits: number[] = [];
+    const fatalSpy = spyOn(
+      programModule,
+      "runEffectCliTree",
+    ).mockImplementation(() => {
+      throw new Error("env-getter-boom");
+    });
+    try {
+      const fatalCode = await executeCliMain(true, {
+        argv: ["bun", "devtools", "--help"],
+        signals: createMemorySignalSource(),
+        output: fatalOut,
+        env: { NO_COLOR: "1" },
+        exit: (c) => {
+          fatalExits.push(c);
+        },
+      });
+      expect(fatalCode).toBe(1);
+      expect(fatalExits).toEqual([1]);
+      expect(fatalOut.stderr.join("\n")).toContain("env-getter-boom");
+    } finally {
+      fatalSpy.mockRestore();
+    }
+
+    // Daemon teardown failure logs to output.writeStderr and returns exit code 1
+    const daemonMod = await import("../src/daemon");
+    const stopSpy = spyOn(daemonMod, "startDaemon").mockResolvedValue({
+      port: 4999,
+      hostname: "127.0.0.1",
+      staticDir: "/tmp/static",
+      stop: async () => {
+        throw new Error("stop-boom");
+      },
+    });
+    try {
+      const sig = createMemorySignalSource();
+      const errOut = createBufferOutput();
+      const webPromise = runCli(
+        ["bun", "devtools", "web", "--port", "0", "--host", "127.0.0.1"],
+        { env: { NO_COLOR: "1" }, signals: sig, output: errOut },
+      );
+      const deadline = Date.now() + 5000;
+      while (
+        Date.now() < deadline &&
+        !errOut.stdout.join("\n").includes("DevTools daemon listening on")
+      ) {
+        await Bun.sleep(10);
+      }
+      sig.emit("SIGTERM");
+      expect(await webPromise).toBe(1);
+      expect(errOut.stderr.join("\n")).toContain(
+        "Error during daemon shutdown: stop-boom",
+      );
+
+      // Same path with omitted output routes through Console.error and writes via raw process.stderr
+      const sig2 = createMemorySignalSource();
+      let resolveStarted2!: () => void;
+      const started2 = new Promise<void>((resolve) => {
+        resolveStarted2 = resolve;
+      });
+      stopSpy.mockImplementationOnce(async () => {
+        resolveStarted2();
+        return {
+          port: 4999,
+          hostname: "127.0.0.1",
+          staticDir: "/tmp/static",
+          stop: async () => {
+            throw new Error("stop-boom");
+          },
+        };
+      });
+      const stdoutChunks2: string[] = [];
+      const stderrChunks2: string[] = [];
+      let resolveListening2!: () => void;
+      const listening2 = new Promise<void>((resolve) => {
+        resolveListening2 = resolve;
+      });
+      const stdoutSpy2 = spyOn(process.stdout, "write").mockImplementation(
+        (chunk) => {
+          const text = String(chunk);
+          stdoutChunks2.push(text);
+          if (text.includes("DevTools daemon listening on")) {
+            resolveListening2();
+          }
+          return true;
+        },
+      );
+      const stderrSpy2 = spyOn(process.stderr, "write").mockImplementation(
+        (chunk) => {
+          stderrChunks2.push(String(chunk));
+          return true;
+        },
+      );
+      try {
+        const webPromise2 = runCli(
+          ["bun", "devtools", "web", "--port", "0", "--host", "127.0.0.1"],
+          { env: { NO_COLOR: "1" }, signals: sig2 },
+        );
+        await started2;
+        await listening2;
+        sig2.emit("SIGTERM");
+        expect(await webPromise2).toBe(1);
+        expect(stderrChunks2.join("")).toContain(
+          "Error during daemon shutdown: stop-boom",
+        );
+        expect(stdoutChunks2.join("")).toContain(
+          "DevTools daemon listening on",
+        );
+      } finally {
+        stdoutSpy2.mockRestore();
+        stderrSpy2.mockRestore();
+      }
+
+      // Direct runCliEffect with TestConsole.layer captures daemon shutdown error with zero process.stderr leakage
+      const sig3 = createMemorySignalSource();
+      let resolveStarted3!: () => void;
+      const started3 = new Promise<void>((resolve) => {
+        resolveStarted3 = resolve;
+      });
+      stopSpy.mockImplementationOnce(async () => {
+        resolveStarted3();
+        return {
+          port: 4997,
+          hostname: "127.0.0.1",
+          staticDir: "/tmp/static",
+          stop: async () => {
+            throw new Error("stop-boom");
+          },
+        };
+      });
+      const tcResult = await Effect.runPromise(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            runCliEffect(["web", "--port", "0", "--host", "127.0.0.1"], {
+              env: { NO_COLOR: "1" },
+              signals: sig3,
+            }),
+          );
+          yield* Effect.promise(() => started3);
+          sig3.emit("SIGTERM");
+          const code = yield* Fiber.join(fiber);
+          const logs = yield* TestConsole.logLines;
+          const errs = yield* TestConsole.errorLines;
+          return { code, logs, errs };
+        }).pipe(
+          Effect.provide(Layer.mergeAll(BunServices.layer, TestConsole.layer)),
+        ),
+      );
+      expect(tcResult.code).toBe(1);
+      expect(tcResult.logs.map(String).join("\n")).toContain(
+        "DevTools daemon listening on",
+      );
+      expect(tcResult.errs.map(String).join("\n")).toContain(
+        "Error during daemon shutdown: stop-boom",
+      );
+
+      // Already-aborted signal during daemon wait hits waitForAbort early return
+      const preAbortedAc = new AbortController();
+      stopSpy.mockImplementationOnce(async () => {
+        preAbortedAc.abort(new Error("abort-during-start"));
+        return {
+          port: 4998,
+          hostname: "127.0.0.1",
+          staticDir: "/tmp/static",
+          stop: async () => {},
+        };
+      });
+      expect(
+        await runCli(
+          ["bun", "devtools", "web", "--port", "0", "--host", "127.0.0.1"],
+          {
+            env: { NO_COLOR: "1" },
+            signal: preAbortedAc.signal,
+            output: createBufferOutput(),
+          },
+        ),
+      ).toBe(0);
+
+      // Interrupting runCliEffect fiber hits waitForAbort finalizer
+      let resolveInterruptListening!: () => void;
+      const interruptListening = new Promise<void>((resolve) => {
+        resolveInterruptListening = resolve;
+      });
+      const interruptOut = {
+        writeStdout: (line: string) => {
+          if (line.includes("DevTools daemon listening on")) {
+            resolveInterruptListening();
+          }
+        },
+        writeStderr: () => {},
+      };
+      stopSpy.mockImplementationOnce(async () => ({
+        port: 4996,
+        hostname: "127.0.0.1",
+        staticDir: "/tmp/static",
+        stop: async () => {},
+      }));
+      const interruptFiber = Effect.runFork(
+        runCliEffect(["web", "--port", "0", "--host", "127.0.0.1"], {
+          env: { NO_COLOR: "1" },
+          output: interruptOut,
+        }).pipe(Effect.provide(BunServices.layer)),
+      );
+      await interruptListening;
+      // Wait one event-loop turn so runCliEffect enters waitForAbort after runEffectCliTree returns
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      await Effect.runPromise(Fiber.interrupt(interruptFiber));
+    } finally {
+      stopSpy.mockRestore();
+    }
+
+    // executeCliMain fatal stderr fallback when output is omitted and runCli rejects
+    const fatalNoOutSpy = spyOn(
+      programModule,
+      "runEffectCliTree",
+    ).mockImplementation(() => {
+      throw new Error("fatal-no-output");
+    });
+    const stderrNoOutSpy = spyOn(process.stderr, "write").mockImplementation(
+      () => true,
+    );
+    const fatalNoOutExits: number[] = [];
+    try {
+      await executeCliMain(true, {
+        argv: ["bun", "devtools", "--help"],
+        signals: createMemorySignalSource(),
+        env: { NO_COLOR: "1" },
+        exit: (c) => {
+          fatalNoOutExits.push(c);
+        },
+      });
+      expect(fatalNoOutExits).toEqual([1]);
+      expect(stderrNoOutSpy).toHaveBeenCalled();
+    } finally {
+      stderrNoOutSpy.mockRestore();
+      fatalNoOutSpy.mockRestore();
+    }
+
+    // Interrupt-only exit without host signal maps to 130
+    const interruptOnlySpy = spyOn(
+      programModule,
+      "runEffectCliTree",
+    ).mockReturnValue(Effect.interrupt);
+    try {
+      expect(
+        await runCli(["bun", "devtools", "--help"], {
+          env: { NO_COLOR: "1" },
+          output: createBufferOutput(),
+        }),
+      ).toBe(130);
+    } finally {
+      interruptOnlySpy.mockRestore();
     }
   });
 });

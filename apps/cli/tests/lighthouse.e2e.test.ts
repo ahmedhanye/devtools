@@ -160,7 +160,8 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(stdout).toContain("Usage: devtools lighthouse");
+    expect(stdout).toContain("USAGE");
+    expect(stdout).toContain("devtools lighthouse");
   });
 
   test("upfront budget validation rejects invalid rules immediately with code 1", async () => {
@@ -174,7 +175,7 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(stderr).toContain("Error parsing budget rules");
+    expect(stderr).toContain("Invalid value for flag --fail-under");
     expect(stdout.trim()).toBe("");
   });
 
@@ -220,7 +221,7 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
       targetUrl,
       "--json",
       "--fail-under",
-      "performance:101",
+      "lcp:1",
       "--no-sandbox",
       "--runs",
       "1",
@@ -352,7 +353,7 @@ describe("Lighthouse CLI Subprocess Tests (E2E)", () => {
       "bad::rule",
     ]);
     expect(failCode).toBe(1);
-    expect(failErr).toContain("Error parsing budget rules");
+    expect(failErr).toContain("Invalid value for flag --fail-under");
 
     // Binary audit execution initializes without ENOENT virtual filesystem locales crash
     const { exitCode: auditCode, stderr: auditErr } = await runSubprocess([

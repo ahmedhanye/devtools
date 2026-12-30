@@ -1,5 +1,5 @@
 /**
- * Node/Bun host runtime utilities, workspace root discovery, and scoped LIFO teardown helpers.
+ * Node/Bun host runtime utilities, workspace root discovery, and host signal helpers.
  *
  * @packageDocumentation
  */
@@ -20,7 +20,6 @@ export {
   type ObservabilityConfig,
   type TracerSpanNamespace,
 } from "./observability";
-export { createTeardown, type CleanupStep, type Teardown } from "./shutdown";
 export {
   attachHostSignals,
   createBufferOutput,

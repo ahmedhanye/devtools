@@ -30,11 +30,6 @@
         "count": 1
       }
     },
-    "apps/cli/src/commands/lighthouse/open.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
     "packages/lighthouse/src/domain/normalizer.ts": {
       "complexity_high": {
         "count": 3
@@ -89,11 +84,6 @@
         "count": 1
       },
       "crap_critical": {
-        "count": 1
-      }
-    },
-    "apps/cli/src/commands/lighthouse/open.ts\u0000runLighthouseOpenCommand": {
-      "complexity_moderate": {
         "count": 1
       }
     },

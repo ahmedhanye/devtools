@@ -112,5 +112,13 @@ describe("Daemon Configuration & Static Directory Resolution", () => {
 
     const fallbackDir = resolveStaticDir(undefined, {}, () => false);
     expect(fallbackDir.endsWith("frontend/out")).toBe(true);
+
+    const standaloneCandidate = resolveStaticDir(
+      undefined,
+      {},
+      (p) => p === "/$bunfs/root/out",
+      true,
+    );
+    expect(standaloneCandidate).toBe("/$bunfs/root/out");
   });
 });

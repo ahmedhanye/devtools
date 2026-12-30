@@ -1,10 +1,10 @@
 import type { EnvMap } from "@devtools/core";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
-import { getColors, isStreamTTY } from "../../shared/terminal";
+import { getColors } from "../../shared/terminal";
 import type { LighthouseCliContextDeps } from "./types";
 
 /**
- * Resolved I/O, colorization, exit, and lazy store helpers for a Lighthouse CLI command.
+ * Resolved I/O, colorization, and lazy store helpers for a Lighthouse CLI command.
  */
 export interface LighthouseCliContext {
   pc: ReturnType<typeof getColors>;
@@ -12,7 +12,6 @@ export interface LighthouseCliContext {
   log: (chunk: string) => void;
   error: (chunk: string) => void;
   writeStderr: (chunk: string) => void;
-  exit: (code?: number) => void;
   openStore: () => Promise<LighthouseStore>;
 }
 
@@ -20,7 +19,6 @@ function resolveOutputStream(
   override: ((chunk: string) => void) | undefined,
   output: LighthouseCliContextDeps["output"],
   method: "writeStdout" | "writeStderr",
-  fallback: (chunk: string) => void,
 ): (chunk: string) => void {
   if (override) {
     return override;
@@ -28,42 +26,19 @@ function resolveOutputStream(
   if (output) {
     return (chunk: string) => output[method](chunk);
   }
-  return fallback;
-}
-
-function resolveLighthouseIoPorts(deps: LighthouseCliContextDeps) {
-  const { log, error, writeStderr, exit, output } = deps;
-  return {
-    log: resolveOutputStream(log, output, "writeStdout", console.log),
-    error: resolveOutputStream(error, output, "writeStderr", console.error),
-    writeStderr: resolveOutputStream(
-      writeStderr,
-      output,
-      "writeStderr",
-      (chunk: string) => process.stderr.write(chunk),
-    ),
-    exit: (code = 1) => {
-      exit(code);
-    },
-  };
+  return () => {};
 }
 
 /**
- * Resolves terminal colorization, output/error streams, exit handler, and lazy store loader
+ * Resolves terminal colorization, output/error streams, and lazy store loader
  * for Lighthouse CLI commands.
- *
- * @param options - Command options carrying optional `env` seam.
- * @param deps - Injected dependencies including the required `exit` port.
- * @returns Initialized {@link LighthouseCliContext}.
  */
 export function createLighthouseCliContext(
-  options: { env?: EnvMap } = {},
-  deps: LighthouseCliContextDeps,
+  options: { env?: EnvMap | undefined } = {},
+  deps: LighthouseCliContextDeps = {},
 ): LighthouseCliContext {
-  const isStderrTTY =
-    deps.isStderrTTY ?? deps.isTTY ?? isStreamTTY(process.stderr);
-  const isStdoutTTY =
-    deps.isStdoutTTY ?? deps.isTTY ?? isStreamTTY(process.stdout);
+  const isStderrTTY = deps.isStderrTTY ?? deps.isTTY ?? false;
+  const isStdoutTTY = deps.isStdoutTTY ?? deps.isTTY ?? false;
   const pc = getColors({
     env: options.env,
     isTTY: isStderrTTY,
@@ -76,23 +51,28 @@ export function createLighthouseCliContext(
   return {
     pc,
     pcStdout,
-    ...resolveLighthouseIoPorts(deps),
+    log: resolveOutputStream(deps.log, deps.output, "writeStdout"),
+    error: resolveOutputStream(deps.error, deps.output, "writeStderr"),
+    writeStderr: resolveOutputStream(
+      deps.writeStderr,
+      deps.output,
+      "writeStderr",
+    ),
     openStore: async () => {
       if (!deps.openStore) {
         throw new Error(
           "openStore dependency is required in Lighthouse CLI context",
         );
       }
-      return await deps.openStore({ env: options.env });
+      return await deps.openStore(
+        options.env !== undefined ? { env: options.env } : undefined,
+      );
     },
   };
 }
 
 /**
- * Opens the lazy {@link LighthouseStore} or prints a formatted connection error and exits with `1`.
- *
- * @param ctx - Active {@link LighthouseCliContext}.
- * @returns Active {@link LighthouseStore} instance or `null` after exiting on error.
+ * Opens the lazy {@link LighthouseStore} or prints a formatted connection error and returns `null`.
  */
 export async function connectRequiredLighthouseStore(
   ctx: LighthouseCliContext,
@@ -102,7 +82,6 @@ export async function connectRequiredLighthouseStore(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     ctx.error(ctx.pc.red(`Error connecting to database: ${message}`));
-    ctx.exit(1);
     return null;
   }
 }

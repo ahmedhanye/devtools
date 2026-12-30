@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createTeardown } from "@devtools/core/node";
 import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import {
   existsSync,
   mkdirSync,
@@ -1097,7 +1099,16 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
     });
 
     it("rejects POST /api/lighthouse/audits with 503 via teardown AbortSignal and mid-body shutdown race, and keeps GETs free of artifacts mkdirSync", async () => {
-      const teardown = createTeardown();
+      const scope = await Effect.runPromise(Scope.make("sequential"));
+      const abortController = new AbortController();
+      let closePromise: Promise<void> | undefined;
+      const closeScope = (reason?: unknown): Promise<void> => {
+        if (!abortController.signal.aborted) {
+          abortController.abort(reason ?? new Error("Shutdown requested"));
+        }
+        closePromise ??= Effect.runPromise(Scope.close(scope, Exit.void));
+        return closePromise;
+      };
       const missingArtifacts = join(artifactsDir, "never-created-dir");
       const readDb = createManagedDatabase({ memory: true });
       const readApp = createApp({
@@ -1117,12 +1128,18 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       const stepGate = new Promise<void>((res) => {
         releaseStep = res;
       });
-      teardown.defer(async () => {
-        await stepGate;
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.promise(() => stepGate),
+        ),
+      );
+      const appWithSignal = createApp({
+        store,
+        signal: abortController.signal,
       });
-      const appWithSignal = createApp({ store, signal: teardown.signal });
 
-      const shutdownPromise = teardown.run("SIGTERM");
+      const shutdownPromise = closeScope("SIGTERM");
       const duringSignalRes = await executeApiRequest(
         appWithSignal.httpEffect,
         "/api/lighthouse/audits",

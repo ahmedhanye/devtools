@@ -1,5 +1,4 @@
 export {
-  registerBrowserCommands,
   runBrowserInstallCommand,
   runBrowserStatusCommand,
   type BrowserInstallOptions,

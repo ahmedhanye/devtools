@@ -1,8 +1,12 @@
 export {
-  registerUpdateCommand,
   resolveReleaseAssetName,
   parseSha256Sums,
   runUpdateCommand,
+  runUpdateCommandEffect,
   UpdateCommandResultSchema,
 } from "./command";
-export { inspectBinaryOwnership } from "./ownership";
+export { UpdateCancelledError, UpdateError } from "./errors";
+export {
+  inspectBinaryOwnership,
+  inspectBinaryOwnershipEffect,
+} from "./ownership";

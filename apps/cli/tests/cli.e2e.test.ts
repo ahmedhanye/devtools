@@ -572,8 +572,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       {
         args: ["web", "--port", "0", "--host", ""],
         env: {},
-        expected:
-          'Invalid --host "": must be a non-empty hostname or IP address',
+        expected: "Missing value for flag --host",
       },
       {
         args: ["web", "--port", "0"],
@@ -584,7 +583,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       {
         args: ["web", "--port", "0", "--static-dir", ""],
         env: {},
-        expected: "Invalid --static-dir: path must not be empty",
+        expected: "Missing value for flag --static-dir",
       },
     ];
 
@@ -913,8 +912,8 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
 
       const onImportMain = findMatches(metaPatterns);
       const out = createBufferOutput();
-      await runCli(["bun", "devtools", "--help"], { output: out, exit: () => {} });
-      await runCli(["bun", "devtools", "--version"], { output: out, exit: () => {} });
+      await runCli(["bun", "devtools", "--help"], { output: out });
+      await runCli(["bun", "devtools", "--version"], { output: out });
       const afterMetaCommands = findMatches(metaPatterns);
 
       const origLog = console.log;
@@ -924,7 +923,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       try {
         await runCli(
           ["bun", "devtools", "browser", "status", "--json", "--chrome-path", "/nonexistent/devtools-chrome"],
-          { output: out, exit: () => {} },
+          { output: out },
         );
       } finally {
         console.log = origLog;

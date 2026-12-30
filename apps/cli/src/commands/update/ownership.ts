@@ -1,6 +1,7 @@
-import { accessSync, constants, existsSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { isStandaloneRuntime } from "@devtools/core/node";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 /**
  * Ownership classification for the running `devtools` executable.
@@ -28,14 +29,14 @@ export interface OwnershipCheckResult {
 }
 
 /**
- * Seams for testing {@link inspectBinaryOwnership}.
+ * Seams for testing {@link inspectBinaryOwnership} and {@link inspectBinaryOwnershipEffect}.
  */
 export interface OwnershipCheckDeps {
-  readonly isStandalone?: boolean;
-  readonly execPath?: string;
-  readonly realpath?: (path: string) => string;
-  readonly exists?: (path: string) => boolean;
-  readonly checkWritable?: (path: string) => boolean;
+  readonly isStandalone?: boolean | undefined;
+  readonly execPath?: string | undefined;
+  readonly realpath?: ((path: string) => string) | undefined;
+  readonly exists?: ((path: string) => boolean) | undefined;
+  readonly checkWritable?: ((path: string) => boolean) | undefined;
 }
 
 const SYSTEM_BIN_PREFIXES = ["/usr/bin/", "/bin/", "/sbin/", "/usr/sbin/"];
@@ -50,14 +51,12 @@ const VERSION_MANAGER_PATTERNS: ReadonlyArray<{
   { name: "aqua", markers: ["/aquaproj-aqua/"] },
 ];
 
-function defaultCheckWritable(targetPath: string): boolean {
-  try {
-    accessSync(targetPath, constants.W_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const defaultPath = Effect.runSync(
+  Effect.serviceOption(Path.Path).pipe(
+    Effect.flatMap(() => Path.Path),
+    Effect.provide(Path.layer),
+  ),
+);
 
 function detectVersionManager(execPath: string): string | null {
   const norm = execPath.replaceAll("\\", "/");
@@ -69,62 +68,67 @@ function detectVersionManager(execPath: string): string | null {
   return null;
 }
 
-function resolveRealExecPath(
-  rawExecPath: string,
-  realpath: (path: string) => string,
-): string {
-  try {
-    return realpath(rawExecPath);
-  } catch {
-    return rawExecPath;
-  }
-}
+const STATIC_OWNERSHIP_RULES: ReadonlyArray<{
+  readonly match: (normPath: string) => boolean;
+  readonly tier: BinaryOwnershipTier;
+  readonly reason: (execDir: string) => string;
+  readonly remediation: string;
+}> = [
+  {
+    match: (normPath) => normPath.startsWith("/nix/store/"),
+    tier: "nix",
+    reason: () => "devtools is managed by Nix (/nix/store).",
+    remediation: "Upgrade devtools via your Nix flake or nix profile.",
+  },
+  {
+    match: (normPath) =>
+      normPath.includes("/Cellar/") || normPath.includes("/Caskroom/"),
+    tier: "homebrew",
+    reason: () => "devtools is managed by Homebrew.",
+    remediation: "Run: brew upgrade devtools",
+  },
+  {
+    match: (normPath) =>
+      SYSTEM_BIN_PREFIXES.some((prefix) => normPath.startsWith(prefix)),
+    tier: "system_dir",
+    reason: (execDir) =>
+      `devtools is installed in a system directory (${execDir}).`,
+    remediation: "Upgrade devtools through your system package manager.",
+  },
+];
 
-function checkHardBlockTiers(
-  resolvedExecPath: string,
-  exists: (path: string) => boolean,
-  checkWritable: (path: string) => boolean,
-): OwnershipCheckResult | null {
+function evaluateOwnershipFromFacts(params: {
+  resolvedExecPath: string;
+  markerExists: boolean;
+  writable: boolean;
+  force: boolean | undefined;
+  path: Path.Path;
+}): OwnershipCheckResult {
+  const { resolvedExecPath, markerExists, writable, force, path } = params;
   const normPath = resolvedExecPath.replaceAll("\\", "/");
-  const execDir = dirname(resolvedExecPath);
+  const execDir = path.dirname(resolvedExecPath);
 
-  if (exists(join(execDir, ".disable-self-update"))) {
+  if (markerExists) {
+    const markerPath = path.join(execDir, ".disable-self-update");
     return {
       allowed: false,
       tier: "packager_marker",
       resolvedExecPath,
-      reason: `Self-update is disabled by packager marker (${join(execDir, ".disable-self-update")}).`,
+      reason: `Self-update is disabled by packager marker (${markerPath}).`,
       remediation: "Upgrade devtools through your package manager.",
     };
   }
-  if (normPath.startsWith("/nix/store/")) {
+  const matched = STATIC_OWNERSHIP_RULES.find((rule) => rule.match(normPath));
+  if (matched) {
     return {
       allowed: false,
-      tier: "nix",
+      tier: matched.tier,
       resolvedExecPath,
-      reason: "devtools is managed by Nix (/nix/store).",
-      remediation: "Upgrade devtools via your Nix flake or nix profile.",
+      reason: matched.reason(execDir),
+      remediation: matched.remediation,
     };
   }
-  if (normPath.includes("/Cellar/") || normPath.includes("/Caskroom/")) {
-    return {
-      allowed: false,
-      tier: "homebrew",
-      resolvedExecPath,
-      reason: "devtools is managed by Homebrew.",
-      remediation: "Run: brew upgrade devtools",
-    };
-  }
-  if (SYSTEM_BIN_PREFIXES.some((prefix) => normPath.startsWith(prefix))) {
-    return {
-      allowed: false,
-      tier: "system_dir",
-      resolvedExecPath,
-      reason: `devtools is installed in a system directory (${execDir}).`,
-      remediation: "Upgrade devtools through your system package manager.",
-    };
-  }
-  if (!checkWritable(resolvedExecPath) || !checkWritable(execDir)) {
+  if (!writable) {
     return {
       allowed: false,
       tier: "unwritable",
@@ -133,49 +137,9 @@ function checkHardBlockTiers(
       remediation: `Fix permissions on "${execDir}" or re-install into ~/.local/bin.`,
     };
   }
-  return null;
-}
-
-/**
- * Evaluates the 4-tier ownership guard and `.disable-self-update` packager marker
- * for the currently running `devtools` executable.
- *
- * @param options - Whether `--force` was passed and optional test seams.
- * @returns Structured {@link OwnershipCheckResult}.
- */
-export function inspectBinaryOwnership(
-  options: { force?: boolean; deps?: OwnershipCheckDeps } = {},
-): OwnershipCheckResult {
-  const deps = options.deps;
-  const rawExecPath = deps?.execPath ?? process.execPath;
-
-  if (!isStandaloneRuntime(deps?.isStandalone)) {
-    return {
-      allowed: false,
-      tier: "non_standalone",
-      resolvedExecPath: rawExecPath,
-      reason:
-        "Self-update is only supported for standalone compiled devtools binaries.",
-      remediation:
-        "Update your workspace checkout with git pull && bun install, or install the standalone binary.",
-    };
-  }
-
-  const resolvedExecPath = resolveRealExecPath(
-    rawExecPath,
-    deps?.realpath ?? realpathSync,
-  );
-  const hardBlock = checkHardBlockTiers(
-    resolvedExecPath,
-    deps?.exists ?? existsSync,
-    deps?.checkWritable ?? defaultCheckWritable,
-  );
-  if (hardBlock) {
-    return hardBlock;
-  }
 
   const manager = detectVersionManager(resolvedExecPath);
-  if (manager && !options.force) {
+  if (manager && !force) {
     return {
       allowed: false,
       tier: "version_manager",
@@ -192,4 +156,164 @@ export function inspectBinaryOwnership(
     resolvedExecPath,
     ...(manager ? { managerName: manager } : {}),
   };
+}
+
+function nonStandaloneResult(rawExecPath: string): OwnershipCheckResult {
+  return {
+    allowed: false,
+    tier: "non_standalone",
+    resolvedExecPath: rawExecPath,
+    reason:
+      "Self-update is only supported for standalone compiled devtools binaries.",
+    remediation:
+      "Update your workspace checkout with git pull && bun install, or install the standalone binary.",
+  };
+}
+
+function resolveRealPathEffect(
+  fs: FileSystem.FileSystem,
+  rawExecPath: string,
+  realpathFn: OwnershipCheckDeps["realpath"],
+): Effect.Effect<string> {
+  if (realpathFn) {
+    try {
+      return Effect.succeed(realpathFn(rawExecPath));
+    } catch {
+      return Effect.succeed(rawExecPath);
+    }
+  }
+  return fs
+    .realPath(rawExecPath)
+    .pipe(Effect.catch(() => Effect.succeed(rawExecPath)));
+}
+
+function checkWritableEffect(
+  fs: FileSystem.FileSystem,
+  targetPath: string,
+): Effect.Effect<boolean> {
+  return fs.access(targetPath, { writable: true }).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false)),
+  );
+}
+
+function resolveMarkerExistsEffect(
+  fs: FileSystem.FileSystem,
+  markerPath: string,
+  existsFn: OwnershipCheckDeps["exists"],
+): Effect.Effect<boolean> {
+  return existsFn
+    ? Effect.succeed(existsFn(markerPath))
+    : fs.exists(markerPath).pipe(Effect.catch(() => Effect.succeed(false)));
+}
+
+function resolveWritableEffect(
+  fs: FileSystem.FileSystem,
+  execPath: string,
+  execDir: string,
+  checkWritable: OwnershipCheckDeps["checkWritable"],
+): Effect.Effect<boolean> {
+  if (checkWritable) {
+    return Effect.succeed(checkWritable(execPath) && checkWritable(execDir));
+  }
+  return Effect.gen(function* () {
+    const binOk = yield* checkWritableEffect(fs, execPath);
+    if (!binOk) {
+      return false;
+    }
+    return yield* checkWritableEffect(fs, execDir);
+  });
+}
+
+/**
+ * Evaluates the 4-tier ownership guard and `.disable-self-update` packager marker
+ * using Effect `FileSystem` and `Path` services.
+ */
+export const inspectBinaryOwnershipEffect = (
+  options: {
+    force?: boolean | undefined;
+    deps?: OwnershipCheckDeps | undefined;
+  } = {},
+): Effect.Effect<
+  OwnershipCheckResult,
+  never,
+  FileSystem.FileSystem | Path.Path
+> =>
+  Effect.gen(function* () {
+    const deps = options.deps;
+    const rawExecPath = deps?.execPath ?? process.execPath;
+
+    if (!isStandaloneRuntime(deps?.isStandalone)) {
+      return nonStandaloneResult(rawExecPath);
+    }
+
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const resolvedExecPath = yield* resolveRealPathEffect(
+      fs,
+      rawExecPath,
+      deps?.realpath,
+    );
+    const execDir = path.dirname(resolvedExecPath);
+    const markerPath = path.join(execDir, ".disable-self-update");
+    const markerExists = yield* resolveMarkerExistsEffect(
+      fs,
+      markerPath,
+      deps?.exists,
+    );
+    const writable = yield* resolveWritableEffect(
+      fs,
+      resolvedExecPath,
+      execDir,
+      deps?.checkWritable,
+    );
+
+    return evaluateOwnershipFromFacts({
+      resolvedExecPath,
+      markerExists,
+      writable,
+      force: options.force,
+      path,
+    });
+  });
+
+/**
+ * Synchronous ownership check for unit tests injecting pure `realpath`, `exists`, and `checkWritable` seams.
+ */
+export function inspectBinaryOwnership(
+  options: {
+    force?: boolean | undefined;
+    deps?: OwnershipCheckDeps | undefined;
+  } = {},
+): OwnershipCheckResult {
+  const deps = options.deps;
+  const rawExecPath = deps?.execPath ?? process.execPath;
+
+  if (!isStandaloneRuntime(deps?.isStandalone)) {
+    return nonStandaloneResult(rawExecPath);
+  }
+
+  let resolvedExecPath = rawExecPath;
+  if (deps?.realpath) {
+    try {
+      resolvedExecPath = deps.realpath(rawExecPath);
+    } catch {
+      resolvedExecPath = rawExecPath;
+    }
+  }
+
+  const execDir = defaultPath.dirname(resolvedExecPath);
+  const markerPath = defaultPath.join(execDir, ".disable-self-update");
+  const markerExists = deps?.exists ? deps.exists(markerPath) : false;
+  const writable = deps?.checkWritable
+    ? deps.checkWritable(resolvedExecPath) && deps.checkWritable(execDir)
+    : true;
+
+  return evaluateOwnershipFromFacts({
+    resolvedExecPath,
+    markerExists,
+    writable,
+    force: options.force,
+    path: defaultPath,
+  });
 }

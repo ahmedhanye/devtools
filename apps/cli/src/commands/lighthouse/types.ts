@@ -1,5 +1,5 @@
 import type { EnvMap } from "@devtools/core";
-import type { ExitPort, OutputPort } from "@devtools/core/node";
+import type { OutputPort } from "@devtools/core/node";
 import type {
   LighthouseIterationExecutor,
   LighthouseStore,
@@ -66,58 +66,61 @@ export interface BudgetEvaluationResult {
  * Options for `devtools lighthouse <url>`.
  */
 export interface LighthouseAuditCommandOptions {
-  agent?: boolean;
-  json?: boolean;
-  failUnder?: string | string[];
-  runs?: number;
-  formFactor?: LighthouseFormFactor;
-  throttlingMethod?: LighthouseThrottlingMethod;
-  chromePath?: string;
-  sandbox?: boolean;
-  disableSandbox?: boolean;
-  artifactsDir?: string;
-  categories?: string;
-  env?: EnvMap;
-  signal?: AbortSignal;
+  agent?: boolean | undefined;
+  json?: boolean | undefined;
+  failUnder?: string | string[] | undefined;
+  runs?: number | undefined;
+  formFactor?: LighthouseFormFactor | undefined;
+  throttlingMethod?: LighthouseThrottlingMethod | undefined;
+  chromePath?: string | undefined;
+  sandbox?: boolean | undefined;
+  disableSandbox?: boolean | undefined;
+  artifactsDir?: string | undefined;
+  categories?: string | undefined;
+  env?: EnvMap | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 /**
  * Shared dependency injection seams across Lighthouse CLI commands (`audit`, `diff`, `list`, `open`).
  */
 export interface LighthouseCliContextDeps {
-  openStore?: (options?: {
-    env?: EnvMap;
-  }) => Promise<LighthouseStore> | LighthouseStore;
-  output?: OutputPort;
-  log?: (chunk: string) => void;
-  error?: (chunk: string) => void;
-  writeStderr?: (chunk: string) => void;
-  exit: ExitPort;
-  isStderrTTY?: boolean;
-  isStdoutTTY?: boolean;
-  isTTY?: boolean;
+  openStore?:
+    | ((options?: {
+        env?: EnvMap;
+      }) => Promise<LighthouseStore> | LighthouseStore)
+    | undefined;
+  output?: OutputPort | undefined;
+  log?: ((chunk: string) => void) | undefined;
+  error?: ((chunk: string) => void) | undefined;
+  writeStderr?: ((chunk: string) => void) | undefined;
+  isStderrTTY?: boolean | undefined;
+  isStdoutTTY?: boolean | undefined;
+  isTTY?: boolean | undefined;
 }
 
 /**
  * Dependency injection seam for `devtools lighthouse <url>`.
  */
 export interface LighthouseAuditCommandDeps extends LighthouseCliContextDeps {
-  runAudit?: (
-    options: RunLighthouseAuditOptions,
-  ) => Promise<LighthouseAuditExecutionResult>;
-  signal?: AbortSignal;
-  executor?: LighthouseIterationExecutor;
+  runAudit?:
+    | ((
+        options: RunLighthouseAuditOptions,
+      ) => Promise<LighthouseAuditExecutionResult>)
+    | undefined;
+  signal?: AbortSignal | undefined;
+  executor?: LighthouseIterationExecutor | undefined;
 }
 
 /**
  * Options for `devtools lighthouse list`.
  */
 export interface LighthouseListCommandOptions {
-  url?: string;
-  formFactor?: LighthouseFormFactor;
-  limit?: number;
-  json?: boolean;
-  env?: EnvMap;
+  url?: string | undefined;
+  formFactor?: LighthouseFormFactor | undefined;
+  limit?: number | undefined;
+  json?: boolean | undefined;
+  env?: EnvMap | undefined;
 }
 
 /**
@@ -129,8 +132,8 @@ export type LighthouseListCommandDeps = LighthouseCliContextDeps;
  * Options for `devtools lighthouse diff <id1> <id2>`.
  */
 export interface LighthouseDiffCommandOptions {
-  json?: boolean;
-  env?: EnvMap;
+  json?: boolean | undefined;
+  env?: EnvMap | undefined;
 }
 
 /**
@@ -142,17 +145,16 @@ export type LighthouseDiffCommandDeps = LighthouseCliContextDeps;
  * Options for `devtools lighthouse open [id]`.
  */
 export interface LighthouseOpenCommandOptions {
-  env?: EnvMap;
+  env?: EnvMap | undefined;
 }
 
 /**
  * Dependency injection seam for `devtools lighthouse open`.
  */
 export interface LighthouseOpenCommandDeps extends LighthouseCliContextDeps {
-  spawnOpener?: (path: string) => void | Promise<void>;
-  fileExists?: (path: string) => boolean;
-  isHeadless?: (
-    env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
-    platform?: NodeJS.Platform,
-  ) => boolean;
+  spawnOpener?: ((path: string) => void | Promise<void>) | undefined;
+  fileExists?: ((path: string) => boolean) | undefined;
+  isHeadless?:
+    | ((env?: EnvMap, platform?: NodeJS.Platform) => boolean)
+    | undefined;
 }

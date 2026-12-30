@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createBufferOutput } from "@devtools/core/node";
 import {
   BunDbPlatformLayer,
   initializeBaselineSchema,
@@ -18,73 +19,104 @@ import {
   writeDaemonInfo,
 } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
-import { createProgram, runCli } from "../src";
-import { resolveCommandDbAccessMode } from "../src/app/program";
+import * as Layer from "effect/Layer";
+import * as Stdio from "effect/Stdio";
+import * as TestConsole from "effect/testing/TestConsole";
+import { runCli, runCliEffect } from "../src";
 
-describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
-  it("classifies declarative DB access modes for all CLI commands", () => {
-    const program = createProgram();
-    const webCmd = program.commands.find((c) => c.name() === "web")!;
-    const browserCmd = program.commands.find((c) => c.name() === "browser")!;
-    const browserStatus = browserCmd.commands.find(
-      (c) => c.name() === "status",
-    )!;
-    const lhCmd = program.commands.find((c) => c.name() === "lighthouse")!;
-    const lhList = lhCmd.commands.find((c) => c.name() === "list")!;
-    const lhDiff = lhCmd.commands.find((c) => c.name() === "diff")!;
-    const lhOpen = lhCmd.commands.find((c) => c.name() === "open")!;
+async function seedOutdatedDb(dbPath: string): Promise<void> {
+  const raw = new Database(dbPath, { create: true });
+  const firstOnly = resolveEmbeddedMigrations(
+    [{ tag: "0000_init", when: 1000 }],
+    {
+      "0000_init": readFileSync(
+        join(import.meta.dir, "../../../packages/db/drizzle/0000_init.sql"),
+        "utf8",
+      ),
+    },
+  );
+  await Effect.runPromise(
+    initializeBaselineSchema(raw, firstOnly).pipe(
+      Effect.provide(BunDbPlatformLayer),
+    ),
+  );
+  raw.close(true);
+}
 
-    expect(resolveCommandDbAccessMode(program)).toBe("none");
-    expect(resolveCommandDbAccessMode(browserStatus)).toBe("none");
-    expect(resolveCommandDbAccessMode(lhList)).toBe("read");
-    expect(resolveCommandDbAccessMode(lhDiff)).toBe("read");
-    expect(resolveCommandDbAccessMode(lhOpen)).toBe("read");
-    expect(resolveCommandDbAccessMode(webCmd)).toBe("read-write");
+describe("CLI outer-layer DB preflight (apps/cli)", () => {
+  it("keeps DB-free commands unaffected by corrupt DB files", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-preflight-none-"));
+    try {
+      const dbPath = join(tmpDir, "corrupt.db");
+      writeFileSync(dbPath, "corrupted bytes");
 
-    // lighthouse without URL -> none; with URL -> read-write
-    expect(resolveCommandDbAccessMode(lhCmd)).toBe("none");
-    lhCmd.args = ["https://example.com"];
-    expect(resolveCommandDbAccessMode(lhCmd)).toBe("read-write");
+      const helpOut = createBufferOutput();
+      expect(
+        await runCli(["node", "devtools", "--help"], {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          output: helpOut,
+        }),
+      ).toBe(0);
+
+      const lhHelpOut = createBufferOutput();
+      expect(
+        await runCli(["node", "devtools", "lighthouse"], {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          output: lhHelpOut,
+        }),
+      ).toBe(0);
+
+      const browserOut = createBufferOutput();
+      expect(
+        await runCli(
+          [
+            "node",
+            "devtools",
+            "browser",
+            "status",
+            "--json",
+            "--chrome-path",
+            "/nonexistent-devtools-chrome",
+          ],
+          {
+            env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+            output: browserOut,
+          },
+        ),
+      ).toBe(1);
+      expect(JSON.parse(browserOut.stdout.join("\n")).found).toBe(false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
-  it("fails fast on corrupt DB in preAction before running lighthouse audit or launching Chromium", async () => {
+  it("fails fast on corrupt DB in preflight before running lighthouse audit or launching Chromium", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-preflight-"));
     try {
       const dbPath = join(tmpDir, "corrupt.db");
       writeFileSync(dbPath, "corrupted bytes");
 
-      const stderr: string[] = [];
-      const exitCodes: number[] = [];
-      let auditCalled = false;
+      const output = createBufferOutput();
+      let storeOpened = false;
 
-      const program = createProgram({
-        env: { DEVTOOLS_DB_PATH: dbPath },
-        output: {
-          writeStdout: () => {},
-          writeStderr: (msg) => stderr.push(msg),
+      const exitCode = await runCli(
+        ["node", "devtools", "lighthouse", "https://example.com"],
+        {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          preflightDb: true,
+          output,
+          openStore: () => {
+            storeOpened = true;
+            throw new Error("should not open store");
+          },
         },
-        exit: (code = 1) => exitCodes.push(code),
-      });
-      program.exitOverride();
+      );
 
-      const lhCmd = program.commands.find((c) => c.name() === "lighthouse")!;
-      lhCmd.action(() => {
-        auditCalled = true;
-      });
-
-      await expect(
-        program.parseAsync([
-          "node",
-          "devtools",
-          "lighthouse",
-          "https://example.com",
-        ]),
-      ).rejects.toThrow();
-
-      expect(auditCalled).toBe(false);
-      expect(exitCodes).toEqual([1]);
-      expect(stderr.join("\n")).toContain("corrupted");
+      expect(storeOpened).toBe(false);
+      expect(exitCode).toBe(1);
+      expect(output.stderr.join("\n")).toContain("corrupted");
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -94,22 +126,7 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-daemon-guard-"));
     try {
       const dbPath = join(tmpDir, "devtools.db");
-      const raw = new Database(dbPath, { create: true });
-      const firstOnly = resolveEmbeddedMigrations(
-        [{ tag: "0000_init", when: 1000 }],
-        {
-          "0000_init": readFileSync(
-            join(import.meta.dir, "../../../packages/db/drizzle/0000_init.sql"),
-            "utf8",
-          ),
-        },
-      );
-      await Effect.runPromise(
-        initializeBaselineSchema(raw, firstOnly).pipe(
-          Effect.provide(BunDbPlatformLayer),
-        ),
-      );
-      raw.close(true);
+      await seedOutdatedDb(dbPath);
 
       const pidPath = await Effect.runPromise(
         resolveDaemonPidPath({ dbPath }).pipe(
@@ -130,25 +147,14 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
           }).pipe(Effect.provide(BunDbPlatformLayer)),
         );
 
-        const stderr: string[] = [];
-        const exitCodes: number[] = [];
-
-        const program = createProgram({
-          env: { DEVTOOLS_DB_PATH: dbPath },
-          output: {
-            writeStdout: () => {},
-            writeStderr: (msg) => stderr.push(msg),
-          },
-          exit: (code = 1) => exitCodes.push(code),
+        const output = createBufferOutput();
+        const exitCode = await runCli(["node", "devtools", "web"], {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          output,
         });
-        program.exitOverride();
 
-        await expect(
-          program.parseAsync(["node", "devtools", "web"]),
-        ).rejects.toThrow();
-
-        expect(exitCodes).toEqual([1]);
-        expect(stderr.join("\n")).toContain("devtools web");
+        expect(exitCode).toBe(1);
+        expect(output.stderr.join("\n")).toContain("devtools web");
       } finally {
         peerDaemon.kill();
         await peerDaemon.exited;
@@ -158,47 +164,27 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
     }
   });
 
-  it("rejects outdated DB on read-only lighthouse list in preAction with upgrade guidance and zero backups", async () => {
+  it("rejects outdated DB on read-only lighthouse list, diff, and open in preflight with upgrade guidance and zero backups", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-outdated-read-"));
     try {
       const dbPath = join(tmpDir, "outdated.db");
-      const raw = new Database(dbPath, { create: true });
-      const firstOnly = resolveEmbeddedMigrations(
-        [{ tag: "0000_init", when: 1000 }],
-        {
-          "0000_init": readFileSync(
-            join(import.meta.dir, "../../../packages/db/drizzle/0000_init.sql"),
-            "utf8",
-          ),
-        },
-      );
-      await Effect.runPromise(
-        initializeBaselineSchema(raw, firstOnly).pipe(
-          Effect.provide(BunDbPlatformLayer),
-        ),
-      );
-      raw.close(true);
+      await seedOutdatedDb(dbPath);
 
-      const stderr: string[] = [];
-      const exitCodes: number[] = [];
+      for (const args of [
+        ["lighthouse", "list"],
+        ["lighthouse", "diff", "a", "b"],
+        ["lighthouse", "open", "a"],
+      ]) {
+        const output = createBufferOutput();
+        const exitCode = await runCli(["node", "devtools", ...args], {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          output,
+        });
 
-      const program = createProgram({
-        env: { DEVTOOLS_DB_PATH: dbPath },
-        output: {
-          writeStdout: () => {},
-          writeStderr: (msg) => stderr.push(msg),
-        },
-        exit: (code = 1) => exitCodes.push(code),
-      });
-      program.exitOverride();
-
-      await expect(
-        program.parseAsync(["node", "devtools", "lighthouse", "list"]),
-      ).rejects.toThrow();
-
-      expect(exitCodes).toEqual([1]);
-      expect(stderr.join("\n")).toContain("outdated");
-      expect(stderr.join("\n")).toContain("devtools web");
+        expect(exitCode).toBe(1);
+        expect(output.stderr.join("\n")).toContain("outdated");
+        expect(output.stderr.join("\n")).toContain("devtools web");
+      }
       expect(existsSync(join(tmpDir, "backups"))).toBe(false);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
@@ -209,15 +195,16 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-zerofile-"));
     try {
       const dbPath = join(tmpDir, "never-created", "devtools.db");
-      const stdout: string[] = [];
-      await runCli(["node", "devtools", "lighthouse", "list", "--json"], {
-        env: { DEVTOOLS_DB_PATH: dbPath },
-        output: {
-          writeStdout: (msg) => stdout.push(msg),
-          writeStderr: () => {},
+      const output = createBufferOutput();
+      const exitCode = await runCli(
+        ["node", "devtools", "lighthouse", "list", "--json"],
+        {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          output,
         },
-      });
-      expect(JSON.parse(stdout.join("\n"))).toEqual([]);
+      );
+      expect(exitCode).toBe(0);
+      expect(JSON.parse(output.stdout.join("\n"))).toEqual([]);
       expect(existsSync(dbPath)).toBe(false);
       expect(existsSync(join(tmpDir, "never-created"))).toBe(false);
     } finally {
@@ -225,41 +212,43 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
     }
   });
 
-  it("auto-upgrades outdated DB in preAction when no daemon is active, and runs update --check via program", async () => {
+  it("auto-upgrades outdated DB in preflight when no daemon is active, and runs update --check via runCli", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-cli-autoupgrade-"));
     try {
       const dbPath = join(tmpDir, "devtools.db");
-      const raw = new Database(dbPath, { create: true });
-      const firstOnly = resolveEmbeddedMigrations(
-        [{ tag: "0000_init", when: 1000 }],
-        {
-          "0000_init": readFileSync(
-            join(import.meta.dir, "../../../packages/db/drizzle/0000_init.sql"),
-            "utf8",
-          ),
-        },
-      );
-      await Effect.runPromise(
-        initializeBaselineSchema(raw, firstOnly).pipe(
-          Effect.provide(BunDbPlatformLayer),
-        ),
-      );
-      raw.close(true);
+      await seedOutdatedDb(dbPath);
 
       let auditRan = false;
-      const program = createProgram({
-        env: { DEVTOOLS_DB_PATH: dbPath },
-      });
-      const lhCmd = program.commands.find((c) => c.name() === "lighthouse")!;
-      lhCmd.action(() => {
-        auditRan = true;
-      });
-      await program.parseAsync([
-        "node",
-        "devtools",
-        "lighthouse",
-        "https://example.com",
-      ]);
+      const upgradeOut = createBufferOutput();
+      const notUsed = (): Promise<never> =>
+        Promise.reject(new Error("Not used in test"));
+      const upgradeStore: LighthouseStore = {
+        dbPath,
+        resolveArtifactsDir: async () => tmpDir,
+        ensureReady: async () => {},
+        insertRun: notUsed,
+        listRuns: async () => [],
+        listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+        getRun: notUsed,
+        findPreviousRun: async () => null,
+        diffRuns: notUsed,
+        resolveReportHtmlPath: notUsed,
+        persistBatch: notUsed,
+        runAudit: async () => {
+          auditRan = true;
+          throw new Error("STOP_AFTER_PREFLIGHT");
+        },
+      };
+      const upgradeExit = await runCli(
+        ["node", "devtools", "lighthouse", "https://example.com"],
+        {
+          env: { DEVTOOLS_DB_PATH: dbPath, NO_COLOR: "1" },
+          preflightDb: true,
+          openStore: () => upgradeStore,
+          output: upgradeOut,
+        },
+      );
+      expect(upgradeExit).toBe(1);
       expect(auditRan).toBe(true);
       expect(
         (
@@ -271,28 +260,21 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
         ).status,
       ).toBe("current");
 
-      // Exercise update registration & checkLiveDaemon callback via program
-      const updateExits: number[] = [];
-      const updateOut: string[] = [];
-      const updateErr: string[] = [];
-      const updateProgram = createProgram({
-        env: { DEVTOOLS_DB_PATH: dbPath },
-        output: {
-          writeStdout: (msg) => updateOut.push(msg),
-          writeStderr: (msg) => updateErr.push(msg),
+      // Exercise update registration & checkLiveDaemon callback via runCli
+      const updateOut = createBufferOutput();
+      const updateExit = await runCli(
+        ["node", "devtools", "update", "--check", "--json"],
+        {
+          env: {
+            DEVTOOLS_DB_PATH: dbPath,
+            DEVTOOLS_RELEASE_BASE_URL: "http://127.0.0.1:1/releases",
+          },
+          output: updateOut,
         },
-        exit: (c = 1) => updateExits.push(c),
-      });
-      await updateProgram.parseAsync([
-        "node",
-        "devtools",
-        "update",
-        "--check",
-        "--json",
-      ]);
-      expect(updateExits).toEqual([1]);
-      expect(updateOut.length).toBeGreaterThan(0);
-      expect(JSON.parse(updateOut[0]!).daemonRunning).toBe(false);
+      );
+      expect(updateExit).toBe(1);
+      expect(updateOut.stdout.length).toBeGreaterThan(0);
+      expect(JSON.parse(updateOut.stdout[0]!).daemonRunning).toBe(false);
 
       // Exercise checkLiveDaemon returning true when a live daemon.json PID is present
       const pidPath = await Effect.runPromise(
@@ -308,46 +290,43 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
           startedAt: new Date().toISOString(),
         }).pipe(Effect.provide(BunDbPlatformLayer)),
       );
-      const liveExits: number[] = [];
-      const liveOut: string[] = [];
-      const liveProgram = createProgram({
-        env: { DEVTOOLS_DB_PATH: dbPath },
-        output: {
-          writeStdout: (msg) => liveOut.push(msg),
-          writeStderr: () => {},
+      const liveOut = createBufferOutput();
+      const liveExit = await runCli(
+        ["node", "devtools", "update", "--check", "--json"],
+        {
+          env: {
+            DEVTOOLS_DB_PATH: dbPath,
+            DEVTOOLS_RELEASE_BASE_URL: "http://127.0.0.1:1/releases",
+          },
+          output: liveOut,
         },
-        exit: (c = 1) => liveExits.push(c),
-      });
-      await liveProgram.parseAsync([
-        "node",
-        "devtools",
-        "update",
-        "--check",
-        "--json",
-      ]);
-      expect(liveExits).toEqual([1]);
-      expect(liveOut.length).toBeGreaterThan(0);
-      expect(JSON.parse(liveOut[0]!).daemonRunning).toBe(true);
+      );
+      expect(liveExit).toBe(1);
+      expect(liveOut.stdout.length).toBeGreaterThan(0);
+      expect(JSON.parse(liveOut.stdout[0]!).daemonRunning).toBe(true);
 
-      // Exercise preAction error without deps.output (falls back to console.error)
+      // Exercise preflight error without deps.output via TestConsole (no global console mutation)
       const corruptPath = join(tmpDir, "corrupt.db");
       writeFileSync(corruptPath, "corrupt");
-      const fallbackExits: number[] = [];
-      const fallbackProgram = createProgram({
-        env: { DEVTOOLS_DB_PATH: corruptPath },
-        exit: (c = 1) => fallbackExits.push(c),
-      });
-      fallbackProgram.exitOverride();
-      await expect(
-        fallbackProgram.parseAsync(["node", "devtools", "web"]),
-      ).rejects.toThrow();
-      expect(fallbackExits).toEqual([1]);
+      const testLayer = Layer.mergeAll(
+        BunServices.layer,
+        TestConsole.layer,
+        Stdio.layerTest({}),
+      );
+      const [fallbackExit, errorLines] = await Effect.runPromise(
+        Effect.gen(function* () {
+          const code = yield* runCliEffect(["web"], {
+            env: { DEVTOOLS_DB_PATH: corruptPath, NO_COLOR: "1" },
+          });
+          const errs = yield* TestConsole.errorLines;
+          return [code, errs] as const;
+        }).pipe(Effect.provide(testLayer)),
+      );
+      expect(fallbackExit).toBe(1);
+      expect(errorLines.join("\n")).toContain("corrupt");
 
       // Custom openStore skips ambient preflight unless preflightDb: true is set
-      const customExits: number[] = [];
-      const customOut: string[] = [];
-      const notUsed = (): Promise<never> =>
-        Promise.reject(new Error("Not used in test"));
+      const customOut = createBufferOutput();
       const mockStore: LighthouseStore = {
         dbPath: ":memory:",
         resolveArtifactsDir: async () => tmpDir,
@@ -362,24 +341,16 @@ describe("CLI outer-layer preAction DB preflight (apps/cli)", () => {
         persistBatch: notUsed,
         runAudit: notUsed,
       };
-      const customProgram = createProgram({
-        openStore: () => mockStore,
-        env: { DEVTOOLS_DB_PATH: corruptPath },
-        output: {
-          writeStdout: (msg) => customOut.push(msg),
-          writeStderr: () => {},
+      const customExit = await runCli(
+        ["node", "devtools", "lighthouse", "list", "--json"],
+        {
+          openStore: () => mockStore,
+          env: { DEVTOOLS_DB_PATH: corruptPath, NO_COLOR: "1" },
+          output: customOut,
         },
-        exit: (c = 1) => customExits.push(c),
-      });
-      await customProgram.parseAsync([
-        "node",
-        "devtools",
-        "lighthouse",
-        "list",
-        "--json",
-      ]);
-      expect(customExits).toEqual([]);
-      expect(JSON.parse(customOut[0]!)).toEqual([]);
+      );
+      expect(customExit).toBe(0);
+      expect(JSON.parse(customOut.stdout[0]!)).toEqual([]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -9,7 +9,6 @@ import {
 import {
   attachHostSignals,
   createConsoleOutput,
-  createTeardown,
   type ExitPort,
   type OutputPort,
   type SignalSourcePort,
@@ -339,7 +338,8 @@ export async function runServerCli(
   const start = deps.start ?? startServer;
   const output = deps.output ?? createConsoleOutput();
   const exit = deps.exit;
-  const teardown = createTeardown();
+  const { scope, routeSignal, closeScope } =
+    await createScopedServerLifecycle();
 
   let config: { host: string; port: number } | undefined;
   try {
@@ -347,9 +347,16 @@ export async function runServerCli(
     const instance = await start({
       ...config,
       ...(deps.env !== undefined ? { env: deps.env } : {}),
-      signal: teardown.signal,
+      signal: routeSignal,
     });
-    teardown.defer(() => instance.stop());
+    await Effect.runPromise(
+      Scope.addFinalizer(
+        scope,
+        Effect.promise(async () => {
+          await instance.stop();
+        }),
+      ),
+    );
     output.writeStdout(
       `Server listening on http://${instance.hostname}:${instance.port}`,
     );
@@ -357,7 +364,7 @@ export async function runServerCli(
     const signalHandle = attachHostSignals({
       onShutdown: async () => {
         output.writeStdout("Shutting down server...");
-        await teardown.run();
+        await closeScope(Exit.void);
       },
       ...(deps.signals !== undefined ? { signals: deps.signals } : {}),
       output,
@@ -374,11 +381,11 @@ export async function runServerCli(
       port: instance.port,
       stop: async () => {
         signalHandle.detach();
-        await teardown.run();
+        await closeScope(Exit.void);
       },
     };
   } catch (err: unknown) {
-    await teardown.run(err).catch(() => {});
+    await closeScope(Exit.fail(err)).catch(() => {});
     const formatted = formatServerStartupError(err, config?.port);
     if ("raw" in formatted) {
       const detail =

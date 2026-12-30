@@ -1,2 +1,7 @@
-export { executeCliMain, runCli } from "./main";
-export { createProgram } from "./program";
+export {
+  executeCliMain,
+  runCli,
+  runCliEffect,
+  type CliRuntimeServices,
+  type RunCliOptions,
+} from "./main";

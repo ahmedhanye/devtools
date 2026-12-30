@@ -15,8 +15,10 @@ import {
   HealthResponseSchema,
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { createTeardown } from "@devtools/core/node";
+import * as Scope from "effect/Scope";
 import { createManagedDatabase } from "@devtools/db";
 import { AuditCancelledError } from "@devtools/lighthouse/contracts";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
@@ -248,7 +250,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     }
   });
 
-  test("teardown.run() stops both HTTP listeners and cancels active audits when two startDaemon instances share one Teardown", async () => {
+  test("Scope.close() stops both HTTP listeners and cancels active audits when two startDaemon instances share one Scope", async () => {
     const artifactsDir1 = mkdtempSync(
       join(tmpdir(), "devtools-daemon-shared-1-"),
     );
@@ -271,30 +273,49 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
         db: db2.db,
         artifactsDir: artifactsDir2,
       });
-      const teardown = createTeardown();
+      const scope = await Effect.runPromise(Scope.make("sequential"));
+      const abortController = new AbortController();
+      let closePromise: Promise<void> | undefined;
+      const closeScope = (reason?: unknown): Promise<void> => {
+        if (!abortController.signal.aborted) {
+          abortController.abort(reason ?? new Error("Shutdown requested"));
+        }
+        closePromise ??= Effect.runPromise(Scope.close(scope, Exit.void));
+        return closePromise;
+      };
 
       daemon1 = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         store: store1,
-        signal: teardown.signal,
+        signal: abortController.signal,
         env: {
           DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR: artifactsDir1,
         },
         auditRunner: audit1.runner,
       });
-      teardown.defer(() => daemon1?.stop());
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.promise(() => Promise.resolve(daemon1?.stop())),
+        ),
+      );
       daemon2 = await startDaemon({
         port: 0,
         host: "127.0.0.1",
         store: store2,
-        signal: teardown.signal,
+        signal: abortController.signal,
         env: {
           DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR: artifactsDir2,
         },
         auditRunner: audit2.runner,
       });
-      teardown.defer(() => daemon2?.stop());
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.promise(() => Promise.resolve(daemon2?.stop())),
+        ),
+      );
 
       const port1 = daemon1.port;
       const port2 = daemon2.port;
@@ -332,7 +353,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
 
       let shutdownResolved = false;
       const shutdownPromise = (async () => {
-        await teardown.run("SIGTERM");
+        await closeScope("SIGTERM");
         shutdownResolved = true;
       })();
 

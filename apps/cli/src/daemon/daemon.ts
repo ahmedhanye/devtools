@@ -1,5 +1,3 @@
-import { existsSync, statSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
 import {
   createAppEffect,
   createScopedServerLifecycle,
@@ -24,10 +22,13 @@ import {
   type DatabaseService,
 } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -36,21 +37,21 @@ import * as Scope from "effect/Scope";
  */
 export interface StartDaemonOptions {
   /** TCP port to bind (`0` for ephemeral port, `1–65535` for explicit port). */
-  port?: number;
+  port?: number | undefined;
   /** Loopback or network hostname to bind. */
-  host?: string;
+  host?: string | undefined;
   /** Explicit filesystem path to the pre-rendered frontend static asset directory. */
-  staticDir?: string;
+  staticDir?: string | undefined;
   /** Optional borrowed SQLite service forwarded to `@devtools/api` when `store` is omitted. */
-  db?: DatabaseService;
+  db?: DatabaseService | undefined;
   /** Optional injected {@link LighthouseStore} forwarded to `@devtools/api`. */
-  store?: LighthouseStore;
+  store?: LighthouseStore | undefined;
   /** Optional cancellation signal linking outer teardown into active audit jobs and 503 guards. */
-  signal?: AbortSignal;
-  /** Optional environment variable map overriding `process.env`. */
-  env?: EnvMap;
+  signal?: AbortSignal | undefined;
+  /** Optional environment variable map passed explicitly instead of ambient `process.env`. */
+  env?: EnvMap | undefined;
   /** Optional audit runner seam passed through to {@link createAppEffect}. */
-  auditRunner?: CreateAppOptions["auditRunner"];
+  auditRunner?: CreateAppOptions["auditRunner"] | undefined;
 }
 
 /**
@@ -67,48 +68,91 @@ export interface DaemonInstance {
   stop: () => Promise<void> | void;
 }
 
+const defaultPath = Effect.runSync(Path.Path.pipe(Effect.provide(Path.layer)));
+
+function buildStaticDirCandidates(
+  path: Path.Path,
+  isStandalone = isStandaloneRuntime(),
+): readonly string[] {
+  const cliRoot = path.resolve(import.meta.dir, "../..");
+  return [
+    ...(isStandalone
+      ? [path.resolve(import.meta.dir, "out"), "/$bunfs/root/out"]
+      : []),
+    path.resolve(cliRoot, "static"),
+    path.resolve(cliRoot, "../frontend/out"),
+    path.resolve(cliRoot, "../../apps/frontend/out"),
+  ];
+}
+
+function defaultStaticDirFallback(path: Path.Path): string {
+  return path.resolve(import.meta.dir, "../../..", "frontend/out");
+}
+
+function resolveExplicitStaticDir(
+  customPath: string | undefined,
+  env: EnvMap,
+  path: Path.Path,
+): string | undefined {
+  const explicit = customPath ?? env.DEVTOOLS_STATIC_DIR;
+  if (explicit === undefined) {
+    return undefined;
+  }
+  if (explicit.trim() === "") {
+    const source =
+      customPath !== undefined
+        ? "--static-dir"
+        : "environment variable DEVTOOLS_STATIC_DIR";
+    throw new Error(`Invalid ${source}: path must not be empty`);
+  }
+  return path.resolve(process.cwd(), explicit);
+}
+
 /**
  * Resolves the absolute directory path containing pre-rendered frontend static assets.
- *
- * @param customPath - Optional explicit directory path override.
- * @param env - Optional environment variable map overriding `process.env`.
- * @returns Resolved absolute path to the static asset directory.
  */
 export function resolveStaticDir(
   customPath?: string,
-  env: EnvMap = process.env,
-  exists: (dirPath: string) => boolean = existsSync,
+  env: EnvMap = {},
+  exists: (dirPath: string) => boolean = () => false,
+  isStandalone = isStandaloneRuntime(),
 ): string {
-  const explicit = customPath ?? env.DEVTOOLS_STATIC_DIR;
+  const explicit = resolveExplicitStaticDir(customPath, env, defaultPath);
   if (explicit !== undefined) {
-    if (explicit.trim() === "") {
-      const source =
-        customPath !== undefined
-          ? "--static-dir"
-          : "environment variable DEVTOOLS_STATIC_DIR";
-      throw new Error(`Invalid ${source}: path must not be empty`);
-    }
-    return resolve(process.cwd(), explicit);
+    return explicit;
   }
 
-  const cliRoot = resolve(import.meta.dir, "../..");
-  const candidates = [
-    ...(isStandaloneRuntime()
-      ? [resolve(import.meta.dir, "out"), "/$bunfs/root/out"]
-      : []),
-    resolve(cliRoot, "static"),
-    resolve(cliRoot, "../frontend/out"),
-    resolve(cliRoot, "../../apps/frontend/out"),
-  ];
-
-  for (const candidate of candidates) {
+  for (const candidate of buildStaticDirCandidates(defaultPath, isStandalone)) {
     if (exists(candidate)) {
       return candidate;
     }
   }
 
-  return resolve(cliRoot, "../frontend/out");
+  return defaultStaticDirFallback(defaultPath);
 }
+
+const resolveStaticDirEffect = (
+  customPath?: string,
+  env: EnvMap = {},
+): Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const explicit = resolveExplicitStaticDir(customPath, env, path);
+    if (explicit !== undefined) {
+      return explicit;
+    }
+    const checks = yield* Effect.forEach(
+      buildStaticDirCandidates(path),
+      (candidate) =>
+        fs.exists(candidate).pipe(
+          Effect.catch(() => Effect.succeed(false)),
+          Effect.map((exists) => ({ candidate, exists })),
+        ),
+    );
+    const fallback = defaultStaticDirFallback(path);
+    return checks.find((entry) => entry.exists)?.candidate ?? fallback;
+  });
 
 function formatDaemonValidationError(
   error: Schema.SchemaError,
@@ -129,10 +173,10 @@ function formatDaemonValidationError(
   }
 
   return formatRuntimeConfigError(error, {
-    portOverride: options.port,
-    envPort: currentEnv.PORT,
-    hostOverride: options.host,
-    envHost: currentEnv.HOST,
+    ...(options.port !== undefined ? { portOverride: options.port } : {}),
+    ...(currentEnv.PORT !== undefined ? { envPort: currentEnv.PORT } : {}),
+    ...(options.host !== undefined ? { hostOverride: options.host } : {}),
+    ...(currentEnv.HOST !== undefined ? { envHost: currentEnv.HOST } : {}),
     hostOptionLabel: "--host",
     fallbackMessage: "Invalid daemon configuration",
   });
@@ -141,17 +185,13 @@ function formatDaemonValidationError(
 /**
  * Resolves and validates daemon host, port, and static asset directory configuration
  * against {@link RuntimeConfigSchema}.
- *
- * @param options - Explicit daemon options and optional `env` seam override.
- * @returns Validated `{ host, port, staticDir }` configuration.
- * @throws {@link Error} When `port`, `host`, or `staticDir` fails {@link RuntimeConfigSchema} validation.
  */
 export function resolveDaemonConfig(options: StartDaemonOptions = {}): {
   host: string;
   port: number;
   staticDir?: string;
 } {
-  const currentEnv = options.env ?? process.env;
+  const currentEnv = options.env ?? {};
   const rawPort = options.port ?? parsePortFromEnv(currentEnv.PORT);
   const rawHost = options.host ?? currentEnv.HOST;
   const rawStaticDir = options.staticDir ?? currentEnv.DEVTOOLS_STATIC_DIR;
@@ -193,116 +233,132 @@ function getStaticCacheControl(
   return undefined;
 }
 
-/**
- * Attempts to serve a regular file from disk with its inferred MIME type.
- */
-function tryServeFile(
+const tryServeFileEffect = (
   filePath: string,
   status = 200,
   urlPath?: string,
   method = "GET",
-): Response | null {
-  try {
-    if (!existsSync(filePath)) {
+): Effect.Effect<Response | null, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(filePath)
+      .pipe(Effect.catch(() => Effect.succeed(false)));
+    if (!exists) {
       return null;
     }
-    const stat = statSync(filePath);
-    if (stat.isFile()) {
-      const file = Bun.file(filePath);
-      const cacheControl = getStaticCacheControl(filePath, urlPath);
-      return new Response(method === "HEAD" ? null : file, {
-        status,
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-          "Content-Length": String(stat.size),
-          ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
-        },
-      });
+    const stat = yield* fs
+      .stat(filePath)
+      .pipe(Effect.catch(() => Effect.succeed(null)));
+    if (!stat || stat.type !== "File") {
+      return null;
     }
-  } catch {
-    // Ignore filesystem errors
-  }
-  return null;
-}
+    const file = Bun.file(filePath);
+    const cacheControl = getStaticCacheControl(filePath, urlPath);
+    return new Response(method === "HEAD" ? null : file, {
+      status,
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+        "Content-Length": String(Number(stat.size)),
+        ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
+      },
+    });
+  });
 
-/**
- * Resolves the Ordered Candidate file paths for a clean static URL path.
- */
 function buildStaticCandidatePaths(
+  path: Path.Path,
   baseDir: string,
   decodedPath: string,
   safePath: string,
 ): string[] {
   if (decodedPath === "/" || decodedPath === "") {
-    return [join(baseDir, "index.html")];
+    return [path.join(baseDir, "index.html")];
   }
-  return [safePath, `${safePath}.html`, join(safePath, "index.html")];
+  return [safePath, `${safePath}.html`, path.join(safePath, "index.html")];
 }
 
 /**
+ * Serves a static asset using Effect `FileSystem` and `Path` services with path traversal protection.
+ */
+const serveStaticAssetEffect = (
+  staticDir: string,
+  urlPath: string,
+  method: string = "GET",
+): Effect.Effect<Response, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    if (method !== "GET" && method !== "HEAD") {
+      return new Response("Method Not Allowed", {
+        status: 405,
+        headers: {
+          Allow: "GET, HEAD",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+      });
+    }
+
+    const path = yield* Path.Path;
+    const baseDir = path.resolve(staticDir);
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(urlPath);
+    } catch {
+      return new Response("Bad Request", {
+        status: 400,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
+    const safePath = path.resolve(baseDir, "." + decodedPath);
+
+    if (safePath !== baseDir && !safePath.startsWith(baseDir + path.sep)) {
+      return new Response("Forbidden", {
+        status: 403,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
+
+    for (const candidate of buildStaticCandidatePaths(
+      path,
+      baseDir,
+      decodedPath,
+      safePath,
+    )) {
+      const res = yield* tryServeFileEffect(
+        candidate,
+        200,
+        decodedPath,
+        method,
+      );
+      if (res) return res;
+    }
+
+    const notFoundRes = yield* tryServeFileEffect(
+      path.join(baseDir, "404.html"),
+      404,
+      "/404.html",
+      method,
+    );
+    if (notFoundRes) return notFoundRes;
+
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  });
+
+/**
  * Serves a static asset from `staticDir` with strict path traversal protection
- * and Next.js static export clean-path resolution (`<path>`, `<path>.html`, `<path>/index.html`, `404.html`).
- *
- * @param staticDir - Absolute or relative root directory containing static assets.
- * @param urlPath - Raw URL pathname from the incoming HTTP request.
- * @param method - HTTP request method (`"GET"` or `"HEAD"`). Defaults to `"GET"`.
- * @returns HTTP `Response` containing the matched asset, `403 Forbidden`, `404 Not Found`, or `405 Method Not Allowed`.
+ * and Next.js static export clean-path resolution.
  */
 export async function serveStaticAsset(
   staticDir: string,
   urlPath: string,
   method: string = "GET",
 ): Promise<Response> {
-  if (method !== "GET" && method !== "HEAD") {
-    return new Response("Method Not Allowed", {
-      status: 405,
-      headers: {
-        Allow: "GET, HEAD",
-        "Content-Type": "text/plain; charset=utf-8",
-      },
-    });
-  }
-
-  const baseDir = resolve(staticDir);
-  let decodedPath: string;
-  try {
-    decodedPath = decodeURIComponent(urlPath);
-  } catch {
-    return new Response("Bad Request", {
-      status: 400,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
-  }
-  const safePath = resolve(baseDir, "." + decodedPath);
-
-  if (safePath !== baseDir && !safePath.startsWith(baseDir + sep)) {
-    return new Response("Forbidden", {
-      status: 403,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
-  }
-
-  for (const candidate of buildStaticCandidatePaths(
-    baseDir,
-    decodedPath,
-    safePath,
-  )) {
-    const res = tryServeFile(candidate, 200, decodedPath, method);
-    if (res) return res;
-  }
-
-  const notFoundRes = tryServeFile(
-    join(baseDir, "404.html"),
-    404,
-    "/404.html",
-    method,
+  return Effect.runPromise(
+    serveStaticAssetEffect(staticDir, urlPath, method).pipe(
+      Effect.provide(BunServices.layer),
+    ),
   );
-  if (notFoundRes) return notFoundRes;
-
-  return new Response("Not Found", {
-    status: 404,
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-  });
 }
 
 function createDaemonHttpEffect(
@@ -316,9 +372,11 @@ function createDaemonHttpEffect(
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       return yield* apiHttpEffect;
     }
-    const webResponse = yield* Effect.promise(() =>
-      serveStaticAsset(staticDir, url.pathname, request.method),
-    );
+    const webResponse = yield* serveStaticAssetEffect(
+      staticDir,
+      url.pathname,
+      request.method,
+    ).pipe(Effect.provide(BunServices.layer));
     return HttpServerResponse.fromWeb(webResponse);
   });
 }
@@ -326,22 +384,32 @@ function createDaemonHttpEffect(
 /**
  * Starts the unified single-process loopback daemon co-locating lazy SQLite persistence,
  * in-process `@devtools/api` routing (`/api/*`), and frontend static asset serving (`/*`).
- *
- * @param options - Optional port, host, static directory, store, shutdown, env, and audit runner overrides.
- * @returns Running {@link DaemonInstance} handle.
- * @throws {@link Error} When configuration validation fails or the static asset directory is missing.
  */
 export async function startDaemon(
   options: StartDaemonOptions = {},
 ): Promise<DaemonInstance> {
-  const config = resolveDaemonConfig(options);
-  const staticDir = resolveStaticDir(config.staticDir, options.env);
-
-  if (!existsSync(staticDir)) {
-    throw new Error(
-      `Static assets directory not found at "${staticDir}". Run "bun run build" in @devtools/frontend to generate static assets, or pass --static-dir <path>.`,
-    );
-  }
+  const currentEnv = options.env ?? {};
+  const config = resolveDaemonConfig({ ...options, env: currentEnv });
+  const staticDir = await Effect.runPromise(
+    Effect.gen(function* () {
+      const resolved = yield* resolveStaticDirEffect(
+        config.staticDir,
+        currentEnv,
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const exists = yield* fs
+        .exists(resolved)
+        .pipe(Effect.catch(() => Effect.succeed(false)));
+      if (!exists) {
+        return yield* Effect.fail(
+          new Error(
+            `Static assets directory not found at "${resolved}". Run "bun run build" in @devtools/frontend to generate static assets, or pass --static-dir <path>.`,
+          ),
+        );
+      }
+      return resolved;
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
   const { scope, routeSignal, closeScope } = await createScopedServerLifecycle(
     options.signal,
@@ -367,7 +435,7 @@ export async function startDaemon(
         db: options.db,
         store: options.store,
         signal: routeSignal,
-        env: options.env ?? process.env,
+        env: currentEnv,
         auditRunner: options.auditRunner,
       });
 
@@ -382,8 +450,8 @@ export async function startDaemon(
         ? yield* options.db.resolvePath
         : undefined;
       const pidDir = yield* resolveDaemonPidPath({
-        dbPath: resolvedDbPath,
-        env: options.env ?? process.env,
+        ...(resolvedDbPath !== undefined ? { dbPath: resolvedDbPath } : {}),
+        env: currentEnv,
       }).pipe(Effect.provide(BunDbPlatformLayer));
       daemonInfoPath = yield* writeDaemonInfo(pidDir, {
         pid: process.pid,

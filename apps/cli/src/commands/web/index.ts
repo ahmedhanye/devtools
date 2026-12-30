@@ -1,1 +1,1 @@
-export { registerWebCommand, runWebCommand } from "./command";
+export { runWebCommand } from "./command";

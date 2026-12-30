@@ -4,9 +4,9 @@ import pc from "picocolors";
 export type TerminalColors = ReturnType<typeof pc.createColors>;
 
 export interface ColorOptions {
-  env?: EnvMap;
-  isTTY?: boolean;
-  colors?: boolean;
+  env?: EnvMap | undefined;
+  isTTY?: boolean | undefined;
+  colors?: boolean | undefined;
 }
 
 /**
@@ -25,8 +25,8 @@ export function shouldEnableColor(options: ColorOptions = {}): boolean {
   if (typeof options.colors === "boolean") {
     return options.colors;
   }
-  const env = options.env ?? process.env;
-  const isTTY = options.isTTY ?? isStreamTTY(process.stdout);
+  const env = options.env ?? {};
+  const isTTY = options.isTTY ?? false;
 
   if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") {
     return false;
@@ -53,19 +53,17 @@ export function getColors(options: ColorOptions = {}): TerminalColors {
 export function createStreamColors(
   env?: EnvMap,
   deps?: {
-    isTTY?: boolean;
-    isStderrTTY?: boolean;
-    isStdoutTTY?: boolean;
+    isTTY?: boolean | undefined;
+    isStderrTTY?: boolean | undefined;
+    isStdoutTTY?: boolean | undefined;
   },
 ): {
   pcStderr: TerminalColors;
   pcStdout: TerminalColors;
   isStderrTTY: boolean;
 } {
-  const isStderrTTY =
-    deps?.isStderrTTY ?? deps?.isTTY ?? isStreamTTY(process.stderr);
-  const isStdoutTTY =
-    deps?.isStdoutTTY ?? deps?.isTTY ?? isStreamTTY(process.stdout);
+  const isStderrTTY = deps?.isStderrTTY ?? deps?.isTTY ?? false;
+  const isStdoutTTY = deps?.isStdoutTTY ?? deps?.isTTY ?? false;
   return {
     pcStderr: getColors({ env, isTTY: isStderrTTY }),
     pcStdout: getColors({ env, isTTY: isStdoutTTY }),

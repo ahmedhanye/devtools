@@ -75,6 +75,11 @@
       "files": ["apps/frontend/**", "packages/core/src/**"],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
+    },
+    "effect/cli": {
+      "files": ["apps/cli/src/**"],
+      "exclude": ["apps/cli/src/app/**"],
+      "reason": "Keep effect/cli private inside apps/cli/src/app/**."
     }
   },
   "duplicates": {
