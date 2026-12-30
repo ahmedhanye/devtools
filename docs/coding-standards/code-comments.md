@@ -2,7 +2,7 @@
 
 Repository-specific rules for linter suppressions, fake test secret annotations, and tracked `TODO` markers. Oxlint enforces JSDoc tag syntax and `@ts-expect-error` rules ([`.oxlintrc.json`](../../.oxlintrc.json)); reserve TSDoc for non-obvious contracts only.
 
-- **Linter suppressions.** Include the exact rule name and rationale on every `oxlint-disable-next-line` directive:
+- **Linter suppressions.** Include the exact rule name and `-- <rationale>` on every `oxlint-disable*` directive (enforced by `devtools/oxlint-disable-format` in [`scripts/oxlint-plugins/devtools-hygiene.mjs`](../../scripts/oxlint-plugins/devtools-hygiene.mjs) and `unicorn/no-abusive-eslint-disable`):
   ```ts
   // oxlint-disable-next-line no-await-in-loop -- sequential waterfall probe order required
   ```

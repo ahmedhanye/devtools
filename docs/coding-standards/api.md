@@ -14,7 +14,7 @@ Authoring rules for Effect HTTP routes, factories, Effect v4 Schema validation, 
   }
   ```
 - **Vertical slices.** Group endpoints under `apps/api/src/modules/<module>/routes.ts` (e.g., `health/routes.ts`, `lighthouse/routes.ts`) exporting `register*Routes(router, deps)`, re-export via `index.ts`, and mount in `create-app.ts`.
-- **Database and lint boundaries.** Only `apps/api/src/app/**` owns `@devtools/db` and `@devtools/lighthouse/wiring` lifecycles per [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries); `modules/*` consume injected `LighthouseStore`, `AuditJobManager`, and `effect/FileSystem`. Oxlint enforces `no-console`, `node/no-process-env`, `node:fs`/`node:path`/`node:child_process`, `Bun.spawn`, and `ConfigProvider.fromEnv` bans across `apps/api/src/**` (exempting only `apps/api/src/app/server-cli.ts` for `process.env` and `process.exit`). Programmatic callers omitting `env` default to `{}`.
+- **Database and lint boundaries.** Only `apps/api/src/app/**` owns `@devtools/db` and `@devtools/lighthouse/wiring` lifecycles per [Dependency boundaries](../architecture/monorepo.md#dependency-boundaries); `modules/*` consume injected `LighthouseStore`, `AuditJobManager`, and `effect/FileSystem`. Oxlint enforces `no-console`, `node/no-process-env`, `node:fs`/`node:path`/`node:child_process`/`node:os`/`node:crypto`, `Bun.spawn`/`Bun.file`/`Bun.serve`, and `ConfigProvider.fromEnv` bans across `apps/api/src/**` (exemptions listed in [Lint exemptions](typescript.md#lint-exemptions)). Programmatic callers omitting `env` default to `{}`.
 
 ## Security boundary discipline
 

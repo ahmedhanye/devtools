@@ -26,7 +26,7 @@ graph TD
   Lighthouse --> DB
 ```
 
-All packages and apps also depend on `packages/core` (browser-safe schemas and errors) and, for Node/Bun hosts, `@devtools/core/node` (`packages/core/src/node/`, providing teardown, signals, workspace discovery, Effect config providers, and stderr observability helpers).
+All packages and apps also depend on `packages/core` (browser-safe schemas and errors) and, for Node/Bun hosts, `@devtools/core/node` (`packages/core/src/node/`, providing config providers, centralized host-env lookups, stderr observability helpers, signals, and workspace discovery).
 
 ## Dependency boundaries
 

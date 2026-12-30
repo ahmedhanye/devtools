@@ -14,7 +14,8 @@ Path-scoped verification commands, hook behavior, and Fallow baseline rules for 
 | Before opening a pull request                                                                                                                             | `bun run verify:check && bun run lint:workflows` (auto-run by `just pr create`)                  |
 
 - **Workflow action locks:** Local `verify:actions-lock` runs `--verify-local` offline; CI runs `--verify` remotely.
-- **Dependency audits:** Optionally run `bun run audit` locally for production advisories; PRs run `actions/dependency-review-action`, `bunfig.toml` enforces a 7-day `minimumReleaseAge`, and Dependabot covers `main`.
+- **Dependency audits:** Run `bun run audit` locally for production advisories; PRs run `actions/dependency-review-action` with a copyleft license policy, weekly scheduled runs execute `bun run audit`, `bunfig.toml` enforces a 7-day `minimumReleaseAge`, and Dependabot covers `main`.
+- **Workflow security:** `bun run lint:workflows` runs `actionlint`, `zizmor --offline --persona=pedantic`, and `shellcheck`. CI uploads SARIF results for CodeQL (`security-extended`), Gitleaks, and `verify:security-diff` (`fallow security --gate newly-reachable` covering `apps/`, `packages/`, `site/`, and `scripts/`).
 
 ## Verification rules
 
@@ -26,11 +27,13 @@ Path-scoped verification commands, hook behavior, and Fallow baseline rules for 
 
 ## Handling `fallow:check` failures
 
-| Action                 | When                                                                                                         | Command / step                                                                                                                              |
-| :--------------------- | :----------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Refactor (default)** | New or edited code triggers complexity/duplication findings, or renaming broke a baseline identity match.    | Simplify or extract logic.                                                                                                                  |
-| **Prune**              | Existing debt tracked in `fallow-baselines/` is resolved.                                                    | `bunx fallow baselines prune --health-baseline fallow-baselines/health-baseline.json --dupes-baseline fallow-baselines/dupes-baseline.json` |
-| **Expand (exception)** | Verified boilerplate or false positive (schemas, error subclasses, Drizzle columns, third-party primitives). | Inspect via `bun run fallow:health` or `bun run fallow:dupes`, update with `--save-baseline`, and check `git diff fallow-baselines/`.       |
+| Action                 | When                                                                                                         | Command / step                                                                                                                                                                            |
+| :--------------------- | :----------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Refactor (default)** | New or edited code triggers complexity/duplication findings, or renaming broke a baseline identity match.    | Simplify or extract logic.                                                                                                                                                                |
+| **Prune**              | Existing debt tracked in `fallow-baselines/` is resolved.                                                    | `bunx fallow baselines prune --health-baseline fallow-baselines/health-baseline.json --dupes-baseline fallow-baselines/dupes-baseline.json`                                               |
+| **Expand (exception)** | Verified boilerplate or false positive (schemas, error subclasses, Drizzle columns, third-party primitives). | Inspect via `bun run fallow:health` or `bun run fallow:dupes`, update with `--save-baseline` (or `duplicates.ignoredClones` in `.fallowrc.json`), and check `git diff fallow-baselines/`. |
+
+`bun run fallow:check` runs `--type-aware --baseline-mode identity --fail-on-stale-baseline --fail-on-issues` across all nine `tsconfig.json` projects (`typeAware.projects`), enforcing [`fallow-rule-pack.json`](fallow-rule-pack.json), `effect.schemaExportsAsTypes`, and `health.maxFileLines`. Pull request CI adds `--fail-on-baseline-growth --baseline-base "$BASE_REF"`.
 
 ## Documentation sync
 

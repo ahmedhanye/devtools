@@ -8,12 +8,12 @@ Embedded SQLite foundation, scoped Effect `Database` service ownership, idle-clo
 | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
 | `packages/db/drizzle/`          | Versioned Drizzle SQL migration files and `meta/_journal.json`.                                                                                                                                                                  | Statically bundled by `migrator.ts` |
 | `packages/db/src/schema/`       | Drizzle tables (`system.ts` for `system_metadata`, `lighthouse.ts` for `lighthouse_runs`, `schema.ts` aggregator).                                                                                                               | `packages/db/src/schema/schema.ts`  |
-| `packages/db/src/client.ts`     | Scoped Effect `Database` service (`Database.layer`, `Database.live`, `createManagedDatabase`), idle-close fiber, `SyncOnly<T>`, savepoints.                                                                                      | `packages/db/src/index.ts`          |
-| `packages/db/src/errors.ts`     | `DatabaseCompatibilityError` (9 typed `Schema.TaggedError` reasons), `DatabaseClosedError`, and `BunPath`-based `resolveBackupDir`.                                                                                              | `packages/db/src/index.ts`          |
+| `packages/db/src/client.ts`     | Scoped Effect `Database` service (`Database.layer`, `Database.live`, `createManagedDatabase`), idle-close fiber, `SyncOnly<T>`, savepoints (`client-connection.ts`).                                                             | `packages/db/src/index.ts`          |
+| `packages/db/src/errors.ts`     | `DatabaseCompatibilityError` (9 typed `Schema.TaggedError` reasons), `DatabaseClosedError`, `DatabaseMigrationError`, and `BunPath`-based `resolveBackupDir`.                                                                    | `packages/db/src/index.ts`          |
 | `packages/db/src/config.ts`     | Multi-environment path resolution over `ConfigProvider.fromEnvRecord` and `FileSystem.realPath` (`resolveInitialDatabasePath`, `resolveDatabaseTargetPathEffect`, async `resolveDatabaseTargetPath`, and `resolveDatabasePath`). | `packages/db/src/index.ts`          |
 | `packages/db/src/inspector.ts`  | Side-effect-free Effect `inspectDatabase()` classification over `FileSystem`/`Path` and `DatabaseAccessMode` preflight.                                                                                                          | `packages/db/src/index.ts`          |
 | `packages/db/src/daemon-pid.ts` | Schema-validated `daemons/<pid>-<id>.json` PID tracking and stale-PID cleanup via Effect `FileSystem`/`Path`.                                                                                                                    | `packages/db/src/index.ts`          |
-| `packages/db/src/migrator.ts`   | Bundled SHA-256 SQL lazy schema initialization, parameterized `VACUUM INTO ?` hot backups (last 5), and FK-safe upgrades.                                                                                                        | `packages/db/src/index.ts`          |
+| `packages/db/src/migrator.ts`   | Bundled async `effect/crypto` `Digest` SHA-256 SQL lazy schema initialization, parameterized `VACUUM INTO ?` hot backups (last 5), and FK-safe upgrades.                                                                         | `packages/db/src/index.ts`          |
 
 ## Scoped Effect service and idle-close lifecycle
 
@@ -23,7 +23,7 @@ flowchart TD
   Lazy --> FirstUse["First .read() / .write() / .ensureReady"]
   FirstUse --> Kind{"memory: true?"}
   Kind -- Yes --> Mem["Isolated :memory: SQLite<br/>(no WAL, idle-close disabled)"]
-  Kind -- No --> File["File-backed SQLite + WAL pragmas<br/>(30 s Clock.sleep fiber)"]
+  Kind -- No --> File["File-backed SQLite + WAL pragmas<br/>(30 s Effect.sleep fiber)"]
   Mem --> Init["initializeBaselineSchema()<br/>(single-pass migration state check)"]
   File --> Init
   Init --> Write["db.write(): BEGIN IMMEDIATE<br/>+ guarded SAVEPOINT"]
@@ -32,7 +32,7 @@ flowchart TD
 ```
 
 - **Ownership split.** `Database.layer(options)` and `Database.live(options)` return a scoped `DatabaseService` (`path`, `ensureReady`, `read`, `write`) with no `close()` method. Composition roots (`apps/cli`, `apps/api`) use `createManagedDatabase(options)` (`{ db, dispose }`) backed by one `ManagedRuntime`.
-- **Lazy open and idle-close fiber.** File-backed services defer opening until first access. After 30 seconds idle (`idleTimeoutMs`; disabled for `0` or `:memory:`), a fiber forked via `Effect.forkIn(scope)` + `Clock.sleep` sets `PRAGMA busy_timeout = 0` (so `PRAGMA optimize` skips under external writers) and calls `sqlite.close(true)` to clean `-wal`/`-shm` sidecars. Closing the `Scope` interrupts the fiber and closes any active connection.
+- **Lazy open and idle-close fiber.** File-backed services defer opening until first access. After 30 seconds idle (`idleTimeoutMs`; disabled for `0` or `:memory:`), a fiber forked via `Effect.forkIn(scope)` + `Effect.sleep` sets `PRAGMA busy_timeout = 0` (so `PRAGMA optimize` skips under external writers) and calls `sqlite.close(true)` to clean `-wal`/`-shm` sidecars. Closing the `Scope` interrupts the fiber and closes any active connection.
 - **Sync-only callbacks and savepoints.** `DevtoolsDb` aliases `BaseSQLiteDatabase<"sync", void, typeof schema>` so connections and `SQLiteTransaction` share one type with zero casts. `SyncOnly<T>` rejects `async`, `PromiseLike`, and `{ then(...) }` at compile time. Nested savepoint rollback/release runs in `try/catch` so secondary errors never mask primary failures.
 - **Statically bundled schema.** `packages/db/src/migrator.ts` statically imports `packages/db/drizzle/*.sql` (`with { type: "text" }`) and `drizzle/meta/_journal.json` (`with { type: "json" }`) so standalone binaries need no external SQL files.
 
