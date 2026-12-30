@@ -28,11 +28,11 @@ Exit `0` on success or clean signal shutdown, and non-zero (`1`, or `130` / `143
 
 ## Performance and programmatic CLI seams
 
-- **Fast `--help` cold start (`< 100ms`).** Register command metadata synchronously in `apps/cli/src/app/program.ts` and dynamically import heavy packages (`@devtools/db`, `@devtools/lighthouse`, `@devtools/browser`, daemon modules) inside action handlers or lazy loaders so `--help`, `--version`, and `browser status` load zero SQLite modules.
-- **Testable seams.** Use Commander `.exitOverride()` in programmatic runners and accept optional `options.env?: EnvMap` and `deps` parameters instead of reading ambient `process.env`. See [Programmatic CLI seams](../architecture/cli-and-daemon.md#programmatic-cli-seams).
+- **Fast `--help` cold start (`< 100ms`).** Keep `effect/cli` private inside `apps/cli/src/app/program.ts` and dynamically import heavy packages (`@devtools/db`, `@devtools/lighthouse`, `@devtools/browser`, daemon modules) inside command handlers or lazy loaders so `--help`, `--version`, `--completions`, and `browser status` load zero SQLite modules.
+- **Testable seams.** Return numeric exit codes from command handlers and `runCli`/`runCliEffect` instead of calling `process.exit` or accepting `exit` callbacks. Accept optional `options.env?: EnvMap` and `deps` parameters instead of reading ambient `process.env`; test `runCliEffect` with `Stdio.layerTest`, `Terminal.make`, and `TestConsole.layer`. See [Programmatic CLI seams](../architecture/cli-and-daemon.md#programmatic-cli-seams).
 
 ## Daemon and signal ergonomics
 
 - Support `--port 0` on local service commands for ephemeral ports.
-- Handle `SIGINT` and `SIGTERM` exclusively through `createTeardown()` and `attachHostSignals` from `@devtools/core/node` ([Scoped LIFO teardown](../architecture/cli-and-daemon.md#scoped-lifo-teardown)).
-- Dispose the composition-root `ManagedDatabase` once in `apps/cli/src/app/main.ts` (`postAction` in standalone `createProgram()` callers, or `web` teardown when a daemon borrows the service), never inside Lighthouse subcommands. Suppress `exit(1)` on `ExitPromptError` or `signal.aborted` so `main.ts` exits `130`.
+- Manage scoped LIFO cleanup with `effect/Scope` and isolate `SIGINT`/`SIGTERM` (`attachHostSignals`) and second-signal force exit inside `apps/cli/src/app/main.ts` ([Scoped LIFO teardown](../architecture/cli-and-daemon.md#scoped-lifo-teardown)).
+- Dispose the composition-root `ManagedDatabase` once in `apps/cli/src/app/main.ts` (`Scope` finalizer after command completion or daemon shutdown), never inside Lighthouse subcommands. Map `Terminal.QuitError` and aborted host signals to exit code `130` (`143` for `SIGTERM`).

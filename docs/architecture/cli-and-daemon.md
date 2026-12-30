@@ -4,22 +4,22 @@ Command routing, programmatic CLI seams, Daemon hosting, scoped LIFO teardown, a
 
 ## Module responsibilities
 
-| Path                       | Responsibility                                                                             | Entrypoint                         |
-| :------------------------- | :----------------------------------------------------------------------------------------- | :--------------------------------- |
-| `apps/cli/bin/devtools.js` | 4-line shebang delegating to `executeCliMain(import.meta.main)`.                           | `apps/cli/bin/devtools.js`         |
-| `apps/cli/src/app/`        | Commander tree, `createLazyLighthouseStore()` (`program.ts`), and host runner (`main.ts`). | `apps/cli/src/app/index.ts`        |
-| `apps/cli/src/commands/`   | DB-free vertical slices for `browser`, `lighthouse`, `update`, and `web`.                  | `apps/cli/src/commands/*/index.ts` |
-| `apps/cli/src/daemon/`     | Loopback Daemon (`startDaemon`, static asset serving, API mounting).                       | `apps/cli/src/daemon/index.ts`     |
-| `apps/cli/src/shared/`     | `NO_COLOR`, `FORCE_COLOR`, TTY color guards (`colors.ts`), and embedded asset types.       | `apps/cli/src/shared/terminal/`    |
-| `apps/cli/src/index.ts`    | Public programmatic CLI seam (`createProgram`, `runCli`, `startDaemon`).                   | `apps/cli/src/index.ts`            |
+| Path                       | Responsibility                                                                                                 | Entrypoint                         |
+| :------------------------- | :------------------------------------------------------------------------------------------------------------- | :--------------------------------- |
+| `apps/cli/bin/devtools.js` | 4-line shebang delegating to `executeCliMain(import.meta.main)`.                                               | `apps/cli/bin/devtools.js`         |
+| `apps/cli/src/app/`        | Private `effect/cli` adapter (`program.ts`), `createLazyLighthouseStoreEffect()`, and host runner (`main.ts`). | `apps/cli/src/app/index.ts`        |
+| `apps/cli/src/commands/`   | DB-free vertical slices for `browser`, `lighthouse`, `update`, and `web`.                                      | `apps/cli/src/commands/*/index.ts` |
+| `apps/cli/src/daemon/`     | Loopback Daemon (`startDaemon`, static asset serving via `FileSystem`/`Path`, API mounting).                   | `apps/cli/src/daemon/index.ts`     |
+| `apps/cli/src/shared/`     | `NO_COLOR`, `FORCE_COLOR`, TTY color guards (`colors.ts`), and embedded asset types.                           | `apps/cli/src/shared/terminal/`    |
+| `apps/cli/src/index.ts`    | Public programmatic CLI seam (`runCli`, `runCliEffect`, `startDaemon`).                                        | `apps/cli/src/index.ts`            |
 
 ## Command tree
 
-Commander registers metadata synchronously so `--help` avoids importing heavy packages. `createLazyLighthouseStore()` dynamically imports `@devtools/db` and `@devtools/lighthouse` only for `lighthouse` subcommands, keeping `--help`, `--version`, and `browser` SQLite-free.
+All `effect/cli` imports stay private inside `apps/cli/src/app/` (enforced by `.fallowrc.json`). `apps/cli/src/app/program.ts` defines the command tree using `CliConfig.layer` (`Help`, `Completions`, `LogLevel`; `--wizard` disabled) and dynamically imports `@devtools/db`, `@devtools/lighthouse`, `@devtools/browser`, and daemon modules inside command handlers and preflight so `--help`, `--version`, `--completions`, and `browser *` load zero SQLite modules. Root `devtools` owns `-V`/`--version` (without negation), preserving `devtools update --version 0.2.0` exiting `1`.
 
 | Command                                | Purpose                                                                                                 |
 | :------------------------------------- | :------------------------------------------------------------------------------------------------------ |
-| `devtools`                             | Root program providing `--help` (`-h`) and `--version` (`-V`).                                          |
+| `devtools`                             | Root program providing `-h`/`--help`, `-V`/`--version`, `--completions`, and `--log-level`.             |
 | `devtools web`                         | Starts the local Daemon serving `/api/*` and static frontend assets on one loopback port.               |
 | `devtools browser status`              | Queries Chromium status across the Managed Browser Cache and system probes.                             |
 | `devtools browser install`             | Downloads and caches Chrome for Testing binaries with `AbortSignal` cancellation.                       |
@@ -31,13 +31,14 @@ Commander registers metadata synchronously so `--help` avoids importing heavy pa
 
 ## Programmatic CLI seams
 
-`apps/cli/src/index.ts` exports in-process entrypoints decoupled from the executable wrapper:
+`apps/cli/src/index.ts` exports in-process entrypoints decoupled from the executable wrapper and free of `effect/cli` types:
 
-- **`createProgram()`** builds the Commander tree without calling `parse()`, wiring `createLazyLighthouseStore()` and forwarding `signal`.
-- **`runCli(argv)`** creates a scoped LIFO teardown, attaches host signals, shares one `ManagedDatabase` runtime across preflight upgrades and subcommands, hands ownership to `web` via `onDaemonStarted`, and runs `await teardown.run()` in `finally` when no daemon took over.
+- **`runCliEffect(args, options)`** executes the CLI as an `Effect<number, never, CliRuntimeServices>` requiring only standard Effect platform services (`FileSystem`, `Path`, `Terminal`, `ChildProcessSpawner`, `Stdio`). Resolves to a numeric exit code (`0`, `1`, `130`, `143`) and never calls `process.exit`.
+- **`runCli(argv, options)`** runs `runCliEffect` on `BunServices.layer` with `signals ?? process` and `env ?? process.env`, returning `Promise<number>`. Keeps `devtools web` active inside one sequential Effect `Scope` until signaled (`0` clean, `1` on teardown failure).
+- **`executeCliMain(isMain, deps)`** (`apps/cli/src/app/main.ts`) isolates `process.exit` and second-signal force exit solely to the host executable boundary.
 - **`startDaemon(options)`** composes `createAppEffect` (`/api/*`) and `serveManagedHttpEffect` inside one Effect `Scope` (see [HTTP API architecture](api.md)), registers/removes its daemon PID record via `Effect` + `BunDbPlatformLayer`, and returns `.stop()`, `.port`, `.hostname`, and `.staticDir`.
 
-Command slices export injectable handlers (`runBrowserStatusCommand`, `runBrowserInstallCommand`, `registerLighthouseCommands`, `runLighthouse*Command`, `createLighthouseCliContext`, `runWebCommand`) for in-process testing. In `devtools web`, `handlePortPromptError` (`apps/cli/src/commands/web/command.ts`) catches `ExitPromptError` or an aborted `signal` so `Ctrl+C` exits `130`.
+Command slices export injectable handlers returning numeric exit codes (no `exit` callbacks) for in-process testing (`runBrowserStatusCommand`, `runBrowserInstallCommand`, `runLighthouse*Command`, `createLighthouseCliContext`, `runWebCommand`, `runUpdateCommand`). Interactive port-conflict prompting in `devtools web` runs behind an injected `ConfirmPort` supplied by `apps/cli/src/app/` via `effect/cli` `Prompt.Confirm`, guarded by `stdinIsTerminal && stdoutIsTerminal`.
 
 ## Daemon lifecycle
 
@@ -53,7 +54,7 @@ sequenceDiagram
   participant UI as "apps/frontend (Static Assets)"
 
   User->>CLI: devtools web --port 4000
-  CLI->>CLI: onDaemonStarted() detaches CLI signals
+  CLI->>CLI: onDaemonStarted() records daemonStarted and instance
   CLI->>Daemon: startDaemon({ port, host, staticDir, signal })
   Daemon->>Scope: register removeDaemonInfo finalizer
   Daemon->>API: createAppEffect({ basePath: "/api", signal, env })
@@ -77,7 +78,7 @@ sequenceDiagram
 
 ### Scoped LIFO teardown
 
-`apps/cli/src/app/main.ts` and `apps/cli/src/commands/web/command.ts` use `attachHostSignals` with `createTeardown()`, while `apps/cli/src/daemon/daemon.ts` runs its lifecycle inside a sequential Effect `Scope`:
+`apps/cli/src/app/main.ts`, `apps/cli/src/commands/web/command.ts`, and `apps/cli/src/daemon/daemon.ts` run teardown inside sequential `effect/Scope` instances; `apps/cli/src/app/main.ts` attaches `SIGINT`/`SIGTERM` via `attachHostSignals` (keeping second-signal force exit solely in `executeCliMain`):
 
 1. **Signal abort.** Intercepts `SIGINT` and `SIGTERM`, aborting the teardown signal so `POST /api/lighthouse/audits` rejects new jobs with `503` (a second signal force-exits `130` or `143`).
 2. **Ingress stop.** `BunHttpServer` finalizer closes open sockets immediately (`gracefulShutdownTimeout: Duration.zero`).

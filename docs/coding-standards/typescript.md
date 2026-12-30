@@ -7,7 +7,7 @@ Compiler baselines, type hygiene, Effect v4 Schema boundary validation, and erro
 All workspaces inherit [`tsconfig.base.json`](../../tsconfig.base.json):
 
 - **Strict checks.** `noUncheckedIndexedAccess` types indexed accesses as `T | undefined`, requiring guards. `verbatimModuleSyntax` enforces type-only imports.
-- **Exact optional properties.** `exactOptionalPropertyTypes: true` is enabled in `apps/api`, `packages/core`, `packages/db`, `packages/browser`, and `packages/lighthouse`; include `| undefined` on optional properties when callers forward `T | undefined` values or conditionally spread them.
+- **Exact optional properties.** `exactOptionalPropertyTypes: true` is enabled in `apps/api`, `apps/cli`, `packages/core`, `packages/db`, `packages/browser`, and `packages/lighthouse`; include `| undefined` on optional properties when callers forward `T | undefined` values or conditionally spread them.
 - **Erasable syntax.** `erasableSyntaxOnly` is enabled globally and overridden to `false` only in `apps/api`, `apps/cli`, and `packages/lighthouse`.
 
 ## Type hygiene and imports

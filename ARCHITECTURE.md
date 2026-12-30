@@ -7,7 +7,7 @@ Entry map to system topology, subsystem internals, and Architecture Decision Rec
 | Guide                                                                     | Read when                                                                                    |
 | :------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------- |
 | [Monorepo architecture](docs/architecture/monorepo.md)                    | Workspace dependency graph, browser-safe subpaths, or composition-root DB ownership rules.   |
-| [CLI and Daemon architecture](docs/architecture/cli-and-daemon.md)        | `apps/cli`, Commander routing, programmatic seams, Daemon hosting, or binary bundling.       |
+| [CLI and Daemon architecture](docs/architecture/cli-and-daemon.md)        | `apps/cli`, `effect/cli` routing, programmatic seams, Daemon hosting, or binary bundling.    |
 | [HTTP API architecture](docs/architecture/api.md)                         | `apps/api`, Effect HTTP routes, loopback security, SSE streaming, or status/error contracts. |
 | [Frontend application architecture](docs/architecture/frontend.md)        | `apps/frontend`, FSD v2.1 topology, static export, theme boot, or Daemon asset delivery.     |
 | [Persistence and database architecture](docs/architecture/persistence.md) | `packages/db`, scoped Effect `Database`, idle-close fibers, WAL pragmas, or migrations.      |
