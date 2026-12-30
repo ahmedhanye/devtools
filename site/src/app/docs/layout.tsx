@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
-import { source } from "@/lib/source";
+import type { ReactNode } from "react";
+
 import { DevToolsBrandMark } from "@/components/brand-mark";
 import { GITHUB_REPO_URL } from "@/lib/landing/content";
+import { source } from "@/lib/source";
 
 const DOCS_NAV = {
   title: <DevToolsBrandMark />,

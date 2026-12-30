@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Copy, ExternalLink } from "lucide-react";
+
 import {
   defaultWriteClipboard,
   useClipboardCopy,

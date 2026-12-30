@@ -1,5 +1,5 @@
-import type React from "react";
 import { GlobalWindow } from "happy-dom";
+import type React from "react";
 
 interface GlobalWithReactAct {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -144,10 +144,11 @@ export async function withHappyDom(
   globalThis.navigator = win.navigator as unknown as Navigator;
   globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) =>
     win.requestAnimationFrame(cb)) as unknown as typeof requestAnimationFrame;
-  globalThis.cancelAnimationFrame = (id: number) =>
+  globalThis.cancelAnimationFrame = (id: number) => {
     win.cancelAnimationFrame(
       id as unknown as Parameters<typeof win.cancelAnimationFrame>[0],
     );
+  };
   globalThis.getComputedStyle = win.getComputedStyle.bind(
     win,
   ) as unknown as typeof getComputedStyle;

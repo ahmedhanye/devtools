@@ -1,3 +1,13 @@
+import {
+  DEVTOOLS_LOGO_GLYPH_PATH,
+  DEVTOOLS_LOGO_HEX_PALETTE,
+  DEVTOOLS_LOGO_STROKE_WIDTH,
+  DEVTOOLS_LOGO_VIEW_BOX,
+  getDevToolsLogoRects,
+} from "@devtools/core";
+
+const HEX_RECTS = getDevToolsLogoRects(DEVTOOLS_LOGO_HEX_PALETTE);
+
 export interface DevToolsBrandMarkProps {
   readonly size?: number;
 }
@@ -12,16 +22,17 @@ export function DevToolsLogoIcon({ size = 22 }: DevToolsBrandMarkProps) {
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox={DEVTOOLS_LOGO_VIEW_BOX}
       fill="none"
       aria-hidden="true"
     >
-      <rect x="0" y="0" width="24" height="24" rx="3" fill="#b68a3e" />
-      <rect x="0" y="0" width="24" height="21" rx="3" fill="#e2b86b" />
+      {HEX_RECTS.map(({ key, ...rectProps }) => (
+        <rect key={key} {...rectProps} />
+      ))}
       <path
-        d="M6 7.5L10.5 10.8L6 14.2M12.5 14.2H18"
-        stroke="#14110b"
-        strokeWidth="2.2"
+        d={DEVTOOLS_LOGO_GLYPH_PATH}
+        stroke={DEVTOOLS_LOGO_HEX_PALETTE.ink}
+        strokeWidth={DEVTOOLS_LOGO_STROKE_WIDTH}
         strokeLinecap="square"
       />
     </svg>

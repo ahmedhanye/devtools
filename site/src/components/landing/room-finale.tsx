@@ -9,18 +9,19 @@ import {
   useRef,
   useState,
 } from "react";
+
 import {
   GETTING_STARTED_URL,
   GITHUB_REPO_URL,
   INSTALL_COMMAND,
 } from "../../lib/landing/content";
 import { useReducedMotion } from "../../lib/landing/reduced-motion";
-import { useIntersectionOnce } from "../../lib/landing/use-intersection-once";
 import {
   computeRoomFrameState,
   lerp,
   type RoomFrameState,
 } from "../../lib/landing/room-math";
+import { useIntersectionOnce } from "../../lib/landing/use-intersection-once";
 import { CopyButton } from "./copy-button";
 import type { RoomFinaleCanvasProps } from "./room-finale-canvas";
 
@@ -43,7 +44,9 @@ function scheduleIdlePrefetch(prefetch: () => Promise<unknown>): () => void {
   ) {
     const id = window.requestIdleCallback(run, { timeout: 1500 });
     return () => {
-      window.cancelIdleCallback?.(id);
+      if (typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(id);
+      }
     };
   }
   const timerId = window.setTimeout(run, 200);

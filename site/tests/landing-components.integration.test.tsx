@@ -1,6 +1,17 @@
 import { afterAll, describe, expect, it } from "bun:test";
+
 import React from "react";
+
 import { STATUS_SECTIONS } from "../src/lib/landing/content";
+import {
+  findAllByAttribute,
+  findAllByTag,
+  findByAttribute,
+  findByClass,
+  findById,
+  findByRole,
+  findByTag,
+} from "./helpers/accessible-queries";
 import { createCanvas2DMock, withHappyDom } from "./helpers/dom-canvas-mock";
 
 describe("landing components integration (Slice A)", () => {
@@ -20,7 +31,7 @@ describe("landing components integration (Slice A)", () => {
           },
         }),
       );
-      const btn = m1.container.querySelector<HTMLButtonElement>("button");
+      const btn = findByRole(m1.container, "button");
       expect(btn).not.toBeNull();
       expect(btn?.getAttribute("data-copied")).toBe("false");
 
@@ -59,7 +70,7 @@ describe("landing components integration (Slice A)", () => {
           ariaLabel: "Copy command",
         }),
       );
-      const btn2 = m2.container.querySelector("button");
+      const btn2 = findByRole(m2.container, "button");
       expect(btn2?.getAttribute("aria-label")).toBe("Copy command");
       await act(async () => {
         btn2?.click();
@@ -79,7 +90,7 @@ describe("landing components integration (Slice A)", () => {
           },
         }),
       );
-      const btn3 = m3.container.querySelector("button");
+      const btn3 = findByRole(m3.container, "button");
       await act(async () => {
         btn3?.click();
       });
@@ -109,37 +120,52 @@ describe("landing components integration (Slice A)", () => {
           },
         }),
       );
-      expect(m.container.querySelector("nav")).not.toBeNull();
-      expect(m.container.querySelector('a[href="/docs"]')).not.toBeNull();
+      expect(findByRole(m.container, "navigation")).not.toBeNull();
       expect(
-        m.container
-          .querySelector('a[href="https://github.com/AhmedHanye/devtools"]')
-          ?.getAttribute("rel"),
+        findByTag<HTMLAnchorElement>(
+          m.container,
+          "a",
+          (el) => el.getAttribute("href") === "/docs",
+        ),
+      ).not.toBeNull();
+      expect(
+        findByTag<HTMLAnchorElement>(
+          m.container,
+          "a",
+          (el) =>
+            el.getAttribute("href") ===
+            "https://github.com/AhmedHanye/devtools",
+        )?.getAttribute("rel"),
       ).toBe("noreferrer noopener");
 
-      const searchBtn = m.container.querySelector<HTMLButtonElement>(
-        '[data-action="search"]',
-      );
+      const searchBtn = findByAttribute(m.container, "data-action", "search");
       expect(searchBtn?.getAttribute("aria-label")).toBeNull();
-      expect(searchBtn?.querySelector(":scope > .sr-only")?.textContent).toBe(
-        "Search documentation",
-      );
+      expect(
+        searchBtn ? findByClass(searchBtn, "sr-only")?.textContent : undefined,
+      ).toBe("Search documentation");
       expect(
         searchBtn
-          ?.querySelector(".fd-search-label")
-          ?.getAttribute("aria-hidden"),
+          ? findByClass(searchBtn, "fd-search-label")?.getAttribute(
+              "aria-hidden",
+            )
+          : undefined,
       ).toBe("true");
       expect(
-        searchBtn?.querySelector("span.mono")?.getAttribute("aria-hidden"),
+        searchBtn
+          ? findByTag(searchBtn, "span", (el) =>
+              el.classList.contains("mono"),
+            )?.getAttribute("aria-hidden")
+          : undefined,
       ).toBe("true");
-      expect(searchBtn?.querySelector(".fd-search-ico")).not.toBeNull();
+      expect(
+        searchBtn ? findByClass(searchBtn, "fd-search-ico") : null,
+      ).not.toBeNull();
       await act(async () => {
         searchBtn?.click();
       });
       expect(searchOpened).toBe(1);
 
-      const themeBtn =
-        m.container.querySelector<HTMLButtonElement>("#fd-theme-toggle");
+      const themeBtn = findById(m.container, "fd-theme-toggle");
       await act(async () => {
         themeBtn?.click();
       });
@@ -153,10 +179,11 @@ describe("landing components integration (Slice A)", () => {
           React.createElement(LandingHeader),
         ),
       );
-      const defaultSearchBtn =
-        mDefault.container.querySelector<HTMLButtonElement>(
-          '[data-action="search"]',
-        );
+      const defaultSearchBtn = findByAttribute(
+        mDefault.container,
+        "data-action",
+        "search",
+      );
       await act(async () => {
         defaultSearchBtn?.click();
       });
@@ -182,8 +209,7 @@ describe("landing components integration (Slice A)", () => {
             React.createElement(LandingHeader),
           ),
         );
-        const vtThemeBtn =
-          mVt.container.querySelector<HTMLButtonElement>("#fd-theme-toggle");
+        const vtThemeBtn = findById(mVt.container, "fd-theme-toggle");
         await act(async () => {
           vtThemeBtn?.click();
         });
@@ -225,15 +251,15 @@ describe("landing components integration (Slice A)", () => {
           React.createElement(LandingHero),
         ),
       );
+      expect(findById(mDark.container, "fd-sec-hero")).not.toBeNull();
       expect(
-        mDark.container.querySelector<HTMLButtonElement>("header#fd-sec-hero"),
+        findByTag<HTMLAnchorElement>(
+          mDark.container,
+          "a",
+          (el) => el.getAttribute("href") === "/docs/quickstart",
+        ),
       ).not.toBeNull();
-      expect(
-        mDark.container.querySelector('a[href="/docs/quickstart"]'),
-      ).not.toBeNull();
-      expect(
-        mDark.container.querySelector("canvas#fd-planet-canvas"),
-      ).not.toBeNull();
+      expect(findById(mDark.container, "fd-planet-canvas")).not.toBeNull();
 
       await act(async () => {
         await new Promise((r) => setTimeout(r, 40));
@@ -270,7 +296,8 @@ describe("landing components integration (Slice A)", () => {
       const postedRequests: unknown[] = [];
       let terminated = false;
       class MockWorker {
-        private messageListeners: Array<(e: MessageEvent) => void> = [];
+        private readonly messageListeners: Array<(e: MessageEvent) => void> =
+          [];
         addEventListener(type: string, listener: (e: MessageEvent) => void) {
           if (type === "message") {
             this.messageListeners.push(listener);
@@ -289,6 +316,7 @@ describe("landing components integration (Slice A)", () => {
             },
           } as MessageEvent;
           for (const listener of this.messageListeners) {
+            listener({ data: { type: "ignored" } } as MessageEvent);
             listener(event);
           }
         }
@@ -329,8 +357,9 @@ describe("landing components integration (Slice A)", () => {
           "button",
           {
             type: "button",
-            "data-testid": "toggle-light",
-            onClick: () => setTheme("light"),
+            onClick: () => {
+              setTheme("light");
+            },
           },
           "Light",
         ),
@@ -363,7 +392,7 @@ describe("landing components integration (Slice A)", () => {
         const origPut = mockCtx.putImageData;
         const origDrawImage = mockCtx.drawImage;
         mockCtx.putImageData = (img?: ImageData) => {
-          if (img && img.data.some((v, idx) => idx % 4 === 3 && v > 0)) {
+          if (img?.data.some((v, idx) => idx % 4 === 3 && v > 0) === true) {
             putImageDataOpaqueCount += 1;
           }
           origPut();
@@ -388,7 +417,8 @@ describe("landing components integration (Slice A)", () => {
         | null = null;
 
       class ControllableMockWorker {
-        private messageListeners: Array<(e: MessageEvent) => void> = [];
+        private readonly messageListeners: Array<(e: MessageEvent) => void> =
+          [];
         constructor() {
           spawnCount += 1;
           activeDeliverFrame = (requestId, bufSize) => {
@@ -449,9 +479,9 @@ describe("landing components integration (Slice A)", () => {
         });
 
         const reqCountBeforeToggle = postedRequests.length;
-        const toggleBtn = m.container.querySelector<HTMLButtonElement>(
-          '[data-testid="toggle-light"]',
-        );
+        const toggleBtn = findByRole(m.container, "button", {
+          name: "Light",
+        });
         await act(async () => {
           toggleBtn?.click();
         });
@@ -582,7 +612,7 @@ describe("landing components integration (Slice A)", () => {
         const origPut = mockCtx.putImageData;
         const origDrawImage = mockCtx.drawImage;
         mockCtx.putImageData = (img?: ImageData) => {
-          if (img && img.data.some((v, idx) => idx % 4 === 3 && v > 0)) {
+          if (img?.data.some((v, idx) => idx % 4 === 3 && v > 0) === true) {
             putImageDataOpaqueCount += 1;
           }
           origPut();
@@ -665,11 +695,9 @@ describe("landing components integration (Slice A)", () => {
 
     await withHappyDom(async ({ win, mount }) => {
       const m = await mount(React.createElement(CliAuditSection));
-      expect(m.container.querySelector("section#fd-sec-audit")).not.toBeNull();
+      expect(findById(m.container, "fd-sec-audit")).not.toBeNull();
 
-      const agentTab = m.container.querySelector<HTMLButtonElement>(
-        '[data-qa-tab="agent"]',
-      );
+      const agentTab = findByAttribute(m.container, "data-qa-tab", "agent");
       await act(async () => {
         agentTab?.click();
       });
@@ -687,8 +715,7 @@ describe("landing components integration (Slice A)", () => {
         dispatchEvent: () => false,
       })) as unknown as typeof win.matchMedia;
 
-      const replayBtn =
-        m.container.querySelector<HTMLButtonElement>("#qa-replay");
+      const replayBtn = findById(m.container, "qa-replay");
       await act(async () => {
         replayBtn?.click();
       });
@@ -713,8 +740,13 @@ describe("landing components integration (Slice A)", () => {
         dispatchEvent: () => false,
       })) as unknown as typeof win.matchMedia;
 
-      const fastReplayBtn =
-        mFast.container.querySelector<HTMLButtonElement>("#qa-replay");
+      const fastReplayBtn = findById(mFast.container, "qa-replay");
+      await act(async () => {
+        fastReplayBtn?.click();
+      });
+
+      // Missing matchMedia falls back to animated replay
+      win.matchMedia = undefined as unknown as typeof win.matchMedia;
       await act(async () => {
         fastReplayBtn?.click();
       });
@@ -722,9 +754,7 @@ describe("landing components integration (Slice A)", () => {
         await new Promise((r) => setTimeout(r, 150));
       });
 
-      const jsonTab = mFast.container.querySelector<HTMLButtonElement>(
-        '[data-qa-tab="json"]',
-      );
+      const jsonTab = findByAttribute(mFast.container, "data-qa-tab", "json");
       await act(async () => {
         jsonTab?.click();
       });
@@ -748,25 +778,20 @@ describe("landing components integration (Slice B)", () => {
             SVGElement: { prototype: Record<string, unknown> };
           }
         ).SVGElement.prototype;
-        const origGetTotal = svgProto["getTotalLength"];
-        const origGetPoint = svgProto["getPointAtLength"];
-        svgProto["getTotalLength"] = () => 120;
-        svgProto["getPointAtLength"] = (d: number) => ({ x: d, y: 100 });
+        const origGetTotal = svgProto.getTotalLength;
+        const origGetPoint = svgProto.getPointAtLength;
+        svgProto.getTotalLength = () => 120;
+        svgProto.getPointAtLength = (d: number) => ({ x: d, y: 100 });
 
         try {
           const m = await mount(
             React.createElement(AgentLoopSection, { autoIntervalMs: 25 }),
           );
-          expect(
-            m.container.querySelector<HTMLButtonElement>(
-              "section#sec-agent-loop",
-            ),
-          ).not.toBeNull();
+          expect(findById(m.container, "sec-agent-loop")).not.toBeNull();
 
-          const grid = m.container.querySelector<HTMLElement>("#tb-grid");
-          const previewWin =
-            m.container.querySelector<HTMLElement>("#tb-preview-win");
-          const stepBtns = m.container.querySelectorAll("[data-tb-idx]");
+          const grid = findById(m.container, "tb-grid");
+          const previewWin = findById(m.container, "tb-preview-win");
+          const stepBtns = findAllByAttribute(m.container, "data-tb-idx");
           if (grid && previewWin) {
             grid.getBoundingClientRect = () =>
               ({
@@ -788,7 +813,7 @@ describe("landing components integration (Slice B)", () => {
               }) as DOMRect;
           }
           stepBtns.forEach((btn) => {
-            (btn as HTMLElement).getBoundingClientRect = () =>
+            btn.getBoundingClientRect = () =>
               ({
                 left: 10,
                 top: 40,
@@ -804,12 +829,12 @@ describe("landing components integration (Slice B)", () => {
             await new Promise((r) => setTimeout(r, 60));
           });
 
-          const activePath = m.container.querySelector<
+          const activePath = findByTag<
             SVGPathElement & {
               getTotalLength?: () => number;
               getPointAtLength?: (d: number) => { x: number; y: number };
             }
-          >("#tb-svg-active");
+          >(m.container, "path", (el) => el.id === "tb-svg-active");
           if (activePath) {
             activePath.getTotalLength = () => 120;
             activePath.getPointAtLength = (d: number) =>
@@ -820,8 +845,7 @@ describe("landing components integration (Slice B)", () => {
             await new Promise((r) => setTimeout(r, 40));
           });
 
-          const step3 =
-            m.container.querySelector<HTMLButtonElement>('[data-tb-idx="2"]');
+          const step3 = findByAttribute(m.container, "data-tb-idx", "2");
           await act(async () => {
             step3?.click();
           });
@@ -835,8 +859,7 @@ describe("landing components integration (Slice B)", () => {
             triggerIntersect(true);
             await new Promise((r) => setTimeout(r, 40));
           });
-          const dotEl =
-            m.container.querySelector<SVGCircleElement>("#tb-svg-dot");
+          const dotEl = findById(m.container, "tb-svg-dot");
           expect(dotEl?.getAttribute("cy")).toBe("100");
           expect(Number(dotEl?.getAttribute("cx"))).toBeGreaterThan(0);
 
@@ -844,8 +867,7 @@ describe("landing components integration (Slice B)", () => {
             triggerIntersect(false);
           });
 
-          const autoBtn =
-            m.container.querySelector<HTMLButtonElement>("#tb-auto-btn");
+          const autoBtn = findById(m.container, "tb-auto-btn");
           expect(autoBtn?.getAttribute("aria-pressed")).toBe("false");
           await act(async () => {
             autoBtn?.click();
@@ -898,8 +920,8 @@ describe("landing components integration (Slice B)", () => {
             globalThis.IntersectionObserver = origIO;
           }
         } finally {
-          svgProto["getTotalLength"] = origGetTotal;
-          svgProto["getPointAtLength"] = origGetPoint;
+          svgProto.getTotalLength = origGetTotal;
+          svgProto.getPointAtLength = origGetPoint;
         }
       },
     );
@@ -912,16 +934,18 @@ describe("landing components integration (Slice B)", () => {
 
     await withHappyDom(async ({ win, triggerIntersect, mount }) => {
       const m = await mount(React.createElement(WebUiSection));
-      expect(
-        m.container.querySelector<HTMLVideoElement>("section#sec-web-ui"),
-      ).not.toBeNull();
+      expect(findById(m.container, "sec-web-ui")).not.toBeNull();
 
-      const video = m.container.querySelector<HTMLVideoElement>("video#qa-vid");
+      const video = findByTag<HTMLVideoElement>(
+        m.container,
+        "video",
+        (el) => el.id === "qa-vid",
+      );
       expect(video?.getAttribute("poster")).toBe(
         "/devtools/videos/lighthouse-web-poster.webp",
       );
       expect(video?.getAttribute("preload")).toBe("none");
-      expect(video?.querySelectorAll("source").length).toBe(0);
+      expect(video ? findAllByTag(video, "source").length : 0).toBe(0);
 
       let pausedState = false;
       let playCount = 0;
@@ -942,7 +966,7 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         triggerIntersect(true);
       });
-      const sources = Array.from(video?.querySelectorAll("source") ?? []);
+      const sources = video ? findAllByTag(video, "source") : [];
       expect(sources.map((s) => s.getAttribute("src"))).toEqual([
         "/devtools/videos/lighthouse-web.webm",
         "/devtools/videos/lighthouse-web.mp4",
@@ -959,8 +983,10 @@ describe("landing components integration (Slice B)", () => {
         triggerIntersect(false);
       });
 
-      const playToggle = m.container.querySelector<HTMLButtonElement>(
-        '[data-toggle-vid="qa-vid"]',
+      const playToggle = findByAttribute(
+        m.container,
+        "data-toggle-vid",
+        "qa-vid",
       );
       await act(async () => {
         playToggle?.click();
@@ -969,58 +995,48 @@ describe("landing components integration (Slice B)", () => {
         playToggle?.click();
       });
 
-      const seoCard =
-        m.container.querySelector<HTMLButtonElement>('[data-mod="seo"]');
+      const seoCard = findByAttribute(m.container, "data-mod", "seo");
       await act(async () => {
         seoCard?.click();
       });
       expect(seoCard?.getAttribute("aria-pressed")).toBe("true");
       expect(
-        m.container
-          .querySelector(".vid-viewport")
-          ?.classList.contains("is-soon"),
+        findByClass(m.container, "vid-viewport")?.classList.contains("is-soon"),
       ).toBe(true);
-      expect(
-        m.container.querySelector<HTMLButtonElement>(".soon-overlay"),
-      ).not.toBeNull();
+      expect(findByClass(m.container, "soon-overlay")).not.toBeNull();
 
-      const backBtn = m.container.querySelector<HTMLButtonElement>(
-        '[data-back-lh="true"]',
-      );
+      const backBtn = findByAttribute(m.container, "data-back-lh", "true");
       await act(async () => {
         backBtn?.click();
       });
       expect(
-        m.container
-          .querySelector(".vid-viewport")
-          ?.classList.contains("is-soon"),
+        findByClass(m.container, "vid-viewport")?.classList.contains("is-soon"),
       ).toBe(false);
-      expect(
-        m.container.querySelector<HTMLButtonElement>(".soon-overlay"),
-      ).toBeNull();
+      expect(findByClass(m.container, "soon-overlay")).toBeNull();
 
-      const expandBtn = m.container.querySelector<HTMLButtonElement>(
-        '[data-expand-vid="true"]',
-      );
+      const expandBtn = findByAttribute(m.container, "data-expand-vid", "true");
       await act(async () => {
         expandBtn?.click();
       });
-      const dialog = m.container.querySelector<HTMLElement>('[role="dialog"]');
+      const dialog = findByRole(m.container, "dialog");
       expect(dialog).not.toBeNull();
-      const lbSources = Array.from(
-        m.container.querySelectorAll("video#lb-vid source"),
+      const lbVideo = findByTag<HTMLVideoElement>(
+        m.container,
+        "video",
+        (el) => el.id === "lb-vid",
       );
+      const lbSources = lbVideo ? findAllByTag(lbVideo, "source") : [];
       expect(lbSources.map((s) => s.getAttribute("src"))).toEqual([
         "/devtools/videos/lighthouse-web.webm",
         "/devtools/videos/lighthouse-web.mp4",
       ]);
-      expect(win.document.activeElement?.id).toBe("lb-close");
+      expect(win.document.activeElement.id).toBe("lb-close");
 
       // Backdrop click closes modal
       await act(async () => {
         dialog?.click();
       });
-      expect(m.container.querySelector('[role="dialog"]')).toBeNull();
+      expect(findByRole(m.container, "dialog")).toBeNull();
 
       // ESC closes modal
       await act(async () => {
@@ -1029,7 +1045,19 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape" }));
       });
-      expect(m.container.querySelector('[role="dialog"]')).toBeNull();
+      expect(findByRole(m.container, "dialog")).toBeNull();
+
+      // Native dialog cancel event closes modal
+      await act(async () => {
+        expandBtn?.click();
+      });
+      const cancelDialog = findByRole(m.container, "dialog");
+      await act(async () => {
+        cancelDialog?.dispatchEvent(
+          new win.Event("cancel", { cancelable: true }) as unknown as Event,
+        );
+      });
+      expect(findByRole(m.container, "dialog")).toBeNull();
 
       await m.unmount();
 
@@ -1040,9 +1068,12 @@ describe("landing components integration (Slice B)", () => {
       ).IntersectionObserver = undefined;
       try {
         const mNoIo = await mount(React.createElement(WebUiSection));
-        const noIoVid =
-          mNoIo.container.querySelector<HTMLVideoElement>("video#qa-vid");
-        expect(noIoVid?.querySelectorAll("source").length).toBe(2);
+        const noIoVid = findByTag<HTMLVideoElement>(
+          mNoIo.container,
+          "video",
+          (el) => el.id === "qa-vid",
+        );
+        expect(noIoVid ? findAllByTag(noIoVid, "source").length : 0).toBe(2);
         expect(noIoVid?.getAttribute("preload")).toBe("metadata");
         await mNoIo.unmount();
       } finally {
@@ -1078,7 +1109,7 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 30));
       });
-      const tabs = m.container.querySelectorAll("[data-fd-jump]");
+      const tabs = findAllByAttribute(m.container, "data-fd-jump");
       expect(tabs.length).toBe(STATUS_SECTIONS.length);
       expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
 
@@ -1136,9 +1167,7 @@ describe("landing components integration (Slice B)", () => {
 
       const mReduced = await mount(React.createElement(RoomFinaleSection));
       expect(
-        mReduced.container
-          .querySelector("#s5-pin")
-          ?.classList.contains("is-static"),
+        findById(mReduced.container, "s5-pin")?.classList.contains("is-static"),
       ).toBe(true);
       await mReduced.unmount();
 
@@ -1180,14 +1209,14 @@ describe("landing components integration (Slice B)", () => {
         triggerIntersect(true);
       });
       expect(
-        mFallback.container
-          .querySelector("#s5-pin")
-          ?.classList.contains("is-static"),
+        findById(mFallback.container, "s5-pin")?.classList.contains(
+          "is-static",
+        ),
       ).toBe(true);
       expect(
-        mFallback.container
-          .querySelector("#sec-start")
-          ?.classList.contains("is-static"),
+        findById(mFallback.container, "sec-start")?.classList.contains(
+          "is-static",
+        ),
       ).toBe(true);
       await mFallback.unmount();
 
@@ -1219,12 +1248,11 @@ describe("landing components integration (Slice B)", () => {
         triggerIntersect(true);
       });
       expect(receivedTriggerRef).toBe(true);
-      const ctaEl =
-        mCtaVisibility.container.querySelector<HTMLElement>("#s5-cta");
+      const ctaEl = findById(mCtaVisibility.container, "s5-cta");
       expect(ctaEl?.style.opacity).toBe("0");
       expect(ctaEl?.style.visibility).toBe("hidden");
       expect(
-        mCtaVisibility.container.querySelector(".s5-mobile-license"),
+        findByClass(mCtaVisibility.container, "s5-mobile-license"),
       ).not.toBeNull();
 
       await act(async () => {
@@ -1517,9 +1545,7 @@ describe("landing components integration (Slice B)", () => {
         }),
       );
       expect(
-        mFail.container
-          .querySelector("#s5-webgl")
-          ?.classList.contains("is-ready"),
+        findById(mFail.container, "s5-webgl")?.classList.contains("is-ready"),
       ).toBe(false);
       await mFail.unmount();
 
@@ -1583,7 +1609,7 @@ describe("landing components integration (Slice B)", () => {
       expect(recordedStates.length).toBeGreaterThan(0);
       expect(recordedStates[0]?.ctaInteractive).toBe(true);
       expect(recordedStates[0]?.scrimAlpha).toBe(1);
-      const canvasEl = mReady.container.querySelector("#s5-webgl");
+      const canvasEl = findById(mReady.container, "s5-webgl");
       expect(canvasEl?.classList.contains("is-ready")).toBe(true);
 
       await mReady.unmount();
@@ -1603,10 +1629,18 @@ describe("landing components integration (Slice B)", () => {
     const { act } = await import("react");
 
     await withHappyDom(async ({ win, mount }) => {
+      let reducedMatches = false;
+      let reduceListener: (() => void) | null = null;
       win.matchMedia = ((query: string) => ({
-        matches: query.includes("prefers-reduced-motion"),
+        get matches() {
+          return query.includes("prefers-reduced-motion") && reducedMatches;
+        },
         media: query,
-        addEventListener: () => {},
+        addEventListener: (_type: string, cb: () => void) => {
+          if (query.includes("prefers-reduced-motion")) {
+            reduceListener = cb;
+          }
+        },
         removeEventListener: () => {},
       })) as unknown as typeof win.matchMedia;
 
@@ -1615,27 +1649,31 @@ describe("landing components integration (Slice B)", () => {
       win.document.body.appendChild(sibling);
 
       const m = await mount(React.createElement(WebUiSection));
-      const playToggle = m.container.querySelector<HTMLButtonElement>(
-        '[data-toggle-vid="qa-vid"]',
+      const playToggle = findByAttribute(
+        m.container,
+        "data-toggle-vid",
+        "qa-vid",
       );
+      expect(playToggle?.textContent).toBe("Pause");
+      await act(async () => {
+        reducedMatches = true;
+        reduceListener?.();
+      });
       expect(playToggle?.textContent).toBe("Play");
 
-      const expandBtn = m.container.querySelector<HTMLButtonElement>(
-        '[data-expand-vid="true"]',
-      );
+      const expandBtn = findByAttribute(m.container, "data-expand-vid", "true");
       await act(async () => {
         expandBtn?.click();
       });
-      expect(win.document.activeElement?.id).toBe("lb-close");
+      expect(win.document.activeElement.id).toBe("lb-close");
       expect(sibling.inert).toBe(true);
 
-      const closeBtn =
-        m.container.querySelector<HTMLButtonElement>("#lb-close");
+      const closeBtn = findById(m.container, "lb-close");
       await act(async () => {
         closeBtn?.click();
       });
       expect(sibling.inert).toBe(false);
-      expect(win.document.activeElement?.getAttribute("data-expand-vid")).toBe(
+      expect(win.document.activeElement.getAttribute("data-expand-vid")).toBe(
         "true",
       );
 
@@ -1661,9 +1699,7 @@ describe("landing components integration (Slice B)", () => {
           }),
         );
         expect(
-          m.container
-            .querySelector("#sec-start")
-            ?.classList.contains("is-static"),
+          findById(m.container, "sec-start")?.classList.contains("is-static"),
         ).toBe(true);
         await m.unmount();
       } finally {
@@ -1676,7 +1712,7 @@ describe("landing components integration (Slice B)", () => {
           CanvasComponent: () => React.createElement("div"),
         }),
       );
-      const cta = mAnimated.container.querySelector<HTMLElement>("#s5-cta");
+      const cta = findById(mAnimated.container, "s5-cta");
       expect(cta?.hasAttribute("inert")).toBe(true);
       await act(async () => {
         await mAnimated.unmount();
@@ -1717,8 +1753,10 @@ describe("landing components integration (Slice B)", () => {
       }) as typeof win.scrollTo;
 
       const m = await mount(React.createElement(LandingStatusBar));
-      const tab = m.container.querySelector<HTMLAnchorElement>(
-        `[data-fd-jump="${STATUS_SECTIONS[1]!.id}"]`,
+      const tab = findByAttribute(
+        m.container,
+        "data-fd-jump",
+        STATUS_SECTIONS[1]!.id,
       );
       await act(async () => {
         tab?.click();
@@ -1727,8 +1765,10 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 950));
       });
-      const tab0 = m.container.querySelector<HTMLAnchorElement>(
-        `[data-fd-jump="${STATUS_SECTIONS[0]!.id}"]`,
+      const tab0 = findByAttribute(
+        m.container,
+        "data-fd-jump",
+        STATUS_SECTIONS[0]!.id,
       );
       expect(tab0?.getAttribute("aria-current")).toBe("location");
       await m.unmount();

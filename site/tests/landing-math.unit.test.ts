@@ -1,6 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "bun:test";
+
 import {
   AGENT_LOOP_STEPS,
   AUDIT_META,
@@ -243,9 +244,10 @@ describe("room-math unit tests", () => {
       resolve(import.meta.dir, "../src/app/landing.css"),
       "utf8",
     );
-    const match = css.match(
-      /html\.dark\s+\.fd-landing\s+\.t-dim\s*\{\s*color:\s*(#[0-9a-fA-F]{6})\s*;/,
-    );
+    const match =
+      /html\.dark\s+\.fd-landing\s+\.t-dim\s*\{\s*color:\s*(#[0-9a-fA-F]{6})\s*;/.exec(
+        css,
+      );
     expect(match).not.toBeNull();
     const fg = match![1]!;
 

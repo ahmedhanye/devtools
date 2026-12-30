@@ -1,7 +1,8 @@
+import { RootProvider } from "fumadocs-ui/provider/next";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
-import { RootProvider } from "fumadocs-ui/provider/next";
+
 import { buildSharedSocialImages } from "@/lib/seo";
 import {
   SITE_DESCRIPTION,
@@ -13,6 +14,7 @@ import {
   buildSiteUrl,
   resolveSiteUrl,
 } from "@/lib/site-config";
+
 import "./globals.css";
 
 const geistSans = Geist({
@@ -82,6 +84,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <RootProvider
           search={{
             options: {
+              // oxlint-disable-next-line typescript/no-deprecated -- fumadocs static search options use deprecated type field until custom SearchDialog migration
               type: "static",
               api: buildAssetPath("/api/search"),
             },

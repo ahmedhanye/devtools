@@ -1,9 +1,10 @@
 "use client";
 
+import { useSearchContext } from "fumadocs-ui/contexts/search";
+import { useTheme } from "next-themes";
 import Link from "next/link";
 import { flushSync } from "react-dom";
-import { useTheme } from "next-themes";
-import { useSearchContext } from "fumadocs-ui/contexts/search";
+
 import { DOCS_URL, GITHUB_REPO_URL } from "../../lib/landing/content";
 import { DevToolsBrandMark } from "../brand-mark";
 import { GithubIcon } from "../icons";

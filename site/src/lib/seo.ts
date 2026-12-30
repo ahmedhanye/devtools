@@ -119,7 +119,7 @@ export function buildDocsJsonLd(
 
   for (let i = 0; i < input.slugs.length; i += 1) {
     const segment = input.slugs[i];
-    if (!segment) {
+    if (segment === undefined || segment.length === 0) {
       continue;
     }
     const isLast = i === input.slugs.length - 1;

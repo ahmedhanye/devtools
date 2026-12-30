@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+
 import { STATUS_SECTIONS } from "../../lib/landing/content";
 import { useReducedMotion } from "../../lib/landing/reduced-motion";
 import { resolveActiveSection } from "../../lib/landing/room-math";
@@ -63,7 +64,7 @@ export function LandingStatusBar() {
     const activeTab = navRef.current?.querySelector<HTMLElement>(
       `[data-fd-jump="${activeId}"]`,
     );
-    activeTab?.scrollIntoView?.({
+    activeTab?.scrollIntoView({
       block: "nearest",
       inline: "nearest",
       behavior: reducedMotion ? "auto" : "smooth",
@@ -114,7 +115,9 @@ export function LandingStatusBar() {
               className={`fd-st-tab${isActive ? " is-active" : ""}`}
               data-fd-jump={sec.id}
               aria-current={isActive ? "location" : undefined}
-              onClick={(e) => handleJump(e, sec.id)}
+              onClick={(e) => {
+                handleJump(e, sec.id);
+              }}
             >
               {sec.label}
             </a>

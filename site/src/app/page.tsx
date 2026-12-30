@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+
 import "./landing.css";
 import { JsonLd } from "@/components/json-ld";
 import { buildLandingJsonLd, buildSharedSocialImages } from "@/lib/seo";
@@ -8,6 +9,7 @@ import {
   SITE_TITLE,
   buildSiteUrl,
 } from "@/lib/site-config";
+
 import { AgentLoopSection } from "../components/landing/agent-loop-section";
 import { CliAuditSection } from "../components/landing/cli-audit-section";
 import { LandingHeader } from "../components/landing/header";

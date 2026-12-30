@@ -32,9 +32,7 @@ export function createMoonWorkerHandler(
   let cachedMaps: LunarMaps | null = null;
 
   return (request: MoonWorkerRequest): MoonWorkerHandlerResult => {
-    if (!cachedMaps) {
-      cachedMaps = buildLunarMaps(mapWidth, mapHeight);
-    }
+    cachedMaps ??= buildLunarMaps(mapWidth, mapHeight);
     const pixels = new Uint8ClampedArray(request.bufSize * request.bufSize * 4);
     renderMoonPixels(
       pixels,
@@ -86,9 +84,16 @@ export function attachMoonWorkerScope(
   const handleRequest = createMoonWorkerHandler(mapWidth, mapHeight);
 
   workerScope.addEventListener("message", (event) => {
-    const req = event.data;
-    if (req?.type !== "render") return;
-    const { response, transfer } = handleRequest(req);
+    const req: unknown = event.data;
+    if (
+      typeof req !== "object" ||
+      req === null ||
+      !("type" in req) ||
+      req.type !== "render"
+    ) {
+      return;
+    }
+    const { response, transfer } = handleRequest(event.data);
     workerScope.postMessage(response, transfer);
   });
 }

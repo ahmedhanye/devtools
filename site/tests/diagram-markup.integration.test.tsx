@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
 import { Mermaid } from "../src/components/mermaid";
 
 describe("diagram rendering component seam", () => {
@@ -21,7 +23,7 @@ flowchart TD
     expect(html.startsWith("<figure")).toBe(true);
     expect(html).toContain('aria-label="Architecture Flow"');
 
-    const match = html.match(/aria-describedby="([^"]+)"/);
+    const match = /aria-describedby="([^"]+)"/.exec(html);
     expect(match).not.toBeNull();
     const descId = match![1];
     expect(html).toContain(`id="${descId}"`);
@@ -47,10 +49,11 @@ sequenceDiagram
     const html = renderToStaticMarkup(
       React.createElement(Mermaid, {
         chart: "graph TD; A-->B;",
-        initialSvg: '<svg data-testid="rendered-mermaid"><g></g></svg>',
+        initialSvg:
+          '<svg role="img" aria-label="Rendered mermaid"><g></g></svg>',
       }),
     );
-    expect(html).toContain('data-testid="rendered-mermaid"');
+    expect(html).toContain('aria-label="Rendered mermaid"');
   });
 
   it("sanitizes dangerous scripts, slash-separated event handlers, and non-SVG initialSvg payloads", () => {

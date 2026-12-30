@@ -5,7 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export type CopyStatus = "idle" | "copied" | "failed";
 
 export async function defaultWriteClipboard(value: string): Promise<void> {
-  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.clipboard.writeText !== "function"
+  ) {
     throw new Error("Clipboard API is unavailable");
   }
   await navigator.clipboard.writeText(value);
@@ -17,7 +20,10 @@ export async function defaultWriteClipboard(value: string): Promise<void> {
 export function useClipboardCopy(
   writeClipboard: (value: string) => Promise<void> = defaultWriteClipboard,
   resetDelayMs = 1400,
-) {
+): {
+  readonly status: CopyStatus;
+  readonly copy: (text: string) => Promise<void>;
+} {
   const [status, setStatus] = useState<CopyStatus>("idle");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { getMermaidThemeConfig, sanitizeMermaidSvg } from "../src/lib/mermaid";
 
 describe("Mermaid Theme Configuration & Sanitizer (Unit)", () => {

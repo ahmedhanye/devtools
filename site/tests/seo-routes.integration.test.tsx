@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -20,17 +21,18 @@ void mock.module("next/font/google", () => ({
 }));
 
 import { RootProvider } from "fumadocs-ui/provider/next";
-import RootDocsLayout from "../src/app/docs/layout";
-import HomePage, { metadata as homeMetadata } from "../src/app/page";
+
 import DocsCatchAllPage, {
   generateMetadata as generateDocsMetadata,
 } from "../src/app/docs/[[...slug]]/page";
-import { source } from "../src/lib/source";
+import RootDocsLayout from "../src/app/docs/layout";
+import manifest from "../src/app/manifest";
+import NotFound from "../src/app/not-found";
+import OpenGraphImage, { size as ogSize } from "../src/app/opengraph-image";
+import HomePage, { metadata as homeMetadata } from "../src/app/page";
 import robots from "../src/app/robots";
 import sitemap from "../src/app/sitemap";
-import manifest from "../src/app/manifest";
-import OpenGraphImage, { size as ogSize } from "../src/app/opengraph-image";
-import NotFound from "../src/app/not-found";
+import { source } from "../src/lib/source";
 
 const {
   default: RootSiteLayout,
@@ -147,9 +149,9 @@ describe("SEO routes, SVG icon, and 404 page", () => {
     );
     expect(rootMetadata.appleWebApp).toEqual({ title: "devtools" });
     expect(rootMetadata.openGraph).toBeDefined();
-    expect(rootMetadata.twitter).toEqual(
-      expect.objectContaining({ card: "summary_large_image" }),
-    );
+    expect(rootMetadata.twitter).toMatchObject({
+      card: "summary_large_image",
+    });
     const colors = Array.isArray(rootViewport.themeColor)
       ? rootViewport.themeColor.map((entry) => entry.color)
       : [rootViewport.themeColor];
@@ -162,9 +164,9 @@ describe("SEO routes, SVG icon, and 404 page", () => {
       "https://ahmedhanye.github.io/devtools/",
     );
     expect(homeMetadata.openGraph?.images).toBeDefined();
-    expect(homeMetadata.twitter).toEqual(
-      expect.objectContaining({ card: "summary_large_image" }),
-    );
+    expect(homeMetadata.twitter).toMatchObject({
+      card: "summary_large_image",
+    });
     const html = renderToStaticMarkup(
       React.createElement(RootSiteLayout, null, React.createElement(HomePage)),
     );
@@ -180,18 +182,14 @@ describe("SEO routes, SVG icon, and 404 page", () => {
     expect(cliMeta.alternates?.canonical).toBe(
       "https://ahmedhanye.github.io/devtools/docs/reference/cli/",
     );
-    expect(cliMeta.openGraph).toEqual(
-      expect.objectContaining({
-        type: "article",
-        url: "https://ahmedhanye.github.io/devtools/docs/reference/cli/",
-      }),
-    );
+    expect(cliMeta.openGraph).toMatchObject({
+      type: "article",
+      url: "https://ahmedhanye.github.io/devtools/docs/reference/cli/",
+    });
     expect(cliMeta.openGraph?.images).toBeDefined();
-    expect(cliMeta.twitter).toEqual(
-      expect.objectContaining({
-        card: "summary_large_image",
-      }),
-    );
+    expect(cliMeta.twitter).toMatchObject({
+      card: "summary_large_image",
+    });
 
     const missingMeta = await generateDocsMetadata({
       params: Promise.resolve({ slug: ["non-existent-page-xyz"] }),
