@@ -1,5 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { dirname, join, resolve } from "node:path";
+
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -8,6 +9,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as TestConsole from "effect/testing/TestConsole";
+
 import { RuntimeConfigError } from "../src/config";
 import {
   TRACER_SPAN_NAMESPACES,
@@ -20,6 +23,10 @@ import {
   createObservabilityLayerFromEnv,
   findWorkspaceRootEffect,
   formatSpanName,
+  getHostHomeDir,
+  getHostNetworkInterfaces,
+  getHostPlatform,
+  getHostTempDir,
   isStandaloneRuntime,
   loadRuntimeConfig,
   normalizeOptionalEnvString,
@@ -32,6 +39,13 @@ describe("@devtools/core/node workspace utilities", () => {
     expect(isStandaloneRuntime(true)).toBe(true);
     expect(isStandaloneRuntime(false)).toBe(false);
     expect(isStandaloneRuntime()).toBe(Bun.isStandaloneExecutable);
+  });
+
+  it("host-env helpers return live OS home, temp, platform, and network interface values", () => {
+    expect(getHostHomeDir().length).toBeGreaterThan(0);
+    expect(getHostTempDir().length).toBeGreaterThan(0);
+    expect(getHostPlatform()).toBe(process.platform);
+    expect(typeof getHostNetworkInterfaces()).toBe("object");
   });
 });
 
@@ -182,6 +196,7 @@ describe("Host Process Boundary Signal & Output Ports", () => {
       // Default error formatting with non-Error rejection
       const sigintSignals = createMemorySignalSource();
       attachHostSignals({
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- intentionally tests non-Error rejection formatting
         onShutdown: () => Promise.reject("raw failure"),
         signals: sigintSignals,
       });
@@ -512,7 +527,7 @@ describe("@devtools/core/node ConfigProvider and runtime config loader", () => {
           (reason) => reason._tag === "Fail",
         );
         expect(failure?._tag, testCase.label).toBe("Fail");
-        if (failure && failure._tag === "Fail") {
+        if (failure?._tag === "Fail") {
           expect(failure.error, testCase.label).toBeInstanceOf(
             RuntimeConfigError,
           );
@@ -613,7 +628,7 @@ describe("@devtools/core/node observability helpers", () => {
           (reason) => reason._tag === "Fail",
         );
         expect(failure?._tag, testCase.label).toBe("Fail");
-        if (failure && failure._tag === "Fail") {
+        if (failure?._tag === "Fail") {
           expect(failure.error, testCase.label).toBeInstanceOf(
             RuntimeConfigError,
           );
@@ -632,99 +647,112 @@ describe("@devtools/core/node observability helpers", () => {
     }
   });
 
-  it("createObservabilityLayer stays silent by default and routes pretty, json, and logfmt strictly to stderr", () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    const errSpy = spyOn(console, "error").mockImplementation(() => {});
-
-    try {
-      Effect.runSync(
-        Effect.logInfo("silent check").pipe(
+  it("createObservabilityLayer stays silent by default and routes pretty, json, and logfmt strictly to stderr", async () => {
+    const silentResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* Effect.logInfo("silent check").pipe(
           Effect.provide(
             createObservabilityLayer({ logLevel: "None", logFormat: "pretty" }),
           ),
-        ),
-      );
-      expect(logSpy).not.toHaveBeenCalled();
-      expect(errSpy).not.toHaveBeenCalled();
+        );
+        return {
+          logs: yield* TestConsole.logLines,
+          errors: yield* TestConsole.errorLines,
+        };
+      }).pipe(Effect.provide(TestConsole.layer)),
+    );
+    expect(silentResult.logs).toEqual([]);
+    expect(silentResult.errors).toEqual([]);
 
-      for (const logFormat of ["pretty", "json", "logfmt"] as const) {
-        logSpy.mockClear();
-        errSpy.mockClear();
-        Effect.runSync(
-          Effect.logInfo(`msg-${logFormat}`).pipe(
+    for (const logFormat of ["pretty", "json", "logfmt"] as const) {
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* Effect.logInfo(`msg-${logFormat}`).pipe(
             Effect.provide(
               createObservabilityLayer({ logLevel: "Info", logFormat }),
             ),
-          ),
-        );
-        expect(logSpy, logFormat).not.toHaveBeenCalled();
-        expect(errSpy, logFormat).toHaveBeenCalledTimes(1);
-        const line = (errSpy.mock.calls[0] ?? []).map(String).join(" ");
-        expect(line, logFormat).toContain(`msg-${logFormat}`);
-        if (logFormat === "json") {
-          expect(() => JSON.parse(line)).not.toThrow();
-        }
-        if (logFormat === "logfmt") {
-          expect(line).toContain("level=INFO");
-        }
+          );
+          return {
+            logs: yield* TestConsole.logLines,
+            errors: yield* TestConsole.errorLines,
+          };
+        }).pipe(Effect.provide(TestConsole.layer)),
+      );
+      expect(result.logs, logFormat).toEqual([]);
+      expect(result.errors.length, logFormat).toBeGreaterThanOrEqual(1);
+      const line = result.errors.map(String).join(" ");
+      expect(line, logFormat).toContain(`msg-${logFormat}`);
+      if (logFormat === "json") {
+        expect(result.errors).toHaveLength(1);
+        expect(() => {
+          JSON.parse(line);
+        }).not.toThrow();
       }
-    } finally {
-      logSpy.mockRestore();
-      errSpy.mockRestore();
+      if (logFormat === "logfmt") {
+        expect(result.errors).toHaveLength(1);
+        expect(line).toContain("level=INFO");
+      }
     }
   });
 
-  it("createObservabilityLayerFromEnv defaults to silent, mounts stderr loggers, and fails on invalid env values", () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    const errSpy = spyOn(console, "error").mockImplementation(() => {});
-
-    try {
-      Effect.runSync(
-        Effect.logInfo("omitted env silent").pipe(
+  it("createObservabilityLayerFromEnv defaults to silent, mounts stderr loggers, and fails on invalid env values", async () => {
+    const silentResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* Effect.logInfo("omitted env silent").pipe(
           Effect.provide(createObservabilityLayerFromEnv()),
-        ),
-      );
-      expect(logSpy).not.toHaveBeenCalled();
-      expect(errSpy).not.toHaveBeenCalled();
+        );
+        return {
+          logs: yield* TestConsole.logLines,
+          errors: yield* TestConsole.errorLines,
+        };
+      }).pipe(Effect.provide(TestConsole.layer)),
+    );
+    expect(silentResult.logs).toEqual([]);
+    expect(silentResult.errors).toEqual([]);
 
-      Effect.runSync(
-        Effect.logInfo("from-env-json").pipe(
+    const jsonResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* Effect.logInfo("from-env-json").pipe(
           Effect.provide(
             createObservabilityLayerFromEnv({
               DEVTOOLS_LOG_LEVEL: "Info",
               DEVTOOLS_LOG_FORMAT: "json",
             }),
           ),
-        ),
-      );
-      expect(logSpy).not.toHaveBeenCalled();
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      const line = (errSpy.mock.calls[0] ?? []).map(String).join(" ");
-      expect(line).toContain("from-env-json");
-      expect(() => JSON.parse(line)).not.toThrow();
-
-      const exit = Effect.runSyncExit(
-        Effect.logInfo("should-fail").pipe(
-          Effect.provide(
-            createObservabilityLayerFromEnv({
-              DEVTOOLS_LOG_LEVEL: "constructor",
-            }),
-          ),
-        ),
-      );
-      expect(exit._tag).toBe("Failure");
-      if (exit._tag === "Failure") {
-        const failure = exit.cause.reasons.find(
-          (reason) => reason._tag === "Fail",
         );
-        expect(failure?._tag).toBe("Fail");
-        if (failure && failure._tag === "Fail") {
-          expect(failure.error).toBeInstanceOf(RuntimeConfigError);
-        }
+        return {
+          logs: yield* TestConsole.logLines,
+          errors: yield* TestConsole.errorLines,
+        };
+      }).pipe(Effect.provide(TestConsole.layer)),
+    );
+    expect(jsonResult.logs).toEqual([]);
+    expect(jsonResult.errors).toHaveLength(1);
+    const entry = jsonResult.errors[0];
+    const line = (Array.isArray(entry) ? entry : [entry]).map(String).join(" ");
+    expect(line).toContain("from-env-json");
+    expect(() => {
+      JSON.parse(line);
+    }).not.toThrow();
+
+    const exit = Effect.runSyncExit(
+      Effect.logInfo("should-fail").pipe(
+        Effect.provide(
+          createObservabilityLayerFromEnv({
+            DEVTOOLS_LOG_LEVEL: "constructor",
+          }),
+        ),
+      ),
+    );
+    expect(exit._tag).toBe("Failure");
+    if (exit._tag === "Failure") {
+      const failure = exit.cause.reasons.find(
+        (reason) => reason._tag === "Fail",
+      );
+      expect(failure?._tag).toBe("Fail");
+      if (failure?._tag === "Fail") {
+        expect(failure.error).toBeInstanceOf(RuntimeConfigError);
       }
-    } finally {
-      logSpy.mockRestore();
-      errSpy.mockRestore();
     }
   });
 

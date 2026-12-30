@@ -1,11 +1,15 @@
-import { API_ERROR_CODES } from "@devtools/core";
-import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { API_ERROR_CODES } from "@devtools/core";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+
 import {
   AuditJobManagerShutdownError,
   type AuditJobManager,
@@ -207,7 +211,9 @@ describe("AuditJobManager (packages/lighthouse)", () => {
   });
 
   it("aborts an active job on shutdown(), preserves AuditCancelledError, and prevents persistence", async () => {
-    const cancelErr = new AuditCancelledError("aborted by shutdown");
+    const cancelErr = new AuditCancelledError({
+      message: "aborted by shutdown",
+    });
     expect(cancelErr._tag).toBe("AuditCancelledError");
     const store = createLighthouseStore({
       db: managedDb.db,
@@ -265,7 +271,9 @@ describe("AuditJobManager (packages/lighthouse)", () => {
           seenSignal = options.signal;
           options.signal?.addEventListener(
             "abort",
-            () => reject(new AuditCancelledError("host aborted")),
+            () => {
+              reject(new AuditCancelledError({ message: "host aborted" }));
+            },
             { once: true },
           );
         }),
@@ -317,7 +325,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     expect(lastEvent?.type).toBe("error");
     if (lastEvent?.type === "error") {
       expect(lastEvent.data.error.code).toBe(
-        new AuditCancelledError("cancelled").code,
+        new AuditCancelledError({ message: "cancelled" }).code,
       );
     }
     await lateManager.shutdown();
@@ -387,7 +395,9 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     );
 
     // AuditCancelledError thrown directly by persistBatch propagates without wrapping
-    const abortCancelErr = new AuditCancelledError("aborted inside persist");
+    const abortCancelErr = new AuditCancelledError({
+      message: "aborted inside persist",
+    });
     const abortCancelStore: LighthouseStore = {
       ...throwingStore,
       async persistBatch() {
@@ -464,9 +474,13 @@ describe("AuditJobManager (packages/lighthouse)", () => {
             const finishAbort = () => {
               secondAborted = true;
               secondSettled = true;
-              reject(new AuditCancelledError("second job aborted by shutdown"));
+              reject(
+                new AuditCancelledError({
+                  message: "second job aborted by shutdown",
+                }),
+              );
             };
-            if (opts.signal?.aborted) {
+            if (opts.signal?.aborted === true) {
               finishAbort();
               return;
             }
@@ -502,7 +516,7 @@ describe("AuditJobManager (packages/lighthouse)", () => {
     await Promise.resolve();
 
     expect(secondStartResult?.started).toBe(true);
-    if (secondStartResult?.started) {
+    if (secondStartResult?.started === true) {
       expect(manager.getActiveJob()?.id).toBe(secondStartResult.job.id);
     }
     expect(secondAborted).toBe(false);
@@ -686,7 +700,11 @@ describe("AuditJobManager (packages/lighthouse)", () => {
           });
           expect(direct.validatedUrl).toBe("https://example.com/direct");
         }),
-      ).pipe(Effect.provide(LighthouseServiceLive)),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(LighthouseServiceLive, BunServices.layer),
+        ),
+      ),
     );
   });
 });

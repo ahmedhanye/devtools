@@ -18,8 +18,13 @@ export {
 export {
   BrowserAbortedError,
   BrowserNotFoundError,
+  BrowserOperationError,
   InvalidBrowserPathError,
   UnsupportedBrowserPlatformError,
+  makeBrowserAbortedError,
+  makeBrowserNotFoundError,
+  makeInvalidBrowserPathError,
+  makeUnsupportedBrowserPlatformError,
 } from "./errors";
 export { installBrowser, installBrowserEffect } from "./installer";
 export {

@@ -1,7 +1,8 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+
 import { createBufferOutput } from "@devtools/core/node";
 import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
@@ -14,13 +15,18 @@ import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as PlatformError from "effect/PlatformError";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
 import { runCli } from "../src/app";
 import { createLazyLighthouseStoreEffect } from "../src/app/program";
 import { runLighthouseAuditCommand } from "../src/commands/lighthouse/audit";
 import { createLighthouseCliContext } from "../src/commands/lighthouse/context";
 import { runLighthouseDiffCommand } from "../src/commands/lighthouse/diff";
+import {
+  InvalidBudgetRuleError,
+  LighthouseOpenerError,
+} from "../src/commands/lighthouse/errors";
 import { stripAnsi } from "../src/commands/lighthouse/formatters/agent";
 import { runLighthouseListCommand } from "../src/commands/lighthouse/list";
 import {
@@ -29,10 +35,6 @@ import {
   runLighthouseOpenCommand,
   runLighthouseOpenCommandEffect,
 } from "../src/commands/lighthouse/open";
-import {
-  InvalidBudgetRuleError,
-  LighthouseOpenerError,
-} from "../src/commands/lighthouse/errors";
 
 const DEFAULT_SAMPLE_ROW: Omit<NewLighthouseRunRecord, "createdAt"> = {
   id: "11111111-2222-3333-4444-555555555555",
@@ -210,8 +212,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       );
 
       const out = stdout.join("\n");
-      const parsed = JSON.parse(out);
-      expect(parsed.scores.performanceScore).toBe(85);
+      const parsed = JSON.parse(out) as {
+        scores?: { performanceScore?: number };
+      };
+      expect(parsed.scores?.performanceScore).toBe(85);
     });
 
     test("evaluates --fail-under and returns 0 on pass", async () => {
@@ -501,9 +505,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       );
 
       expect(capturedSignal).toBe(controller.signal);
-      expect(JSON.parse(stdout.join("\n")).requestedUrl).toBe(
-        "https://example.com/",
-      );
+      expect(
+        (JSON.parse(stdout.join("\n")) as { requestedUrl?: string })
+          .requestedUrl,
+      ).toBe("https://example.com/");
     });
 
     test("forwards deps.signal and returns 130 when aborted", async () => {
@@ -705,9 +710,9 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         },
       );
 
-      const parsed = JSON.parse(stdout.join("\n"));
+      const parsed = JSON.parse(stdout.join("\n")) as Array<{ id?: string }>;
       expect(Array.isArray(parsed)).toBe(true);
-      expect(parsed[0].id).toBe("run-bbb-222");
+      expect(parsed[0]?.id).toBe("run-bbb-222");
     });
 
     test("filters runs cleanly when valid formFactor mobile or desktop is passed", async () => {
@@ -725,9 +730,11 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           log: (msg) => desktopOut.push(msg),
         },
       );
-      const desktopParsed = JSON.parse(desktopOut.join("\n"));
+      const desktopParsed = JSON.parse(desktopOut.join("\n")) as Array<{
+        id?: string;
+      }>;
       expect(desktopParsed).toHaveLength(1);
-      expect(desktopParsed[0].id).toBe("run-desk-2");
+      expect(desktopParsed[0]?.id).toBe("run-desk-2");
 
       const mobileOut: string[] = [];
       await runLighthouseListCommand(
@@ -737,9 +744,11 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           log: (msg) => mobileOut.push(msg),
         },
       );
-      const mobileParsed = JSON.parse(mobileOut.join("\n"));
+      const mobileParsed = JSON.parse(mobileOut.join("\n")) as Array<{
+        id?: string;
+      }>;
       expect(mobileParsed).toHaveLength(1);
-      expect(mobileParsed[0].id).toBe("run-mob-1");
+      expect(mobileParsed[0]?.id).toBe("run-mob-1");
     });
 
     test("returns 1 when database connection throws in list command", async () => {
@@ -939,10 +948,14 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         },
       );
 
-      const parsed = JSON.parse(stdout.join("\n"));
-      expect(parsed.baseline.id).toBe("111111-aaa");
-      expect(parsed.comparison.id).toBe("222222-bbb");
-      expect(parsed.deltas.scores.performanceScore).toBe(15);
+      const parsed = JSON.parse(stdout.join("\n")) as {
+        baseline?: { id?: string };
+        comparison?: { id?: string };
+        deltas?: { scores?: { performanceScore?: number } };
+      };
+      expect(parsed.baseline?.id).toBe("111111-aaa");
+      expect(parsed.comparison?.id).toBe("222222-bbb");
+      expect(parsed.deltas?.scores?.performanceScore).toBe(15);
     });
 
     test("compares runs with insight audits and culprit deltas in terminal mode", async () => {
@@ -1086,12 +1099,20 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         },
       );
 
-      const parsed = JSON.parse(stdout.join("\n"));
-      expect(parsed.deltas.insights.resolved[0].id).toBe(
+      const parsed = JSON.parse(stdout.join("\n")) as {
+        deltas?: {
+          insights?: {
+            resolved?: Array<{ id?: string }>;
+            regressed?: unknown[];
+            clsCulpritDelta?: number | null;
+          };
+        };
+      };
+      expect(parsed.deltas?.insights?.resolved?.[0]?.id).toBe(
         "modern-image-formats",
       );
-      expect(parsed.deltas.insights.regressed.length).toBe(0);
-      expect(parsed.deltas.insights.clsCulpritDelta).toBe(0);
+      expect(parsed.deltas?.insights?.regressed?.length).toBe(0);
+      expect(parsed.deltas?.insights?.clsCulpritDelta).toBe(0);
     });
 
     test("handles malformed summaryJson gracefully in diff command", async () => {
@@ -1163,8 +1184,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           log: (msg) => malformedToValidOut.push(msg),
         },
       );
-      const parsedForward = JSON.parse(malformedToValidOut.join("\n"));
-      expect(parsedForward.deltas.insights).toEqual({
+      const parsedForward = JSON.parse(malformedToValidOut.join("\n")) as {
+        deltas?: { insights?: unknown };
+      };
+      expect(parsedForward.deltas?.insights).toEqual({
         resolved: [],
         regressed: [],
         clsCulpritDelta: null,
@@ -1180,8 +1203,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           log: (msg) => validToMalformedOut.push(msg),
         },
       );
-      const parsedReverse = JSON.parse(validToMalformedOut.join("\n"));
-      expect(parsedReverse.deltas.insights).toEqual({
+      const parsedReverse = JSON.parse(validToMalformedOut.join("\n")) as {
+        deltas?: { insights?: unknown };
+      };
+      expect(parsedReverse.deltas?.insights).toEqual({
         resolved: [],
         regressed: [],
         clsCulpritDelta: null,
@@ -1446,7 +1471,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     });
 
     test("LighthouseOpenerError initializes with code and default exitCode", () => {
-      const err = new LighthouseOpenerError("Viewer error");
+      const err = new LighthouseOpenerError({ message: "Viewer error" });
       expect(err.name).toBe("LighthouseOpenerError");
       expect(err.code).toBe("LIGHTHOUSE_OPENER_ERROR");
       expect(err.exitCode).toBe(1);
@@ -1829,7 +1854,8 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
 
     test("InvalidBudgetRuleError preserves cause and runLighthouseOpenCommand handles opener and exists failures", async () => {
       const rootCause = new Error("bad syntax");
-      const budgetErr = new InvalidBudgetRuleError("Invalid rule", {
+      const budgetErr = new InvalidBudgetRuleError({
+        message: "Invalid rule",
         cause: rootCause,
       });
       expect(budgetErr.cause).toBe(rootCause);

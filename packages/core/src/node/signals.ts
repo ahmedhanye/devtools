@@ -203,8 +203,12 @@ export function attachHostSignals(options: AttachHostSignalsOptions): {
     })();
   };
 
-  const onSigint = () => handleSignal("SIGINT");
-  const onSigterm = () => handleSignal("SIGTERM");
+  const onSigint = () => {
+    handleSignal("SIGINT");
+  };
+  const onSigterm = () => {
+    handleSignal("SIGTERM");
+  };
 
   signalSource.on("SIGINT", onSigint);
   signalSource.on("SIGTERM", onSigterm);

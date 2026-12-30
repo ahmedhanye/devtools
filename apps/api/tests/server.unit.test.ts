@@ -1,20 +1,17 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import { RuntimeConfigError } from "@devtools/core";
 import {
   createBufferOutput,
   createMemorySignalSource,
 } from "@devtools/core/node";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Result from "effect/Result";
-import * as Scope from "effect/Scope";
+
 import {
   resolveBoundHttpServer,
   resolveServerConfig,
   runServerCli,
-  serveManagedHttpEffect,
 } from "../src/app/server";
 import { executeServerMain } from "../src/app/server-cli";
 
@@ -565,46 +562,7 @@ describe("runServerCli", () => {
   });
 });
 
-describe("serveManagedHttpEffect", () => {
-  test("closes scope finalizers when BunHttpServer bind fails", async () => {
-    const blocker = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch() {
-        return new Response("busy");
-      },
-    });
-    const occupiedPort = blocker.port ?? 0;
-    const scope = await Effect.runPromise(Scope.make("sequential"));
-    let finalizerRan = false;
-
-    try {
-      await Effect.runPromise(
-        Scope.addFinalizer(
-          scope,
-          Effect.sync(() => {
-            finalizerRan = true;
-          }),
-        ),
-      );
-
-      await expect(
-        Effect.runPromise(
-          serveManagedHttpEffect({
-            port: occupiedPort,
-            hostname: "127.0.0.1",
-            httpEffect: Effect.succeed(HttpServerResponse.text("ok")),
-          }).pipe(Effect.provideService(Scope.Scope, scope)),
-        ),
-      ).rejects.toThrow();
-
-      await Effect.runPromise(Scope.close(scope, Exit.void));
-      expect(finalizerRan).toBe(true);
-    } finally {
-      await blocker.stop(true);
-    }
-  });
-
+describe("resolveBoundHttpServer", () => {
   test("resolveBoundHttpServer falls back for UnixPathAddress and formats TCP addresses", () => {
     const fallback = { hostname: "127.0.0.1", port: 4000 };
     expect(

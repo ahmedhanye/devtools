@@ -1,6 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "bun:test";
+
 import {
   resolveChromePathOverride,
   resolveChromeSandboxDisabled,
@@ -200,7 +201,7 @@ describe("packages/browser/src/config", () => {
       expect(resolveSeam(funcPlat)?.platform?.()).toBe("linux");
 
       expect(resolveSeam(undefined, "darwin")).toEqual({
-        platform: expect.any(Function),
+        platform: expect.any(Function) as () => string,
       });
       expect(resolveSeam(null as unknown as undefined)).toBeUndefined();
       expect(

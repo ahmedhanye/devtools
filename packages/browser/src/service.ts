@@ -3,10 +3,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import type * as Scope from "effect/Scope";
 import { ChildProcessSpawner } from "effect/process";
+import type * as Scope from "effect/Scope";
+
 import type {
   BrowserAbortedError,
+  BrowserOperationError,
   UnsupportedBrowserPlatformError,
 } from "./errors";
 import {
@@ -53,7 +55,9 @@ export class BrowserService extends Context.Service<
       deps?: BrowserInstallerDependencies,
     ) => Effect.Effect<
       InstalledBrowser,
-      BrowserAbortedError | UnsupportedBrowserPlatformError | Error
+      | BrowserAbortedError
+      | UnsupportedBrowserPlatformError
+      | BrowserOperationError
     >;
     readonly launchBrowserSession: (
       options?: LaunchBrowserSessionOptions,
@@ -76,13 +80,22 @@ export const BrowserServiceLive: Layer.Layer<
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const platformLayer = Layer.mergeAll(
-      Layer.succeed(FileSystem.FileSystem, fs),
-      Layer.succeed(Path.Path, path),
-      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
 
-    const withPlatform = Effect.provide(platformLayer);
+    const withPlatform = <A, E, R>(
+      eff: Effect.Effect<A, E, R>,
+    ): Effect.Effect<
+      A,
+      E,
+      Exclude<
+        Exclude<Exclude<R, FileSystem.FileSystem>, Path.Path>,
+        ChildProcessSpawner.ChildProcessSpawner
+      >
+    > =>
+      eff.pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
 
     return BrowserService.of({
       resolveBrowserPath: (options, deps) =>

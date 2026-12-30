@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+
 import { HealthResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import { ActiveAuditJobResponseSchema } from "@devtools/lighthouse/schemas";
+import * as Schema from "effect/Schema";
+
 import { startServer } from "../src/app/server";
 
 const serverPath = resolve(__dirname, "../src/app/server-cli.ts");
@@ -44,13 +46,14 @@ async function readListeningPort(
       break;
     }
     collected += decoder.decode(raced.res.value, { stream: true });
-    const match = collected.match(/http:\/\/127\.0\.0\.1:(\d+)/);
-    if (match?.[1]) {
+    const match = /http:\/\/127\.0\.0\.1:(\d+)/.exec(collected);
+    if (match?.[1] !== undefined && match[1].length > 0) {
       const port = Number.parseInt(match[1], 10);
       return {
         port,
         readRest: async () => {
           let rest = collected;
+          // oxlint-disable-next-line typescript/no-unnecessary-condition -- stream read loop exits on done/break
           while (true) {
             const next = await reader.read();
             if (next.done) break;
@@ -70,39 +73,19 @@ async function readListeningPort(
 
 describe("Standalone Server CLI Subprocess Lifecycle", () => {
   test("CLI main execution boots server, serves Lighthouse API, and exits gracefully on SIGTERM", async () => {
-    const temp = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch() {
-        return new Response();
-      },
-    });
-    const freePort = temp.port;
-    await temp.stop(true);
-
     const proc = Bun.spawn(["bun", serverPath], {
       env: createSanitizedEnv({
         HOST: "127.0.0.1",
-        PORT: String(freePort),
+        PORT: "0",
       }),
       stdout: "pipe",
       stderr: "pipe",
     });
 
     try {
-      let ready = false;
-      for (let i = 0; i < 40; i++) {
-        try {
-          const res = await fetch(`http://127.0.0.1:${freePort}/api/health`);
-          if (res.status === 200) {
-            ready = true;
-            break;
-          }
-        } catch {
-          await Bun.sleep(50);
-        }
-      }
-      expect(ready).toBe(true);
+      const listening = await readListeningPort(proc.stdout);
+      const freePort = listening.port;
+      expect(freePort).toBeGreaterThan(0);
 
       const healthRes = await fetch(`http://127.0.0.1:${freePort}/api/health`);
       expect(healthRes.status).toBe(200);
@@ -128,7 +111,7 @@ describe("Standalone Server CLI Subprocess Lifecycle", () => {
       const exitCode = await proc.exited;
       expect(exitCode).toBe(0);
 
-      const stdout = await new Response(proc.stdout).text();
+      const stdout = await listening.readRest();
       expect(stdout).toContain("Server listening on http://127.0.0.1:");
       expect(stdout).toContain("Shutting down server...");
     } finally {

@@ -6,10 +6,15 @@ import {
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
+import * as DateTime from "effect/DateTime";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
-function isJsonRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const JsonRecordFromStringSchema = Schema.fromJsonString(
+  Schema.Record(Schema.String, Schema.Unknown),
+);
+const decodeJsonRecord = Schema.decodeUnknownResult(JsonRecordFromStringSchema);
+const encodeJsonRecord = Schema.encodeUnknownResult(JsonRecordFromStringSchema);
 
 const tolerantJsonText = customType<{
   data: Record<string, unknown> | null;
@@ -19,16 +24,12 @@ const tolerantJsonText = customType<{
     return "text";
   },
   toDriver(value) {
-    return JSON.stringify(value);
+    const encoded = encodeJsonRecord(value);
+    return Result.isSuccess(encoded) ? encoded.success : "null";
   },
   fromDriver(value) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      return null;
-    }
-    return isJsonRecord(parsed) ? parsed : null;
+    const parsed = decodeJsonRecord(value);
+    return Result.isSuccess(parsed) ? parsed.success : null;
   },
 });
 
@@ -84,7 +85,7 @@ export const lighthouseRuns = sqliteTable(
     /** Timestamp (in epoch milliseconds) when the run record was persisted. */
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => DateTime.toDate(DateTime.nowUnsafe())),
   },
   (table) => [
     index("lighthouse_runs_url_form_factor_created_at_idx").on(

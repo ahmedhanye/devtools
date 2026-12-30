@@ -72,7 +72,7 @@ export function formatError(
   message: string,
   details?: unknown,
 ): ApiErrorResponse {
-  return Schema.decodeUnknownSync(
+  const result = Schema.decodeUnknownResult(
     ApiErrorResponseSchema,
     STRICT_DECODE_OPTIONS,
   )({
@@ -82,6 +82,10 @@ export function formatError(
       ...(details !== undefined ? { details } : {}),
     },
   });
+  if (result._tag === "Failure") {
+    throw result.failure;
+  }
+  return result.success;
 }
 
 /**

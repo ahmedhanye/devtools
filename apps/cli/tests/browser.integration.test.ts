@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import { createBufferOutput } from "@devtools/core/node";
+
 import { runCli } from "../src";
 import {
   runBrowserInstallCommand,
@@ -25,7 +27,9 @@ describe("CLI Browser Command Integration", () => {
       },
     );
     expect(code).toBe(1);
-    const parsed = JSON.parse(output.stdout.join("\n"));
+    const parsed = JSON.parse(output.stdout.join("\n")) as {
+      found?: boolean;
+    };
     expect(parsed.found).toBe(false);
   });
 

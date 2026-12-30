@@ -9,9 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { InvalidBrowserPathError } from "@devtools/browser";
 import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import * as Effect from "effect/Effect";
+
 import type {
   ExecuteIterationParams,
   LighthouseStore,
@@ -22,8 +24,8 @@ import {
   type LighthouseProgressEvent,
   type SingleIterationResult,
 } from "../src/contracts";
-import { createLighthouseStore, executeLighthouseBatch } from "../src/wiring";
 import { executeIteration } from "../src/infra/runtime/iteration";
+import { createLighthouseStore, executeLighthouseBatch } from "../src/wiring";
 
 function makeMockIterationResult(
   url: string,
@@ -779,11 +781,11 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
     const origRemove = signal.removeEventListener.bind(signal);
     signal.addEventListener = ((...args: Parameters<typeof origAdd>) => {
       addCalls += 1;
-      return origAdd(...args);
+      origAdd(...args);
     }) as typeof signal.addEventListener;
     signal.removeEventListener = ((...args: Parameters<typeof origRemove>) => {
       removeCalls += 1;
-      return origRemove(...args);
+      origRemove(...args);
     }) as typeof signal.removeEventListener;
 
     const promise = executeIteration(
@@ -812,7 +814,9 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
         runLighthouse: async () =>
           new Promise((_, rej) => {
             rejectRun = rej;
-            queueMicrotask(() => controller.abort());
+            queueMicrotask(() => {
+              controller.abort();
+            });
           }),
       },
     );
@@ -880,7 +884,7 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
       ...args: Parameters<typeof origRemove>
     ) => {
       removed += 1;
-      return origRemove(...args);
+      origRemove(...args);
     }) as typeof healthyController.signal.removeEventListener;
 
     const ok = await executeIteration(
@@ -1194,7 +1198,9 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
               rejectRun = rej;
               queueMicrotask(() => {
                 controller.abort();
-                setTimeout(() => rejectRun(new Error("aborted")), 5);
+                setTimeout(() => {
+                  rejectRun(new Error("aborted"));
+                }, 5);
               });
             }),
         },

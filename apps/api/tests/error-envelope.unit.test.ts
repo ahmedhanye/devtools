@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+
 import { STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
+
 import { flattenSchemaError } from "../src/shared/http";
 
 describe("flattenSchemaError", () => {

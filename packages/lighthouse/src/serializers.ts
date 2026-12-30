@@ -1,4 +1,6 @@
 import { API_ERROR_CODES } from "@devtools/core";
+import * as DateTime from "effect/DateTime";
+
 import { resolveSafeHtmlReportPath } from "./config";
 import type {
   AuditJobError,
@@ -39,7 +41,7 @@ export async function serializeLighthouseRunListItem(
   const { publicFields, createdAt } = extractPublicRunFields(row);
   return {
     ...publicFields,
-    createdAt: new Date(createdAt).toISOString(),
+    createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAt)),
     hasHtmlReport:
       (await resolveSafeHtmlReportPath(
         row.htmlReportPath,

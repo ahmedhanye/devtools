@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { Browser } from "@puppeteer/browsers";
 import * as ByteSize from "effect/ByteSize";
@@ -11,10 +12,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
+import { ChildProcessSpawner } from "effect/process";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
+
 import { launchBrowserSession } from "../src";
 import {
   buildVersionCommand,
@@ -749,7 +751,9 @@ describe("Browser Detector & Executable Verification", () => {
     ).toEqual({ valid: false });
 
     const inFlight = new AbortController();
-    setTimeout(() => inFlight.abort(), 30);
+    setTimeout(() => {
+      inFlight.abort();
+    }, 30);
     expect(
       await verifyBrowserExecutable(mockBin, 3000, inFlight.signal),
     ).toEqual({ valid: false });
@@ -866,6 +870,13 @@ describe("Browser Detector & Executable Verification", () => {
       ),
     );
     expect(alts).toEqual([{ path: edgeBin, source: "edge" }]);
+
+    const unsupportedAlts = await Effect.runPromise(
+      probeAlternativeBrowsersEffect({}, "freebsd").pipe(
+        Effect.provide(altLayer),
+      ),
+    );
+    expect(unsupportedAlts).toEqual([]);
 
     const brokenCacheFile = join(testDir, "not-a-dir");
     writeFileSync(brokenCacheFile, "file");

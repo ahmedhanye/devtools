@@ -3,10 +3,22 @@
  *
  * @packageDocumentation
  */
+export { createLinkedAbortController } from "./abort";
+export {
+  DEVTOOLS_LOGO_CSS_PALETTE,
+  DEVTOOLS_LOGO_GLYPH_PATH,
+  DEVTOOLS_LOGO_HEX_PALETTE,
+  DEVTOOLS_LOGO_STROKE_WIDTH,
+  DEVTOOLS_LOGO_VIEW_BOX,
+  getDevToolsLogoRects,
+  type DevToolsLogoPalette,
+  type DevToolsLogoRectSpec,
+} from "./brand";
 export {
   APP_VERSION,
   RuntimeConfigError,
   RuntimeConfigSchema,
+  ValidPortSchema,
   formatRuntimeConfigError,
   parsePortFromEnv,
   type EnvMap,
@@ -31,4 +43,9 @@ export {
   extractSchemaIssues,
   type FormattedSchemaIssue,
 } from "./schema";
+export {
+  TRACER_SPAN_NAMESPACES,
+  formatSpanName,
+  type TracerSpanNamespace,
+} from "./tracer";
 export { UpdateCommandResultSchema, type UpdateCommandResult } from "./update";

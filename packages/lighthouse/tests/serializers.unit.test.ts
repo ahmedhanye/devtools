@@ -1,4 +1,3 @@
-import { API_ERROR_CODES } from "@devtools/core";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
@@ -9,6 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { API_ERROR_CODES } from "@devtools/core";
+
 import { resolveCanonicalArtifactsDir } from "../src/config";
 import {
   AuditCancelledError,
@@ -156,10 +158,12 @@ describe("Lighthouse Run Domain Serializers", () => {
   });
 
   it("maps typed domain errors, Error subclasses, strings, and fallback errors cleanly", () => {
-    const validationErr = new InvalidAuditOptionsError("bad url");
-    const cancelledErr = new AuditCancelledError("cancelled by user");
-    const notFoundErr = new LighthouseRunNotFoundError("abc");
-    const workerErr = new WorkerExecutionError("boom");
+    const validationErr = new InvalidAuditOptionsError({ message: "bad url" });
+    const cancelledErr = new AuditCancelledError({
+      message: "cancelled by user",
+    });
+    const notFoundErr = new LighthouseRunNotFoundError({ message: "abc" });
+    const workerErr = new WorkerExecutionError({ message: "boom" });
 
     expect(serializeAuditError(validationErr)).toEqual({
       code: validationErr.code,

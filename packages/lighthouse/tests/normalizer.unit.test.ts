@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+
 import { STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
+
 import {
   LighthouseRunSummaryDataSchema,
   type LighthouseMedianMetadata,
@@ -594,5 +596,25 @@ describe("normalizeLhr (Lighthouse v13.5.0 LHR normalization)", () => {
     const failedIds = summary.failedAudits.map((a) => a.id);
     expect(failedIds).toContain("audit-failing-boundary");
     expect(failedIds).not.toContain("audit-passing-boundary");
+  });
+
+  it("ignores malformed cls-culprits-insight cluster entries and throws when summary fails schema validation", () => {
+    const lhrWithBadCluster: RawLighthouseResult = {
+      audits: {
+        "cls-culprits-insight": {
+          id: "cls-culprits-insight",
+          details: {
+            items: [{ notItems: true }, "not-a-record"],
+          },
+        },
+      },
+    };
+    expect(normalizeLhr(lhrWithBadCluster).summary.clsCulprits).toEqual([]);
+
+    expect(() =>
+      normalizeLhr({}, {
+        runCount: -1,
+      } as unknown as LighthouseMedianMetadata),
+    ).toThrow();
   });
 });

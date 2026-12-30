@@ -3,6 +3,8 @@ import type { OutputPort } from "@devtools/core/node";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
+import * as Terminal from "effect/Terminal";
+
 import type { DaemonInstance, StartDaemonOptions } from "../../daemon";
 import { createStreamColors } from "../../shared/terminal";
 import { findNextAvailablePort, isPortAvailable } from "./port";
@@ -38,7 +40,13 @@ export interface WebCommandDeps {
   /** Injected interactive confirmation prompt port. */
   confirm?: ConfirmPort | undefined;
   /** Override next available port discovery. */
-  findNextAvailablePort?: typeof findNextAvailablePort | undefined;
+  findNextAvailablePort?:
+    | ((
+        startPort: number,
+        hostname?: string,
+        maxAttempts?: number,
+      ) => Promise<number | null> | number | null)
+    | undefined;
   /** Override stdout/stderr output port. */
   output?: OutputPort | undefined;
   /** Optional TTY flags forwarded from `Stdio`. */
@@ -69,16 +77,10 @@ export interface WebCommandOutcome {
 }
 
 function isPromptCancellation(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     return true;
   }
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-  if (
-    "_tag" in error &&
-    (error._tag === "QuitError" || error._tag === "InterruptedException")
-  ) {
+  if (Terminal.isQuitError(error)) {
     return true;
   }
   return error instanceof Error && error.name === "ExitPromptError";
@@ -140,8 +142,8 @@ async function resolvePortConflict(
   }
 
   const findNext = deps.findNextAvailablePort ?? findNextAvailablePort;
-  const nextPort = findNext(targetPort, targetHost);
-  if (!nextPort) {
+  const nextPort = await findNext(targetPort, targetHost);
+  if (nextPort === null || nextPort === 0) {
     output.writeStderr(
       pcStderr.red(
         `Port ${targetPort} is in use and no available port was found in range.`,
@@ -172,7 +174,7 @@ async function resolveWebTargetPort(
   deps: WebCommandDeps,
   pcStderr: ReturnType<typeof createStreamColors>["pcStderr"],
 ): Promise<{ port: number | null; exitCode?: number }> {
-  if (targetPort === 0 || isPortAvailable(targetPort, targetHost)) {
+  if (targetPort === 0 || (await isPortAvailable(targetPort, targetHost))) {
     return { port: targetPort };
   }
   return resolvePortConflict(targetPort, targetHost, output, deps, pcStderr);

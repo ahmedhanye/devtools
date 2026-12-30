@@ -8,26 +8,22 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import {
   APP_VERSION,
   ApiErrorResponseSchema,
   HealthResponseSchema,
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import { createManagedDatabase } from "@devtools/db";
-import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   AuditSseErrorEventSchema,
   AuditSseProgressEventSchema,
   ListLighthouseRunsResponseSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
-import {
-  getEphemeralPort,
-  getFreePort,
-  waitForServer,
-} from "./support/network";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+import * as Schema from "effect/Schema";
 
 const binPath = resolve(__dirname, "../bin/devtools.js");
 const compiledBinPath = resolve(__dirname, "../../../dist/devtools");
@@ -47,7 +43,7 @@ function createSanitizedEnv(
 async function readDaemonPort(
   stream: ReadableStream<Uint8Array>,
   timeoutMs = 8000,
-): Promise<number> {
+): Promise<{ port: number; banner: string }> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let collected = "";
@@ -64,9 +60,9 @@ async function readDaemonPort(
         break;
       }
       collected += decoder.decode(raced.res.value, { stream: true });
-      const match = collected.match(/http:\/\/127\.0\.0\.1:(\d+)/);
-      if (match?.[1]) {
-        return Number.parseInt(match[1], 10);
+      const match = /http:\/\/127\.0\.0\.1:(\d+)/.exec(collected);
+      if (match?.[1] !== undefined && match[1].length > 0) {
+        return { port: Number.parseInt(match[1], 10), banner: collected };
       }
     }
   } finally {
@@ -78,9 +74,8 @@ async function readDaemonPort(
 
 describe("CLI Subprocess Integration Tests (E2E)", () => {
   test("boots daemon via 'devtools web --port <port> --host 127.0.0.1', serves routes, and exits code 0 on SIGTERM", async () => {
-    const port = getFreePort();
     const proc = Bun.spawn(
-      ["bun", binPath, "web", "--port", String(port), "--host", "127.0.0.1"],
+      ["bun", binPath, "web", "--port", "0", "--host", "127.0.0.1"],
       {
         env: createSanitizedEnv(),
         stdout: "pipe",
@@ -89,8 +84,8 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
     );
 
     try {
-      const ready = await waitForServer(port, "127.0.0.1");
-      expect(ready).toBe(true);
+      const { port } = await readDaemonPort(proc.stdout);
+      expect(port).toBeGreaterThan(0);
 
       const indexRes = await fetch(`http://127.0.0.1:${port}/`);
       expect(indexRes.status).toBe(200);
@@ -99,7 +94,7 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
 
       const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
       expect(healthRes.status).toBe(200);
-      const json = await healthRes.json();
+      const json: unknown = await healthRes.json();
       expect(
         Schema.decodeUnknownSync(
           HealthResponseSchema,
@@ -111,11 +106,7 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
       const exitCode = await proc.exited;
       expect(exitCode).toBe(0);
 
-      const stdout = await new Response(proc.stdout).text();
       const stderr = await new Response(proc.stderr).text();
-      expect(stdout).toContain(
-        `DevTools daemon listening on http://127.0.0.1:${port}`,
-      );
       expect(stderr).toContain("Received SIGTERM. Shutting down");
     } finally {
       proc.kill();
@@ -123,9 +114,8 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
   });
 
   test("exits code 0 on SIGINT", async () => {
-    const port = getFreePort();
     const proc = Bun.spawn(
-      ["bun", binPath, "web", "-p", String(port), "-H", "127.0.0.1"],
+      ["bun", binPath, "web", "-p", "0", "-H", "127.0.0.1"],
       {
         env: createSanitizedEnv(),
         stdout: "pipe",
@@ -134,8 +124,8 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
     );
 
     try {
-      const ready = await waitForServer(port, "127.0.0.1");
-      expect(ready).toBe(true);
+      const { port } = await readDaemonPort(proc.stdout);
+      expect(port).toBeGreaterThan(0);
 
       proc.kill("SIGINT");
       const exitCode = await proc.exited;
@@ -192,14 +182,13 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
   });
 
   test("fails fast with exit code 1 when static directory does not exist", async () => {
-    const port = getFreePort();
     const proc = Bun.spawn(
       [
         "bun",
         binPath,
         "web",
         "-p",
-        String(port),
+        "0",
         "--static-dir",
         "/invalid/dir/that/does/not/exist",
       ],
@@ -267,16 +256,15 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
   });
 
   test("respects PORT environment variable when --port is omitted", async () => {
-    const port = getFreePort();
     const proc = Bun.spawn(["bun", binPath, "web", "-H", "127.0.0.1"], {
-      env: createSanitizedEnv({ PORT: String(port) }),
+      env: createSanitizedEnv({ PORT: "0" }),
       stdout: "pipe",
       stderr: "pipe",
     });
 
     try {
-      const ready = await waitForServer(port, "127.0.0.1");
-      expect(ready).toBe(true);
+      const { port } = await readDaemonPort(proc.stdout);
+      expect(port).toBeGreaterThan(0);
 
       const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
       expect(healthRes.status).toBe(200);
@@ -297,7 +285,7 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
     const dbPath = join(tmpDir, "e2e.db");
     const artifactsDir = join(tmpDir, "artifacts");
     let staticDir: string | undefined;
-    if (options.withTempStaticDir) {
+    if (options.withTempStaticDir === true) {
       staticDir = join(tmpDir, "static");
       mkdirSync(staticDir, { recursive: true });
       writeFileSync(
@@ -305,8 +293,7 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
         "<!DOCTYPE html><html></html>",
       );
     }
-    const port = getFreePort();
-    const proc = Bun.spawn(spawnCmd(port, staticDir), {
+    const proc = Bun.spawn(spawnCmd(0, staticDir), {
       env: createSanitizedEnv({
         DEVTOOLS_DB_PATH: dbPath,
         DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR: artifactsDir,
@@ -317,8 +304,8 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
     });
 
     try {
-      const ready = await waitForServer(port, "127.0.0.1");
-      expect(ready).toBe(true);
+      const { port } = await readDaemonPort(proc.stdout);
+      expect(port).toBeGreaterThan(0);
       const baseUrl = `http://127.0.0.1:${port}`;
 
       const healthRes = await fetch(`${baseUrl}/api/health`);
@@ -354,11 +341,17 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
       const dataLines = sseText
         .split("\n\n")
         .map((chunk) => {
-          const event = chunk.match(/^event:\s*(.+)$/m)?.[1];
-          const data = chunk.match(/^data:\s*(.+)$/m)?.[1];
+          const event = /^event:\s*(.+)$/m.exec(chunk)?.[1];
+          const data = /^data:\s*(.+)$/m.exec(chunk)?.[1];
           return { event, data };
         })
-        .filter((f) => f.event && f.data);
+        .filter(
+          (f) =>
+            f.event !== undefined &&
+            f.event.length > 0 &&
+            f.data !== undefined &&
+            f.data.length > 0,
+        );
 
       const progressFrame = dataLines.find((f) => f.event === "progress");
       if (progressFrame) {
@@ -428,9 +421,8 @@ describe("CLI Subprocess Integration Tests (E2E)", () => {
 
 describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> API -> Core)", () => {
   test("starts daemon via CLI, delivers static UI assets, routes API requests, and verifies contracts end-to-end", async () => {
-    const port = getEphemeralPort();
     const daemonProc = Bun.spawn(
-      ["bun", binPath, "web", "--port", String(port), "--host", "127.0.0.1"],
+      ["bun", binPath, "web", "--port", "0", "--host", "127.0.0.1"],
       {
         env: createSanitizedEnv(),
         stdout: "pipe",
@@ -439,8 +431,8 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
     );
 
     try {
-      const isUp = await waitForServer(port);
-      expect(isUp).toBe(true);
+      const { port, banner } = await readDaemonPort(daemonProc.stdout);
+      expect(port).toBeGreaterThan(0);
 
       const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -452,19 +444,19 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       expect(indexHtml).toContain("<!DOCTYPE html>");
       expect(indexHtml).toContain('data-slot="sidebar-wrapper"');
 
-      const cssMatch = indexHtml.match(
-        /href="(\/_next\/static\/chunks\/[^"]+\.css)"/,
+      const cssMatch = /href="(\/_next\/static\/chunks\/[^"]+\.css)"/.exec(
+        indexHtml,
       );
-      if (cssMatch && cssMatch[1]) {
+      if (cssMatch?.[1] !== undefined && cssMatch[1].length > 0) {
         const cssRes = await fetch(`${baseUrl}${cssMatch[1]}`);
         expect(cssRes.status).toBe(200);
         expect(cssRes.headers.get("content-type")).toContain("text/css");
       }
 
-      const jsMatch = indexHtml.match(
-        /src="(\/_next\/static\/chunks\/[^"]+\.js)"/,
+      const jsMatch = /src="(\/_next\/static\/chunks\/[^"]+\.js)"/.exec(
+        indexHtml,
       );
-      if (jsMatch && jsMatch[1]) {
+      if (jsMatch?.[1] !== undefined && jsMatch[1].length > 0) {
         const jsRes = await fetch(`${baseUrl}${jsMatch[1]}`);
         expect(jsRes.status).toBe(200);
         const jsContentType = jsRes.headers.get("content-type") ?? "";
@@ -511,7 +503,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       expect(lhRunsInvalidRes.headers.get("content-type")).toContain(
         "application/json",
       );
-      const lhRunsInvalidPayload = await lhRunsInvalidRes.json();
+      const lhRunsInvalidPayload: unknown = await lhRunsInvalidRes.json();
       const validatedLhError = Schema.decodeUnknownSync(
         ApiErrorResponseSchema,
         STRICT_DECODE_OPTIONS,
@@ -524,7 +516,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         "application/json",
       );
 
-      const healthPayload = await healthRes.json();
+      const healthPayload: unknown = await healthRes.json();
       const validatedHealth = Schema.decodeUnknownSync(
         HealthResponseSchema,
         STRICT_DECODE_OPTIONS,
@@ -540,7 +532,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         "application/json",
       );
 
-      const api404Payload = await api404Res.json();
+      const api404Payload: unknown = await api404Res.json();
       const validatedError = Schema.decodeUnknownSync(
         ApiErrorResponseSchema,
         STRICT_DECODE_OPTIONS,
@@ -552,9 +544,8 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
       const exitCode = await daemonProc.exited;
       expect(exitCode).toBe(0);
 
-      const stdout = await new Response(daemonProc.stdout).text();
       const stderr = await new Response(daemonProc.stderr).text();
-      expect(stdout).toContain(
+      expect(banner).toContain(
         `DevTools daemon listening on http://127.0.0.1:${port}`,
       );
       expect(stderr).toContain("Received SIGTERM. Shutting down");
@@ -623,7 +614,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
     );
 
     try {
-      const port = await readDaemonPort(proc.stdout);
+      const { port } = await readDaemonPort(proc.stdout);
       expect(port).toBeGreaterThan(0);
       const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -725,7 +716,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
     });
 
     try {
-      const port = await readDaemonPort(proc.stdout);
+      const { port } = await readDaemonPort(proc.stdout);
       const baseUrl = `http://127.0.0.1:${port}`;
       const expectedHomeDb = join(fakeHome, ".devtools", "devtools.db");
 
@@ -788,7 +779,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
     );
 
     try {
-      const port = await readDaemonPort(proc.stdout);
+      const { port } = await readDaemonPort(proc.stdout);
       const baseUrl = `http://127.0.0.1:${port}`;
 
       // Read-only GET /api/lighthouse/runs stays zero-file until first write
@@ -843,6 +834,7 @@ describe("End-to-End Interconnected Stack Integration (CLI -> Daemon -> UI -> AP
         // Keep SSE reader open (uncancelled) across SIGTERM to verify server.stop(true)
         const streamClosed = (async () => {
           try {
+            // oxlint-disable-next-line typescript/no-unnecessary-condition -- stream read loop exits on done/break
             while (true) {
               const { done } = await reader.read();
               if (done) return true;

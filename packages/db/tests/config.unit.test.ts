@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import * as Effect from "effect/Effect";
+
 import {
   BunDbPlatformLayer,
   DatabaseClosedError,
@@ -26,11 +28,11 @@ import {
   type DatabaseService,
   type SyncOnly,
 } from "../src";
+import { resolveInitialDatabasePath } from "../src/config";
 import {
   EMBEDDED_SQL_BY_TAG,
   resolveEmbeddedMigrations,
 } from "../src/migrator";
-import { resolveInitialDatabasePath } from "../src/config";
 
 const runDbPath = (
   ...args: Parameters<typeof resolveDatabasePath>
@@ -409,8 +411,8 @@ describe("SyncOnly compile-time enforcement", () => {
 });
 
 describe("resolveEmbeddedMigrations", () => {
-  it("parses valid journal entries using the embedded SQL registry", () => {
-    const migrations = resolveEmbeddedMigrations([
+  it("parses valid journal entries using the embedded SQL registry", async () => {
+    const migrations = await resolveEmbeddedMigrations([
       { tag: "0000_init", when: 1000 },
       { tag: "0001_brave_lilandra", when: 2000 },
     ]);
@@ -421,18 +423,22 @@ describe("resolveEmbeddedMigrations", () => {
     expect(EMBEDDED_SQL_BY_TAG["0000_init"]).toContain("CREATE TABLE");
   });
 
-  it("throws an actionable error when a journal tag is missing or empty", () => {
-    expect(() =>
+  it("throws an actionable error when a journal tag is missing or empty", async () => {
+    await expect(
       resolveEmbeddedMigrations([{ tag: "0002_missing", when: 3000 }], {
         "0000_init": "CREATE TABLE x (id text);",
       }),
-    ).toThrow('Missing embedded SQL migration for journal tag "0002_missing"');
+    ).rejects.toThrow(
+      'Missing embedded SQL migration for journal tag "0002_missing"',
+    );
 
-    expect(() =>
+    await expect(
       resolveEmbeddedMigrations([{ tag: "0002_empty", when: 3000 }], {
         "0002_empty": "   ",
       }),
-    ).toThrow('Missing embedded SQL migration for journal tag "0002_empty"');
+    ).rejects.toThrow(
+      'Missing embedded SQL migration for journal tag "0002_empty"',
+    );
   });
 });
 

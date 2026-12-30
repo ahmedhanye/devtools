@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+
 import {
   BrowserAbortedError,
   UnsupportedBrowserPlatformError,
@@ -176,7 +178,9 @@ describe("Browser Installer", () => {
         install: () =>
           new Promise((_resolve, reject) => {
             rejectDownload = reject;
-            queueMicrotask(() => midController.abort("SIGTERM"));
+            queueMicrotask(() => {
+              midController.abort("SIGTERM");
+            });
           }),
       },
     );
@@ -272,7 +276,9 @@ describe("Browser Installer", () => {
       buildId: string;
       browser: string;
     }) => void;
-    setTimeout(() => installController.abort("abort-install"), 20);
+    setTimeout(() => {
+      installController.abort("abort-install");
+    }, 20);
     const installError = await Effect.runPromise(
       Effect.flip(
         installBrowserEffect(

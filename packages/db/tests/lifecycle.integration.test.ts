@@ -1,9 +1,7 @@
 import { Database as BunSqliteDatabase } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import {
-  accessSync,
   chmodSync,
-  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,11 +15,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import type { Digest } from "effect/crypto";
+import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
-import * as Effect from "effect/Effect";
+
 import {
   assertInspectionCompatible,
   BunDbPlatformLayer,
@@ -49,7 +50,7 @@ import {
 } from "../src/migrator";
 
 const runPlatform = <A, E>(
-  eff: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+  eff: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Digest.Digest>,
 ): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provide(BunDbPlatformLayer)));
 
@@ -65,14 +66,66 @@ async function withDatabase<T>(
   }
 }
 
-function deniesWriteAccess(targetPath: string): boolean {
-  try {
-    accessSync(targetPath, constants.W_OK);
-    return false;
-  } catch {
-    return true;
-  }
-}
+const runPlatformDenied = <A, E>(
+  deniedTargets: readonly string[],
+  eff: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Digest.Digest>,
+): Promise<A> => {
+  const deniedLayer = Layer.effect(
+    FileSystem.FileSystem,
+    Effect.gen(function* () {
+      const baseFs = yield* FileSystem.FileSystem;
+      const isDenied = (target: string): boolean =>
+        deniedTargets.some(
+          (denied) => target === denied || target.startsWith(`${denied}/`),
+        );
+      const deniedFs: FileSystem.FileSystem = {
+        ...baseFs,
+        access: (
+          target: string,
+          options?: {
+            readonly ok?: boolean | undefined;
+            readonly readable?: boolean | undefined;
+            readonly writable?: boolean | undefined;
+          },
+        ) =>
+          options?.writable === true && isDenied(target)
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "access",
+                  pathOrDescriptor: target,
+                  cause: Object.assign(new Error("EACCES"), { code: "EACCES" }),
+                }),
+              )
+            : baseFs.access(target, options),
+        writeFileString: (
+          target: string,
+          data: string,
+          options?: {
+            readonly flag?: FileSystem.OpenFlag | undefined;
+            readonly mode?: number | undefined;
+          },
+        ) =>
+          isDenied(target)
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "writeFileString",
+                  pathOrDescriptor: target,
+                  cause: Object.assign(new Error("EACCES"), { code: "EACCES" }),
+                }),
+              )
+            : baseFs.writeFileString(target, data, options),
+      };
+      return deniedFs;
+    }),
+  ).pipe(Layer.provide(BunDbPlatformLayer));
+  return Effect.runPromise(
+    eff.pipe(Effect.provide(Layer.mergeAll(BunDbPlatformLayer, deniedLayer))),
+  );
+};
 
 describe("Database preflight inspection, backups, and daemon PID guard (packages/db)", () => {
   it("classifies missing, empty, current, outdated, newer, foreign, diverged, corrupt, path_error, locked, and unwritable states", async () => {
@@ -131,20 +184,19 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
           )
         ).status,
       ).toBe("current");
-      if (deniesWriteAccess(currentPath)) {
-        expect(
-          (
-            await runPlatform(
-              inspectDatabase({ path: currentPath, mode: "read-write" }),
-            )
-          ).status,
-        ).toBe("unwritable");
-      }
+      expect(
+        (
+          await runPlatformDenied(
+            [currentPath],
+            inspectDatabase({ path: currentPath, mode: "read-write" }),
+          )
+        ).status,
+      ).toBe("unwritable");
       chmodSync(currentPath, 0o644);
 
       // 5. Outdated
       const outdatedPath = join(tmpDir, "outdated.db");
-      const twoMigrations = resolveEmbeddedMigrations(
+      const twoMigrations = await resolveEmbeddedMigrations(
         [
           { tag: "m1", when: 1000 },
           { tag: "m2", when: 2000 },
@@ -171,7 +223,7 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
 
       // 6. Newer
       const newerPath = join(tmpDir, "newer.db");
-      const threeMigrations = resolveEmbeddedMigrations(
+      const threeMigrations = await resolveEmbeddedMigrations(
         [
           { tag: "m1", when: 1000 },
           { tag: "m2", when: 2000 },
@@ -301,15 +353,14 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       const roZeroPath = join(tmpDir, "ro-zero.db");
       writeFileSync(roZeroPath, "");
       chmodSync(roZeroPath, 0o444);
-      if (deniesWriteAccess(roZeroPath)) {
-        expect(
-          (
-            await runPlatform(
-              inspectDatabase({ path: roZeroPath, mode: "read-write" }),
-            )
-          ).status,
-        ).toBe("unwritable");
-      }
+      expect(
+        (
+          await runPlatformDenied(
+            [roZeroPath],
+            inspectDatabase({ path: roZeroPath, mode: "read-write" }),
+          )
+        ).status,
+      ).toBe("unwritable");
       chmodSync(roZeroPath, 0o644);
 
       // 13. Unwritable parent dir for missing DB
@@ -317,18 +368,17 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       mkdirSync(roDir);
       chmodSync(roDir, 0o555);
       try {
-        if (deniesWriteAccess(roDir)) {
-          expect(
-            (
-              await runPlatform(
-                inspectDatabase({
-                  path: join(roDir, "new.db"),
-                  mode: "read-write",
-                }),
-              )
-            ).status,
-          ).toBe("unwritable");
-        }
+        expect(
+          (
+            await runPlatformDenied(
+              [roDir],
+              inspectDatabase({
+                path: join(roDir, "new.db"),
+                mode: "read-write",
+              }),
+            )
+          ).status,
+        ).toBe("unwritable");
       } finally {
         chmodSync(roDir, 0o755);
       }
@@ -426,15 +476,14 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       }
       chmodSync(walRoDir, 0o555);
       try {
-        if (deniesWriteAccess(walRoDir)) {
-          expect(
-            (
-              await runPlatform(
-                inspectDatabase({ path: walRoDb, mode: "read" }),
-              )
-            ).status,
-          ).toBe("unwritable");
-        }
+        expect(
+          (
+            await runPlatformDenied(
+              [walRoDir],
+              inspectDatabase({ path: walRoDb, mode: "read" }),
+            )
+          ).status,
+        ).toBe("unwritable");
       } finally {
         chmodSync(walRoDir, 0o755);
       }
@@ -467,18 +516,17 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       writeFileSync(join(noExecDir, "hidden.db"), "");
       chmodSync(noExecDir, 0o000);
       try {
-        if (deniesWriteAccess(noExecDir)) {
-          expect(
-            (
-              await runPlatform(
-                inspectDatabase({
-                  path: join(noExecDir, "hidden.db"),
-                  mode: "read",
-                }),
-              )
-            ).status,
-          ).toBe("unwritable");
-        }
+        expect(
+          (
+            await runPlatformDenied(
+              [noExecDir],
+              inspectDatabase({
+                path: join(noExecDir, "hidden.db"),
+                mode: "read",
+              }),
+            )
+          ).status,
+        ).toBe("unwritable");
       } finally {
         chmodSync(noExecDir, 0o755);
       }
@@ -508,15 +556,15 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         "current",
         "outdated",
       ] as const) {
-        expect(() =>
+        expect(() => {
           assertInspectionCompatible({
             status,
             path: currentPath,
             pendingCount: 0,
             appliedCount: 0,
             writable: true,
-          }),
-        ).not.toThrow();
+          });
+        }).not.toThrow();
       }
       for (const status of [
         "newer",
@@ -586,34 +634,33 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       });
       chmodSync(roDbPath, 0o444);
       try {
-        if (deniesWriteAccess(roDbPath)) {
-          expect(
-            (
-              await runPlatform(
-                inspectDatabase({ path: roDbPath, mode: "read" }),
-              )
-            ).writable,
-          ).toBe(false);
-          await withDatabase(
-            { path: roDbPath, idleTimeoutMs: 0 },
-            async (roHandle) => {
-              expect(
-                await Effect.runPromise(
-                  roHandle.read((db) => db.select().from(systemMetadata).all()),
-                ),
-              ).toEqual([]);
-            },
-          );
-        }
+        expect(
+          (
+            await runPlatformDenied(
+              [roDbPath],
+              inspectDatabase({ path: roDbPath, mode: "read" }),
+            )
+          ).writable,
+        ).toBe(false);
+        await withDatabase(
+          { path: roDbPath, idleTimeoutMs: 0 },
+          async (roHandle) => {
+            expect(
+              await Effect.runPromise(
+                roHandle.read((db) => db.select().from(systemMetadata).all()),
+              ),
+            ).toEqual([]);
+          },
+        );
       } finally {
         chmodSync(roDbPath, 0o644);
       }
 
       const fkMem = new BunSqliteDatabase(":memory:");
-      const m1 = resolveEmbeddedMigrations([{ tag: "m1", when: 1000 }], {
+      const m1 = await resolveEmbeddedMigrations([{ tag: "m1", when: 1000 }], {
         m1: "CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p(id));",
       });
-      const m2BadFk = resolveEmbeddedMigrations(
+      const m2BadFk = await resolveEmbeddedMigrations(
         [
           { tag: "m1", when: 1000 },
           { tag: "m2", when: 2000 },
@@ -627,7 +674,80 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       await expect(
         runPlatform(initializeBaselineSchema(fkMem, m2BadFk)),
       ).rejects.toThrow("Foreign key integrity check failed");
+      const m2BadSql = await resolveEmbeddedMigrations(
+        [
+          { tag: "m1", when: 1000 },
+          { tag: "m2", when: 2000 },
+        ],
+        {
+          m1: "CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p(id));",
+          m2: "INVALID SQL SYNTAX;",
+        },
+      );
+      await expect(
+        runPlatform(initializeBaselineSchema(fkMem, m2BadSql)),
+      ).rejects.toThrow(/syntax error/i);
+      const origFkRun = fkMem.run.bind(fkMem);
+      fkMem.run = (sqlText, ...args) => {
+        if (sqlText === "INVALID SQL SYNTAX;") {
+          // oxlint-disable-next-line typescript/only-throw-error -- exercises non-Error fallback message in migrator catch
+          throw "non-error migration throw";
+        }
+        return origFkRun(sqlText, ...args);
+      };
+      try {
+        await expect(
+          runPlatform(initializeBaselineSchema(fkMem, m2BadSql)),
+        ).rejects.toThrow("SQLite migration transaction failed.");
+      } finally {
+        fkMem.run = origFkRun;
+      }
       fkMem.close(true);
+
+      // Simulate VACUUM INTO ? failure on upgrade inside client-connection & migrator
+      const vacuumFailDb = join(tmpDir, "vacuum-fail.db");
+      const rawVacuum = new BunSqliteDatabase(vacuumFailDb, { create: true });
+      const initOnly = await resolveEmbeddedMigrations(
+        [{ tag: "0000_init", when: 1000 }],
+        {
+          "0000_init": readFileSync(
+            join(import.meta.dir, "../drizzle/0000_init.sql"),
+            "utf8",
+          ),
+        },
+      );
+      await runPlatform(initializeBaselineSchema(rawVacuum, initOnly));
+      rawVacuum.close(true);
+      const originalRun = Object.getOwnPropertyDescriptor(
+        BunSqliteDatabase.prototype,
+        "run",
+      )?.value as typeof BunSqliteDatabase.prototype.run;
+      const runSpy = BunSqliteDatabase.prototype;
+      const patchedRun = function (
+        this: BunSqliteDatabase,
+        query: string,
+        ...params: Parameters<typeof originalRun> extends [unknown, ...infer R]
+          ? R
+          : never
+      ) {
+        if (query.startsWith("VACUUM INTO")) {
+          throw new Error("simulated vacuum failure");
+        }
+        return originalRun.call(this, query, ...params);
+      };
+      runSpy.run = patchedRun;
+      try {
+        await withDatabase(
+          { path: vacuumFailDb, idleTimeoutMs: 0 },
+          async (handle) => {
+            await expect(
+              Effect.runPromise(handle.ensureReady),
+            ).rejects.toMatchObject({ kind: "corrupt" });
+          },
+        );
+      } finally {
+        runSpy.run = originalRun;
+      }
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -647,16 +767,15 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
           // Second read reuses cached baseline bytes and rejects writes
           await expect(
             Effect.runPromise(
-              handle.read((db) =>
-                db
-                  .insert(systemMetadata)
+              handle.read((db) => {
+                db.insert(systemMetadata)
                   .values({
                     key: "blocked",
                     value: "nope",
                     updatedAt: new Date(),
                   })
-                  .run(),
-              ),
+                  .run();
+              }),
             ),
           ).rejects.toThrow(/readonly/i);
           expect(existsSync(missingPath)).toBe(false);
@@ -698,7 +817,7 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
     try {
       const dbPath = join(tmpDir, "outdated.db");
       const raw = new BunSqliteDatabase(dbPath, { create: true });
-      const firstOnly = resolveEmbeddedMigrations(
+      const firstOnly = await resolveEmbeddedMigrations(
         [{ tag: "0000_init", when: 1000 }],
         {
           "0000_init": readFileSync(
@@ -739,10 +858,10 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-backup-"));
     try {
       const dbPath = join(tmpDir, "devtools.db");
-      const m1 = resolveEmbeddedMigrations([{ tag: "m1", when: 1000 }], {
+      const m1 = await resolveEmbeddedMigrations([{ tag: "m1", when: 1000 }], {
         m1: "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id)); INSERT INTO parent VALUES (1); INSERT INTO child VALUES (10, 1);",
       });
-      const m1And2 = resolveEmbeddedMigrations(
+      const m1And2 = await resolveEmbeddedMigrations(
         [
           { tag: "m1", when: 1000 },
           { tag: "m2", when: 2000 },
@@ -860,7 +979,7 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
         expect(await runPlatform(listLiveDaemons(pidDir))).toHaveLength(1);
 
         const raw = new BunSqliteDatabase(dbPath, { create: true });
-        const firstOnly = resolveEmbeddedMigrations(
+        const firstOnly = await resolveEmbeddedMigrations(
           [{ tag: "0000_init", when: 1000 }],
           {
             "0000_init": readFileSync(
@@ -946,18 +1065,17 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       // writeDaemonInfo cleans up temp file and rethrows on write failure
       chmodSync(pidDir!, 0o555);
       try {
-        if (deniesWriteAccess(pidDir!)) {
-          await expect(
-            runPlatform(
-              writeDaemonInfo(pidDir, {
-                pid: process.pid,
-                port: 4000,
-                hostname: "127.0.0.1",
-                startedAt: new Date().toISOString(),
-              }),
-            ),
-          ).rejects.toThrow();
-        }
+        await expect(
+          runPlatformDenied(
+            [pidDir!],
+            writeDaemonInfo(pidDir, {
+              pid: process.pid,
+              port: 4000,
+              hostname: "127.0.0.1",
+              startedAt: new Date().toISOString(),
+            }),
+          ),
+        ).rejects.toThrow();
       } finally {
         chmodSync(pidDir!, 0o700);
       }
@@ -1024,7 +1142,7 @@ describe("Database preflight inspection, backups, and daemon PID guard (packages
       const linkDbPath = join(aliasDir, "link.db");
 
       const raw = new BunSqliteDatabase(realDbPath, { create: true });
-      const firstOnly = resolveEmbeddedMigrations(
+      const firstOnly = await resolveEmbeddedMigrations(
         [{ tag: "0000_init", when: 1000 }],
         {
           "0000_init": readFileSync(

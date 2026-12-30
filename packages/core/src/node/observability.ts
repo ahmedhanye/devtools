@@ -2,11 +2,12 @@ import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as LogLevel from "effect/LogLevel";
 import * as Logger from "effect/Logger";
+import type * as LogLevel from "effect/LogLevel";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
+
 import { type EnvMap, RuntimeConfigError } from "../config";
 import { createEnvConfigProvider } from "./config";
 
@@ -42,31 +43,31 @@ const LOG_FORMAT_MAP: Readonly<Record<string, LogFormat>> = {
 
 const OptionalTrimmedStringSchema = Schema.Trim;
 
-function resolveOptionalEnumEnv<A>(
+const resolveOptionalEnumEnv = Effect.fn("resolveOptionalEnumEnv")(function* <
+  A,
+>(
   envKey: string,
   lookup: Readonly<Record<string, A>>,
   defaultValue: A,
   expectedLabel: string,
-): Effect.Effect<A, RuntimeConfigError> {
-  return Effect.gen(function* () {
-    const raw = yield* Config.option(
-      Config.schema(OptionalTrimmedStringSchema, envKey),
-    ).pipe(Effect.map(Option.getOrUndefined), Effect.orDie);
-    if (raw === undefined || raw.length === 0) {
-      return defaultValue;
-    }
-    const key = raw.toLowerCase();
-    const mapped = Object.hasOwn(lookup, key) ? lookup[key] : undefined;
-    if (!mapped) {
-      return yield* Effect.fail(
-        new RuntimeConfigError({
-          message: `Invalid environment variable ${envKey}="${raw}": expected one of ${expectedLabel}`,
-        }),
-      );
-    }
-    return mapped;
-  });
-}
+) {
+  const raw = yield* Config.option(
+    Config.schema(OptionalTrimmedStringSchema, envKey),
+  ).pipe(Effect.map(Option.getOrUndefined), Effect.orDie);
+  if (raw === undefined || raw.length === 0) {
+    return defaultValue;
+  }
+  const key = raw.toLowerCase();
+  const mapped = Object.hasOwn(lookup, key) ? lookup[key] : undefined;
+  if (mapped === undefined) {
+    return yield* Effect.fail(
+      new RuntimeConfigError({
+        message: `Invalid environment variable ${envKey}="${raw}": expected one of ${expectedLabel}`,
+      }),
+    );
+  }
+  return mapped;
+});
 
 /**
  * Resolves opt-in observability settings from `DEVTOOLS_LOG_LEVEL` and
@@ -80,26 +81,26 @@ function resolveOptionalEnumEnv<A>(
  * @param env - Explicit environment variable dictionary supplied by the caller.
  * @returns Effect resolving {@link ObservabilityConfig} or failing with {@link RuntimeConfigError}.
  */
-export const resolveObservabilityConfig = (
+export const resolveObservabilityConfig: (
   env: EnvMap,
-): Effect.Effect<ObservabilityConfig, RuntimeConfigError> => {
+) => Effect.Effect<ObservabilityConfig, RuntimeConfigError> = Effect.fn(
+  "resolveObservabilityConfig",
+)(function* (env: EnvMap) {
   const provider = createEnvConfigProvider(env);
-  return Effect.gen(function* () {
-    const logLevel = yield* resolveOptionalEnumEnv(
-      "DEVTOOLS_LOG_LEVEL",
-      LOG_LEVEL_MAP,
-      "None",
-      "All, Fatal, Error, Warn, Info, Debug, Trace, None",
-    );
-    const logFormat = yield* resolveOptionalEnumEnv(
-      "DEVTOOLS_LOG_FORMAT",
-      LOG_FORMAT_MAP,
-      "pretty",
-      "pretty, json, logfmt",
-    );
-    return { logLevel, logFormat };
-  }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, provider));
-};
+  const logLevel = yield* resolveOptionalEnumEnv(
+    "DEVTOOLS_LOG_LEVEL",
+    LOG_LEVEL_MAP,
+    "None",
+    "All, Fatal, Error, Warn, Info, Debug, Trace, None",
+  ).pipe(Effect.provideService(ConfigProvider.ConfigProvider, provider));
+  const logFormat = yield* resolveOptionalEnumEnv(
+    "DEVTOOLS_LOG_FORMAT",
+    LOG_FORMAT_MAP,
+    "pretty",
+    "pretty, json, logfmt",
+  ).pipe(Effect.provideService(ConfigProvider.ConfigProvider, provider));
+  return { logLevel, logFormat };
+});
 
 function selectStderrLogger(
   logFormat: LogFormat,
@@ -148,32 +149,4 @@ export function createObservabilityLayerFromEnv(
   return Layer.unwrap(
     Effect.map(resolveObservabilityConfig(env ?? {}), createObservabilityLayer),
   );
-}
-
-/**
- * Canonical `effect/Tracer` span namespace prefixes shared across backend packages.
- */
-export const TRACER_SPAN_NAMESPACES = {
-  browser: "devtools.browser",
-  lighthouse: "devtools.lighthouse",
-  db: "devtools.db",
-} as const;
-
-/**
- * Domain namespace key for {@link TRACER_SPAN_NAMESPACES}.
- */
-export type TracerSpanNamespace = keyof typeof TRACER_SPAN_NAMESPACES;
-
-/**
- * Formats a dot-separated `effect/Tracer` span name under a canonical backend namespace.
- *
- * @param namespace - Target backend domain namespace.
- * @param operation - Operation identifier within the namespace.
- * @returns Full span name such as `"devtools.browser.detect"`.
- */
-export function formatSpanName(
-  namespace: TracerSpanNamespace,
-  operation: string,
-): string {
-  return `${TRACER_SPAN_NAMESPACES[namespace]}.${operation}`;
 }

@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
+import * as Schema from "effect/Schema";
+
 import {
   resolveChromePathOverride,
   resolvePlatform,
@@ -23,7 +25,11 @@ import {
   BrowserAbortedError,
   BrowserNotFoundError,
   InvalidBrowserPathError,
+  type BrowserOperationError,
+  makeBrowserNotFoundError,
+  makeInvalidBrowserPathError,
   runAbortableBrowserEffect,
+  toBrowserOperationError,
   withAbortSignal,
 } from "./errors";
 import type {
@@ -40,7 +46,7 @@ export type BrowserResolveError =
   | BrowserNotFoundError
   | InvalidBrowserPathError
   | BrowserAbortedError
-  | Error;
+  | BrowserOperationError;
 
 /**
  * Injectable probe dependencies for {@link resolveBrowserPath} and {@link getBrowserStatus}.
@@ -87,14 +93,13 @@ export interface WaterfallDependencies {
 
 function toResolveError(err: unknown): BrowserResolveError {
   if (
-    err instanceof BrowserNotFoundError ||
-    err instanceof InvalidBrowserPathError ||
-    err instanceof BrowserAbortedError ||
-    err instanceof Error
+    Schema.is(BrowserNotFoundError)(err) ||
+    Schema.is(InvalidBrowserPathError)(err) ||
+    Schema.is(BrowserAbortedError)(err)
   ) {
     return err;
   }
-  return new Error(String(err));
+  return toBrowserOperationError(err);
 }
 
 type VerifyEffectFn = (
@@ -142,7 +147,11 @@ const findFirstRunnableCandidateEffect = (
   Effect.gen(function* () {
     for (const candidate of candidates) {
       const check = yield* verify(candidate.path, timeoutMs, signal);
-      if (check.valid && check.version) {
+      if (
+        check.valid &&
+        check.version !== undefined &&
+        check.version.length > 0
+      ) {
         return {
           executablePath: candidate.path,
           version: check.version,
@@ -168,7 +177,11 @@ const verifyExplicitCandidateOrFailEffect = (
 > =>
   Effect.gen(function* () {
     const check = yield* verify(candidatePath, timeoutMs, signal);
-    if (check.valid && check.version) {
+    if (
+      check.valid &&
+      check.version !== undefined &&
+      check.version.length > 0
+    ) {
       return {
         executablePath: candidatePath,
         version: check.version,
@@ -176,7 +189,7 @@ const verifyExplicitCandidateOrFailEffect = (
       };
     }
     return yield* Effect.fail(
-      new InvalidBrowserPathError(
+      makeInvalidBrowserPathError(
         candidatePath,
         "path does not exist, is not executable, or failed the --version check",
       ),
@@ -201,7 +214,7 @@ const resolveExplicitTierEffect = (
     const trimmedPath = typeof rawPath === "string" ? rawPath.trim() : "";
     if (trimmedPath.length === 0) {
       return Effect.fail(
-        new InvalidBrowserPathError(
+        makeInvalidBrowserPathError(
           rawPath,
           "explicit --chrome-path cannot be empty or whitespace",
         ),
@@ -216,7 +229,7 @@ const resolveExplicitTierEffect = (
   }
 
   const envPath = resolveChromePathOverride(seam);
-  return envPath
+  return envPath !== undefined && envPath.length > 0
     ? verifyExplicitCandidateOrFailEffect(
         envPath,
         verify,
@@ -359,7 +372,7 @@ export const resolveBrowserPathEffect = (
           timeoutMs,
         ));
       if (!hit) {
-        return yield* Effect.fail(new BrowserNotFoundError());
+        return yield* Effect.fail(makeBrowserNotFoundError());
       }
       yield* Effect.logDebug("Resolved browser executable").pipe(
         Effect.annotateLogs({
@@ -373,8 +386,8 @@ export const resolveBrowserPathEffect = (
 
 function toBrowserStatusFailure(err: unknown): BrowserStatus {
   if (
-    err instanceof BrowserNotFoundError ||
-    err instanceof InvalidBrowserPathError
+    Schema.is(BrowserNotFoundError)(err) ||
+    Schema.is(InvalidBrowserPathError)(err)
   ) {
     return {
       found: false,
@@ -459,7 +472,7 @@ export async function getBrowserStatus(
       options?.env,
     );
   } catch (err: unknown) {
-    if (err instanceof BrowserAbortedError) {
+    if (Schema.is(BrowserAbortedError)(err)) {
       return {
         found: false,
         code: err.code,

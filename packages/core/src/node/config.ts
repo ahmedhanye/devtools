@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
+
 import {
   type EnvMap,
   type RuntimeConfig,
@@ -28,7 +29,40 @@ export function normalizeOptionalEnvString(
   value: string | undefined,
 ): string | undefined {
   const trimmed = value?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : undefined;
+  return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Effectful variant of {@link readOptionalEnvStrings} that reads optional trimmed
+ * environment strings through `ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })`
+ * without calling `Effect.runSync`.
+ */
+export function readOptionalEnvStringsEffect<const K extends string>(
+  env: EnvMap,
+  keys: readonly K[],
+): Effect.Effect<Partial<Record<K, string | undefined>>> {
+  const provider = createEnvConfigProvider(env);
+  return Effect.forEach(keys, (key) =>
+    Config.option(Config.String(key)).pipe(
+      Effect.map(
+        (opt) =>
+          [
+            key,
+            normalizeOptionalEnvString(Option.getOrUndefined(opt)),
+          ] as const,
+      ),
+    ),
+  ).pipe(
+    Effect.map((entries) => {
+      const result: Partial<Record<K, string | undefined>> = {};
+      for (const [key, value] of entries) {
+        result[key] = value;
+      }
+      return result;
+    }),
+    Effect.provideService(ConfigProvider.ConfigProvider, provider),
+    Effect.orDie,
+  );
 }
 
 /**
@@ -40,30 +74,7 @@ export function readOptionalEnvStrings<const K extends string>(
   env: EnvMap,
   keys: readonly K[],
 ): Partial<Record<K, string | undefined>> {
-  const provider = createEnvConfigProvider(env);
-  return Effect.runSync(
-    Effect.forEach(keys, (key) =>
-      Config.option(Config.String(key)).pipe(
-        Effect.map(
-          (opt) =>
-            [
-              key,
-              normalizeOptionalEnvString(Option.getOrUndefined(opt)),
-            ] as const,
-        ),
-      ),
-    ).pipe(
-      Effect.map((entries) => {
-        const result: Partial<Record<K, string | undefined>> = {};
-        for (const [key, value] of entries) {
-          result[key] = value;
-        }
-        return result;
-      }),
-      Effect.provideService(ConfigProvider.ConfigProvider, provider),
-      Effect.orDie,
-    ),
-  );
+  return Effect.runSync(readOptionalEnvStringsEffect(env, keys));
 }
 
 /**
@@ -100,7 +111,7 @@ interface FieldResolutionSpec<A> {
   readonly override: unknown;
   readonly decodeOverride: (
     input: unknown,
-  ) => { _tag: "Success"; success: A } | { _tag: "Failure"; failure: unknown };
+  ) => Effect.Effect<A, Schema.SchemaError>;
   readonly envConfig: Config.Config<A>;
   readonly formatOverrideError: () => string;
   readonly formatEnvError: () => string;
@@ -110,15 +121,14 @@ function resolveRuntimeField<A>(
   spec: FieldResolutionSpec<A>,
 ): Effect.Effect<A, RuntimeConfigError> {
   if (spec.override !== undefined) {
-    const res = spec.decodeOverride(spec.override);
-    if (res._tag === "Success") {
-      return Effect.succeed(res.success);
-    }
-    return Effect.fail(
-      new RuntimeConfigError({
-        message: spec.formatOverrideError(),
-        cause: res.failure,
-      }),
+    return spec.decodeOverride(spec.override).pipe(
+      Effect.mapError(
+        (cause) =>
+          new RuntimeConfigError({
+            message: spec.formatOverrideError(),
+            cause,
+          }),
+      ),
     );
   }
   return spec.envConfig.pipe(
@@ -132,11 +142,11 @@ function resolveRuntimeField<A>(
   );
 }
 
-const decodeTrimmedString = Schema.decodeUnknownResult(
+const decodeTrimmedString = Schema.decodeUnknownEffect(
   TrimmedNonEmptyStringSchema,
   STRICT_DECODE_OPTIONS,
 );
-const decodePort = Schema.decodeUnknownResult(
+const decodePort = Schema.decodeUnknownEffect(
   ValidPortSchema,
   STRICT_DECODE_OPTIONS,
 );
@@ -148,47 +158,47 @@ const decodePort = Schema.decodeUnknownResult(
  * @param options - Explicit environment map and optional programmatic/CLI overrides.
  * @returns Effect producing a validated {@link RuntimeConfig} or failing with {@link RuntimeConfigError}.
  */
-export const loadRuntimeConfig = (
+export const loadRuntimeConfig: (
   options: LoadRuntimeConfigOptions,
-): Effect.Effect<RuntimeConfig, RuntimeConfigError> => {
+) => Effect.Effect<RuntimeConfig, RuntimeConfigError> = Effect.fn(
+  "loadRuntimeConfig",
+)(function* (options: LoadRuntimeConfigOptions) {
   const provider = createEnvConfigProvider(options.env);
-  return Effect.gen(function* () {
-    const host = yield* resolveRuntimeField({
-      override: options.host,
-      decodeOverride: decodeTrimmedString,
-      envConfig: Config.schema(TrimmedNonEmptyStringSchema, "HOST").pipe(
-        Config.withDefault("127.0.0.1"),
-      ),
-      formatOverrideError: () =>
-        `Invalid ${options.hostOptionLabel ?? "host"} "${String(options.host)}": must be a non-empty hostname or IP address`,
-      formatEnvError: () =>
-        `Invalid environment variable HOST="${String(options.env.HOST)}": must be a non-empty hostname or IP address`,
-    });
-    const port = yield* resolveRuntimeField({
-      override: options.port,
-      decodeOverride: decodePort,
-      envConfig: Config.schema(StrictPortStringSchema, "PORT").pipe(
-        Config.withDefault(4000),
-      ),
-      formatOverrideError: () =>
-        `Invalid port number "${String(options.port)}": must be an integer between 0 and 65535`,
-      formatEnvError: () =>
-        `Invalid environment variable PORT="${String(options.env.PORT)}": must be an integer between 0 and 65535`,
-    });
-    const staticDir = yield* resolveRuntimeField<string | undefined>({
-      override: options.staticDir,
-      decodeOverride: decodeTrimmedString,
-      envConfig: Config.option(
-        Config.schema(TrimmedNonEmptyStringSchema, "DEVTOOLS_STATIC_DIR"),
-      ).pipe(Config.map(Option.getOrUndefined)),
-      formatOverrideError: () => "Invalid staticDir: path must not be empty",
-      formatEnvError: () =>
-        "Invalid environment variable DEVTOOLS_STATIC_DIR: path must not be empty",
-    });
-    return {
-      host,
-      port,
-      ...(staticDir !== undefined ? { staticDir } : {}),
-    };
+  const host = yield* resolveRuntimeField({
+    override: options.host,
+    decodeOverride: decodeTrimmedString,
+    envConfig: Config.schema(TrimmedNonEmptyStringSchema, "HOST").pipe(
+      Config.withDefault("127.0.0.1"),
+    ),
+    formatOverrideError: () =>
+      `Invalid ${options.hostOptionLabel ?? "host"} "${String(options.host)}": must be a non-empty hostname or IP address`,
+    formatEnvError: () =>
+      `Invalid environment variable HOST="${String(options.env.HOST)}": must be a non-empty hostname or IP address`,
   }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, provider));
-};
+  const port = yield* resolveRuntimeField({
+    override: options.port,
+    decodeOverride: decodePort,
+    envConfig: Config.schema(StrictPortStringSchema, "PORT").pipe(
+      Config.withDefault(4000),
+    ),
+    formatOverrideError: () =>
+      `Invalid port number "${String(options.port)}": must be an integer between 0 and 65535`,
+    formatEnvError: () =>
+      `Invalid environment variable PORT="${String(options.env.PORT)}": must be an integer between 0 and 65535`,
+  }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, provider));
+  const staticDir = yield* resolveRuntimeField<string | undefined>({
+    override: options.staticDir,
+    decodeOverride: decodeTrimmedString,
+    envConfig: Config.option(
+      Config.schema(TrimmedNonEmptyStringSchema, "DEVTOOLS_STATIC_DIR"),
+    ).pipe(Config.map(Option.getOrUndefined)),
+    formatOverrideError: () => "Invalid staticDir: path must not be empty",
+    formatEnvError: () =>
+      "Invalid environment variable DEVTOOLS_STATIC_DIR: path must not be empty",
+  }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, provider));
+  return {
+    host,
+    port,
+    ...(staticDir !== undefined ? { staticDir } : {}),
+  };
+});

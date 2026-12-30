@@ -6,18 +6,24 @@ import {
   type ResolveBrowserOptions,
   type BrowserResolution,
 } from "@devtools/browser";
-import { BunServices } from "@effect/platform-bun";
 import {
   createObservabilityLayerFromEnv,
   formatSpanName,
   isStandaloneRuntime,
 } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import type { generateReport as LighthouseGenerateReport } from "lighthouse";
 import log from "lighthouse-logger";
+
 import type { ExecuteIterationParams } from "../../application";
 import {
+  toLighthouseDomainError,
   WorkerExecutionError,
+  type LighthouseDomainError,
   type LighthouseFormFactor,
   type LighthouseProgressEvent,
   type LighthouseThrottlingMethod,
@@ -256,11 +262,23 @@ export function extractReportStrings(
     };
   }
   const reportJson =
-    typeof rawReport === "string" ? rawReport : JSON.stringify(lhr, null, 2);
+    typeof rawReport === "string" ? rawReport : stringifyJsonFallback(lhr);
   const reportHtml = renderHtml
     ? renderHtml(lhr, "html")
     : `<html><body><pre>${reportJson}</pre></body></html>`;
   return { reportJson, reportHtml };
+}
+
+const UnknownJsonStringSchema = Schema.fromJsonString(Schema.Unknown, {
+  space: 2,
+});
+const encodeUnknownJsonResult = Schema.encodeUnknownResult(
+  UnknownJsonStringSchema,
+);
+
+function stringifyJsonFallback(value: unknown): string {
+  const encoded = encodeUnknownJsonResult(value);
+  return Result.isSuccess(encoded) ? encoded.success : "{}";
 }
 
 function runLighthouseWithStatusEffect(options: {
@@ -269,7 +287,7 @@ function runLighthouseWithStatusEffect(options: {
   port: number;
   statusEmitter: StatusEventSource;
   emitStage: (stage: LighthouseProgressEvent["stage"], message: string) => void;
-}): Effect.Effect<SingleIterationResult, unknown> {
+}): Effect.Effect<SingleIterationResult, LighthouseDomainError> {
   const { runLh, params, port, statusEmitter, emitStage } = options;
   return Effect.scoped(
     Effect.gen(function* () {
@@ -326,17 +344,18 @@ function runLighthouseWithStatusEffect(options: {
             },
             config,
           ),
-        catch: (err) => err,
+        catch: toLighthouseDomainError,
       });
       yield* failIfAborted(params.signal);
 
-      if (!runnerResult || !runnerResult.lhr) {
+      if (!runnerResult?.lhr) {
         return yield* Effect.fail(
-          new WorkerExecutionError(
-            "Lighthouse returned an empty runner result",
-          ),
+          new WorkerExecutionError({
+            message: "Lighthouse returned an empty runner result",
+          }),
         );
       }
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- reachedAnalyzing flips inside progress callback during async run
       if (!reachedAnalyzing) {
         emitStage("analyzing", "Analyzing Core Web Vitals and running audits");
       }
@@ -345,7 +364,9 @@ function runLighthouseWithStatusEffect(options: {
         ? String(runnerResult.report[0])
         : typeof runnerResult.report === "string"
           ? runnerResult.report
-          : JSON.stringify(runnerResult.lhr, null, 2);
+          : yield* Schema.encodeUnknownEffect(UnknownJsonStringSchema)(
+              runnerResult.lhr,
+            ).pipe(Effect.mapError(toLighthouseDomainError));
 
       return {
         lhr: runnerResult.lhr,
@@ -397,7 +418,7 @@ export const executeIterationEffect = Effect.fn(
             emitStage("locating_browser", "Loading Lighthouse runtime...");
           },
         }),
-      catch: (err) => err,
+      catch: toLighthouseDomainError,
     });
     runLh = runtime.runLh;
   }
@@ -436,7 +457,7 @@ export const executeIterationEffect = Effect.fn(
           launchChrome: deps.launchChrome,
         },
       ).pipe(
-        Effect.provide(BunServices.layer),
+        Effect.mapError(toLighthouseDomainError),
         Effect.catch((err) =>
           failIfAborted(params.signal).pipe(Effect.andThen(Effect.fail(err))),
         ),
@@ -474,7 +495,12 @@ export async function executeIteration(
 ): Promise<SingleIterationResult> {
   return Effect.runPromise(
     executeIterationEffect(params, deps).pipe(
-      Effect.provide(createObservabilityLayerFromEnv(params.env)),
+      Effect.provide(
+        Layer.mergeAll(
+          BunServices.layer,
+          createObservabilityLayerFromEnv(params.env),
+        ),
+      ),
     ),
   );
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { resolveDaemonConfig, resolveStaticDir } from "../src/daemon/daemon";
 
 describe("Daemon Configuration & Static Directory Resolution", () => {

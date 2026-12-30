@@ -1,3 +1,10 @@
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+
+const encodePrettyJson = Schema.encodeUnknownResult(
+  Schema.fromJsonString(Schema.Unknown, { space: 2 }),
+);
+
 /**
  * Formats data into a formatted JSON string for standard output.
  *
@@ -5,5 +12,9 @@
  * @returns 2-space indented JSON string.
  */
 export function formatJson(data: unknown): string {
-  return JSON.stringify(data, null, 2);
+  const encoded = encodePrettyJson(data);
+  if (Result.isFailure(encoded)) {
+    throw encoded.failure;
+  }
+  return encoded.success;
 }

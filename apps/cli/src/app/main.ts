@@ -1,4 +1,4 @@
-import type { EnvMap } from "@devtools/core";
+import { createLinkedAbortController, type EnvMap } from "@devtools/core";
 import {
   attachHostSignals,
   type ExitPort,
@@ -9,10 +9,13 @@ import {
 import { BunServices } from "@effect/platform-bun";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stdio from "effect/Stdio";
+
 import { getColors, isStreamTTY } from "../shared/terminal";
 import {
   buildConsoleLayer,
@@ -42,7 +45,9 @@ function waitForAbort(signal: AbortSignal): Effect.Effect<void> {
     return Effect.void;
   }
   return Effect.callback<void>((resume) => {
-    const onAbort = () => resume(Effect.void);
+    const onAbort = () => {
+      resume(Effect.void);
+    };
     signal.addEventListener("abort", onAbort, { once: true });
     return Effect.sync(() => {
       signal.removeEventListener("abort", onAbort);
@@ -87,22 +92,8 @@ function createAbortLinkedController(externalSignal: AbortSignal | undefined): {
   readonly controller: AbortController;
   readonly detachExternal: () => void;
 } {
-  const controller = new AbortController();
-  if (!externalSignal) {
-    return { controller, detachExternal: () => {} };
-  }
-  if (externalSignal.aborted) {
-    controller.abort(externalSignal.reason);
-    return { controller, detachExternal: () => {} };
-  }
-  const onAbort = () => controller.abort(externalSignal.reason);
-  externalSignal.addEventListener("abort", onAbort, { once: true });
-  return {
-    controller,
-    detachExternal: () => {
-      externalSignal.removeEventListener("abort", onAbort);
-    },
-  };
+  const { controller, detach } = createLinkedAbortController(externalSignal);
+  return { controller, detachExternal: detach };
 }
 
 function resolveTtyFlags(
@@ -133,16 +124,16 @@ function createRawProcessOutput(): {
     stream: typeof process.stdout | typeof process.stderr,
     line: string,
   ) => {
-    const promise = new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (!settled) {
-          settled = true;
-          resolve();
-        }
-      };
-      stream.write(`${line}\n`, done);
-    });
+    const deferred = Deferred.makeUnsafe<void>();
+    let settled = false;
+    const done = () => {
+      if (!settled) {
+        settled = true;
+        Deferred.doneUnsafe(deferred, Exit.void);
+      }
+    };
+    stream.write(`${line}\n`, done);
+    const promise = Effect.runPromise(Deferred.await(deferred));
     pending.add(promise);
     void promise.finally(() => {
       pending.delete(promise);
@@ -157,8 +148,12 @@ function createRawProcessOutput(): {
   };
   return {
     output: {
-      writeStdout: (line) => writeTo(process.stdout, line),
-      writeStderr: (line) => writeTo(process.stderr, line),
+      writeStdout: (line) => {
+        writeTo(process.stdout, line);
+      },
+      writeStderr: (line) => {
+        writeTo(process.stderr, line);
+      },
     },
     flush,
   };
@@ -173,7 +168,9 @@ function writeFormattedStderr(
   const pc = getColors({ env: baseEnv, isTTY: stderrIsTTY });
   const msg = pc.red(message);
   if (output) {
-    return Effect.sync(() => output.writeStderr(msg));
+    return Effect.sync(() => {
+      output.writeStderr(msg);
+    });
   }
   return Console.error(msg);
 }
@@ -362,8 +359,9 @@ export async function runCli(
   try {
     return await Effect.runPromise(
       effect.pipe(
-        Effect.provide(buildConsoleLayer(raw.output)),
-        Effect.provide(BunServices.layer),
+        Effect.provide(
+          Layer.mergeAll(buildConsoleLayer(raw.output), BunServices.layer),
+        ),
       ),
     );
   } finally {
@@ -395,8 +393,12 @@ function createForceExitSignalAdapter(
     }
   };
 
-  const onSigint = () => forceExit("SIGINT");
-  const onSigterm = () => forceExit("SIGTERM");
+  const onSigint = () => {
+    forceExit("SIGINT");
+  };
+  const onSigterm = () => {
+    forceExit("SIGTERM");
+  };
   source.on("SIGINT", onSigint);
   source.on("SIGTERM", onSigterm);
 
@@ -443,7 +445,9 @@ export function executeCliMain(
   const env = deps?.env ?? process.env;
   const pc = getColors({ env, isTTY: isStreamTTY(process.stderr) });
   const writeFatal = output
-    ? (msg: string) => output.writeStderr(msg)
+    ? (msg: string) => {
+        output.writeStderr(msg);
+      }
     : (msg: string) => process.stderr.write(`${msg}\n`);
   const exit: ExitPort = deps?.exit ?? defaultExit;
   const signalAdapter = createForceExitSignalAdapter(
@@ -461,7 +465,7 @@ export function executeCliMain(
       exit(code);
       return code;
     })
-    .catch((err) => {
+    .catch((err: unknown) => {
       signalAdapter.detachAll();
       writeFatal(pc.red(String(err)));
       exit(1);

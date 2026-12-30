@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { createBufferOutput } from "@devtools/core/node";
 import {
   BunDbPlatformLayer,
@@ -24,11 +25,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stdio from "effect/Stdio";
 import * as TestConsole from "effect/testing/TestConsole";
+
 import { runCli, runCliEffect } from "../src";
 
 async function seedOutdatedDb(dbPath: string): Promise<void> {
   const raw = new Database(dbPath, { create: true });
-  const firstOnly = resolveEmbeddedMigrations(
+  const firstOnly = await resolveEmbeddedMigrations(
     [{ tag: "0000_init", when: 1000 }],
     {
       "0000_init": readFileSync(
@@ -86,7 +88,9 @@ describe("CLI outer-layer DB preflight (apps/cli)", () => {
           },
         ),
       ).toBe(1);
-      expect(JSON.parse(browserOut.stdout.join("\n")).found).toBe(false);
+      expect(
+        (JSON.parse(browserOut.stdout.join("\n")) as { found?: boolean }).found,
+      ).toBe(false);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -250,6 +254,51 @@ describe("CLI outer-layer DB preflight (apps/cli)", () => {
       );
       expect(upgradeExit).toBe(1);
       expect(auditRan).toBe(true);
+
+      // Exercise openDbService rejection during outdated DB upgrade preflight
+      const failDbPath = join(tmpDir, "fail-upgrade.db");
+      await seedOutdatedDb(failDbPath);
+      const failUpgradeOut = createBufferOutput();
+      const failUpgradeExit = await runCli(
+        ["node", "devtools", "lighthouse", "https://example.com"],
+        {
+          env: { DEVTOOLS_DB_PATH: failDbPath, NO_COLOR: "1" },
+          preflightDb: true,
+          openStore: () => upgradeStore,
+          openDbService: async () => {
+            throw new Error("upgrade open failed");
+          },
+          output: failUpgradeOut,
+        },
+      );
+      expect(failUpgradeExit).toBe(1);
+      expect(failUpgradeOut.stderr.join("\n")).toContain("upgrade open failed");
+
+      // Exercise resolveDatabaseTargetPath rejection (throws on read inside preflight)
+      const badEnv: Record<string, string | undefined> = { NO_COLOR: "1" };
+      let envReads = 0;
+      Object.defineProperty(badEnv, "DEVTOOLS_DB_PATH", {
+        enumerable: true,
+        get() {
+          envReads += 1;
+          if (envReads === 2) {
+            throw new Error("env read failed");
+          }
+          return undefined;
+        },
+      });
+      const badEnvOut = createBufferOutput();
+      const badEnvExit = await runCli(
+        ["node", "devtools", "lighthouse", "list"],
+        {
+          env: badEnv,
+          preflightDb: true,
+          openStore: () => upgradeStore,
+          output: badEnvOut,
+        },
+      );
+      expect(badEnvExit).toBe(1);
+      expect(badEnvOut.stderr.join("\n")).toContain("env read failed");
       expect(
         (
           await Effect.runPromise(
@@ -274,7 +323,10 @@ describe("CLI outer-layer DB preflight (apps/cli)", () => {
       );
       expect(updateExit).toBe(1);
       expect(updateOut.stdout.length).toBeGreaterThan(0);
-      expect(JSON.parse(updateOut.stdout[0]!).daemonRunning).toBe(false);
+      expect(
+        (JSON.parse(updateOut.stdout[0]!) as { daemonRunning?: boolean })
+          .daemonRunning,
+      ).toBe(false);
 
       // Exercise checkLiveDaemon returning true when a live daemon.json PID is present
       const pidPath = await Effect.runPromise(
@@ -303,7 +355,10 @@ describe("CLI outer-layer DB preflight (apps/cli)", () => {
       );
       expect(liveExit).toBe(1);
       expect(liveOut.stdout.length).toBeGreaterThan(0);
-      expect(JSON.parse(liveOut.stdout[0]!).daemonRunning).toBe(true);
+      expect(
+        (JSON.parse(liveOut.stdout[0]!) as { daemonRunning?: boolean })
+          .daemonRunning,
+      ).toBe(true);
 
       // Exercise preflight error without deps.output via TestConsole (no global console mutation)
       const corruptPath = join(tmpDir, "corrupt.db");
@@ -324,6 +379,23 @@ describe("CLI outer-layer DB preflight (apps/cli)", () => {
       );
       expect(fallbackExit).toBe(1);
       expect(errorLines.join("\n")).toContain("corrupt");
+
+      // Exercise commandOutput.writeStderr fallback via Console.error after preflight
+      const [cmdErrExit, cmdErrLines] = await Effect.runPromise(
+        Effect.gen(function* () {
+          const code = yield* runCliEffect(
+            ["lighthouse", "open", "missing-id"],
+            {
+              openStore: () => upgradeStore,
+              env: { NO_COLOR: "1" },
+            },
+          );
+          const errs = yield* TestConsole.errorLines;
+          return [code, errs] as const;
+        }).pipe(Effect.provide(testLayer)),
+      );
+      expect(cmdErrExit).toBe(1);
+      expect(cmdErrLines.join("\n")).toContain("Not used in test");
 
       // Custom openStore skips ambient preflight unless preflightDb: true is set
       const customOut = createBufferOutput();

@@ -4,7 +4,10 @@ export {
   EmptyRunsError,
   InvalidAuditOptionsError,
   LighthouseRunNotFoundError,
+  LighthouseRuntimeError,
   WorkerExecutionError,
+  toLighthouseDomainError,
+  type LighthouseDomainError,
 } from "./errors";
 export type {
   FindPreviousRunOptions,

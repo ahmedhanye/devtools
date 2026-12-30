@@ -2,21 +2,27 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { HealthResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
-import * as Schema from "effect/Schema";
 import { createManagedDatabase } from "@devtools/db";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
-import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   ActiveAuditJobResponseSchema,
   ListLighthouseRunsResponseSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+
 import { createApp } from "../src/app/create-app";
-import { type ServerInstance, startServer } from "../src/app/server";
+import {
+  serveManagedHttpEffect,
+  type ServerInstance,
+  startServer,
+} from "../src/app/server";
 
 describe("Standalone Server Lifecycle", () => {
   let activeInstance: ServerInstance | null = null;
@@ -37,7 +43,7 @@ describe("Standalone Server Lifecycle", () => {
     );
     expect(response.status).toBe(200);
 
-    const data = await response.json();
+    const data: unknown = await response.json();
     const parsed = Schema.decodeUnknownSync(
       HealthResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -718,8 +724,8 @@ describe("Standalone Server Lifecycle", () => {
         fetch(`http://127.0.0.1:${port2}/api/health`),
       ).rejects.toThrow();
     } finally {
-      releaseCleanup1?.();
-      releaseCleanup2?.();
+      releaseCleanup1();
+      releaseCleanup2();
       await server1?.stop();
       await server2?.stop();
       await db1.dispose();
@@ -766,5 +772,44 @@ describe("Standalone Server Lifecycle", () => {
     await activeInstance.stop();
     activeInstance = null;
     expect(shutdownCalls).toBe(1);
+  });
+
+  test("closes scope finalizers when BunHttpServer bind fails", async () => {
+    const blocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch() {
+        return new Response("busy");
+      },
+    });
+    const occupiedPort = blocker.port ?? 0;
+    const scope = await Effect.runPromise(Scope.make("sequential"));
+    let finalizerRan = false;
+
+    try {
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.sync(() => {
+            finalizerRan = true;
+          }),
+        ),
+      );
+
+      await expect(
+        Effect.runPromise(
+          serveManagedHttpEffect({
+            port: occupiedPort,
+            hostname: "127.0.0.1",
+            httpEffect: Effect.succeed(HttpServerResponse.text("ok")),
+          }).pipe(Effect.provideService(Scope.Scope, scope)),
+        ),
+      ).rejects.toThrow();
+
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+      expect(finalizerRan).toBe(true);
+    } finally {
+      await blocker.stop(true);
+    }
   });
 });

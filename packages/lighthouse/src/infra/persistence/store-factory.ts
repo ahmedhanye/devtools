@@ -1,13 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { BunServices } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
 import { formatSpanName } from "@devtools/core/node";
 import type { DatabaseService } from "@devtools/db";
-import * as Cause from "effect/Cause";
+import { BunServices } from "@effect/platform-bun";
+import { SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
+
 import type {
   ExecuteLighthouseBatchOptions,
   LighthouseStore,
@@ -17,10 +18,16 @@ import {
   resolveArtifactsTargetDirEffect,
   resolveSafeHtmlReportPathEffect,
 } from "../../config";
-import type {
-  LighthouseAuditExecutionResult,
-  LighthouseBatchExecutionResult,
-  LighthouseProgressEvent,
+import {
+  AmbiguousRunIdError,
+  AuditCancelledError,
+  LighthouseRunNotFoundError,
+  LighthouseRuntimeError,
+  toLighthouseDomainError,
+  type LighthouseAuditExecutionResult,
+  type LighthouseBatchExecutionResult,
+  type LighthouseDomainError,
+  type LighthouseProgressEvent,
 } from "../../contracts";
 import { computeRunDeltas, failIfAborted, throwIfAborted } from "../../domain";
 import {
@@ -48,11 +55,47 @@ export interface LighthouseStoreOptions {
   isStandalone?: boolean | undefined;
 }
 
-function unwrapPlatformCause(err: unknown): unknown {
-  if (PlatformError.isPlatformError(err) && err.reason.cause instanceof Error) {
-    return err.reason.cause;
+type SyncOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly error:
+        | LighthouseRunNotFoundError
+        | AmbiguousRunIdError
+        | AuditCancelledError;
+    };
+
+function captureDomainOutcome<T>(fn: () => T): SyncOutcome<T> {
+  try {
+    return { ok: true, value: fn() };
+  } catch (err) {
+    if (
+      Schema.is(LighthouseRunNotFoundError)(err) ||
+      Schema.is(AmbiguousRunIdError)(err) ||
+      Schema.is(AuditCancelledError)(err)
+    ) {
+      return { ok: false, error: err };
+    }
+    throw err;
   }
-  return err;
+}
+
+function unwrapDomainOutcome<T>(
+  outcome: SyncOutcome<T>,
+): Effect.Effect<
+  T,
+  LighthouseRunNotFoundError | AmbiguousRunIdError | AuditCancelledError
+> {
+  return outcome.ok
+    ? Effect.succeed(outcome.value)
+    : Effect.fail(outcome.error);
+}
+
+function unwrapPlatformCause(err: unknown): LighthouseDomainError {
+  if (PlatformError.isPlatformError(err) && err.reason.cause instanceof Error) {
+    return toLighthouseDomainError(err.reason.cause);
+  }
+  return toLighthouseDomainError(err);
 }
 
 function writeBatchTransaction(
@@ -64,35 +107,39 @@ function writeBatchTransaction(
   signal: AbortSignal | undefined,
 ) {
   const { normalized } = batch;
-  return dbService.write((tx) => {
-    throwIfAborted(signal);
-    const previous = findPreviousLighthouseRun(tx, {
-      url: batch.validatedUrl,
-      formFactor: batch.formFactor,
-    });
-    const inserted = insertLighthouseRun(tx, {
-      id: runId,
-      url: batch.validatedUrl,
-      finalUrl: normalized.finalUrl || batch.validatedUrl,
-      formFactor: batch.formFactor,
-      throttlingMethod: batch.throttlingMethod,
-      performanceScore: normalized.scores.performanceScore,
-      accessibilityScore: normalized.scores.accessibilityScore,
-      bestPracticesScore: normalized.scores.bestPracticesScore,
-      seoScore: normalized.scores.seoScore,
-      lcpMs: normalized.metrics.lcpMs,
-      cls: normalized.metrics.cls,
-      tbtMs: normalized.metrics.tbtMs,
-      fcpMs: normalized.metrics.fcpMs,
-      siMs: normalized.metrics.siMs,
-      ttfbMs: normalized.metrics.ttfbMs,
-      summaryJson: normalized.summary,
-      jsonReportPath,
-      htmlReportPath,
-      durationMs: batch.durationMs,
-    });
-    return { run: inserted, previousRun: previous };
-  });
+  return dbService
+    .write((tx) =>
+      captureDomainOutcome(() => {
+        throwIfAborted(signal);
+        const previous = findPreviousLighthouseRun(tx, {
+          url: batch.validatedUrl,
+          formFactor: batch.formFactor,
+        });
+        const inserted = insertLighthouseRun(tx, {
+          id: runId,
+          url: batch.validatedUrl,
+          finalUrl: normalized.finalUrl || batch.validatedUrl,
+          formFactor: batch.formFactor,
+          throttlingMethod: batch.throttlingMethod,
+          performanceScore: normalized.scores.performanceScore,
+          accessibilityScore: normalized.scores.accessibilityScore,
+          bestPracticesScore: normalized.scores.bestPracticesScore,
+          seoScore: normalized.scores.seoScore,
+          lcpMs: normalized.metrics.lcpMs,
+          cls: normalized.metrics.cls,
+          tbtMs: normalized.metrics.tbtMs,
+          fcpMs: normalized.metrics.fcpMs,
+          siMs: normalized.metrics.siMs,
+          ttfbMs: normalized.metrics.ttfbMs,
+          summaryJson: normalized.summary,
+          jsonReportPath,
+          htmlReportPath,
+          durationMs: batch.durationMs,
+        });
+        return { run: inserted, previousRun: previous };
+      }),
+    )
+    .pipe(Effect.flatMap(unwrapDomainOutcome));
 }
 
 /**
@@ -129,11 +176,15 @@ export function createSqliteLighthouseStore(
 
   const getRun: LighthouseStore["getRun"] = (idOrPrefix) =>
     Effect.runPromise(
-      dbService.read((db) =>
-        idOrPrefix !== undefined
-          ? resolveLighthouseRun(db, idOrPrefix)
-          : getLatestLighthouseRun(db),
-      ),
+      dbService
+        .read((db) =>
+          captureDomainOutcome(() =>
+            idOrPrefix !== undefined
+              ? resolveLighthouseRun(db, idOrPrefix)
+              : getLatestLighthouseRun(db),
+          ),
+        )
+        .pipe(Effect.flatMap(unwrapDomainOutcome)),
     );
 
   const persistBatchEffect = Effect.fn(
@@ -150,7 +201,7 @@ export function createSqliteLighthouseStore(
     const fs = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
 
-    const runId = randomUUID();
+    const runId = SecureRandom.uuidV4Unsafe();
     const baseArtifactsDir = yield* getArtifactsTargetDirEffect(
       persistOptions.artifactsDir,
     );
@@ -178,18 +229,12 @@ export function createSqliteLighthouseStore(
         persistOptions.signal,
       );
     }).pipe(
-      Effect.catchCause((cause) =>
+      Effect.tapCause(() =>
         fs
           .remove(runArtifactDir, { recursive: true, force: true })
-          .pipe(
-            Effect.ignore,
-            Effect.andThen(
-              Cause.hasFails(cause)
-                ? Effect.fail(unwrapPlatformCause(Cause.squash(cause)))
-                : Effect.failCause(cause),
-            ),
-          ),
+          .pipe(Effect.ignore),
       ),
+      Effect.mapError(unwrapPlatformCause),
     );
 
     persistOptions.onProgress?.({
@@ -215,7 +260,16 @@ export function createSqliteLighthouseStore(
       persistBatchEffect(batch, persistOptions).pipe(
         Effect.provide(BunServices.layer),
       ),
-    );
+    ).catch((err: unknown) => {
+      // Unwrap PlatformError cause for imperative callers matching raw ErrnoException codes/syscalls.
+      if (
+        Schema.is(LighthouseRuntimeError)(err) &&
+        err.cause instanceof Error
+      ) {
+        throw err.cause;
+      }
+      throw err;
+    });
 
   return {
     get dbPath() {
@@ -258,20 +312,27 @@ export function createSqliteLighthouseStore(
 
     diffRuns(baselineIdOrPrefix, comparisonIdOrPrefix) {
       return Effect.runPromise(
-        dbService.read((db) =>
-          db.transaction(
-            (tx) => {
-              const baseline = resolveLighthouseRun(tx, baselineIdOrPrefix);
-              const comparison = resolveLighthouseRun(tx, comparisonIdOrPrefix);
-              return {
-                baseline,
-                comparison,
-                deltas: computeRunDeltas(baseline, comparison),
-              };
-            },
-            { behavior: "deferred" },
-          ),
-        ),
+        dbService
+          .read((db) =>
+            captureDomainOutcome(() =>
+              db.transaction(
+                (tx) => {
+                  const baseline = resolveLighthouseRun(tx, baselineIdOrPrefix);
+                  const comparison = resolveLighthouseRun(
+                    tx,
+                    comparisonIdOrPrefix,
+                  );
+                  return {
+                    baseline,
+                    comparison,
+                    deltas: computeRunDeltas(baseline, comparison),
+                  };
+                },
+                { behavior: "deferred" },
+              ),
+            ),
+          )
+          .pipe(Effect.flatMap(unwrapDomainOutcome)),
       );
     },
 

@@ -1,7 +1,10 @@
 import { Database as BunSqliteDatabase } from "bun:sqlite";
+
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+
 import { canonicalizeExistingPath, fsExistsSafe } from "./config";
 import {
   DatabaseCompatibilityError,
@@ -15,7 +18,7 @@ import {
   DatabaseUnwritableReason,
 } from "./errors";
 import {
-  EMBEDDED_MIGRATIONS,
+  getEmbeddedMigrationsEffect,
   hasMigrationsTable,
   hasUserTables,
   type EmbeddedMigration,
@@ -80,18 +83,12 @@ export function getPlatformErrorReason(err: unknown): {
   tag: string;
   causeCode: string;
 } {
-  if (typeof err === "object" && err !== null) {
-    const tagValue: unknown = Reflect.get(err, "_tag");
-    if (tagValue === "PlatformError") {
-      const reason: unknown = Reflect.get(err, "reason");
-      if (typeof reason === "object" && reason !== null) {
-        const reasonTag: unknown = Reflect.get(reason, "_tag");
-        return {
-          tag: typeof reasonTag === "string" ? reasonTag : "",
-          causeCode: getErrorCode(Reflect.get(reason, "cause")),
-        };
-      }
-    }
+  if (PlatformError.isPlatformError(err)) {
+    const reason = err.reason;
+    return {
+      tag: reason._tag,
+      causeCode: getErrorCode(reason.cause),
+    };
   }
   return { tag: "", causeCode: getErrorCode(err) };
 }
@@ -346,7 +343,7 @@ function inspectSqliteContents(
     const quickCheck = sqlite
       .query<{ quick_check: string }, []>("PRAGMA quick_check(1);")
       .get();
-    if (!quickCheck || quickCheck.quick_check !== "ok") {
+    if (quickCheck?.quick_check !== "ok") {
       return {
         status: "corrupt",
         path,
@@ -513,7 +510,9 @@ const isBrokenSymlink = Effect.fnUntraced(function* (targetPath: string) {
 export const inspectDatabase = Effect.fn("db.inspectDatabase")(function* (
   options: InspectDatabaseOptions,
 ) {
-  const { path, mode = "read", migrations = EMBEDDED_MIGRATIONS } = options;
+  const { path, mode = "read" } = options;
+  const migrations =
+    options.migrations ?? (yield* getEmbeddedMigrationsEffect());
 
   if (path === ":memory:") {
     return {

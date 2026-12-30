@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import type { PlatformError } from "effect/PlatformError";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import type { PlatformError } from "effect/PlatformError";
 
 /**
  * Strict sandbox Content-Security-Policy header applied to served standalone Lighthouse HTML reports.

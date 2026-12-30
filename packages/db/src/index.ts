@@ -34,6 +34,7 @@ export {
 export {
   DatabaseClosedError,
   DatabaseCompatibilityError,
+  DatabaseMigrationError,
   DatabaseCompatibilityReasonSchema,
   DatabaseCorruptReason,
   DatabaseDaemonActiveReason,
@@ -60,8 +61,10 @@ export {
 } from "./inspector";
 export {
   createPreUpgradeBackup,
+  getEmbeddedMigrationsEffect,
   initializeBaselineSchema,
   resolveEmbeddedMigrations,
+  resolveEmbeddedMigrationsEffect,
 } from "./migrator";
 
 // Schema exports

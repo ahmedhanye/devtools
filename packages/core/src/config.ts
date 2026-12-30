@@ -1,6 +1,7 @@
-import pkg from "../package.json";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
+
+import pkg from "../package.json";
 import { extractSchemaIssues } from "./schema";
 
 /**
@@ -86,15 +87,14 @@ export type RuntimeConfig = typeof RuntimeConfigSchema.Type;
  * `DEVTOOLS_STATIC_DIR`, observability env vars, or explicit overrides)
  * fails validation.
  */
-export class RuntimeConfigError extends Schema.TaggedError<RuntimeConfigError>()(
-  "RuntimeConfigError",
-  {
-    message: Schema.String,
-    cause: Schema.optionalKey(Schema.Unknown),
-  },
-) {
+export class RuntimeConfigError extends Schema.TaggedError<
+  RuntimeConfigError,
+  { readonly brand: unique symbol }
+>()("RuntimeConfigError", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
   readonly code = "RUNTIME_CONFIG_ERROR";
-  override readonly name = "RuntimeConfigError";
 }
 
 /**

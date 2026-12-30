@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { APP_VERSION } from "@devtools/core";
 import { createBufferOutput } from "@devtools/core/node";
 import { BunServices } from "@effect/platform-bun";
@@ -10,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+
 import { runCli } from "../src";
 import {
   inspectBinaryOwnership,
@@ -271,7 +273,9 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
 
     expect(exitCode).toBe(1);
     expect(output.stdout.length).toBeGreaterThan(0);
-    expect(JSON.parse(output.stdout.join("\n")).status).toBe("blocked");
+    expect(
+      (JSON.parse(output.stdout.join("\n")) as { status?: string }).status,
+    ).toBe("blocked");
     expect(output.stderr).toEqual([]);
   });
 

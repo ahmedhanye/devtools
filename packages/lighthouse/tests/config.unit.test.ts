@@ -9,9 +9,11 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BunServices } from "@effect/platform-bun";
+
 import { findWorkspaceRootEffect } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+
 import {
   resolveArtifactsDir,
   resolveArtifactsDirEffect,

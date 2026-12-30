@@ -1,15 +1,21 @@
 import "./declarations.d.ts";
-import { createHash } from "node:crypto";
 import type { Database as BunSqliteDatabase } from "bun:sqlite";
+
 import * as Clock from "effect/Clock";
+import { Digest } from "effect/crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { fsRemoveSafe } from "./config";
-import { resolveBackupDir } from "./errors";
+import * as Schema from "effect/Schema";
+
 import migration0000 from "../drizzle/0000_init.sql" with { type: "text" };
 import migration0001 from "../drizzle/0001_brave_lilandra.sql" with { type: "text" };
 import journal from "../drizzle/meta/_journal.json" with { type: "json" };
+import { fsRemoveSafe } from "./config";
+import { DatabaseMigrationError, resolveBackupDir } from "./errors";
+
+const UTF8_ENCODER = new TextEncoder();
 
 /**
  * Minimal Drizzle migration journal entry metadata.
@@ -43,51 +49,89 @@ export const EMBEDDED_SQL_BY_TAG: Readonly<Record<string, string>> = {
   "0001_brave_lilandra": migration0001,
 };
 
+const sha256HexEffect = Effect.fnUntraced(function* (input: string) {
+  const digest = yield* Digest.Digest;
+  return yield* digest.digestHex(Digest.sha256, UTF8_ENCODER.encode(input));
+});
+
 /**
- * Resolves and validates embedded SQL migrations against Drizzle journal entries.
+ * Resolves and validates embedded SQL migrations against Drizzle journal entries
+ * using Effect `Digest` (`SHA-256`).
  *
  * @param entries - Journal entries from `drizzle/meta/_journal.json`.
  * @param sqlByTag - Map of migration tag names to embedded SQL strings.
- * @returns Parsed migration definitions with statements, timestamps, and SHA-256 hashes.
- * @throws {Error} When any journal entry tag is missing or maps to empty SQL.
+ * @returns Effect producing parsed migrations with statements, timestamps, and SHA-256 hashes.
  */
-export function resolveEmbeddedMigrations(
+export const resolveEmbeddedMigrationsEffect = Effect.fn(
+  "db.resolveEmbeddedMigrations",
+)(function* (
   entries: readonly JournalEntry[],
   sqlByTag: Readonly<Record<string, string>> = EMBEDDED_SQL_BY_TAG,
-): readonly EmbeddedMigration[] {
-  return entries.map((entry) => {
+) {
+  const resolved: EmbeddedMigration[] = [];
+  for (const entry of entries) {
     const rawSql = Object.hasOwn(sqlByTag, entry.tag)
       ? sqlByTag[entry.tag]
       : undefined;
     if (typeof rawSql !== "string" || rawSql.trim().length === 0) {
-      throw new Error(
-        `Missing embedded SQL migration for journal tag "${entry.tag}". Register the SQL import in packages/db/src/migrator.ts (EMBEDDED_SQL_BY_TAG).`,
+      return yield* Effect.fail(
+        new DatabaseMigrationError({
+          message: `Missing embedded SQL migration for journal tag "${entry.tag}". Register the SQL import in packages/db/src/migrator.ts (EMBEDDED_SQL_BY_TAG).`,
+        }),
       );
     }
-    return {
+    const hash = yield* sha256HexEffect(rawSql);
+    resolved.push({
       statements: rawSql
         .split("--> statement-breakpoint")
         .filter((statement) => statement.trim().length > 0),
       folderMillis: entry.when,
-      hash: createHash("sha256").update(rawSql).digest("hex"),
-    };
-  });
+      hash,
+    });
+  }
+  return resolved;
+});
+
+/**
+ * Resolves and validates embedded SQL migrations against Drizzle journal entries
+ * as a Promise backed by `Digest.layerWebCrypto`.
+ */
+export async function resolveEmbeddedMigrations(
+  entries: readonly JournalEntry[],
+  sqlByTag: Readonly<Record<string, string>> = EMBEDDED_SQL_BY_TAG,
+): Promise<readonly EmbeddedMigration[]> {
+  return Effect.runPromise(
+    resolveEmbeddedMigrationsEffect(entries, sqlByTag).pipe(
+      Effect.provide(Digest.layerWebCrypto),
+    ),
+  );
 }
 
-export const EMBEDDED_MIGRATIONS: readonly EmbeddedMigration[] =
-  resolveEmbeddedMigrations(journal.entries);
+let cachedEmbeddedMigrations: readonly EmbeddedMigration[] | null = null;
+
+/**
+ * Lazily computes and caches embedded migrations derived from `drizzle/meta/_journal.json`
+ * via Effect `Digest.Digest` (`SHA-256`).
+ */
+export const getEmbeddedMigrationsEffect = Effect.fnUntraced(function* () {
+  if (cachedEmbeddedMigrations !== null) {
+    return cachedEmbeddedMigrations;
+  }
+  const resolved = yield* resolveEmbeddedMigrationsEffect(journal.entries).pipe(
+    Effect.orDie,
+  );
+  cachedEmbeddedMigrations = resolved;
+  return resolved;
+});
 
 const MAX_PRE_UPGRADE_BACKUPS = 5;
 const BACKUP_SUFFIX = ".db";
 
-function formatBackupPrefix(rawName: string): string {
+const formatBackupPrefixEffect = Effect.fnUntraced(function* (rawName: string) {
   const dbStem = rawName.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const nameHash = createHash("sha256")
-    .update(rawName)
-    .digest("hex")
-    .slice(0, 8);
+  const nameHash = (yield* sha256HexEffect(rawName)).slice(0, 8);
   return `${dbStem}-${nameHash}-pre-upgrade-`;
-}
+});
 
 export function hasUserTables(sqlite: BunSqliteDatabase): boolean {
   const row = sqlite
@@ -178,15 +222,25 @@ export const createPreUpgradeBackup = Effect.fn("db.createPreUpgradeBackup")(
     const backupDir = resolveBackupDir(dbPath, path);
     yield* fs.makeDirectory(backupDir, { recursive: true, mode: 0o700 });
     yield* fs.chmod(backupDir, 0o700);
-    const prefix = formatBackupPrefix(path.basename(dbPath));
+    const prefix = yield* formatBackupPrefixEffect(path.basename(dbPath));
     const nowMs = yield* Clock.currentTimeMillis;
-    const timestamp = new Date(nowMs).toISOString().replace(/[:.]/g, "-");
+    const timestamp = DateTime.formatIso(DateTime.makeUnsafe(nowMs)).replace(
+      /[:.]/g,
+      "-",
+    );
     const monotonicSuffix = String(process.hrtime.bigint()).padStart(20, "0");
     const backupPath = path.join(
       backupDir,
       `${prefix}${timestamp}-${monotonicSuffix}-${process.pid}${BACKUP_SUFFIX}`,
     );
-    sqlite.run("VACUUM INTO ?;", [backupPath]);
+    yield* Effect.try({
+      try: () => sqlite.run("VACUUM INTO ?;", [backupPath]),
+      catch: (cause) =>
+        new DatabaseMigrationError({
+          message: `Failed to create pre-upgrade backup at "${backupPath}".`,
+          cause,
+        }),
+    });
     yield* fs.chmod(backupPath, 0o600);
     yield* prunePreUpgradeBackups(backupDir, prefix, MAX_PRE_UPGRADE_BACKUPS);
     return backupPath;
@@ -216,10 +270,12 @@ export const initializeBaselineSchema = Effect.fn(
   "db.initializeBaselineSchema",
 )(function* <E = never, R = never>(
   sqlite: BunSqliteDatabase,
-  migrations: readonly EmbeddedMigration[] = EMBEDDED_MIGRATIONS,
+  migrations?: readonly EmbeddedMigration[],
   options?: InitializeSchemaOptions<E, R>,
 ) {
-  const initialState = getMigrationState(sqlite, migrations);
+  const effectiveMigrations =
+    migrations ?? (yield* getEmbeddedMigrationsEffect());
+  const initialState = getMigrationState(sqlite, effectiveMigrations);
   if (initialState.pending.length === 0) {
     return;
   }
@@ -228,15 +284,20 @@ export const initializeBaselineSchema = Effect.fn(
     if (options?.beforeUpgrade) {
       yield* options.beforeUpgrade;
     }
-    if (options?.dbPath && options.dbPath !== ":memory:") {
+    if (
+      options?.dbPath !== undefined &&
+      options.dbPath.length > 0 &&
+      options.dbPath !== ":memory:"
+    ) {
       yield* createPreUpgradeBackup(sqlite, options.dbPath);
     }
   }
 
   sqlite.run("PRAGMA foreign_keys = OFF;");
+  let fkViolationCount = 0;
   try {
     const applyImmediate = sqlite.transaction(() => {
-      const state = getMigrationState(sqlite, migrations);
+      const state = getMigrationState(sqlite, effectiveMigrations);
       if (state.pending.length > 0) {
         sqlite.run(`
           CREATE TABLE IF NOT EXISTS "${DEFAULT_MIGRATIONS_TABLE}" (
@@ -256,14 +317,29 @@ export const initializeBaselineSchema = Effect.fn(
         }
         const fkViolations = sqlite.query("PRAGMA foreign_key_check;").all();
         if (fkViolations.length > 0) {
-          throw new Error(
-            `Foreign key integrity check failed after migration (${fkViolations.length} violations).`,
-          );
+          fkViolationCount = fkViolations.length;
+          throw new DatabaseMigrationError({
+            message: `Foreign key integrity check failed after migration (${fkViolations.length} violations).`,
+          });
         }
       }
     });
 
-    applyImmediate.immediate();
+    yield* Effect.try({
+      try: () => {
+        applyImmediate.immediate();
+      },
+      catch: (cause) =>
+        fkViolationCount > 0 && Schema.is(DatabaseMigrationError)(cause)
+          ? cause
+          : new DatabaseMigrationError({
+              message:
+                cause instanceof Error
+                  ? cause.message
+                  : "SQLite migration transaction failed.",
+              cause,
+            }),
+    });
   } finally {
     sqlite.run("PRAGMA foreign_keys = ON;");
   }

@@ -31,7 +31,9 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+
 import { registerHealthRoutes } from "../modules/health";
 import { registerLighthouseRoutes } from "../modules/lighthouse";
 import { jsonApiError } from "../shared/http";
@@ -45,7 +47,7 @@ import {
  */
 export type ApiHttpEffect = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  unknown,
+  never,
   HttpServerRequest.HttpServerRequest | Scope.Scope
 >;
 
@@ -115,9 +117,9 @@ function extractOverLimitAuditStreamJobId(
 ): string | undefined {
   if (
     reason.request.method !== "GET" ||
-    !reason.description?.startsWith(
+    reason.description?.startsWith(
       "path parameter is longer than maxParamLength",
-    )
+    ) !== true
   ) {
     return undefined;
   }
@@ -165,7 +167,7 @@ function handleApiError(
       `Route not found: ${request.method} ${pathname}`,
     );
   }
-  if (error instanceof DatabaseCompatibilityError) {
+  if (Schema.is(DatabaseCompatibilityError)(error)) {
     const isTransient =
       error.reason._tag === "DatabaseLockedReason" ||
       error.reason._tag === "DatabaseDaemonActiveReason";
@@ -260,17 +262,13 @@ function composeApiHttpEffect(
   // whose type signature forbids converting errors.
   const handledRouterEffect = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    return yield* rootRouter
-      .asHttpEffect()
-      .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.succeed(
-                handleApiError(Cause.squash(cause), request, basePath),
-              ),
-        ),
-      );
+    return yield* Effect.catchCause(rootRouter.asHttpEffect(), (cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.succeed(
+            handleApiError(Cause.squash(cause), request, basePath),
+          ),
+    );
   });
 
   return loopbackMiddleware(corsMiddleware(handledRouterEffect)).pipe(
@@ -331,8 +329,10 @@ export function createAppEffect(
     );
 
     let shutdownPromise: Promise<void> | undefined;
+    const context = yield* Effect.context();
+    const runPromise = Effect.runPromiseWith(context);
     const shutdown = (): Promise<void> => {
-      shutdownPromise ??= Effect.runPromise(Scope.close(appScope, Exit.void));
+      shutdownPromise ??= runPromise(Scope.close(appScope, Exit.void));
       return shutdownPromise;
     };
 
@@ -351,7 +351,7 @@ export function createAppEffect(
  * @returns Configured {@link ApiApp} exposing `httpEffect`, `router`, and `shutdown()`.
  */
 export function createApp(options: CreateAppOptions = {}): ApiApp {
-  const scope = Effect.runSync(Scope.make("sequential"));
+  const scope = Scope.makeUnsafe("sequential");
   try {
     return Effect.runSync(
       createAppEffect(options).pipe(Effect.provideService(Scope.Scope, scope)),

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+
 import { STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
+
 import {
   ActiveAuditJobResponseSchema,
   AuditJobSchema,
