@@ -995,8 +995,14 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
     // Omitted-output runCli path bypasses Bun console.error ANSI wrapping under NO_COLOR=1 + FORCE_COLOR=1
     const capturedRawErr: string[] = [];
     const rawErrSpy = spyOn(process.stderr, "write").mockImplementation(
-      (chunk) => {
+      (
+        chunk: string | Uint8Array,
+        cbOrEnc?: BufferEncoding | ((err?: Error | null) => void),
+        maybeCb?: (err?: Error | null) => void,
+      ) => {
         capturedRawErr.push(String(chunk));
+        const cb = typeof cbOrEnc === "function" ? cbOrEnc : maybeCb;
+        if (typeof cb === "function") cb();
         return true;
       },
     );
@@ -1084,7 +1090,15 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
 
     // executeCliMain fatal stderr fallback when deps.output is omitted
     const stderrSpy = spyOn(process.stderr, "write").mockImplementation(
-      () => true,
+      (
+        _chunk: string | Uint8Array,
+        cbOrEnc?: BufferEncoding | ((err?: Error | null) => void),
+        maybeCb?: (err?: Error | null) => void,
+      ) => {
+        const cb = typeof cbOrEnc === "function" ? cbOrEnc : maybeCb;
+        if (typeof cb === "function") cb();
+        return true;
+      },
     );
     const exits: number[] = [];
     try {
@@ -1238,18 +1252,30 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         resolveListening2 = resolve;
       });
       const stdoutSpy2 = spyOn(process.stdout, "write").mockImplementation(
-        (chunk) => {
+        (
+          chunk: string | Uint8Array,
+          cbOrEnc?: BufferEncoding | ((err?: Error | null) => void),
+          maybeCb?: (err?: Error | null) => void,
+        ) => {
           const text = String(chunk);
           stdoutChunks2.push(text);
           if (text.includes("DevTools daemon listening on")) {
             resolveListening2();
           }
+          const cb = typeof cbOrEnc === "function" ? cbOrEnc : maybeCb;
+          if (typeof cb === "function") cb();
           return true;
         },
       );
       const stderrSpy2 = spyOn(process.stderr, "write").mockImplementation(
-        (chunk) => {
+        (
+          chunk: string | Uint8Array,
+          cbOrEnc?: BufferEncoding | ((err?: Error | null) => void),
+          maybeCb?: (err?: Error | null) => void,
+        ) => {
           stderrChunks2.push(String(chunk));
+          const cb = typeof cbOrEnc === "function" ? cbOrEnc : maybeCb;
+          if (typeof cb === "function") cb();
           return true;
         },
       );
@@ -1338,7 +1364,9 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         ),
       ).toBe(0);
 
-      // Interrupting runCliEffect fiber hits waitForAbort finalizer
+      // Interrupting runCliEffect fiber aborts work, stops daemon, and detaches signal listeners
+      const interruptSignals = createMemorySignalSource();
+      let stopCalls = 0;
       let resolveInterruptListening!: () => void;
       const interruptListening = new Promise<void>((resolve) => {
         resolveInterruptListening = resolve;
@@ -1355,11 +1383,14 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
         port: 4996,
         hostname: "127.0.0.1",
         staticDir: "/tmp/static",
-        stop: async () => {},
+        stop: async () => {
+          stopCalls += 1;
+        },
       }));
       const interruptFiber = Effect.runFork(
         runCliEffect(["web", "--port", "0", "--host", "127.0.0.1"], {
           env: { NO_COLOR: "1" },
+          signals: interruptSignals,
           output: interruptOut,
         }).pipe(Effect.provide(BunServices.layer)),
       );
@@ -1368,7 +1399,12 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       await new Promise<void>((resolve) => {
         setImmediate(resolve);
       });
+      expect(interruptSignals.listenerCount("SIGINT")).toBe(1);
+      expect(interruptSignals.listenerCount("SIGTERM")).toBe(1);
       await Effect.runPromise(Fiber.interrupt(interruptFiber));
+      expect(stopCalls).toBe(1);
+      expect(interruptSignals.listenerCount("SIGINT")).toBe(0);
+      expect(interruptSignals.listenerCount("SIGTERM")).toBe(0);
     } finally {
       stopSpy.mockRestore();
     }
@@ -1381,7 +1417,15 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       throw new Error("fatal-no-output");
     });
     const stderrNoOutSpy = spyOn(process.stderr, "write").mockImplementation(
-      () => true,
+      (
+        _chunk: string | Uint8Array,
+        cbOrEnc?: BufferEncoding | ((err?: Error | null) => void),
+        maybeCb?: (err?: Error | null) => void,
+      ) => {
+        const cb = typeof cbOrEnc === "function" ? cbOrEnc : maybeCb;
+        if (typeof cb === "function") cb();
+        return true;
+      },
     );
     const fatalNoOutExits: number[] = [];
     try {
@@ -1414,6 +1458,167 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
       ).toBe(130);
     } finally {
       interruptOnlySpy.mockRestore();
+    }
+  });
+
+  test("runCli reports unexpected rejected handler promise to stderr without double-printing handled errors", async () => {
+    const out = createBufferOutput();
+    const code = await runCli(["bun", "devtools", "update", "--check"], {
+      env: { NO_COLOR: "1" },
+      output: out,
+      checkLiveDaemon: async () => {
+        throw new Error("daemon-inspection-failed");
+      },
+    });
+    expect(code).toBe(1);
+    const stderr = out.stderr.join("\n");
+    expect(stderr).toContain("daemon-inspection-failed");
+    // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence under NO_COLOR=1
+    expect(/\x1b\[/.test(stderr)).toBe(false);
+
+    // Non-Error rejection is stringified and reported
+    const nonErrOut = createBufferOutput();
+    const nonErrCode = await runCli(["bun", "devtools", "update", "--check"], {
+      env: { NO_COLOR: "1" },
+      output: nonErrOut,
+      checkLiveDaemon: async () => {
+        // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error rejection test
+        throw "raw-inspection-failure";
+      },
+    });
+    expect(nonErrCode).toBe(1);
+    expect(nonErrOut.stderr.join("\n")).toContain("raw-inspection-failure");
+
+    // Handled CliPreflightError is printed exactly once (not duplicated by main.ts)
+    const preflightOut = createBufferOutput();
+    const preflightCode = await runCli(
+      ["bun", "devtools", "update", "--check"],
+      {
+        env: { NO_COLOR: "1", DEVTOOLS_LOG_FORMAT: "invalid-format" },
+        output: preflightOut,
+      },
+    );
+    expect(preflightCode).toBe(1);
+    const preflightMatches = preflightOut.stderr
+      .join("\n")
+      .match(/invalid-format/g);
+    expect(preflightMatches?.length).toBe(1);
+  });
+
+  test("runCli awaits pending raw stdout write callbacks before resolving", async () => {
+    let writeCompleted = false;
+    let releaseWrite!: () => void;
+    const writeStarted = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    let resolvePendingCallback!: () => void;
+    const stdoutSpy = spyOn(process.stdout, "write").mockImplementation(
+      (
+        _chunk: string | Uint8Array,
+        cbOrEnc?: BufferEncoding | ((err?: Error | null) => void),
+        maybeCb?: (err?: Error | null) => void,
+      ) => {
+        const cb = typeof cbOrEnc === "function" ? cbOrEnc : maybeCb;
+        releaseWrite();
+        if (typeof cb === "function") {
+          resolvePendingCallback = () => {
+            writeCompleted = true;
+            cb();
+          };
+        }
+        return true;
+      },
+    );
+    try {
+      let resolved = false;
+      const cliPromise = runCli(["bun", "devtools", "--version"], {
+        env: { NO_COLOR: "1" },
+      }).then((code) => {
+        resolved = true;
+        return code;
+      });
+      await writeStarted;
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(resolved).toBe(false);
+      expect(writeCompleted).toBe(false);
+      resolvePendingCallback();
+      expect(await cliPromise).toBe(0);
+      expect(writeCompleted).toBe(true);
+    } finally {
+      stdoutSpy.mockRestore();
+    }
+  });
+
+  test("runCliEffect forwards AbortSignal into Prompt.Confirm so abort cancels pending prompt and cleans up", async () => {
+    const blocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("busy"),
+    });
+    const occupiedPort = blocker.port ?? 0;
+
+    try {
+      let promptOpened!: () => void;
+      const promptOpenedPromise = new Promise<void>((resolve) => {
+        promptOpened = resolve;
+      });
+      let promptCleanedUp = false;
+      const pendingTerminal = Terminal.make({
+        columns: Effect.succeed(80),
+        rows: Effect.succeed(24),
+        size: Effect.die("unused"),
+        readInput: Effect.acquireRelease(
+          Effect.gen(function* () {
+            const queue = yield* Queue.unbounded<
+              Terminal.UserInput,
+              Cause.Done
+            >();
+            promptOpened();
+            return queue;
+          }),
+          () =>
+            Effect.sync(() => {
+              promptCleanedUp = true;
+            }),
+        ),
+        readLine: Effect.never,
+        display: () => Effect.void,
+      });
+
+      const controller = new AbortController();
+      const layer = Layer.mergeAll(
+        BunServices.layer,
+        Stdio.layerTest({}),
+        TestConsole.layer,
+        Layer.succeed(Terminal.Terminal, pendingTerminal),
+      );
+      const out = createBufferOutput();
+      const runPromise = Effect.runPromise(
+        runCliEffect(
+          ["web", "--port", String(occupiedPort), "--host", "127.0.0.1"],
+          {
+            env: { NO_COLOR: "1" },
+            signal: controller.signal,
+            output: out,
+            isStdinTTY: true,
+            isStdoutTTY: true,
+            isStderrTTY: true,
+          },
+        ).pipe(Effect.provide(layer)),
+      );
+
+      await promptOpenedPromise;
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      controller.abort(new Error("cancel-prompt"));
+      const code = await runPromise;
+      expect(code).toBe(130);
+      expect(promptCleanedUp).toBe(true);
+    } finally {
+      await blocker.stop(true);
     }
   });
 });

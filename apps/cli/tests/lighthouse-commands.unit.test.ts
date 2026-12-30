@@ -1827,7 +1827,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(ctxDefault.pcStdout.green("ok").includes("\x1b[")).toBe(false);
     });
 
-    test("InvalidBudgetRuleError preserves cause and runLighthouseOpenCommand checks real filesystem when fileExists is omitted", async () => {
+    test("InvalidBudgetRuleError preserves cause and runLighthouseOpenCommand handles opener and exists failures", async () => {
       const rootCause = new Error("bad syntax");
       const budgetErr = new InvalidBudgetRuleError("Invalid rule", {
         cause: rootCause,
@@ -1841,19 +1841,8 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           htmlReportPath: "/tmp/devtools-definitely-missing-report-xyz.html",
         }),
       );
-      const errors: string[] = [];
-      const code = await runLighthouseOpenCommand(
-        "real-fs-missing-1",
-        {},
-        {
-          openStore: () => store,
-          error: (msg) => errors.push(msg),
-        },
-      );
-      expect(code).toBe(1);
-      expect(errors.join("\n")).toContain("Report artifact file not found");
 
-      // Also exercise defaultSpawnOpenerEffect branch when spawnOpener dep is omitted
+      // Exercise defaultSpawnOpenerEffect branch when spawnOpener dep is omitted
       const stubSpawner = Layer.succeed(
         ChildProcessSpawner.ChildProcessSpawner,
         ChildProcessSpawner.make(() =>

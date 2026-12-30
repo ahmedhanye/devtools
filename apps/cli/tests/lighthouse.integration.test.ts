@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createBufferOutput } from "@devtools/core/node";
+import { createManagedDatabase } from "@devtools/db";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import { runCli } from "../src";
+import { runLighthouseOpenCommand } from "../src/commands/lighthouse/open";
 
 describe("CLI Lighthouse Command Integration", () => {
   test("lighthouse --help outputs complete option and subcommand help", async () => {
@@ -511,6 +514,57 @@ describe("CLI Lighthouse Command Integration", () => {
       });
       expect(exitCode).toBe(1);
       expect(opened).toBe(false);
+    }
+  });
+
+  test("runLighthouseOpenCommand checks real filesystem when fileExists is omitted", async () => {
+    const managedDb = createManagedDatabase({ memory: true });
+    const store = createLighthouseStore({ db: managedDb.db });
+    try {
+      await store.insertRun({
+        id: "real-fs-missing-1",
+        url: "https://example.com/",
+        finalUrl: "https://example.com/",
+        formFactor: "mobile",
+        throttlingMethod: "simulate",
+        performanceScore: 90,
+        accessibilityScore: 95,
+        bestPracticesScore: 90,
+        seoScore: 90,
+        lcpMs: 1500,
+        cls: 0.01,
+        tbtMs: 100,
+        fcpMs: 800,
+        siMs: 1200,
+        ttfbMs: 150,
+        summaryJson: {
+          lcpElement: null,
+          lcpPhases: null,
+          clsCulprits: [],
+          insights: [],
+          failedAudits: [],
+          runWarnings: [],
+          runtimeError: null,
+          medianMetadata: null,
+        },
+        jsonReportPath: "/tmp/artifacts/report.json",
+        htmlReportPath: "/tmp/devtools-definitely-missing-report-xyz.html",
+        durationMs: 3000,
+        createdAt: new Date(),
+      });
+      const errors: string[] = [];
+      const code = await runLighthouseOpenCommand(
+        "real-fs-missing-1",
+        {},
+        {
+          openStore: () => store,
+          error: (msg) => errors.push(msg),
+        },
+      );
+      expect(code).toBe(1);
+      expect(errors.join("\n")).toContain("Report artifact file not found");
+    } finally {
+      await managedDb.dispose();
     }
   });
 });

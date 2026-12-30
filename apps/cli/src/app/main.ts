@@ -17,6 +17,7 @@ import { getColors, isStreamTTY } from "../shared/terminal";
 import {
   buildConsoleLayer,
   createLazyLighthouseStoreEffect,
+  isHandledCliError,
   runEffectCliTree,
   type CliAdapterOptions,
   type CliExecutionState,
@@ -123,31 +124,62 @@ function resolveTtyFlags(
   });
 }
 
-function createRawProcessOutput(): OutputPort {
+function createRawProcessOutput(): {
+  readonly output: OutputPort;
+  readonly flush: () => Promise<void>;
+} {
+  const pending = new Set<Promise<void>>();
+  const writeTo = (
+    stream: typeof process.stdout | typeof process.stderr,
+    line: string,
+  ) => {
+    const promise = new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      stream.write(`${line}\n`, done);
+    });
+    pending.add(promise);
+    void promise.finally(() => {
+      pending.delete(promise);
+    });
+  };
+  const flush = async (): Promise<void> => {
+    if (pending.size === 0) {
+      return;
+    }
+    await Promise.all(pending);
+    await flush();
+  };
   return {
-    writeStdout: (line) => {
-      process.stdout.write(`${line}\n`);
+    output: {
+      writeStdout: (line) => writeTo(process.stdout, line),
+      writeStderr: (line) => writeTo(process.stderr, line),
     },
-    writeStderr: (line) => {
-      process.stderr.write(`${line}\n`);
-    },
+    flush,
   };
 }
 
-function writeDaemonShutdownError(
-  err: unknown,
+function writeFormattedStderr(
+  message: string,
   baseEnv: EnvMap,
   stderrIsTTY: boolean,
   output: OutputPort | undefined,
 ): Effect.Effect<void> {
   const pc = getColors({ env: baseEnv, isTTY: stderrIsTTY });
-  const msg = pc.red(
-    `Error during daemon shutdown: ${err instanceof Error ? err.message : String(err)}`,
-  );
+  const msg = pc.red(message);
   if (output) {
     return Effect.sync(() => output.writeStderr(msg));
   }
   return Console.error(msg);
+}
+
+function formatErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function attachCliSignalShutdown(params: {
@@ -229,34 +261,58 @@ export const runCliEffect = (
       },
     });
 
-    const closeAll = Effect.suspend(() => Scope.close(scope, Exit.void)).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          signalHandle.detach();
-          detachExternal();
-        }),
+    let daemonFinalizerAdded = false;
+    const ensureDaemonFinalizer = () => {
+      if (
+        !daemonFinalizerAdded &&
+        state.daemonStarted &&
+        state.daemonInstance
+      ) {
+        daemonFinalizerAdded = true;
+        const daemonInstance = state.daemonInstance;
+        return Scope.addFinalizer(
+          scope,
+          Effect.promise(async () => {
+            await daemonInstance.stop();
+          }),
+        );
+      }
+      return Effect.void;
+    };
+
+    const closeAll = Effect.uninterruptible(
+      Effect.suspend(() => ensureDaemonFinalizer()).pipe(
+        Effect.andThen(Effect.suspend(() => Scope.close(scope, Exit.void))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            signalHandle.detach();
+            detachExternal();
+          }),
+        ),
       ),
     );
+
+    const abortAndClose = () =>
+      Effect.sync(() => {
+        if (!controller.signal.aborted) {
+          controller.abort(new Error("Interrupted"));
+        }
+      }).pipe(Effect.andThen(closeAll.pipe(Effect.ignore)));
 
     const commandExit = yield* runEffectCliTree(
       args,
       { ...options, signal: controller.signal },
       { baseEnv, lazyStore, stdinIsTTY, stdoutIsTTY, stderrIsTTY, state },
-    ).pipe(Effect.exit);
+    ).pipe(Effect.onInterrupt(abortAndClose), Effect.exit);
 
     if (state.daemonStarted && state.daemonInstance) {
-      const daemonInstance = state.daemonInstance;
-      yield* Scope.addFinalizer(
-        scope,
-        Effect.promise(async () => {
-          await daemonInstance.stop();
-        }),
+      const teardownExit = yield* waitForAbort(controller.signal).pipe(
+        Effect.onInterrupt(abortAndClose),
+        Effect.andThen(closeAll.pipe(Effect.exit)),
       );
-      yield* waitForAbort(controller.signal);
-      const teardownExit = yield* closeAll.pipe(Effect.exit);
       if (Exit.isFailure(teardownExit)) {
-        yield* writeDaemonShutdownError(
-          Cause.squash(teardownExit.cause),
+        yield* writeFormattedStderr(
+          `Error during daemon shutdown: ${formatErrorMessage(Cause.squash(teardownExit.cause))}`,
           baseEnv,
           stderrIsTTY,
           options.output,
@@ -267,6 +323,20 @@ export const runCliEffect = (
     }
 
     yield* closeAll.pipe(Effect.ignore);
+    if (
+      Exit.isFailure(commandExit) &&
+      !Cause.hasInterruptsOnly(commandExit.cause)
+    ) {
+      const squashed = Cause.squash(commandExit.cause);
+      if (!isZeroErrorShowHelp(squashed) && !isHandledCliError(squashed)) {
+        yield* writeFormattedStderr(
+          formatErrorMessage(squashed),
+          baseEnv,
+          stderrIsTTY,
+          options.output,
+        );
+      }
+    }
     return resolveExitCodeFromExit(commandExit, state, signalReceived);
   });
 
@@ -285,12 +355,20 @@ export async function runCli(
     signals: options.signals ?? process,
     env: options.env ?? process.env,
   });
-  return Effect.runPromise(
-    (options.output
-      ? effect
-      : effect.pipe(Effect.provide(buildConsoleLayer(createRawProcessOutput())))
-    ).pipe(Effect.provide(BunServices.layer)),
-  );
+  if (options.output) {
+    return Effect.runPromise(effect.pipe(Effect.provide(BunServices.layer)));
+  }
+  const raw = createRawProcessOutput();
+  try {
+    return await Effect.runPromise(
+      effect.pipe(
+        Effect.provide(buildConsoleLayer(raw.output)),
+        Effect.provide(BunServices.layer),
+      ),
+    );
+  } finally {
+    await raw.flush();
+  }
 }
 
 function createForceExitSignalAdapter(

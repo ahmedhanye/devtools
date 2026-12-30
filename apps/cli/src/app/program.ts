@@ -605,10 +605,15 @@ function makeOptionalStringFlag(
   );
 }
 
+export function isHandledCliError(error: unknown): boolean {
+  return CliError.isCliError(error) || error instanceof CliPreflightError;
+}
+
 function createTerminalConfirmPort(
   terminal: Terminal.Terminal,
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
+  signal: AbortSignal | undefined,
 ): (opts: {
   message: string;
   default?: boolean | undefined;
@@ -625,6 +630,7 @@ function createTerminalConfirmPort(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
       ),
+      { signal },
     );
 }
 
@@ -800,6 +806,7 @@ export const runEffectCliTree = (
                           terminal,
                           fileSystem,
                           pathService,
+                          options.signal,
                         )
                       : undefined),
                   getDb: getActiveDb,
