@@ -1,91 +1,87 @@
 import type { EnvMap } from "@devtools/core";
-import {
-  attachHostSignals,
-  createConsoleOutput,
-  createTeardown,
-  type ExitPort,
-  type OutputPort,
-  type SignalSourcePort,
-} from "@devtools/core/node";
-import { InvalidArgumentError, type Command } from "commander";
-import { getColors, isStreamTTY } from "../../shared/terminal";
+import type { OutputPort } from "@devtools/core/node";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import type { DaemonInstance, StartDaemonOptions } from "../../daemon";
+import { createStreamColors } from "../../shared/terminal";
 import { findNextAvailablePort, isPortAvailable } from "./port";
-
-const pc = getColors();
 
 /**
  * CLI flag options for the `devtools web` command.
  */
 export interface WebCommandOptions {
   /** TCP port number to bind (`--port`). */
-  port?: number;
+  port?: number | undefined;
   /** Loopback or network hostname to bind (`--host`). */
-  host?: string;
+  host?: string | undefined;
   /** Custom pre-rendered static asset directory (`--static-dir`). */
-  staticDir?: string;
+  staticDir?: string | undefined;
   /** Optional environment variable map seam for hermetic in-process testing. */
-  env?: EnvMap;
+  env?: EnvMap | undefined;
 }
 
 /**
- * Dependency injection seam for testing port conflict resolution and interactive prompts in {@link runWebCommand}.
+ * Prompt port injected by `apps/cli/src/app/` (backed by `effect/cli` `Prompt.Confirm`).
+ */
+export type ConfirmPort = (opts: {
+  message: string;
+  default?: boolean | undefined;
+}) => Promise<boolean>;
+
+/**
+ * Dependency injection seam for running and testing {@link runWebCommand}.
  */
 export interface WebCommandDeps {
-  /** Override interactive TTY check. */
-  isInteractive?: () => boolean;
-  /** Override interactive confirmation prompt. */
-  confirm?: (opts: { message: string; default?: boolean }) => Promise<boolean>;
+  /** Override interactive TTY check (defaults to `false` so prompts never run in non-TTY contexts). */
+  isInteractive?: (() => boolean) | undefined;
+  /** Injected interactive confirmation prompt port. */
+  confirm?: ConfirmPort | undefined;
   /** Override next available port discovery. */
-  findNextAvailablePort?: typeof findNextAvailablePort;
-  /** Process exit handler invoked on failures and signal shutdown. */
-  exit: ExitPort;
-  /** Override signal source port (`process` by default). */
-  signals?: SignalSourcePort;
-  /** Override stdout/stderr output port (`createConsoleOutput()` by default). */
-  output?: OutputPort;
-  /** Override daemon starter seam for hermetic shutdown failure testing. */
-  startDaemon?: (
-    options?: StartDaemonOptions,
-  ) => DaemonInstance | Promise<DaemonInstance>;
+  findNextAvailablePort?: typeof findNextAvailablePort | undefined;
+  /** Override stdout/stderr output port. */
+  output?: OutputPort | undefined;
+  /** Optional TTY flags forwarded from `Stdio`. */
+  isStderrTTY?: boolean | undefined;
+  isStdoutTTY?: boolean | undefined;
+  /** Override daemon starter seam for hermetic shutdown testing. */
+  startDaemon?:
+    | ((
+        options?: StartDaemonOptions,
+      ) => DaemonInstance | Promise<DaemonInstance>)
+    | undefined;
   /** Optional accessor returning a preflight-opened `DatabaseService` to borrow. */
-  getDb?: () => StartDaemonOptions["db"];
+  getDb?: (() => StartDaemonOptions["db"]) | undefined;
   /** Optional callback disposing a borrowed composition-root `DatabaseService` on daemon teardown. */
-  disposeDb?: () => Promise<void> | void;
-  /** Callback invoked right before daemon signal handlers attach (e.g., to detach outer CLI listeners). */
-  onDaemonStarted?: () => void;
+  disposeDb?: (() => Promise<void> | void) | undefined;
+  /** Callback invoked right after the daemon starts listening and takes ownership of DB disposal. */
+  onDaemonStarted?: ((instance: DaemonInstance) => void) | undefined;
   /** Optional cancellation signal forwarded from the CLI composition root. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
-function checkInteractive(deps: WebCommandDeps): boolean {
-  if (deps.isInteractive) {
-    return deps.isInteractive();
-  }
-  return isStreamTTY(process.stdin) && isStreamTTY(process.stdout);
+/**
+ * Result returned by {@link runWebCommand}.
+ */
+export interface WebCommandOutcome {
+  readonly exitCode: number;
+  readonly instance?: DaemonInstance | undefined;
 }
 
-function handlePortPromptError(
-  error: unknown,
-  output: OutputPort,
-  deps: WebCommandDeps,
-): null {
-  const isPromptCancel =
-    deps.signal?.aborted === true ||
-    (error instanceof Error && error.name === "ExitPromptError");
-  if (isPromptCancel) {
-    if (!deps.signal?.aborted) {
-      deps.exit(130);
-    }
-    return null;
+function isPromptCancellation(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
   }
-  output.writeStderr(
-    pc.red(
-      `Error: Interactive port conflict prompt failed: ${error instanceof Error ? error.message : String(error)}`,
-    ),
-  );
-  deps.exit(1);
-  return null;
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  if (
+    "_tag" in error &&
+    (error._tag === "QuitError" || error._tag === "InterruptedException")
+  ) {
+    return true;
+  }
+  return error instanceof Error && error.name === "ExitPromptError";
 }
 
 async function promptPortChange(
@@ -93,57 +89,68 @@ async function promptPortChange(
   nextPort: number,
   output: OutputPort,
   deps: WebCommandDeps,
-): Promise<number | null> {
-  const confirm = deps.confirm ?? (await import("@inquirer/prompts")).confirm;
+  pcStderr: ReturnType<typeof createStreamColors>["pcStderr"],
+): Promise<{ port: number | null; exitCode?: number }> {
+  if (!deps.confirm) {
+    output.writeStderr(
+      pcStderr.red(
+        `Port ${targetPort} is already in use. Use --port <port> or set PORT=<port> to specify a different port.`,
+      ),
+    );
+    return { port: null, exitCode: 1 };
+  }
   try {
-    const accepted = await confirm({
+    const accepted = await deps.confirm({
       message: `Port ${targetPort} is in use. Would you like to use available port ${nextPort} instead?`,
       default: true,
     });
     if (!accepted) {
-      output.writeStderr(pc.yellow("Aborted server start."));
-      deps.exit(1);
-      return null;
+      output.writeStderr(pcStderr.yellow("Aborted server start."));
+      return { port: null, exitCode: 1 };
     }
-    return nextPort;
+    return { port: nextPort };
   } catch (error) {
-    return handlePortPromptError(error, output, deps);
+    if (isPromptCancellation(error, deps.signal)) {
+      return { port: null, exitCode: 130 };
+    }
+    output.writeStderr(
+      pcStderr.red(
+        `Error: Interactive port conflict prompt failed: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    );
+    return { port: null, exitCode: 1 };
   }
 }
 
-/**
- * Resolves port conflicts when the target port is already occupied.
- * Prompts interactively for the next available port on TTY sessions or exits with code `1` in non-TTY environments.
- */
 async function resolvePortConflict(
   targetPort: number,
   targetHost: string,
   output: OutputPort,
   deps: WebCommandDeps,
-): Promise<number | null> {
-  if (!checkInteractive(deps)) {
+  pcStderr: ReturnType<typeof createStreamColors>["pcStderr"],
+): Promise<{ port: number | null; exitCode?: number }> {
+  const interactive = deps.isInteractive?.() ?? false;
+  if (!interactive) {
     output.writeStderr(
-      pc.red(
+      pcStderr.red(
         `Port ${targetPort} is already in use. Use --port <port> or set PORT=<port> to specify a different port.`,
       ),
     );
-    deps.exit(1);
-    return null;
+    return { port: null, exitCode: 1 };
   }
 
-  const findNext = deps.findNextAvailablePort || findNextAvailablePort;
+  const findNext = deps.findNextAvailablePort ?? findNextAvailablePort;
   const nextPort = findNext(targetPort, targetHost);
   if (!nextPort) {
     output.writeStderr(
-      pc.red(
+      pcStderr.red(
         `Port ${targetPort} is in use and no available port was found in range.`,
       ),
     );
-    deps.exit(1);
-    return null;
+    return { port: null, exitCode: 1 };
   }
 
-  return promptPortChange(targetPort, nextPort, output, deps);
+  return promptPortChange(targetPort, nextPort, output, deps, pcStderr);
 }
 
 async function disposeBorrowedDb(deps: WebCommandDeps): Promise<void> {
@@ -152,80 +159,105 @@ async function disposeBorrowedDb(deps: WebCommandDeps): Promise<void> {
   }
 }
 
-async function resolveTargetPortOrExit(
+/**
+ * Executes the `devtools web` command, resolving port availability and starting the unified
+ * loopback daemon inside a sequential Effect `Scope`.
+ *
+ * The caller (`apps/cli/src/app/`) owns signal waiting, `Scope` lifetime, and process exit codes.
+ */
+async function resolveWebTargetPort(
   targetPort: number,
   targetHost: string,
   output: OutputPort,
   deps: WebCommandDeps,
-): Promise<number | null> {
+  pcStderr: ReturnType<typeof createStreamColors>["pcStderr"],
+): Promise<{ port: number | null; exitCode?: number }> {
   if (targetPort === 0 || isPortAvailable(targetPort, targetHost)) {
-    return targetPort;
+    return { port: targetPort };
   }
-  let deferredExitCode: number | undefined;
-  const resolvedPort = await resolvePortConflict(
-    targetPort,
-    targetHost,
-    output,
-    {
-      ...deps,
-      exit: (code) => {
-        deferredExitCode = code;
-      },
-    },
-  );
-  if (resolvedPort === null) {
-    await disposeBorrowedDb(deps);
-    if (deferredExitCode !== undefined) {
-      deps.exit(deferredExitCode);
-    }
-    return null;
-  }
-  return resolvedPort;
+  return resolvePortConflict(targetPort, targetHost, output, deps, pcStderr);
 }
 
-/**
- * Executes the `devtools web` command, resolving port availability, starting the unified
- * loopback daemon, and registering graceful `SIGINT` / `SIGTERM` shutdown handlers.
- *
- * @param options - Parsed CLI options for port, host, and static asset directory.
- * @param deps - Dependency injection seams including the required `exit` port.
- * @returns Running {@link DaemonInstance} when startup succeeds.
- */
+function formatErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function logDaemonReady(
+  instance: DaemonInstance,
+  output: OutputPort,
+  pcStdout: ReturnType<typeof createStreamColors>["pcStdout"],
+): void {
+  output.writeStdout(
+    pcStdout.green(
+      `DevTools daemon listening on http://${instance.hostname}:${instance.port}`,
+    ),
+  );
+  output.writeStdout(
+    pcStdout.dim(`Serving static assets from ${instance.staticDir}`),
+  );
+  output.writeStdout(
+    pcStdout.dim(
+      `API health available at http://${instance.hostname}:${instance.port}/api/health`,
+    ),
+  );
+}
+
 export async function runWebCommand(
   options: WebCommandOptions = {},
-  deps: WebCommandDeps,
-): Promise<DaemonInstance | undefined> {
-  const output = deps.output ?? createConsoleOutput();
+  deps: WebCommandDeps = {},
+): Promise<WebCommandOutcome> {
+  const output: OutputPort = deps.output ?? {
+    writeStdout: () => {},
+    writeStderr: () => {},
+  };
+  const { pcStderr, pcStdout } = createStreamColors(options.env, {
+    isStderrTTY: deps.isStderrTTY,
+    isStdoutTTY: deps.isStdoutTTY,
+  });
+
   const { resolveDaemonConfig, startDaemon } = await import("../../daemon");
   let config: ReturnType<typeof resolveDaemonConfig>;
   try {
     config = resolveDaemonConfig(options);
   } catch (err: unknown) {
     await disposeBorrowedDb(deps);
-    const message = err instanceof Error ? err.message : String(err);
-    output.writeStderr(pc.red(message));
-    deps.exit(1);
-    return undefined;
+    output.writeStderr(pcStderr.red(formatErrorMessage(err)));
+    return { exitCode: 1 };
   }
 
-  const targetHost = config.host;
-  const staticDir = config.staticDir;
-  const targetPort = await resolveTargetPortOrExit(
+  const resolved = await resolveWebTargetPort(
     config.port,
-    targetHost,
+    config.host,
     output,
     deps,
+    pcStderr,
   );
-  if (targetPort === null) {
-    return undefined;
+  if (resolved.port === null) {
+    await disposeBorrowedDb(deps);
+    return { exitCode: resolved.exitCode ?? 1 };
   }
 
-  const teardown = createTeardown();
+  const scope = await Effect.runPromise(Scope.make("sequential"));
+  let closePromise: Promise<void> | undefined;
+  const closeScope = (
+    exit: Exit.Exit<void, unknown> = Exit.void,
+  ): Promise<void> => {
+    closePromise ??= Effect.runPromise(Scope.close(scope, exit));
+    return closePromise;
+  };
+
   const borrowedDb = deps.getDb?.();
   if (borrowedDb && deps.disposeDb) {
     const disposeDb = deps.disposeDb;
     // Register DB disposal before daemon stop so LIFO tears down HTTP and API first.
-    teardown.defer(() => disposeDb());
+    await Effect.runPromise(
+      Scope.addFinalizer(
+        scope,
+        Effect.promise(async () => {
+          await disposeDb();
+        }),
+      ),
+    );
   }
   const doStartDaemon = deps.startDaemon ?? startDaemon;
 
@@ -234,110 +266,33 @@ export async function runWebCommand(
     instance = await doStartDaemon({
       ...options,
       ...(borrowedDb ? { db: borrowedDb } : {}),
-      port: targetPort,
-      host: targetHost,
-      staticDir,
-      signal: teardown.signal,
+      port: resolved.port,
+      host: config.host,
+      staticDir: config.staticDir,
+      signal: deps.signal,
     });
   } catch (err: unknown) {
-    await teardown.run(err).catch(() => {});
-    const message = err instanceof Error ? err.message : String(err);
-    output.writeStderr(pc.red(message));
-    deps.exit(1);
-    return undefined;
+    await closeScope(Exit.fail(err)).catch(() => {});
+    output.writeStderr(pcStderr.red(formatErrorMessage(err)));
+    return { exitCode: 1 };
   }
 
-  teardown.defer(() => instance.stop());
-
-  output.writeStdout(
-    pc.green(
-      `DevTools daemon listening on http://${instance.hostname}:${instance.port}`,
-    ),
-  );
-  output.writeStdout(
-    pc.dim(`Serving static assets from ${instance.staticDir}`),
-  );
-  output.writeStdout(
-    pc.dim(
-      `API health available at http://${instance.hostname}:${instance.port}/api/health`,
+  await Effect.runPromise(
+    Scope.addFinalizer(
+      scope,
+      Effect.promise(async () => {
+        await instance.stop();
+      }),
     ),
   );
 
-  deps.onDaemonStarted?.();
+  logDaemonReady(instance, output, pcStdout);
 
-  const signalHandle = attachHostSignals({
-    onShutdown: () => teardown.run(),
-    signals: deps.signals,
-    output,
-    exit: deps.exit,
-    exitCodeOnSignal: 0,
-    forceExitOnSecondSignal: true,
-    formatFirstSignalMessage: (signal) =>
-      pc.yellow(`\nReceived ${signal}. Shutting down DevTools daemon...`),
-    formatErrorMessage: (err) =>
-      pc.red(
-        `Error during daemon shutdown: ${err instanceof Error ? err.message : String(err)}`,
-      ),
-  });
-
-  return {
+  const managedInstance: DaemonInstance = {
     ...instance,
-    stop: async () => {
-      signalHandle.detach();
-      await teardown.run();
-    },
+    stop: () => closeScope(Exit.void),
   };
-}
+  deps.onDaemonStarted?.(managedInstance);
 
-function buildWebCommandDeps(
-  deps: WebCommandDeps & {
-    runWebCommand?: typeof runWebCommand;
-    env?: EnvMap;
-  },
-): WebCommandDeps {
-  return {
-    signals: deps.signals,
-    output: deps.output,
-    exit: deps.exit,
-    onDaemonStarted: deps.onDaemonStarted,
-    getDb: deps.getDb,
-    disposeDb: deps.disposeDb,
-    signal: deps.signal,
-  };
-}
-
-/**
- * Registers the `devtools web` subcommand on a root Commander program.
- *
- * @param program - Root Commander `Command` instance.
- * @param deps - Host seams (including required `exit`) and optional action handler override.
- * @returns Configured `web` subcommand instance.
- */
-export function registerWebCommand(
-  program: Command,
-  deps: WebCommandDeps & {
-    runWebCommand?: typeof runWebCommand;
-    env?: EnvMap;
-  },
-): Command {
-  const doWeb = deps.runWebCommand ?? runWebCommand;
-  const webDeps = buildWebCommandDeps(deps);
-
-  return program
-    .command("web")
-    .description("Start the unified local loopback daemon")
-    .option("-p, --port <number>", "Port to bind (default: 4000)", (val) => {
-      const trimmed = val.trim();
-      if (!/^-?\d+$/.test(trimmed)) {
-        throw new InvalidArgumentError(`Invalid port number: "${val}"`);
-      }
-      return Number.parseInt(trimmed, 10);
-    })
-    .option("-H, --host <string>", "Host to bind (default: 127.0.0.1)")
-    .option("-s, --static-dir <path>", "Static asset directory")
-    .action(async (options: WebCommandOptions) => {
-      const mergedOptions =
-        deps.env && !options.env ? { ...options, env: deps.env } : options;
-      await doWeb(mergedOptions, webDeps);
-    });
+  return { exitCode: 0, instance: managedInstance };
 }

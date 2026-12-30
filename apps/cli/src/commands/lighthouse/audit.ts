@@ -26,6 +26,7 @@ function formatAuditOutput(
   options: LighthouseAuditCommandOptions,
   formFactor: NonNullable<LighthouseAuditCommandOptions["formFactor"]>,
   budgetResult: ReturnType<typeof evaluateBudgets> | undefined,
+  pcStdout: { env?: LighthouseAuditCommandOptions["env"]; isTTY?: boolean },
 ): string {
   const { normalized: run, previousRun } = auditOutput;
   if (options.json) {
@@ -37,28 +38,22 @@ function formatAuditOutput(
       ? `${md}\n\n## Performance Budget\n\n${formatBudgetEvaluationMarkdown(budgetResult)}`
       : md;
   }
-  const summary = formatTerminalSummary(run, previousRun ?? null);
+  const summary = formatTerminalSummary(run, previousRun ?? null, pcStdout);
   return budgetResult
-    ? `${summary}\n${formatBudgetEvaluationTerminal(budgetResult)}`
+    ? `${summary}\n${formatBudgetEvaluationTerminal(budgetResult, pcStdout)}`
     : summary;
 }
 
 /**
- * Executes the `devtools lighthouse <url>` command, auditing the target URL,
- * evaluating performance budgets, formatting results for terminals or AI agents,
- * and querying historical baseline diffs.
- *
- * @param url - Target URL to audit.
- * @param options - Parsed CLI audit options.
- * @param deps - Injected dependencies and stream overrides for hermetic testing.
+ * Executes the `devtools lighthouse <url>` command, returning the numeric exit code.
  */
 export async function runLighthouseAuditCommand(
   url: string,
   options: LighthouseAuditCommandOptions = {},
-  deps: LighthouseAuditCommandDeps,
-): Promise<void> {
+  deps: LighthouseAuditCommandDeps = {},
+): Promise<number> {
   const ctx = createLighthouseCliContext(options, deps);
-  const { pc, log, writeStderr, exit } = ctx;
+  const { pc, log, writeStderr } = ctx;
 
   const formFactor = options.formFactor ?? "mobile";
   const throttlingMethod = options.throttlingMethod ?? "simulate";
@@ -69,7 +64,6 @@ export async function runLighthouseAuditCommand(
         .filter(Boolean) as RunLighthouseAuditOptions["categories"])
     : undefined;
 
-  // Validate performance budget rules upfront before opening SQLite or launching Chrome
   let budgetRules: ReturnType<typeof parseBudgetRules> | undefined;
   if (options.failUnder) {
     try {
@@ -77,21 +71,20 @@ export async function runLighthouseAuditCommand(
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       writeStderr(pc.red(`Error parsing budget rules: ${message}\n`));
-      exit(1);
-      return;
+      return 1;
     }
   }
 
-  let runAudit = deps?.runAudit;
+  let runAudit = deps.runAudit;
   if (!runAudit) {
     const store = await connectRequiredLighthouseStore(ctx);
     if (!store) {
-      return;
+      return 1;
     }
     runAudit = (opts: RunLighthouseAuditOptions) => store.runAudit(opts);
   }
 
-  const auditSignal = options.signal ?? deps?.signal;
+  const auditSignal = options.signal ?? deps.signal;
   const onProgress = (event: LighthouseProgressEvent) => {
     const runProgress =
       event.totalRuns && event.totalRuns > 1 && event.runIndex !== undefined
@@ -102,7 +95,6 @@ export async function runLighthouseAuditCommand(
     );
   };
 
-  let exitCode: number | undefined;
   let auditOutput: LighthouseAuditExecutionResult | undefined;
   try {
     const disableSandbox =
@@ -120,34 +112,32 @@ export async function runLighthouseAuditCommand(
       env: options.env,
       ...(auditSignal ? { signal: auditSignal } : {}),
       onProgress,
-      executor: deps?.executor,
+      executor: deps.executor,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     writeStderr(pc.red(`Error running Lighthouse audit: ${message}\n`));
-    if (!auditSignal?.aborted) {
-      exitCode = 1;
-    }
+    return auditSignal?.aborted ? 130 : 1;
   }
 
-  if (auditOutput) {
-    const budgetResult =
-      budgetRules && budgetRules.length > 0
-        ? evaluateBudgets(
-            auditOutput.normalized.scores,
-            auditOutput.normalized.metrics,
-            budgetRules,
-          )
-        : undefined;
+  const budgetResult =
+    budgetRules && budgetRules.length > 0
+      ? evaluateBudgets(
+          auditOutput.normalized.scores,
+          auditOutput.normalized.metrics,
+          budgetRules,
+        )
+      : undefined;
 
-    log(formatAuditOutput(auditOutput, options, formFactor, budgetResult));
+  log(
+    formatAuditOutput(auditOutput, options, formFactor, budgetResult, {
+      env: options.env,
+      isTTY: deps.isStdoutTTY ?? deps.isTTY ?? false,
+    }),
+  );
 
-    if (budgetResult) {
-      exitCode = budgetResult.passed ? 0 : 1;
-    }
+  if (budgetResult) {
+    return budgetResult.passed ? 0 : 1;
   }
-
-  if (exitCode !== undefined) {
-    exit(exitCode);
-  }
+  return 0;
 }

@@ -1,14 +1,4 @@
 import { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
 import {
   APP_VERSION,
   STRICT_DECODE_OPTIONS,
@@ -16,10 +6,17 @@ import {
   type EnvMap,
   type UpdateCommandResult,
 } from "@devtools/core";
+import { BunServices } from "@effect/platform-bun";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
-import type { Command } from "commander";
-import { getColors, isStreamTTY } from "../../shared/terminal";
-import { inspectBinaryOwnership } from "./ownership";
+import * as Stream from "effect/Stream";
+import { getColors } from "../../shared/terminal";
+import { UpdateCancelledError, UpdateError } from "./errors";
+import { inspectBinaryOwnershipEffect } from "./ownership";
 import type { UpdateCommandDeps, UpdateCommandOptions } from "./types";
 
 const DEFAULT_RELEASE_BASE_URL =
@@ -34,11 +31,6 @@ export {
 
 /**
  * Resolves the release tarball asset filename for the given OS and CPU architecture.
- *
- * @param platform - Node/Bun platform identifier (defaults to `process.platform`).
- * @param arch - CPU architecture identifier (defaults to `process.arch`).
- * @returns Release archive filename (for example, `devtools-linux-x64.tar.gz`).
- * @throws {@link Error} When the platform or architecture is unsupported.
  */
 export function resolveReleaseAssetName(
   platform: string = process.platform,
@@ -49,7 +41,7 @@ export function resolveReleaseAssetName(
   const archPart = arch === "x64" ? "x64" : arch === "arm64" ? "arm64" : null;
 
   if (!osPart || !archPart) {
-    throw new Error(
+    throw new UpdateError(
       `Unsupported platform for self-update: ${platform}/${arch}. Supported targets: linux-x64, linux-arm64, darwin-x64, darwin-arm64.`,
     );
   }
@@ -59,11 +51,6 @@ export function resolveReleaseAssetName(
 
 /**
  * Extracts the expected lowercase SHA-256 hex digest for an asset from `SHA256SUMS.txt`.
- *
- * @param content - Raw `SHA256SUMS.txt` file contents.
- * @param assetName - Target release archive filename to match.
- * @returns Lowercase 64-character SHA-256 hex digest.
- * @throws {@link Error} When no matching checksum entry is found.
  */
 export function parseSha256Sums(content: string, assetName: string): string {
   for (const rawLine of content.split(/\r?\n/)) {
@@ -75,7 +62,9 @@ export function parseSha256Sums(content: string, assetName: string): string {
       return hash.toLowerCase();
     }
   }
-  throw new Error(`Checksum for "${assetName}" not found in SHA256SUMS.txt.`);
+  throw new UpdateError(
+    `Checksum for "${assetName}" not found in SHA256SUMS.txt.`,
+  );
 }
 
 function extractTagFromUrl(rawUrl: string | null): string | null {
@@ -91,62 +80,120 @@ function stripTrailingSlashes(url: string): string {
   return url.slice(0, end);
 }
 
+function toUpdateError(err: unknown): UpdateError | UpdateCancelledError {
+  if (err instanceof UpdateError || err instanceof UpdateCancelledError) {
+    return err;
+  }
+  if (err instanceof Error && err.name === "AbortError") {
+    return new UpdateCancelledError(err.message, { cause: err });
+  }
+  return new UpdateError(err instanceof Error ? err.message : String(err), {
+    cause: err,
+  });
+}
+
+async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
+  const digestInput = new Uint8Array(bytes.byteLength);
+  digestInput.set(bytes);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", digestInput);
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function makeFetchInit(
+  extra: RequestInit,
+  signal: AbortSignal | undefined,
+): RequestInit {
+  return signal !== undefined ? { ...extra, signal } : extra;
+}
+
 async function resolveLatestReleaseTag(
   releaseBaseUrl: string,
   fetchFn: NonNullable<UpdateCommandDeps["fetch"]>,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
 ): Promise<string> {
   const latestUrl = `${stripTrailingSlashes(releaseBaseUrl)}/latest`;
-  const res = await fetchFn(latestUrl, { redirect: "manual", signal });
+  const res = await fetchFn(
+    latestUrl,
+    makeFetchInit({ redirect: "manual" }, signal),
+  );
   const tag =
     extractTagFromUrl(res.headers.get("location")) ??
     (res.ok ? extractTagFromUrl(res.url) : null);
   if (tag) {
     return tag;
   }
-  throw new Error(
+  throw new UpdateError(
     `Could not resolve latest release tag from ${latestUrl} (status ${res.status}). No published release may exist yet.`,
   );
 }
 
-async function defaultSmokeTest(stagedBinPath: string): Promise<string> {
-  const proc = Bun.spawn([stagedBinPath, "--version"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const exitCode = await proc.exited;
-  const stdout = await Bun.readableStreamToText(proc.stdout);
-  const stderr = await Bun.readableStreamToText(proc.stderr);
-  if (exitCode !== 0) {
-    throw new Error(
-      `Staged binary smoke test failed (exit ${exitCode}): ${stderr.trim()}`,
-    );
-  }
-  return stdout.trim();
-}
+const defaultSmokeTestEffect = (
+  stagedBinPath: string,
+): Effect.Effect<
+  string,
+  UpdateError | UpdateCancelledError,
+  ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const cmd = ChildProcess.make(stagedBinPath, ["--version"], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const handle = yield* spawner.spawn(cmd);
+      const [exitCode, stdout, stderr] = yield* Effect.all(
+        [
+          handle.exitCode,
+          Stream.mkString(Stream.decodeText(handle.stdout)),
+          Stream.mkString(Stream.decodeText(handle.stderr)),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (exitCode !== 0) {
+        return yield* new UpdateError(
+          `Staged binary smoke test failed (exit ${exitCode}): ${stderr.trim()}`,
+        );
+      }
+      return stdout.trim();
+    }),
+  ).pipe(Effect.mapError(toUpdateError));
 
-async function extractTarGzBinary(
+const extractTarGzBinaryEffect = (
   archivePath: string,
+  archiveBytes: Uint8Array,
   stageDir: string,
-): Promise<string> {
-  mkdirSync(stageDir, { recursive: true });
-  try {
-    const archive = new Bun.Archive(await Bun.file(archivePath).bytes());
-    await archive.extract(stageDir);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`Failed to extract release archive: ${message}`, {
-      cause: err,
+): Effect.Effect<
+  string,
+  UpdateError | UpdateCancelledError,
+  FileSystem.FileSystem | Path.Path
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(stageDir, { recursive: true });
+    yield* Effect.tryPromise({
+      try: async () => {
+        const archive = new Bun.Archive(archiveBytes);
+        await archive.extract(stageDir);
+      },
+      catch: (err) =>
+        new UpdateError(
+          `Failed to extract release archive "${archivePath}": ${err instanceof Error ? err.message : String(err)}`,
+          { cause: err },
+        ),
     });
-  }
-  const candidate = join(stageDir, "devtools");
-  if (!existsSync(candidate)) {
-    throw new Error(
-      `Extracted archive at "${stageDir}" did not contain expected "devtools" binary.`,
-    );
-  }
-  return candidate;
-}
+    const candidate = path.join(stageDir, "devtools");
+    const found = yield* fs.exists(candidate);
+    if (!found) {
+      return yield* new UpdateError(
+        `Extracted archive at "${stageDir}" did not contain expected "devtools" binary.`,
+      );
+    }
+    return candidate;
+  }).pipe(Effect.mapError(toUpdateError));
 
 function isLockContentionError(err: unknown): boolean {
   const code =
@@ -170,10 +217,12 @@ function acquireUpdateLock(lockPath: string): () => void {
   } catch (err) {
     db.close(true);
     if (isLockContentionError(err)) {
-      const msg = `Another devtools update is already in progress (lockfile: ${lockPath}).`;
-      throw new Error(msg, { cause: err });
+      throw new UpdateError(
+        `Another devtools update is already in progress (lockfile: ${lockPath}).`,
+        { cause: err },
+      );
     }
-    throw err;
+    throw toUpdateError(err);
   }
 
   let released = false;
@@ -189,10 +238,13 @@ function acquireUpdateLock(lockPath: string): () => void {
   };
 }
 
-function throwIfAborted(signal?: AbortSignal): void {
+function checkAbortedEffect(
+  signal: AbortSignal | undefined,
+): Effect.Effect<void, UpdateCancelledError> {
   if (signal?.aborted) {
-    throw Object.assign(new Error("Update cancelled."), { name: "AbortError" });
+    return Effect.fail(new UpdateCancelledError("Update cancelled."));
   }
+  return Effect.void;
 }
 
 function emitResult(
@@ -226,74 +278,146 @@ function emitResult(
   }
 }
 
-async function downloadAndSwapBinary(params: {
+function fetchCheckedResponseEffect(
+  fetchFn: NonNullable<UpdateCommandDeps["fetch"]>,
+  url: string,
+  label: string,
+  signal: AbortSignal | undefined,
+): Effect.Effect<Response, UpdateError | UpdateCancelledError> {
+  return Effect.gen(function* () {
+    const res = yield* Effect.tryPromise({
+      try: () => fetchFn(url, makeFetchInit({}, signal)),
+      catch: toUpdateError,
+    });
+    if (!res.ok) {
+      return yield* new UpdateError(
+        `Failed to download ${label} from ${url} (status ${res.status}).`,
+      );
+    }
+    return res;
+  });
+}
+
+const downloadAndSwapBinaryEffect = (params: {
   releaseBaseUrl: string;
   targetTag: string;
   targetVersion: string;
   assetName: string;
   resolvedExecPath: string;
   fetchFn: NonNullable<UpdateCommandDeps["fetch"]>;
-  smokeTest: (stagedBinaryPath: string) => Promise<string>;
-  signal?: AbortSignal;
-}): Promise<void> {
-  const execDir = dirname(params.resolvedExecPath);
-  const lockPath = join(execDir, ".devtools-update.lock");
-  const releaseLock = acquireUpdateLock(lockPath);
-  const archivePath = join(execDir, `.devtools-download-${process.pid}.tar.gz`);
-  const stageDir = join(execDir, `.devtools-stage-${process.pid}`);
+  smokeTest: UpdateCommandDeps["smokeTest"];
+  signal: AbortSignal | undefined;
+}): Effect.Effect<
+  void,
+  UpdateError | UpdateCancelledError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const execDir = path.dirname(params.resolvedExecPath);
+    const lockPath = path.join(execDir, ".devtools-update.lock");
+    const archivePath = path.join(
+      execDir,
+      `.devtools-download-${process.pid}.tar.gz`,
+    );
+    const stageDir = path.join(execDir, `.devtools-stage-${process.pid}`);
 
-  try {
-    const sumsUrl = `${params.releaseBaseUrl}/download/${params.targetTag}/SHA256SUMS.txt`;
-    const sumsRes = await params.fetchFn(sumsUrl, { signal: params.signal });
-    if (!sumsRes.ok) {
-      throw new Error(
-        `Failed to download SHA256SUMS.txt from ${sumsUrl} (status ${sumsRes.status}).`,
-      );
-    }
-    const expectedSha = parseSha256Sums(await sumsRes.text(), params.assetName);
+    yield* Effect.acquireUseRelease(
+      Effect.try({
+        try: () => acquireUpdateLock(lockPath),
+        catch: toUpdateError,
+      }),
+      () =>
+        Effect.gen(function* () {
+          const sumsUrl = `${params.releaseBaseUrl}/download/${params.targetTag}/SHA256SUMS.txt`;
+          const sumsRes = yield* fetchCheckedResponseEffect(
+            params.fetchFn,
+            sumsUrl,
+            "SHA256SUMS.txt",
+            params.signal,
+          );
+          const sumsText = yield* Effect.tryPromise({
+            try: () => sumsRes.text(),
+            catch: toUpdateError,
+          });
+          const expectedSha = yield* Effect.try({
+            try: () => parseSha256Sums(sumsText, params.assetName),
+            catch: toUpdateError,
+          });
 
-    const archiveUrl = `${params.releaseBaseUrl}/download/${params.targetTag}/${params.assetName}`;
-    const archiveRes = await params.fetchFn(archiveUrl, {
-      signal: params.signal,
-    });
-    if (!archiveRes.ok) {
-      throw new Error(
-        `Failed to download ${params.assetName} from ${archiveUrl} (status ${archiveRes.status}).`,
-      );
-    }
-    const archiveBytes = new Uint8Array(await archiveRes.arrayBuffer());
-    const actualSha = createHash("sha256")
-      .update(archiveBytes)
-      .digest("hex")
-      .toLowerCase();
+          const archiveUrl = `${params.releaseBaseUrl}/download/${params.targetTag}/${params.assetName}`;
+          const archiveRes = yield* fetchCheckedResponseEffect(
+            params.fetchFn,
+            archiveUrl,
+            params.assetName,
+            params.signal,
+          );
+          const archiveBytes = new Uint8Array(
+            yield* Effect.tryPromise({
+              try: () => archiveRes.arrayBuffer(),
+              catch: toUpdateError,
+            }),
+          );
+          const actualSha = (yield* Effect.tryPromise({
+            try: () => computeSha256Hex(archiveBytes),
+            catch: toUpdateError,
+          })).toLowerCase();
 
-    if (actualSha !== expectedSha) {
-      throw new Error(
-        `SHA-256 verification failed for ${params.assetName}: expected ${expectedSha}, got ${actualSha}.`,
-      );
-    }
+          if (actualSha !== expectedSha) {
+            return yield* new UpdateError(
+              `SHA-256 verification failed for ${params.assetName}: expected ${expectedSha}, got ${actualSha}.`,
+            );
+          }
 
-    throwIfAborted(params.signal);
-    writeFileSync(archivePath, archiveBytes);
-    const stagedBin = await extractTarGzBinary(archivePath, stageDir);
-    chmodSync(stagedBin, 0o755);
+          yield* checkAbortedEffect(params.signal);
+          yield* fs
+            .writeFile(archivePath, archiveBytes)
+            .pipe(Effect.mapError(toUpdateError));
+          const stagedBin = yield* extractTarGzBinaryEffect(
+            archivePath,
+            archiveBytes,
+            stageDir,
+          );
+          yield* fs
+            .chmod(stagedBin, 0o755)
+            .pipe(Effect.mapError(toUpdateError));
 
-    throwIfAborted(params.signal);
-    const smokeVersion = await params.smokeTest(stagedBin);
-    if (smokeVersion !== params.targetVersion) {
-      throw new Error(
-        `Staged binary reported version "${smokeVersion}", expected "${params.targetVersion}".`,
-      );
-    }
+          yield* checkAbortedEffect(params.signal);
+          const customSmokeTest = params.smokeTest;
+          const smokeVersion = customSmokeTest
+            ? yield* Effect.tryPromise({
+                try: () => customSmokeTest(stagedBin),
+                catch: toUpdateError,
+              })
+            : yield* defaultSmokeTestEffect(stagedBin);
+          if (smokeVersion !== params.targetVersion) {
+            return yield* new UpdateError(
+              `Staged binary reported version "${smokeVersion}", expected "${params.targetVersion}".`,
+            );
+          }
 
-    throwIfAborted(params.signal);
-    renameSync(stagedBin, params.resolvedExecPath);
-  } finally {
-    rmSync(archivePath, { force: true });
-    rmSync(stageDir, { recursive: true, force: true });
-    releaseLock();
-  }
-}
+          yield* checkAbortedEffect(params.signal);
+          yield* fs
+            .rename(stagedBin, params.resolvedExecPath)
+            .pipe(Effect.mapError(toUpdateError));
+          return undefined;
+        }).pipe(
+          Effect.ensuring(
+            Effect.all([
+              fs.remove(archivePath, { force: true }).pipe(Effect.ignore),
+              fs
+                .remove(stageDir, { recursive: true, force: true })
+                .pipe(Effect.ignore),
+            ]),
+          ),
+        ),
+      (releaseLock) =>
+        Effect.sync(() => {
+          releaseLock();
+        }),
+    );
+  });
 
 function buildUpdateResult(
   base: {
@@ -349,61 +473,9 @@ function checkVersionStatus(
   return null;
 }
 
-async function executeUpdateFlow(params: {
-  options: UpdateCommandOptions;
-  deps?: UpdateCommandDeps;
-  base: {
-    currentVersion: string;
-    execPath: string;
-    daemonRunning: boolean;
-    warnings: string[];
-  };
-  releaseBaseUrl: string;
-  fetchFn: NonNullable<UpdateCommandDeps["fetch"]>;
-}): Promise<UpdateCommandResult> {
-  const { options, deps, base, releaseBaseUrl, fetchFn } = params;
-  const assetName = resolveReleaseAssetName(deps?.platform, deps?.arch);
-  const targetTag = await resolveLatestReleaseTag(
-    releaseBaseUrl,
-    fetchFn,
-    deps?.signal,
-  );
-  const targetVersion = targetTag.replace(/^v/, "");
-
-  const early = checkVersionStatus(base, targetVersion, assetName, options);
-  if (early) {
-    return early;
-  }
-
-  await downloadAndSwapBinary({
-    releaseBaseUrl,
-    targetTag,
-    targetVersion,
-    assetName,
-    resolvedExecPath: base.execPath,
-    fetchFn,
-    smokeTest: deps?.smokeTest ?? defaultSmokeTest,
-    signal: deps?.signal,
-  });
-
-  if (base.daemonRunning) {
-    base.warnings.push(
-      "A running `devtools web` daemon was detected. Restart `devtools web` to use the updated binary.",
-    );
-  }
-
-  return buildUpdateResult(base, {
-    status: "updated",
-    targetVersion,
-    assetName,
-    updated: true,
-    message: `Updated devtools from ${base.currentVersion} to ${targetVersion}.`,
-  });
-}
-
 function resolveReleaseBaseUrl(
-  deps?: UpdateCommandDeps,
-  env: EnvMap = process.env,
+  deps: UpdateCommandDeps | undefined,
+  env: EnvMap,
 ): string {
   const raw =
     deps?.releaseBaseUrl ??
@@ -412,25 +484,18 @@ function resolveReleaseBaseUrl(
   return stripTrailingSlashes(raw);
 }
 
-function resolveIoPorts(env: EnvMap, deps: UpdateCommandDeps) {
-  return {
-    log: deps.log ?? console.log,
-    error: deps.error ?? console.error,
-    exit: deps.exit,
-    pc: getColors({
-      env,
-      isTTY: deps.isTTY ?? isStreamTTY(process.stderr),
-    }),
-  };
-}
-
 function resolveUpdateContext(
   options: UpdateCommandOptions,
   deps: UpdateCommandDeps,
 ) {
-  const env = options.env ?? deps.env ?? process.env;
+  const env = options.env ?? deps.env ?? {};
   return {
-    ...resolveIoPorts(env, deps),
+    log: deps.log ?? (() => {}),
+    error: deps.error ?? (() => {}),
+    pc: getColors({
+      env,
+      isTTY: deps.isTTY ?? false,
+    }),
     env,
     currentVersion: deps.currentVersion ?? APP_VERSION,
     fetchFn: deps.fetch ?? globalThis.fetch,
@@ -438,35 +503,111 @@ function resolveUpdateContext(
   };
 }
 
-function handleUpdateFailure(
-  err: unknown,
-  base: {
-    currentVersion: string;
-    execPath: string;
-    daemonRunning: boolean;
-    warnings: string[];
-  },
-  options: UpdateCommandOptions,
-  ctx: ReturnType<typeof resolveUpdateContext>,
-  signal?: AbortSignal,
-): UpdateCommandResult {
-  const aborted =
-    (err instanceof Error && err.name === "AbortError") ||
-    signal?.aborted === true;
-  const failed = buildUpdateResult(base, {
-    status: "error",
-    message: aborted
-      ? "Update cancelled."
-      : err instanceof Error
-        ? err.message
-        : String(err),
-  });
-  if (!aborted) {
-    emitResult(failed, options, ctx.log, ctx.error, ctx.pc);
-  }
-  ctx.exit(aborted ? 130 : 1);
-  return failed;
+/**
+ * Outcome returned by {@link runUpdateCommand} and {@link runUpdateCommandEffect}.
+ */
+export interface UpdateCommandOutcome {
+  readonly exitCode: number;
+  readonly result: UpdateCommandResult;
 }
+
+/**
+ * Effectful implementation of `devtools update` using Effect `FileSystem`, `Path`,
+ * and `ChildProcessSpawner` services.
+ */
+export const runUpdateCommandEffect = (
+  options: UpdateCommandOptions = {},
+  deps: UpdateCommandDeps = {},
+): Effect.Effect<
+  UpdateCommandOutcome,
+  never,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const ctx = resolveUpdateContext(options, deps);
+    const daemonRunning = yield* Effect.promise(async () =>
+      (deps.checkLiveDaemon ?? (() => false))(ctx.env),
+    );
+    const ownership = yield* inspectBinaryOwnershipEffect({
+      force: options.force,
+      deps: deps.ownership,
+    });
+    const base = {
+      currentVersion: ctx.currentVersion,
+      execPath: ownership.resolvedExecPath,
+      daemonRunning,
+      warnings: [] as string[],
+    };
+
+    if (!ownership.allowed) {
+      const blocked = buildUpdateResult(base, {
+        status: "blocked",
+        message:
+          `${ownership.reason ?? "Self-update blocked."} ${ownership.remediation ?? ""}`.trim(),
+      });
+      emitResult(blocked, options, ctx.log, ctx.error, ctx.pc);
+      return { exitCode: 1, result: blocked };
+    }
+
+    return yield* Effect.gen(function* () {
+      const assetName = yield* Effect.try({
+        try: () => resolveReleaseAssetName(deps.platform, deps.arch),
+        catch: toUpdateError,
+      });
+      const targetTag = yield* Effect.tryPromise({
+        try: () =>
+          resolveLatestReleaseTag(ctx.releaseBaseUrl, ctx.fetchFn, deps.signal),
+        catch: toUpdateError,
+      });
+      const targetVersion = targetTag.replace(/^v/, "");
+
+      const early = checkVersionStatus(base, targetVersion, assetName, options);
+      if (early) {
+        emitResult(early, options, ctx.log, ctx.error, ctx.pc);
+        return { exitCode: 0, result: early };
+      }
+
+      yield* downloadAndSwapBinaryEffect({
+        releaseBaseUrl: ctx.releaseBaseUrl,
+        targetTag,
+        targetVersion,
+        assetName,
+        resolvedExecPath: base.execPath,
+        fetchFn: ctx.fetchFn,
+        smokeTest: deps.smokeTest,
+        signal: deps.signal,
+      });
+
+      if (base.daemonRunning) {
+        base.warnings.push(
+          "A running `devtools web` daemon was detected. Restart `devtools web` to use the updated binary.",
+        );
+      }
+
+      const updated = buildUpdateResult(base, {
+        status: "updated",
+        targetVersion,
+        assetName,
+        updated: true,
+        message: `Updated devtools from ${base.currentVersion} to ${targetVersion}.`,
+      });
+      emitResult(updated, options, ctx.log, ctx.error, ctx.pc);
+      return { exitCode: 0, result: updated };
+    }).pipe(
+      Effect.catch((err) => {
+        const aborted =
+          err instanceof UpdateCancelledError || deps.signal?.aborted === true;
+        const failed = buildUpdateResult(base, {
+          status: "error",
+          message: aborted ? "Update cancelled." : err.message,
+        });
+        if (!aborted) {
+          emitResult(failed, options, ctx.log, ctx.error, ctx.pc);
+        }
+        return Effect.succeed({ exitCode: aborted ? 130 : 1, result: failed });
+      }),
+    );
+  });
 
 /**
  * Executes `devtools update` with 4-tier ownership guards, SHA-256 verification,
@@ -474,72 +615,11 @@ function handleUpdateFailure(
  */
 export async function runUpdateCommand(
   options: UpdateCommandOptions = {},
-  deps: UpdateCommandDeps,
-): Promise<UpdateCommandResult> {
-  const ctx = resolveUpdateContext(options, deps);
-  const daemonRunning = await (deps.checkLiveDaemon ?? (() => false))(ctx.env);
-  const ownership = inspectBinaryOwnership({
-    force: options.force,
-    deps: deps.ownership,
-  });
-  const base = {
-    currentVersion: ctx.currentVersion,
-    execPath: ownership.resolvedExecPath,
-    daemonRunning,
-    warnings: [] as string[],
-  };
-
-  if (!ownership.allowed) {
-    const blocked = buildUpdateResult(base, {
-      status: "blocked",
-      message:
-        `${ownership.reason ?? "Self-update blocked."} ${ownership.remediation ?? ""}`.trim(),
-    });
-    emitResult(blocked, options, ctx.log, ctx.error, ctx.pc);
-    ctx.exit(1);
-    return blocked;
-  }
-
-  try {
-    const result = await executeUpdateFlow({
-      options,
-      deps,
-      base,
-      releaseBaseUrl: ctx.releaseBaseUrl,
-      fetchFn: ctx.fetchFn,
-    });
-    emitResult(result, options, ctx.log, ctx.error, ctx.pc);
-    return result;
-  } catch (err) {
-    return handleUpdateFailure(err, base, options, ctx, deps.signal);
-  }
-}
-
-const UPDATE_CLI_FLAGS: ReadonlyArray<readonly [string, string]> = [
-  ["--check", "Check for available updates without installing"],
-  [
-    "--force",
-    "Force update even if already up to date or managed by mise/asdf/rtx/aqua",
-  ],
-  ["--json", "Emit machine-readable JSON output"],
-];
-
-/**
- * Registers the `devtools update` subcommand on the root Commander program.
- */
-export function registerUpdateCommand(
-  program: Command,
-  deps: UpdateCommandDeps,
-): Command {
-  const cmd = program
-    .command("update")
-    .description("Update the standalone devtools binary to the latest release");
-  for (const [flags, description] of UPDATE_CLI_FLAGS) {
-    cmd.option(flags, description);
-  }
-  return cmd.action(async (options: UpdateCommandOptions) => {
-    const mergedOptions =
-      deps.env && !options.env ? { ...options, env: deps.env } : options;
-    await runUpdateCommand(mergedOptions, deps);
-  });
+  deps: UpdateCommandDeps = {},
+): Promise<UpdateCommandOutcome> {
+  return Effect.runPromise(
+    runUpdateCommandEffect(options, deps).pipe(
+      Effect.provide(BunServices.layer),
+    ),
+  );
 }

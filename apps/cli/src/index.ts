@@ -3,7 +3,12 @@
  *
  * @packageDocumentation
  */
-export { createProgram, runCli } from "./app";
+export {
+  runCli,
+  runCliEffect,
+  type CliRuntimeServices,
+  type RunCliOptions,
+} from "./app";
 export {
   startDaemon,
   type DaemonInstance,

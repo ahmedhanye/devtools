@@ -146,7 +146,7 @@ describe("CLI Browser Command Subprocess Execution (E2E)", () => {
 
     const stdout = await new Response(proc.stdout).text();
     expect(stdout).toContain("Install Chrome for Testing");
-    expect(stdout).toContain("--path <dir>");
+    expect(stdout).toContain("--path dir");
   });
 
   test("status command --help outputs description and --path option", async () => {
@@ -159,8 +159,8 @@ describe("CLI Browser Command Subprocess Execution (E2E)", () => {
     expect(exitCode).toBe(0);
 
     const stdout = await new Response(proc.stdout).text();
-    expect(stdout).toContain("--path <dir>");
-    expect(stdout).toContain("--chrome-path <path>");
+    expect(stdout).toContain("--path dir");
+    expect(stdout).toContain("--chrome-path path");
     expect(stdout).toContain("--json");
   });
 

@@ -2,12 +2,19 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Command } from "commander";
 import { APP_VERSION } from "@devtools/core";
+import { createBufferOutput } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import { runCli } from "../src";
 import {
   inspectBinaryOwnership,
+  inspectBinaryOwnershipEffect,
   parseSha256Sums,
-  registerUpdateCommand,
   resolveReleaseAssetName,
   runUpdateCommand,
 } from "../src/commands/update";
@@ -21,15 +28,17 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
     expect(res.tier).toBe("non_standalone");
   });
 
-  it("blocks Tier 2 packager marker, Nix, Homebrew, system dirs, and unwritable paths", () => {
+  it("blocks Tier 2 packager marker, Nix, Homebrew, system dirs, and unwritable paths", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "devtools-own-"));
     try {
       const markerBin = join(tmpDir, "devtools");
       writeFileSync(markerBin, "bin");
       writeFileSync(join(tmpDir, ".disable-self-update"), "");
-      const markerRes = inspectBinaryOwnership({
-        deps: { isStandalone: true, execPath: markerBin },
-      });
+      const markerRes = await Effect.runPromise(
+        inspectBinaryOwnershipEffect({
+          deps: { isStandalone: true, execPath: markerBin },
+        }).pipe(Effect.provide(BunServices.layer)),
+      );
       expect(markerRes.allowed).toBe(false);
       expect(markerRes.tier).toBe("packager_marker");
       expect(markerRes.reason).toContain(".disable-self-update");
@@ -88,17 +97,99 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
       expect(unwritableRes.reason).toContain("not writable");
       expect(unwritableRes.remediation).toContain("Fix permissions");
 
-      // Exercises realpath catch & defaultCheckWritable catch on nonexistent path
-      const missingRes = inspectBinaryOwnership({
+      const markerChecked: string[] = [];
+      const syncMarkerRes = inspectBinaryOwnership({
         deps: {
           isStandalone: true,
-          execPath: "/nonexistent-devtools-dir-xyz/devtools",
+          execPath: "/home/user/.local/bin/symlink-devtools",
+          realpath: () => "/home/user/.local/share/devtools/devtools",
+          exists: (p) => {
+            markerChecked.push(p);
+            return (
+              p === "/home/user/.local/share/devtools/.disable-self-update"
+            );
+          },
+          checkWritable: () => true,
         },
       });
+      expect(syncMarkerRes.allowed).toBe(false);
+      expect(syncMarkerRes.tier).toBe("packager_marker");
+      expect(syncMarkerRes.resolvedExecPath).toBe(
+        "/home/user/.local/share/devtools/devtools",
+      );
+      expect(markerChecked).toEqual([
+        "/home/user/.local/share/devtools/.disable-self-update",
+      ]);
+
+      // Omitted exists and partial checkWritable (binary writable, directory unwritable)
+      const omittedExistsRes = inspectBinaryOwnership({
+        deps: {
+          isStandalone: true,
+          execPath: "/home/user/.local/bin/devtools",
+          realpath: (p) => p,
+          checkWritable: (p) => p === "/home/user/.local/bin/devtools",
+        },
+      });
+      expect(omittedExistsRes.allowed).toBe(false);
+      expect(omittedExistsRes.tier).toBe("unwritable");
+
+      const dirOnlyWritableRes = inspectBinaryOwnership({
+        deps: {
+          isStandalone: true,
+          execPath: "/home/user/.local/bin/devtools",
+          realpath: (p) => p,
+          checkWritable: (p) => p === "/home/user/.local/bin",
+        },
+      });
+      expect(dirOnlyWritableRes.allowed).toBe(false);
+      expect(dirOnlyWritableRes.tier).toBe("unwritable");
+
+      // Exercises realpath catch & defaultCheckWritable catch on nonexistent path
+      const missingRes = await Effect.runPromise(
+        inspectBinaryOwnershipEffect({
+          deps: {
+            isStandalone: true,
+            execPath: "/nonexistent-devtools-dir-xyz/devtools",
+          },
+        }).pipe(Effect.provide(BunServices.layer)),
+      );
       expect(missingRes.allowed).toBe(false);
       expect(missingRes.tier).toBe("unwritable");
       expect(missingRes.reason).toContain("not writable");
       expect(missingRes.remediation).toContain("Fix permissions");
+
+      // Exercises fs.exists rejection fallback in inspectBinaryOwnershipEffect
+      const failingExistsFs = FileSystem.makeNoop({
+        realPath: (p) => Effect.succeed(p),
+        exists: () =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "exists",
+              pathOrDescriptor: "/home/user/.local/bin/.disable-self-update",
+              description: "denied",
+            }),
+          ),
+        access: () => Effect.void,
+      });
+      const fallbackRes = await Effect.runPromise(
+        inspectBinaryOwnershipEffect({
+          deps: {
+            isStandalone: true,
+            execPath: "/home/user/.local/bin/devtools",
+          },
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(FileSystem.FileSystem, failingExistsFs),
+              Path.layer,
+            ),
+          ),
+        ),
+      );
+      expect(fallbackRes.allowed).toBe(true);
+      expect(fallbackRes.tier).toBe("standalone");
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -166,66 +257,22 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
     );
   });
 
-  it("forwards deps.env through registerUpdateCommand into runUpdateCommand", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "devtools-update-reg-"));
-    try {
-      const binPath = join(tmpDir, "devtools");
-      writeFileSync(binPath, "bin");
-      const fetchedUrls: string[] = [];
-      const logs: string[] = [];
-      const exitCodes: number[] = [];
-
-      const program = new Command();
-      program.name("devtools");
-      registerUpdateCommand(program, {
+  it("routes update --check --json through runCli with explicit env", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["node", "devtools", "update", "--check", "--json"],
+      {
         env: {
-          DEVTOOLS_RELEASE_BASE_URL: "https://mirror.example.test/releases",
+          DEVTOOLS_RELEASE_BASE_URL: "http://127.0.0.1:1/releases",
         },
-        currentVersion: APP_VERSION,
-        ownership: {
-          isStandalone: true,
-          execPath: binPath,
-          realpath: (p) => p,
-          exists: () => false,
-          checkWritable: () => true,
-        },
-        fetch: async (input) => {
-          fetchedUrls.push(
-            typeof input === "string"
-              ? input
-              : input instanceof URL
-                ? input.toString()
-                : input.url,
-          );
-          return new Response(null, {
-            status: 302,
-            headers: {
-              location: `https://mirror.example.test/releases/tag/v${APP_VERSION}`,
-            },
-          });
-        },
-        log: (msg) => logs.push(msg),
-        error: () => {},
-        exit: (code) => exitCodes.push(code),
-      });
+        output,
+      },
+    );
 
-      await program.parseAsync([
-        "node",
-        "devtools",
-        "update",
-        "--check",
-        "--json",
-      ]);
-
-      expect(exitCodes).toEqual([]);
-      expect(fetchedUrls[0]).toBe(
-        "https://mirror.example.test/releases/latest",
-      );
-      expect(logs.length).toBeGreaterThan(0);
-      expect(JSON.parse(logs[0]!).status).toBe("up_to_date");
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
+    expect(exitCode).toBe(1);
+    expect(output.stdout.length).toBeGreaterThan(0);
+    expect(JSON.parse(output.stdout.join("\n")).status).toBe("blocked");
+    expect(output.stderr).toEqual([]);
   });
 
   it("defaults daemonRunning to false when checkLiveDaemon is omitted and prefers options.env over deps.env", async () => {
@@ -235,7 +282,7 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
       writeFileSync(binPath, "bin");
       const fetchedUrls: string[] = [];
 
-      const result = await runUpdateCommand(
+      const { exitCode, result } = await runUpdateCommand(
         {
           check: true,
           json: true,
@@ -272,15 +319,53 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
           },
           log: () => {},
           error: () => {},
-          exit: () => {},
         },
       );
 
+      expect(exitCode).toBe(0);
       expect(result.daemonRunning).toBe(false);
       expect(result.status).toBe("up_to_date");
       expect(fetchedUrls[0]).toBe(
         "https://options.example.test/releases/latest",
       );
+
+      // Default arguments and throwing realpath seams
+      expect(inspectBinaryOwnership().allowed).toBe(false);
+      expect(
+        (
+          await Effect.runPromise(
+            inspectBinaryOwnershipEffect().pipe(
+              Effect.provide(BunServices.layer),
+            ),
+          )
+        ).allowed,
+      ).toBe(false);
+      const throwingRealpathSync = inspectBinaryOwnership({
+        deps: {
+          isStandalone: true,
+          execPath: binPath,
+          realpath: () => {
+            throw new Error("realpath fail");
+          },
+          exists: () => false,
+          checkWritable: () => true,
+        },
+      });
+      expect(throwingRealpathSync.allowed).toBe(true);
+      const throwingRealpathEffect = await Effect.runPromise(
+        inspectBinaryOwnershipEffect({
+          deps: {
+            isStandalone: true,
+            execPath: binPath,
+            realpath: () => {
+              throw new Error("realpath fail");
+            },
+            exists: () => false,
+            checkWritable: () => true,
+          },
+        }).pipe(Effect.provide(BunServices.layer)),
+      );
+      expect(throwingRealpathEffect.allowed).toBe(true);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -1,8 +1,8 @@
-import * as cp from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { createBufferOutput } from "@devtools/core/node";
 import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type {
@@ -11,8 +11,13 @@ import type {
   NormalizedLighthouseRun,
 } from "@devtools/lighthouse/contracts";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
-import { createProgram } from "../src/app";
-import { createLazyLighthouseStore } from "../src/app/program";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as PlatformError from "effect/PlatformError";
+import { runCli } from "../src/app";
+import { createLazyLighthouseStoreEffect } from "../src/app/program";
 import { runLighthouseAuditCommand } from "../src/commands/lighthouse/audit";
 import { createLighthouseCliContext } from "../src/commands/lighthouse/context";
 import { runLighthouseDiffCommand } from "../src/commands/lighthouse/diff";
@@ -20,10 +25,14 @@ import { stripAnsi } from "../src/commands/lighthouse/formatters/agent";
 import { runLighthouseListCommand } from "../src/commands/lighthouse/list";
 import {
   defaultIsHeadless,
-  defaultSpawnOpener,
+  defaultSpawnOpenerEffect,
   runLighthouseOpenCommand,
+  runLighthouseOpenCommandEffect,
 } from "../src/commands/lighthouse/open";
-import { LighthouseOpenerError } from "../src/commands/lighthouse/errors";
+import {
+  InvalidBudgetRuleError,
+  LighthouseOpenerError,
+} from "../src/commands/lighthouse/errors";
 
 const DEFAULT_SAMPLE_ROW: Omit<NewLighthouseRunRecord, "createdAt"> = {
   id: "11111111-2222-3333-4444-555555555555",
@@ -108,28 +117,29 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
     await managedDb.dispose();
   });
 
-  describe("Commander Tree Registration", () => {
-    test("createProgram registers lighthouse command and subcommands", () => {
-      const program = createProgram();
-      const lhCmd = program.commands.find((cmd) => cmd.name() === "lighthouse");
-      expect(lhCmd).toBeDefined();
-
-      const subcommands = lhCmd?.commands.map((cmd) => cmd.name());
-      expect(subcommands).toContain("list");
-      expect(subcommands).toContain("diff");
-      expect(subcommands).toContain("open");
-
-      const optNames = lhCmd?.options.map((opt) => opt.name());
-      expect(optNames).toContain("agent");
-      expect(optNames).toContain("json");
-      expect(optNames).toContain("fail-under");
-      expect(optNames).toContain("runs");
-      expect(optNames).toContain("form-factor");
-      expect(optNames).toContain("throttling-method");
-      expect(optNames).toContain("chrome-path");
-      expect(optNames).toContain("no-sandbox");
-      expect(optNames).toContain("artifacts-dir");
-      expect(optNames).toContain("categories");
+  describe("CLI Tree Registration", () => {
+    test("runCli exposes lighthouse command and subcommands", async () => {
+      const output = createBufferOutput();
+      expect(
+        await runCli(["bun", "devtools", "lighthouse", "--help"], {
+          env: { NO_COLOR: "1" },
+          output,
+        }),
+      ).toBe(0);
+      const help = output.stdout.join("\n");
+      expect(help).toContain("list");
+      expect(help).toContain("diff");
+      expect(help).toContain("open");
+      expect(help).toContain("--agent");
+      expect(help).toContain("--json");
+      expect(help).toContain("--fail-under");
+      expect(help).toContain("--runs");
+      expect(help).toContain("--form-factor");
+      expect(help).toContain("--throttling-method");
+      expect(help).toContain("--chrome-path");
+      expect(help).toContain("--no-sandbox");
+      expect(help).toContain("--artifacts-dir");
+      expect(help).toContain("--categories");
     });
   });
 
@@ -142,7 +152,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "https://example.com/",
         {},
         {
-          exit: () => {},
           runAudit: async () => ({
             normalized: mockNormalizedRun,
             run: makeSampleRow() as LighthouseRunRecord,
@@ -166,7 +175,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "https://example.com/",
         { agent: true },
         {
-          exit: () => {},
           runAudit: async () => ({
             normalized: mockNormalizedRun,
             run: makeSampleRow() as LighthouseRunRecord,
@@ -178,7 +186,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       );
 
       const out = stdout.join("\n");
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence in agent output
       expect(/\u001b\[/.test(out)).toBe(false);
       expect(out).toContain("# Lighthouse Audit: https://example.com/");
       expect(out).toContain("## Core Web Vitals");
@@ -191,7 +199,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "https://example.com/",
         { json: true },
         {
-          exit: () => {},
           runAudit: async () => ({
             normalized: mockNormalizedRun,
             run: makeSampleRow() as LighthouseRunRecord,
@@ -207,10 +214,8 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(parsed.scores.performanceScore).toBe(85);
     });
 
-    test("evaluates --fail-under and exits with 0 on pass", async () => {
-      let exitCode: number | undefined;
-
-      await runLighthouseAuditCommand(
+    test("evaluates --fail-under and returns 0 on pass", async () => {
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { failUnder: "perf:80" },
         {
@@ -220,19 +225,14 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             previousRun: null,
             representativeRunIndex: 0,
           }),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
       expect(exitCode).toBe(0);
     });
 
-    test("evaluates --fail-under and exits with 1 on regression", async () => {
-      let exitCode: number | undefined;
-
-      await runLighthouseAuditCommand(
+    test("evaluates --fail-under and returns 1 on regression", async () => {
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { failUnder: "perf:95" },
         {
@@ -242,20 +242,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             previousRun: null,
             representativeRunIndex: 0,
           }),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
       expect(exitCode).toBe(1);
     });
 
-    test("catches execution error and exits with 1", async () => {
-      let exitCode: number | undefined;
+    test("catches execution error and returns 1", async () => {
       const stderr: string[] = [];
 
-      await runLighthouseAuditCommand(
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         {},
         {
@@ -263,9 +259,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             throw new Error("Chromium launch failed");
           },
           writeStderr: (msg) => stderr.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -281,7 +274,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           isStderrTTY: true,
           writeStderr: (msg) => stderrInteractive.push(msg),
-          exit: () => {},
           runAudit: async () => {
             throw new Error("Audit execution failed");
           },
@@ -297,7 +289,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           isStderrTTY: false,
           writeStderr: (msg) => stderrRedirected.push(msg),
-          exit: () => {},
           runAudit: async () => {
             throw new Error("Audit execution failed");
           },
@@ -313,7 +304,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           isStderrTTY: true,
           writeStderr: (msg) => stderrNoColor.push(msg),
-          exit: () => {},
           runAudit: async () => {
             throw new Error("Audit execution failed");
           },
@@ -331,7 +321,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "https://example.com/",
         { categories: "performance,seo" },
         {
-          exit: () => {},
           runAudit: async (opts) => {
             capturedCategories = opts.categories;
             opts.onProgress?.({
@@ -377,9 +366,8 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
 
     test("appends budget evaluation to agent mode output", async () => {
       const stdout: string[] = [];
-      let exitCode: number | undefined;
 
-      await runLighthouseAuditCommand(
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { agent: true, failUnder: "perf:80" },
         {
@@ -390,9 +378,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             representativeRunIndex: 0,
           }),
           log: (msg) => stdout.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -400,15 +385,14 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       const out = stdout.join("\n");
       expect(out).toContain("## Performance Budget");
       expect(out).toContain("| Metric | Target | Actual | Status |");
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence in budget markdown output
       expect(/\u001b\[/.test(out)).toBe(false);
     });
 
-    test("exits 1 on invalid budget rule syntax", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 on invalid budget rule syntax", async () => {
       const stderr: string[] = [];
 
-      await runLighthouseAuditCommand(
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { failUnder: "invalid_rule" },
         {
@@ -419,9 +403,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             representativeRunIndex: 0,
           }),
           writeStderr: (msg) => stderr.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -429,12 +410,11 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(stderr.join("\n")).toContain("Error parsing budget rules");
     });
 
-    test("exits 1 on invalid budget rule syntax upfront without invoking audit execution", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 on invalid budget rule syntax upfront without invoking audit execution", async () => {
       let auditCalled = false;
       const stderr: string[] = [];
 
-      await runLighthouseAuditCommand(
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { failUnder: "invalid_rule" },
         {
@@ -448,9 +428,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             };
           },
           writeStderr: (msg) => stderr.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -466,7 +443,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "http://example.com",
         {},
         {
-          exit: () => {},
           runAudit: async () => ({
             normalized: mockNormalizedRun,
             run: makeSampleRow({
@@ -485,14 +461,13 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(stdout.join("\n")).toContain("Baseline: Run prev-111");
     });
 
-    test("forwards explicit options.signal via store.runAudit and exits 1 when store connection fails", async () => {
+    test("forwards explicit options.signal via store.runAudit and returns 1 when store connection fails", async () => {
       const controller = new AbortController();
       let capturedSignal: AbortSignal | undefined;
       const stdout: string[] = [];
-      let exitCode: number | undefined;
       const stderr: string[] = [];
 
-      await runLighthouseAuditCommand(
+      const exitCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { json: true },
         {
@@ -500,9 +475,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             throw new Error("DB unreachable");
           },
           error: (msg) => stderr.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
       expect(exitCode).toBe(1);
@@ -512,7 +484,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "https://example.com/",
         { signal: controller.signal, json: true },
         {
-          exit: () => {},
           openStore: () => ({
             ...store,
             runAudit: async (opts) => {
@@ -535,11 +506,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       );
     });
 
-    test("forwards deps.signal, closes store before exit, and skips exit(1) when aborted", async () => {
+    test("forwards deps.signal and returns 130 when aborted", async () => {
       const controller = new AbortController();
-      const events: string[] = [];
 
-      await runLighthouseAuditCommand(
+      const abortedCode = await runLighthouseAuditCommand(
         "https://example.com/",
         {},
         {
@@ -550,15 +520,11 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             throw new Error("aborted during cleanup");
           },
           writeStderr: () => {},
-          exit: (code) => {
-            events.push(`exit:${code}`);
-          },
         },
       );
-      expect(events).toEqual([]);
+      expect(abortedCode).toBe(130);
 
-      const failureEvents: string[] = [];
-      await runLighthouseAuditCommand(
+      const failCode = await runLighthouseAuditCommand(
         "https://example.com/",
         { failUnder: "perf:99" },
         {
@@ -569,20 +535,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             representativeRunIndex: 0,
           }),
           log: () => {},
-          exit: (code) => {
-            failureEvents.push(`exit:${code}`);
-          },
         },
       );
-      expect(failureEvents).toEqual(["exit:1"]);
+      expect(failCode).toBe(1);
     });
 
-    test("validates list options before opening DB and exits 1 on query error", async () => {
+    test("validates list options before opening DB and returns 1 on query error", async () => {
       let openStoreCalls = 0;
       const errors: string[] = [];
-      const exitCodes: Array<number | undefined> = [];
 
-      await runLighthouseListCommand(
+      const badLimitCode = await runLighthouseListCommand(
         { limit: -1 },
         {
           openStore: () => {
@@ -590,16 +552,12 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             return store;
           },
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCodes.push(code);
-          },
         },
       );
       expect(openStoreCalls).toBe(0);
-      expect(exitCodes).toEqual([1]);
+      expect(badLimitCode).toBe(1);
 
-      const events: string[] = [];
-      await runLighthouseListCommand(
+      const queryErrCode = await runLighthouseListCommand(
         {},
         {
           openStore: () => ({
@@ -609,15 +567,12 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             },
           }),
           error: () => {},
-          exit: (code) => {
-            events.push(`exit:${code}`);
-          },
         },
       );
-      expect(events).toEqual(["exit:1"]);
+      expect(queryErrCode).toBe(1);
     });
 
-    test("exits with expected status codes across runLighthouseDiffCommand and runLighthouseOpenCommand", async () => {
+    test("returns expected exit codes across runLighthouseDiffCommand and runLighthouseOpenCommand", async () => {
       await store.insertRun(
         makeSampleRow({
           id: "order-open-1",
@@ -625,23 +580,18 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         }),
       );
 
-      const diffFailEvents: string[] = [];
-      await runLighthouseDiffCommand(
+      const diffFailCode = await runLighthouseDiffCommand(
         "missing-1",
         "missing-2",
         {},
         {
           openStore: () => store,
           error: () => {},
-          exit: (code) => {
-            diffFailEvents.push(`exit:${code}`);
-          },
         },
       );
-      expect(diffFailEvents).toEqual(["exit:1"]);
+      expect(diffFailCode).toBe(1);
 
-      const openSuccessEvents: string[] = [];
-      await runLighthouseOpenCommand(
+      const openSuccessCode = await runLighthouseOpenCommand(
         "order-open-1",
         {},
         {
@@ -649,27 +599,20 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           fileExists: () => true,
           isHeadless: () => true,
           log: () => {},
-          exit: (code) => {
-            openSuccessEvents.push(`exit:${code}`);
-          },
         },
       );
-      expect(openSuccessEvents).toEqual(["exit:0"]);
+      expect(openSuccessCode).toBe(0);
 
-      const openFailEvents: string[] = [];
-      await runLighthouseOpenCommand(
+      const openFailCode = await runLighthouseOpenCommand(
         "order-open-1",
         {},
         {
           openStore: () => store,
           fileExists: () => false,
           error: () => {},
-          exit: (code) => {
-            openFailEvents.push(`exit:${code}`);
-          },
         },
       );
-      expect(openFailEvents).toEqual(["exit:1"]);
+      expect(openFailCode).toBe(1);
     });
 
     test("forwards --no-sandbox, explicit disableSandbox precedence, and audit options to runAudit", async () => {
@@ -695,7 +638,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           json: true,
         },
         {
-          exit: () => {},
           runAudit: async (opts) => {
             capturedOptions.push({ ...opts });
             return mockResult;
@@ -721,7 +663,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           json: true,
         },
         {
-          exit: () => {},
           runAudit: async (opts) => {
             capturedOptions.push({ ...opts });
             return mockResult;
@@ -742,7 +683,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       await runLighthouseListCommand(
         {},
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => stdout.push(msg),
         },
@@ -760,7 +700,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       await runLighthouseListCommand(
         { json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => stdout.push(msg),
         },
@@ -782,7 +721,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       await runLighthouseListCommand(
         { formFactor: "desktop", json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => desktopOut.push(msg),
         },
@@ -795,7 +733,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       await runLighthouseListCommand(
         { formFactor: "mobile", json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => mobileOut.push(msg),
         },
@@ -805,20 +742,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(mobileParsed[0].id).toBe("run-mob-1");
     });
 
-    test("exits with 1 when database connection throws in list command", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 when database connection throws in list command", async () => {
       const origError = console.error;
       console.error = () => {};
 
       try {
-        await runLighthouseListCommand(
+        const exitCode = await runLighthouseListCommand(
           {},
           {
             openStore: () => {
               throw new Error("DB connection failure");
-            },
-            exit: (code) => {
-              exitCode = code;
             },
           },
         );
@@ -828,11 +761,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       }
     });
 
-    test("exits with 1 when listRuns throws in list command", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 when listRuns throws in list command", async () => {
       const errors: string[] = [];
 
-      await runLighthouseListCommand(
+      const exitCode = await runLighthouseListCommand(
         {},
         {
           openStore: () => ({
@@ -842,9 +774,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             },
           }),
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -854,13 +783,12 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       );
     });
 
-    test("exits with 1 when limit is negative or invalid in list command", async () => {
+    test("returns 1 when limit is negative or invalid in list command", async () => {
       for (const badLimit of [-5, 1.5, Number.NaN]) {
         let openStoreCalls = 0;
-        let exitCode: number | undefined;
         const errors: string[] = [];
 
-        await runLighthouseListCommand(
+        const exitCode = await runLighthouseListCommand(
           { limit: badLimit },
           {
             openStore: () => {
@@ -868,9 +796,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
               return store;
             },
             error: (msg) => errors.push(msg),
-            exit: (code) => {
-              exitCode = code;
-            },
           },
         );
 
@@ -887,9 +812,8 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       let capturedLimit: number | undefined;
       let openStoreCalls = 0;
       const stdout: string[] = [];
-      const exitCodes: number[] = [];
 
-      await runLighthouseListCommand(
+      const exitCode = await runLighthouseListCommand(
         { limit: 0, json: true },
         {
           openStore: () => {
@@ -903,24 +827,20 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             };
           },
           log: (msg) => stdout.push(msg),
-          exit: (code) => {
-            exitCodes.push(code);
-          },
         },
       );
 
       expect(openStoreCalls).toBe(1);
       expect(capturedLimit).toBe(0);
-      expect(exitCodes).toEqual([]);
+      expect(exitCode).toBe(0);
       expect(JSON.parse(stdout.join("\n"))).toEqual([]);
     });
 
-    test("exits with 1 when form-factor is invalid in list command", async () => {
+    test("returns 1 when form-factor is invalid in list command", async () => {
       let openStoreCalls = 0;
-      let exitCode: number | undefined;
       const errors: string[] = [];
 
-      await runLighthouseListCommand(
+      const exitCode = await runLighthouseListCommand(
         { formFactor: "tablet" as never },
         {
           openStore: () => {
@@ -928,9 +848,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             return store;
           },
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -949,7 +866,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           isStderrTTY: true,
           openStore: () => store,
           error: (msg) => errorsInteractive.push(msg),
-          exit: () => {},
         },
       );
       expect(errorsInteractive.join("\n").includes("\x1b[")).toBe(true);
@@ -961,7 +877,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           isStderrTTY: false,
           openStore: () => store,
           error: (msg) => errorsRedirected.push(msg),
-          exit: () => {},
         },
       );
       expect(errorsRedirected.join("\n").includes("\x1b[")).toBe(false);
@@ -973,7 +888,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           isStderrTTY: true,
           openStore: () => store,
           error: (msg) => errorsNoColor.push(msg),
-          exit: () => {},
         },
       );
       expect(errorsNoColor.join("\n").includes("\x1b[")).toBe(false);
@@ -995,7 +909,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "222222",
         {},
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => stdout.push(msg),
         },
@@ -1021,7 +934,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "222222",
         { json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => stdout.push(msg),
         },
@@ -1106,7 +1018,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "444444",
         {},
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => stdout.push(msg),
         },
@@ -1170,7 +1081,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "666666",
         { json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => stdout.push(msg),
         },
@@ -1249,7 +1159,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "888888",
         { json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => malformedToValidOut.push(msg),
         },
@@ -1267,7 +1176,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "777777",
         { json: true },
         {
-          exit: () => {},
           openStore: () => store,
           log: (msg) => validToMalformedOut.push(msg),
         },
@@ -1280,20 +1188,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       });
     });
 
-    test("exits with 1 when diff ID cannot be resolved", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 when diff ID cannot be resolved", async () => {
       const errors: string[] = [];
 
-      await runLighthouseDiffCommand(
+      const exitCode = await runLighthouseDiffCommand(
         "invalid1",
         "invalid2",
         {},
         {
           openStore: () => store,
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1311,7 +1215,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           isStderrTTY: true,
           openStore: () => store,
           error: (msg) => errorsInteractive.push(msg),
-          exit: () => {},
         },
       );
       expect(errorsInteractive.join("\n").includes("\x1b[")).toBe(true);
@@ -1325,7 +1228,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           isStderrTTY: false,
           openStore: () => store,
           error: (msg) => errorsRedirected.push(msg),
-          exit: () => {},
         },
       );
       expect(errorsRedirected.join("\n").includes("\x1b[")).toBe(false);
@@ -1339,17 +1241,15 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           isStderrTTY: true,
           openStore: () => store,
           error: (msg) => errorsNoColor.push(msg),
-          exit: () => {},
         },
       );
       expect(errorsNoColor.join("\n").includes("\x1b[")).toBe(false);
     });
 
-    test("exits with 1 when database connection throws in diff command", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 when database connection throws in diff command", async () => {
       const errors: string[] = [];
 
-      await runLighthouseDiffCommand(
+      const exitCode = await runLighthouseDiffCommand(
         "id1",
         "id2",
         {},
@@ -1358,9 +1258,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             throw new Error("DB connection failure");
           },
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1370,7 +1267,7 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
   });
 
   describe("runLighthouseOpenCommand", () => {
-    test("prints file URI and exits 0 when running in headless environment", async () => {
+    test("prints file URI and returns 0 when running in headless environment", async () => {
       await store.insertRun(
         makeSampleRow({
           id: "333333-ccc",
@@ -1379,9 +1276,8 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       );
       const stdout: string[] = [];
       let openedPath: string | undefined;
-      let exitCode: number | undefined;
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "333333",
         {},
         {
@@ -1392,9 +1288,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             openedPath = p;
           },
           log: (msg) => stdout.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1427,7 +1320,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             return true;
           },
           log: (msg) => stdout.push(msg),
-          exit: () => {},
         },
       );
 
@@ -1448,7 +1340,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         "444444",
         {},
         {
-          exit: () => {},
           openStore: () => store,
           fileExists: () => true,
           isHeadless: () => false,
@@ -1474,7 +1365,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         undefined,
         {},
         {
-          exit: () => {},
           openStore: () => store,
           fileExists: () => true,
           isHeadless: () => false,
@@ -1487,26 +1377,22 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(openedPath).toBe("/tmp/latest-report.html");
     });
 
-    test("exits with 1 when HTML report artifact is missing on disk", async () => {
+    test("returns 1 when HTML report artifact is missing on disk", async () => {
       await store.insertRun(
         makeSampleRow({
           id: "666666-fff",
           htmlReportPath: "/tmp/missing-report.html",
         }),
       );
-      let exitCode: number | undefined;
       const errors: string[] = [];
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "666666",
         {},
         {
           openStore: () => store,
           fileExists: () => false,
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1514,11 +1400,10 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(errors.join("\n")).toContain("Report artifact file not found");
     });
 
-    test("exits with 1 when database connection throws in open command", async () => {
-      let exitCode: number | undefined;
+    test("returns 1 when database connection throws in open command", async () => {
       const errors: string[] = [];
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "id1",
         {},
         {
@@ -1526,9 +1411,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             throw new Error("DB connection failure");
           },
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1536,17 +1418,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(errors.join("\n")).toContain("Error connecting to database");
     });
 
-    test("exits with 1 when spawnOpener throws in open command", async () => {
+    test("returns 1 when spawnOpener throws in open command", async () => {
       await store.insertRun(
         makeSampleRow({
           id: "777777-ggg",
           htmlReportPath: "/tmp/report.html",
         }),
       );
-      let exitCode: number | undefined;
       const errors: string[] = [];
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "777777",
         {},
         {
@@ -1557,9 +1438,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             throw new Error("Opener spawn failed");
           },
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1587,123 +1465,111 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(defaultIsHeadless({}, "darwin")).toBe(false);
       expect(defaultIsHeadless({}, "win32")).toBe(false);
 
-      // Verify default arguments without explicitly passing parameters
-      expect(defaultIsHeadless()).toBe(
-        defaultIsHeadless(process.env, process.platform),
-      );
+      // Default env is empty (no ambient process.env read)
+      expect(defaultIsHeadless()).toBe(defaultIsHeadless({}, process.platform));
     });
 
-    test("defaultSpawnOpener spawns appropriate command per platform", async () => {
-      const spawned: Array<{ cmd: string; args: string[] }> = [];
-      const spawnSpy = spyOn(cp, "spawn").mockImplementation(((
-        cmd: string,
-        args?: readonly string[],
-      ) => {
-        spawned.push({ cmd, args: args ? [...args] : [] });
-        return { unref: () => {} };
-      }) as never);
+    test("defaultSpawnOpenerEffect spawns appropriate command per platform and calls handle.unref", async () => {
+      const spawned: Array<{ cmd: string; args: string[]; detached: boolean }> =
+        [];
+      let unrefCalls = 0;
 
-      try {
-        await defaultSpawnOpener("/path/to/report.html", "darwin");
-        expect(spawned[0]).toEqual({
-          cmd: "open",
-          args: ["/path/to/report.html"],
-        });
+      const spawnerLayer = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) =>
+          Effect.sync(() => {
+            if (command._tag === "StandardCommand") {
+              spawned.push({
+                cmd: command.command,
+                args: command.args.map((a) =>
+                  typeof a === "string" ? a : "[redacted]",
+                ),
+                detached: Boolean(command.options.detached),
+              });
+            }
+            return ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1234),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.die("unused"),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              stdin: null as never,
+              stdout: null as never,
+              stderr: null as never,
+              all: null as never,
+              getInputFd: () => null as never,
+              getOutputFd: () => null as never,
+              unref: Effect.sync(() => {
+                unrefCalls += 1;
+                return Effect.void;
+              }),
+            });
+          }),
+        ),
+      );
 
-        await defaultSpawnOpener("/path/to/report.html", "win32");
-        expect(spawned[1]).toEqual({
+      await Effect.runPromise(
+        defaultSpawnOpenerEffect("/path/to/report.html", "darwin").pipe(
+          Effect.provide(spawnerLayer),
+        ),
+      );
+      await Effect.runPromise(
+        defaultSpawnOpenerEffect("/path/to/report.html", "win32").pipe(
+          Effect.provide(spawnerLayer),
+        ),
+      );
+      await Effect.runPromise(
+        defaultSpawnOpenerEffect("/path/to/report.html", "linux").pipe(
+          Effect.provide(spawnerLayer),
+        ),
+      );
+
+      expect(spawned).toEqual([
+        { cmd: "open", args: ["/path/to/report.html"], detached: true },
+        {
           cmd: "cmd.exe",
           args: ["/c", "start", "", "/path/to/report.html"],
-        });
-
-        await defaultSpawnOpener("/path/to/report.html", "linux");
-        expect(spawned[2]).toEqual({
-          cmd: "xdg-open",
-          args: ["/path/to/report.html"],
-        });
-
-        // Verify default platform argument executes
-        await defaultSpawnOpener("/path/to/report.html");
-        expect(spawned.length).toBe(4);
-      } finally {
-        spawnSpy.mockRestore();
-      }
-    });
-
-    test("defaultSpawnOpener rejects with LighthouseOpenerError when child process emits error event", async () => {
-      const { EventEmitter } = await import("node:events");
-      const fakeChild = new EventEmitter();
-      (fakeChild as unknown as { unref: () => void }).unref = () => {};
-
-      const spawnSpy = spyOn(cp, "spawn").mockReturnValue(fakeChild as never);
-      try {
-        const promise = defaultSpawnOpener("/path/to/report.html", "linux");
-        fakeChild.emit("error", new Error("ENOENT: missing xdg-open"));
-        await expect(promise).rejects.toThrow(LighthouseOpenerError);
-        await expect(promise).rejects.toThrow("ENOENT: missing xdg-open");
-      } finally {
-        spawnSpy.mockRestore();
-      }
-    });
-
-    test("defaultSpawnOpener resolves when child process emits spawn event", async () => {
-      const { EventEmitter } = await import("node:events");
-      let unrefCalled = false;
-      const fakeChild = Object.assign(new EventEmitter(), {
-        unref: () => {
-          unrefCalled = true;
+          detached: true,
         },
-      });
-
-      const spawnSpy = spyOn(cp, "spawn").mockReturnValue(fakeChild as never);
-      try {
-        const promise = defaultSpawnOpener("/path/to/report.html", "linux");
-        fakeChild.emit("spawn");
-        await expect(promise).resolves.toBeUndefined();
-        expect(unrefCalled).toBe(true);
-      } finally {
-        spawnSpy.mockRestore();
-      }
+        { cmd: "xdg-open", args: ["/path/to/report.html"], detached: true },
+      ]);
+      expect(unrefCalls).toBe(3);
     });
 
-    test("defaultSpawnOpener rejects with LighthouseOpenerError when spawn throws synchronously", async () => {
-      const spawnSpy = spyOn(cp, "spawn").mockImplementation(() => {
-        throw new Error("sync spawn error");
-      });
-      try {
-        await expect(
-          defaultSpawnOpener("/path/to/report.html", "linux"),
-        ).rejects.toThrow(LighthouseOpenerError);
-      } finally {
-        spawnSpy.mockRestore();
-      }
+    test("defaultSpawnOpenerEffect maps spawner failures to LighthouseOpenerError", async () => {
+      const failingSpawnerLayer = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "NotFound",
+              module: "ChildProcess",
+              method: "spawn",
+              pathOrDescriptor: "xdg-open",
+              description: "ENOENT: missing xdg-open",
+            }),
+          ),
+        ),
+      );
 
-      const spawnNonErrorSpy = spyOn(cp, "spawn").mockImplementation(() => {
-        // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error throw test
-        throw "string error thrown";
-      });
-      try {
-        await expect(
-          defaultSpawnOpener("/path/to/report.html", "linux"),
-        ).rejects.toThrow("string error thrown");
-      } finally {
-        spawnNonErrorSpy.mockRestore();
-      }
+      await expect(
+        Effect.runPromise(
+          defaultSpawnOpenerEffect("/path/to/report.html", "linux").pipe(
+            Effect.provide(failingSpawnerLayer),
+          ),
+        ),
+      ).rejects.toThrow(LighthouseOpenerError);
     });
 
-    test("runLighthouseOpenCommand exits 1 on unknown run ID", async () => {
-      let exitCode: number | undefined;
+    test("runLighthouseOpenCommand returns 1 on unknown run ID", async () => {
       const errors: string[] = [];
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "non-existent-id",
         {},
         {
           openStore: () => store,
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1711,19 +1577,15 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(errors.join("\n")).toContain("not found");
     });
 
-    test("runLighthouseOpenCommand exits 1 on empty string run ID", async () => {
-      let exitCode: number | undefined;
+    test("runLighthouseOpenCommand returns 1 on empty string run ID", async () => {
       const errors: string[] = [];
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "",
         {},
         {
           openStore: () => store,
           error: (msg) => errors.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1731,24 +1593,20 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       expect(errors.join("\n")).toContain('Run ID prefix "" is too short');
     });
 
-    test("runLighthouseOpenCommand invokes injected exit(1) without calling process.exit", async () => {
-      const exitCodes: number[] = [];
+    test("runLighthouseOpenCommand returns 1 without calling process.exit", async () => {
       const exitSpy = spyOn(process, "exit").mockImplementation(
         (() => {}) as never,
       );
       try {
-        await runLighthouseOpenCommand(
+        const code = await runLighthouseOpenCommand(
           "non-existent-id",
           {},
           {
-            exit: (code) => {
-              exitCodes.push(code);
-            },
             openStore: () => store,
             error: () => {},
           },
         );
-        expect(exitCodes).toEqual([1]);
+        expect(code).toBe(1);
         expect(exitSpy).not.toHaveBeenCalled();
       } finally {
         exitSpy.mockRestore();
@@ -1762,19 +1620,15 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           htmlReportPath: "/tmp/report.html",
         }),
       );
-      let exitCode: number | undefined;
       const stdout: string[] = [];
 
-      await runLighthouseOpenCommand(
+      const exitCode = await runLighthouseOpenCommand(
         "888888",
         { env: { CI: "true" } },
         {
           openStore: () => store,
           fileExists: () => true,
           log: (msg) => stdout.push(msg),
-          exit: (code) => {
-            exitCode = code;
-          },
         },
       );
 
@@ -1788,7 +1642,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       const ctx = createLighthouseCliContext(
         { env: customEnv },
         {
-          exit: () => {},
           openStore: (opts?: { env?: Record<string, string | undefined> }) => {
             contextCapturedEnv = opts?.env;
             return store;
@@ -1808,13 +1661,12 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
             return store;
           },
           error: () => {},
-          exit: () => {},
         },
       );
       expect(openCapturedEnv).toEqual(customEnv);
 
       // Missing openStore rejects with explicit composition-root requirement error
-      const missingCtx = createLighthouseCliContext({}, { exit: () => {} });
+      const missingCtx = createLighthouseCliContext({}, {});
       await expect(missingCtx.openStore()).rejects.toThrow(
         "openStore dependency is required in Lighthouse CLI context",
       );
@@ -1837,19 +1689,16 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         }
         const stdout: string[] = [];
         let openExitCode: number | undefined;
-        const lazyStore = createLazyLighthouseStore();
+        const lazyStore = createLazyLighthouseStoreEffect({});
 
         try {
-          await runLighthouseOpenCommand(
+          openExitCode = await runLighthouseOpenCommand(
             "env-seed-111",
             { env: { DEVTOOLS_DB_PATH: customDbPath, CI: "true" } },
             {
               openStore: lazyStore.openStore,
               fileExists: () => true,
               log: (msg) => stdout.push(msg),
-              exit: (code) => {
-                openExitCode = code;
-              },
             },
           );
         } finally {
@@ -1881,7 +1730,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           isStderrTTY: true,
           isStdoutTTY: false,
-          exit: () => {},
           openStore: () => store,
           fileExists: () => true,
           isHeadless: () => false,
@@ -1904,7 +1752,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           openStore: () => store,
           fileExists: () => false,
           error: (msg) => stderrInteractive.push(msg),
-          exit: () => {},
         },
       );
       expect(stderrInteractive.join("\n").includes("\x1b[")).toBe(true);
@@ -1917,7 +1764,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           isStderrTTY: false,
           isStdoutTTY: true,
-          exit: () => {},
           openStore: () => store,
           fileExists: () => true,
           isHeadless: () => false,
@@ -1937,7 +1783,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
           openStore: () => store,
           fileExists: () => false,
           error: (msg) => stderrRedirected.push(msg),
-          exit: () => {},
         },
       );
       expect(stderrRedirected.join("\n").includes("\x1b[")).toBe(false);
@@ -1949,7 +1794,6 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         { env: { TERM: "xterm-256color", NO_COLOR: "1" } },
         {
           isStdoutTTY: true,
-          exit: () => {},
           openStore: () => store,
           fileExists: () => true,
           isHeadless: () => false,
@@ -1962,13 +1806,13 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       // Case 4: isTTY fallback & omitted-deps default on createLighthouseCliContext
       const ctxFallbackTrue = createLighthouseCliContext(
         { env: { TERM: "xterm-256color" } },
-        { isTTY: true, exit: () => {} },
+        { isTTY: true },
       );
       expect(ctxFallbackTrue.pcStdout.green("ok").includes("\x1b[")).toBe(true);
 
       const ctxFallbackFalse = createLighthouseCliContext(
         { env: { TERM: "xterm-256color" } },
-        { isTTY: false, exit: () => {} },
+        { isTTY: false },
       );
       expect(ctxFallbackFalse.pcStdout.green("ok").includes("\x1b[")).toBe(
         false,
@@ -1978,18 +1822,98 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
         {
           env: { TERM: "xterm-256color" },
         },
-        { exit: () => {} },
+        {},
       );
-      expect(ctxDefault.pcStdout.green("ok").includes("\x1b[")).toBe(
-        Object.is(process.stdout.isTTY, true),
-      );
+      expect(ctxDefault.pcStdout.green("ok").includes("\x1b[")).toBe(false);
     });
 
-    test("invokes injected exit(1) without calling process.exit across audit, diff, and list commands", async () => {
-      const exitCodes: number[] = [];
-      const exit = (code: number) => {
-        exitCodes.push(code);
-      };
+    test("InvalidBudgetRuleError preserves cause and runLighthouseOpenCommand handles opener and exists failures", async () => {
+      const rootCause = new Error("bad syntax");
+      const budgetErr = new InvalidBudgetRuleError("Invalid rule", {
+        cause: rootCause,
+      });
+      expect(budgetErr.cause).toBe(rootCause);
+      expect(budgetErr.code).toBe("INVALID_BUDGET_RULE");
+
+      await store.insertRun(
+        makeSampleRow({
+          id: "real-fs-missing-1",
+          htmlReportPath: "/tmp/devtools-definitely-missing-report-xyz.html",
+        }),
+      );
+
+      // Exercise defaultSpawnOpenerEffect branch when spawnOpener dep is omitted
+      const stubSpawner = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "NotFound",
+              module: "ChildProcess",
+              method: "spawn",
+              pathOrDescriptor: "xdg-open",
+              description: "missing",
+            }),
+          ),
+        ),
+      );
+      const openCode = await Effect.runPromise(
+        runLighthouseOpenCommandEffect(
+          "real-fs-missing-1",
+          { env: { DISPLAY: ":0" } },
+          {
+            openStore: () => store,
+            fileExists: () => true,
+            isHeadless: () => false,
+            error: () => {},
+          },
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              stubSpawner,
+              Layer.succeed(FileSystem.FileSystem, null as never),
+            ),
+          ),
+        ),
+      );
+      expect(openCode).toBe(1);
+
+      // Exercise fs.exists rejection fallback in checkReportExistsEffect
+      const failingExistsFs = FileSystem.makeNoop({
+        exists: () =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "exists",
+              pathOrDescriptor: "/tmp/devtools-denied.html",
+              description: "denied",
+            }),
+          ),
+      });
+      const existsErrs: string[] = [];
+      const existsFailCode = await Effect.runPromise(
+        runLighthouseOpenCommandEffect(
+          "real-fs-missing-1",
+          {},
+          {
+            openStore: () => store,
+            error: (msg) => existsErrs.push(msg),
+          },
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              stubSpawner,
+              Layer.succeed(FileSystem.FileSystem, failingExistsFs),
+            ),
+          ),
+        ),
+      );
+      expect(existsFailCode).toBe(1);
+      expect(existsErrs.join("\n")).toContain("Report artifact file not found");
+    });
+
+    test("returns 1 without calling process.exit across audit, diff, and list commands", async () => {
       const exitSpy = spyOn(process, "exit").mockImplementation(
         (() => {}) as never,
       );
@@ -1997,43 +1921,43 @@ describe("CLI Lighthouse Command Surface (Unit)", () => {
       console.error = () => {};
 
       try {
-        await runLighthouseAuditCommand(
-          "https://example.com/",
-          {},
-          {
-            exit,
-            runAudit: async () => {
-              throw new Error("Audit error");
+        expect(
+          await runLighthouseAuditCommand(
+            "https://example.com/",
+            {},
+            {
+              runAudit: async () => {
+                throw new Error("Audit error");
+              },
+              writeStderr: () => {},
             },
-            writeStderr: () => {},
-          },
-        );
-        expect(exitCodes).toEqual([1]);
+          ),
+        ).toBe(1);
 
-        await runLighthouseListCommand(
-          {},
-          {
-            exit,
-            openStore: () => {
-              throw new Error("List DB error");
+        expect(
+          await runLighthouseListCommand(
+            {},
+            {
+              openStore: () => {
+                throw new Error("List DB error");
+              },
             },
-          },
-        );
-        expect(exitCodes).toEqual([1, 1]);
+          ),
+        ).toBe(1);
 
-        await runLighthouseDiffCommand(
-          "id1",
-          "id2",
-          {},
-          {
-            exit,
-            openStore: () => {
-              throw new Error("Diff DB error");
+        expect(
+          await runLighthouseDiffCommand(
+            "id1",
+            "id2",
+            {},
+            {
+              openStore: () => {
+                throw new Error("Diff DB error");
+              },
+              error: () => {},
             },
-            error: () => {},
-          },
-        );
-        expect(exitCodes).toEqual([1, 1, 1]);
+          ),
+        ).toBe(1);
         expect(exitSpy).not.toHaveBeenCalled();
       } finally {
         console.error = origError;

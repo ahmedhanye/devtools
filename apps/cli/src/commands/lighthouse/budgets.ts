@@ -178,6 +178,68 @@ const METRIC_MAP: Record<string, MetricMeta> = {
   },
 };
 
+function parseCategoryThreshold(token: string, threshold: number): number {
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+    throw new InvalidBudgetRuleError(
+      `Invalid budget threshold in rule "${token}". Category score thresholds must be between 0 and 100.`,
+    );
+  }
+  return threshold;
+}
+
+function parseBudgetToken(token: string): BudgetRule {
+  // Single number shorthand: e.g. "80"
+  if (/^\d+(?:\.\d+)?$/.test(token)) {
+    return {
+      key: "performanceScore",
+      label: "Performance",
+      threshold: parseCategoryThreshold(token, Number.parseFloat(token)),
+      polarity: "higher-is-better",
+    };
+  }
+
+  // Split on either ':' or '='
+  const separatorIdx = token.search(/[:=]/);
+  if (separatorIdx === -1) {
+    throw new InvalidBudgetRuleError(
+      `Invalid budget rule "${token}". Expected format: "<metric>:<threshold>" or "<metric>=<threshold>".`,
+    );
+  }
+
+  const rawKey = token.slice(0, separatorIdx).trim().toLowerCase();
+  const rawVal = token.slice(separatorIdx + 1).trim();
+  const threshold = Number(rawVal);
+
+  if (!rawKey || !rawVal || !Number.isFinite(threshold)) {
+    throw new InvalidBudgetRuleError(
+      `Invalid budget threshold in rule "${token}". Threshold must be a valid finite number.`,
+    );
+  }
+
+  const meta = METRIC_MAP[rawKey];
+  if (!meta) {
+    throw new InvalidBudgetRuleError(
+      `Unknown budget metric "${rawKey}" in rule "${token}". Supported: perf, a11y, best, seo, lcp, cls, tbt, fcp, si, ttfb.`,
+    );
+  }
+
+  if (threshold < 0) {
+    throw new InvalidBudgetRuleError(
+      `Invalid budget threshold in rule "${token}". Threshold must be non-negative.`,
+    );
+  }
+
+  return {
+    key: meta.key,
+    label: meta.label,
+    threshold:
+      meta.polarity === "higher-is-better"
+        ? parseCategoryThreshold(token, threshold)
+        : threshold,
+    polarity: meta.polarity,
+  };
+}
+
 /**
  * Parses `--fail-under` input rules into standardized {@link BudgetRule} objects.
  *
@@ -201,55 +263,7 @@ export function parseBudgetRules(input?: string | string[]): BudgetRule[] {
     }
   }
 
-  const rules: BudgetRule[] = [];
-
-  for (const token of tokens) {
-    // Single number shorthand: e.g. "80"
-    if (/^\d+(?:\.\d+)?$/.test(token)) {
-      const threshold = Number.parseFloat(token);
-      rules.push({
-        key: "performanceScore",
-        label: "Performance",
-        threshold,
-        polarity: "higher-is-better",
-      });
-      continue;
-    }
-
-    // Split on either ':' or '='
-    const separatorIdx = token.search(/[:=]/);
-    if (separatorIdx === -1) {
-      throw new InvalidBudgetRuleError(
-        `Invalid budget rule "${token}". Expected format: "<metric>:<threshold>" or "<metric>=<threshold>".`,
-      );
-    }
-
-    const rawKey = token.slice(0, separatorIdx).trim().toLowerCase();
-    const rawVal = token.slice(separatorIdx + 1).trim();
-
-    if (!rawKey || !rawVal || Number.isNaN(Number(rawVal))) {
-      throw new InvalidBudgetRuleError(
-        `Invalid budget threshold in rule "${token}". Threshold must be a valid number.`,
-      );
-    }
-
-    const meta = METRIC_MAP[rawKey];
-    if (!meta) {
-      throw new InvalidBudgetRuleError(
-        `Unknown budget metric "${rawKey}" in rule "${token}". Supported: perf, a11y, best, seo, lcp, cls, tbt, fcp, si, ttfb.`,
-      );
-    }
-
-    const threshold = Number.parseFloat(rawVal);
-    rules.push({
-      key: meta.key,
-      label: meta.label,
-      threshold,
-      polarity: meta.polarity,
-    });
-  }
-
-  return rules;
+  return tokens.map(parseBudgetToken);
 }
 
 /**

@@ -1,6 +1,10 @@
-import { spawn } from "node:child_process";
-import fs from "node:fs";
+import type { EnvMap } from "@devtools/core";
 import type { LighthouseRunRecord } from "@devtools/lighthouse/contracts";
+import { BunServices } from "@effect/platform-bun";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import {
   connectRequiredLighthouseStore,
   createLighthouseCliContext,
@@ -13,13 +17,9 @@ import type {
 
 /**
  * Detects whether the current execution context is a headless environment (CI or Linux without display server).
- *
- * @param env - Environment variables dictionary. Defaults to `process.env`.
- * @param platform - Operating system platform. Defaults to `process.platform`.
- * @returns `true` when execution is detected to be headless, `false` otherwise.
  */
 export function defaultIsHeadless(
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+  env: EnvMap = {},
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (env.CI === "true" || env.CONTINUOUS_INTEGRATION === "true") {
@@ -31,121 +31,182 @@ export function defaultIsHeadless(
   return false;
 }
 
-/**
- * Spawns the appropriate OS-specific browser opener detached subprocess.
- *
- * @param filePath - Local filesystem path to the HTML report artifact.
- * @param platform - Operating system platform. Defaults to `process.platform`.
- * @throws {@link LighthouseOpenerError} When opener command fails to spawn or emits error.
- */
-export async function defaultSpawnOpener(
+function selectOpenerCommand(
   filePath: string,
-  platform: NodeJS.Platform = process.platform,
-): Promise<void> {
-  const [cmd, args] =
-    platform === "darwin"
-      ? ["open", [filePath]]
-      : platform === "win32"
-        ? ["cmd.exe", ["/c", "start", "", filePath]]
-        : ["xdg-open", [filePath]];
-
-  return new Promise<void>((resolve, reject) => {
-    try {
-      // fallow-ignore-next-line security-sink -- cmd is selected from a fixed OS opener allowlist with shell:false and filePath is verified via fileExists
-      const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
-      if (typeof child.on === "function") {
-        child.on("error", (err) => {
-          reject(
-            new LighthouseOpenerError(
-              `Failed to open report with ${cmd}: ${err.message}`,
-              { cause: err },
-            ),
-          );
-        });
-        child.on("spawn", () => {
-          child.unref?.();
-          resolve();
-        });
-      } else {
-        child.unref?.();
-        resolve();
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      reject(
-        new LighthouseOpenerError(
-          `Failed to open report with ${cmd}: ${message}`,
-          { cause: err instanceof Error ? err : undefined },
-        ),
-      );
-    }
-  });
+  platform: NodeJS.Platform,
+): readonly [string, readonly string[]] {
+  if (platform === "darwin") {
+    return ["open", [filePath]];
+  }
+  if (platform === "win32") {
+    return ["cmd.exe", ["/c", "start", "", filePath]];
+  }
+  return ["xdg-open", [filePath]];
 }
 
 /**
- * Executes the `devtools lighthouse open [id]` command, resolving the HTML report artifact
- * and opening it in the default system browser or printing a `file://` URI in headless environments.
- *
- * @param id - Optional run ID or unique prefix. Defaults to latest run.
- * @param options - Parsed CLI open options.
- * @param deps - Injected dependencies for hermetic testing.
+ * Spawns the appropriate OS-specific browser opener detached subprocess via `ChildProcessSpawner`.
  */
-export async function runLighthouseOpenCommand(
+export const defaultSpawnOpenerEffect = (
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+): Effect.Effect<
+  void,
+  LighthouseOpenerError,
+  ChildProcessSpawner.ChildProcessSpawner
+> => {
+  const [cmd, args] = selectOpenerCommand(filePath, platform);
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const command = ChildProcess.make(cmd, [...args], {
+        detached: true,
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      const handle = yield* spawner.spawn(command);
+      yield* handle.unref;
+    }),
+  ).pipe(
+    Effect.mapError(
+      (err) =>
+        new LighthouseOpenerError(
+          `Failed to open report with ${cmd}: ${err instanceof Error ? err.message : String(err)}`,
+          { cause: err },
+        ),
+    ),
+  );
+};
+
+/**
+ * Checks whether a report exists via custom seam or Effect `FileSystem`.
+ */
+function checkReportExistsEffect(
+  reportPath: string,
+  customExists: ((path: string) => boolean) | undefined,
+): Effect.Effect<boolean, never, FileSystem.FileSystem> {
+  if (customExists) {
+    return Effect.succeed(customExists(reportPath));
+  }
+  return Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs.exists(reportPath).pipe(Effect.catch(() => Effect.succeed(false))),
+  );
+}
+
+function invokeOpenerEffect(
+  reportPath: string,
+  customSpawnOpener: ((path: string) => void | Promise<void>) | undefined,
+): Effect.Effect<
+  void,
+  LighthouseOpenerError,
+  ChildProcessSpawner.ChildProcessSpawner
+> {
+  const attempt: Effect.Effect<
+    void,
+    unknown,
+    ChildProcessSpawner.ChildProcessSpawner
+  > = customSpawnOpener
+    ? Effect.tryPromise({
+        try: async () => {
+          await customSpawnOpener(reportPath);
+        },
+        catch: (err) => err,
+      })
+    : defaultSpawnOpenerEffect(reportPath);
+  return attempt.pipe(
+    Effect.mapError((err) => {
+      const cause = err instanceof Error ? err : undefined;
+      return new LighthouseOpenerError(
+        `Failed to launch browser viewer: ${cause ? cause.message : String(err)}`,
+        cause ? { cause } : undefined,
+      );
+    }),
+  );
+}
+
+/**
+ * Effectful `devtools lighthouse open [id]` command returning numeric exit code.
+ */
+export const runLighthouseOpenCommandEffect = (
   id: string | undefined,
   options: LighthouseOpenCommandOptions = {},
-  deps: LighthouseOpenCommandDeps,
-): Promise<void> {
-  const ctx = createLighthouseCliContext(options, deps);
-  const { pc, pcStdout, log, error, exit } = ctx;
-  const fileExists = deps.fileExists ?? fs.existsSync;
-  const isHeadless = deps.isHeadless ?? defaultIsHeadless;
-  const spawnOpener = deps.spawnOpener ?? defaultSpawnOpener;
+  deps: LighthouseOpenCommandDeps = {},
+): Effect.Effect<
+  number,
+  never,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const ctx = createLighthouseCliContext(options, deps);
+    const { pc, pcStdout, log, error } = ctx;
+    const isHeadless = deps.isHeadless ?? defaultIsHeadless;
 
-  const store = await connectRequiredLighthouseStore(ctx);
-  if (!store) {
-    return;
-  }
-
-  let run: LighthouseRunRecord;
-  try {
-    run = await store.getRun(id);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    error(pc.red(message));
-    exit(1);
-    return;
-  }
-
-  if (!fileExists(run.htmlReportPath)) {
-    error(
-      pc.red(
-        `Report artifact file not found at: ${run.htmlReportPath}. The file may have been moved or cleaned up.`,
-      ),
+    const store = yield* Effect.promise(() =>
+      connectRequiredLighthouseStore(ctx),
     );
-    exit(1);
-    return;
-  }
+    if (!store) {
+      return 1;
+    }
 
-  if (isHeadless(options.env)) {
-    log(`file://${run.htmlReportPath}`);
-    exit(0);
-    return;
-  }
+    const runResult = yield* Effect.tryPromise({
+      try: () => store.getRun(id),
+      catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+    }).pipe(Effect.result);
 
-  try {
-    await spawnOpener(run.htmlReportPath);
+    if (runResult._tag === "Failure") {
+      error(pc.red(runResult.failure.message));
+      return 1;
+    }
+    const run: LighthouseRunRecord = runResult.success;
+
+    const reportExists = yield* checkReportExistsEffect(
+      run.htmlReportPath,
+      deps.fileExists,
+    );
+    if (!reportExists) {
+      error(
+        pc.red(
+          `Report artifact file not found at: ${run.htmlReportPath}. The file may have been moved or cleaned up.`,
+        ),
+      );
+      return 1;
+    }
+
+    if (isHeadless(options.env)) {
+      log(`file://${run.htmlReportPath}`);
+      return 0;
+    }
+
+    const openResult = yield* invokeOpenerEffect(
+      run.htmlReportPath,
+      deps.spawnOpener,
+    ).pipe(Effect.result);
+
+    if (openResult._tag === "Failure") {
+      error(pc.red(openResult.failure.message));
+      return openResult.failure.exitCode;
+    }
+
     log(
       pcStdout.green(
         `Opening Lighthouse HTML report at:\n  ${run.htmlReportPath}`,
       ),
     );
-  } catch (err: unknown) {
-    const cause = err instanceof Error ? err : undefined;
-    const openerErr = new LighthouseOpenerError(
-      `Failed to launch browser viewer: ${cause ? cause.message : String(err)}`,
-      cause ? { cause } : undefined,
-    );
-    error(pc.red(openerErr.message));
-    exit(openerErr.exitCode);
-  }
+    return 0;
+  });
+
+/**
+ * Executes the `devtools lighthouse open [id]` command, returning the exit code.
+ */
+export async function runLighthouseOpenCommand(
+  id: string | undefined,
+  options: LighthouseOpenCommandOptions = {},
+  deps: LighthouseOpenCommandDeps = {},
+): Promise<number> {
+  return Effect.runPromise(
+    runLighthouseOpenCommandEffect(id, options, deps).pipe(
+      Effect.provide(BunServices.layer),
+    ),
+  );
 }

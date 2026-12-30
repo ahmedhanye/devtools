@@ -1,141 +1,103 @@
 import { describe, expect, test } from "bun:test";
-import { Command } from "commander";
-import {
-  type LighthouseAuditCommandOptions,
-  type LighthouseListCommandOptions,
-  registerLighthouseCommands,
-} from "../src/commands/lighthouse";
-
-function setupCommandForTesting(program: Command): {
-  getOutput: () => string;
-} {
-  let output = "";
-  const write = (chunk: string) => {
-    output += chunk;
-  };
-
-  const apply = (cmd: Command) => {
-    cmd.exitOverride();
-    cmd.configureOutput({
-      writeOut: write,
-      writeErr: write,
-    });
-    for (const sub of cmd.commands) {
-      apply(sub);
-    }
-  };
-
-  apply(program);
-  return { getOutput: () => output };
-}
+import { createBufferOutput } from "@devtools/core/node";
+import { createManagedDatabase } from "@devtools/db";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+import { runCli } from "../src";
+import { runLighthouseOpenCommand } from "../src/commands/lighthouse/open";
 
 describe("CLI Lighthouse Command Integration", () => {
-  test("lighthouse --help outputs complete option and subcommand help", () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, { exit: () => {} });
-    const { getOutput } = setupCommandForTesting(program);
+  test("lighthouse --help outputs complete option and subcommand help", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(["bun", "devtools", "lighthouse", "--help"], {
+      env: { NO_COLOR: "1" },
+      output,
+    });
 
-    try {
-      program.parse(["lighthouse", "--help"], { from: "user" });
-    } catch {
-      // Commander throws CommanderError on exitOverride()
-    }
-
-    const output = getOutput();
-    expect(output).toContain("Usage: devtools lighthouse");
-    expect(output).toContain("--agent");
-    expect(output).toContain("--fail-under");
-    expect(output).toContain("--runs");
-    expect(output).toContain("list");
-    expect(output).toContain("diff");
-    expect(output).toContain("open");
+    expect(exitCode).toBe(0);
+    const stdout = output.stdout.join("\n");
+    expect(stdout).toContain("USAGE");
+    expect(stdout).toContain("devtools lighthouse");
+    expect(stdout).toContain("--agent");
+    expect(stdout).toContain("--fail-under");
+    expect(stdout).toContain("--runs");
+    expect(stdout).toContain("COMMANDS");
+    expect(stdout).toContain("list");
+    expect(stdout).toContain("diff");
+    expect(stdout).toContain("open");
   });
 
-  test("lighthouse list --help outputs list command options", () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, { exit: () => {} });
-    const { getOutput } = setupCommandForTesting(program);
-
-    try {
-      program.parse(["lighthouse", "list", "--help"], { from: "user" });
-    } catch {
-      // Commander throws on exitOverride()
-    }
-
-    const output = getOutput();
-    expect(output).toContain("Usage: devtools lighthouse list");
-    expect(output).toContain("--url");
-    expect(output).toContain("--form-factor");
-    expect(output).toContain("--limit");
-    expect(output).toContain("--json");
-  });
-
-  test("lighthouse diff --help outputs diff command options and arguments", () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, { exit: () => {} });
-    const { getOutput } = setupCommandForTesting(program);
-
-    try {
-      program.parse(["lighthouse", "diff", "--help"], { from: "user" });
-    } catch {
-      // Commander throws on exitOverride()
-    }
-
-    const output = getOutput();
-    expect(output).toContain(
-      "Usage: devtools lighthouse diff [options] <id1> <id2>",
+  test("lighthouse list --help outputs list command options", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "list", "--help"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
     );
-    expect(output).toContain("--json");
+
+    expect(exitCode).toBe(0);
+    const stdout = output.stdout.join("\n");
+    expect(stdout).toContain("devtools lighthouse list");
+    expect(stdout).toContain("--url");
+    expect(stdout).toContain("--form-factor");
+    expect(stdout).toContain("--limit");
+    expect(stdout).toContain("--json");
   });
 
-  test("lighthouse open --help outputs open command options and arguments", () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, { exit: () => {} });
-    const { getOutput } = setupCommandForTesting(program);
+  test("lighthouse diff --help outputs diff command options and arguments", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "diff", "--help"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
+    );
 
-    try {
-      program.parse(["lighthouse", "open", "--help"], { from: "user" });
-    } catch {
-      // Commander throws on exitOverride()
-    }
+    expect(exitCode).toBe(0);
+    const stdout = output.stdout.join("\n");
+    expect(stdout).toContain("devtools lighthouse diff [flags] <id1> <id2>");
+    expect(stdout).toContain("--json");
+  });
 
-    const output = getOutput();
-    expect(output).toContain("Usage: devtools lighthouse open [options] [id]");
+  test("lighthouse open --help outputs open command options and arguments", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "open", "--help"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    const stdout = output.stdout.join("\n");
+    expect(stdout).toContain("devtools lighthouse open [flags] [<id>]");
   });
 
   test("invoking devtools lighthouse with no arguments displays help output", async () => {
-    const program = new Command();
-    program.name("devtools");
-    let helpCalled = false;
-    const lhCmd = registerLighthouseCommands(program, { exit: () => {} });
-    lhCmd.outputHelp = () => {
-      helpCalled = true;
-    };
+    const output = createBufferOutput();
+    const exitCode = await runCli(["bun", "devtools", "lighthouse"], {
+      env: { NO_COLOR: "1" },
+      output,
+    });
 
-    await program.parseAsync(["lighthouse"], { from: "user" });
-    expect(helpCalled).toBe(true);
+    expect(exitCode).toBe(0);
+    const stdout = output.stdout.join("\n");
+    expect(stdout).toContain("devtools lighthouse");
+    expect(stdout).toContain("COMMANDS");
   });
 
   test("dispatches lighthouse <url> with custom options and rule collector", async () => {
-    let capturedUrl: string | undefined;
-    let capturedOpts: LighthouseAuditCommandOptions | undefined;
+    let seenUrl: string | undefined;
+    let seenRuns: number | undefined;
+    const output = createBufferOutput();
 
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runAudit: async (url, opts) => {
-        capturedUrl = url;
-        capturedOpts = opts;
-      },
-    });
-
-    await program.parseAsync(
+    const exitCode = await runCli(
       [
+        "bun",
+        "devtools",
         "lighthouse",
         "https://example.com/",
         "--fail-under",
@@ -144,254 +106,465 @@ describe("CLI Lighthouse Command Integration", () => {
         "lcp:2500",
         "-r",
         "3",
+        "--json",
       ],
-      { from: "user" },
+      {
+        env: { NO_COLOR: "1" },
+        output,
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: async () => "/tmp",
+          ensureReady: async () => {},
+          insertRun: async () => {
+            throw new Error("not used");
+          },
+          listRuns: async () => [],
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async () => {
+            throw new Error("not used");
+          },
+          findPreviousRun: async () => null,
+          diffRuns: async () => {
+            throw new Error("not used");
+          },
+          resolveReportHtmlPath: async () => {
+            throw new Error("not used");
+          },
+          persistBatch: async () => {
+            throw new Error("not used");
+          },
+          runAudit: async (req) => {
+            seenUrl = req.url;
+            seenRuns = req.runs;
+            throw new Error("STOP_AFTER_DISPATCH");
+          },
+        }),
+      },
     );
 
-    expect(capturedUrl).toBe("https://example.com/");
-    expect(capturedOpts?.runs).toBe(3);
-    expect(capturedOpts?.failUnder).toEqual(["perf:90", "lcp:2500"]);
-
-    await program.parseAsync(
-      ["lighthouse", "https://example.com/", "--runs", "1"],
-      { from: "user" },
-    );
-    expect(capturedOpts?.runs).toBe(1);
+    expect(exitCode).toBe(1);
+    expect(seenUrl).toBe("https://example.com/");
+    expect(seenRuns).toBe(3);
+    expect(output.stderr.join("\n")).toContain("STOP_AFTER_DISPATCH");
   });
 
-  test("lighthouse rejects non-integer runs option via Commander parser", async () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runAudit: async () => {},
-    });
-    const { getOutput } = setupCommandForTesting(program);
+  test("lighthouse rejects non-integer runs option before executing preflight or audit", async () => {
+    const output = createBufferOutput();
+    let storeOpened = false;
+    const exitCode = await runCli(
+      [
+        "bun",
+        "devtools",
+        "lighthouse",
+        "https://example.com",
+        "--runs",
+        "4000abc",
+      ],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+        openStore: () => {
+          storeOpened = true;
+          throw new Error("should not open store");
+        },
+      },
+    );
 
-    let errorThrown = false;
-    try {
-      await program.parseAsync(
-        ["lighthouse", "https://example.com", "--runs", "4000abc"],
-        { from: "user" },
-      );
-    } catch {
-      errorThrown = true;
-    }
-
-    expect(errorThrown).toBe(true);
-    expect(getOutput()).toContain(
-      'Invalid runs "4000abc": must be a positive integer',
+    expect(exitCode).toBe(1);
+    expect(storeOpened).toBe(false);
+    expect(output.stderr.join("\n")).toContain(
+      'Invalid value for flag --runs: "4000abc". Expected: a positive integer',
     );
   });
 
-  test("lighthouse rejects non-positive runs option via Commander parser", async () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runAudit: async () => {},
-    });
-    const { getOutput } = setupCommandForTesting(program);
-
-    let errorThrownZero = false;
-    try {
-      await program.parseAsync(
-        ["lighthouse", "https://example.com", "--runs", "0"],
-        { from: "user" },
+  test("lighthouse rejects invalid --fail-under values upfront before preflight or audit", async () => {
+    const invalidValues = [
+      "",
+      "   ",
+      "perf:90,",
+      ",perf:90",
+      "perf:90,,lcp:2500",
+      "perf:Infinity",
+      "perf:-5",
+      "lcp:-10",
+      "perf:101",
+      "101",
+    ];
+    for (const bad of invalidValues) {
+      const output = createBufferOutput();
+      let storeOpened = false;
+      const exitCode = await runCli(
+        [
+          "bun",
+          "devtools",
+          "lighthouse",
+          "https://example.com",
+          "--fail-under",
+          bad,
+        ],
+        {
+          env: { NO_COLOR: "1" },
+          output,
+          openStore: () => {
+            storeOpened = true;
+            throw new Error("should not open store");
+          },
+        },
       );
-    } catch {
-      errorThrownZero = true;
+      expect(exitCode).toBe(1);
+      expect(storeOpened).toBe(false);
+      expect(output.stdout).toEqual([]);
+      const stderr = output.stderr.join("\n");
+      expect(stderr).toContain("ERROR");
+      const expectedMessage =
+        bad === ""
+          ? "Missing value for flag --fail-under"
+          : "Invalid value for flag --fail-under";
+      expect(stderr).toContain(expectedMessage);
+      expect(stderr).not.toContain("[locating_browser]");
+    }
+  });
+
+  test("lighthouse validates --categories upfront before preflight or audit", async () => {
+    for (const bad of ["", "   ", "performance,", ",seo", "bogus"]) {
+      const output = createBufferOutput();
+      let storeOpened = false;
+      const exitCode = await runCli(
+        [
+          "bun",
+          "devtools",
+          "lighthouse",
+          "https://example.com",
+          "--categories",
+          bad,
+        ],
+        {
+          env: { NO_COLOR: "1" },
+          output,
+          openStore: () => {
+            storeOpened = true;
+            throw new Error("should not open store");
+          },
+        },
+      );
+      expect(exitCode).toBe(1);
+      expect(storeOpened).toBe(false);
+      expect(output.stdout).toEqual([]);
+      const stderr = output.stderr.join("\n");
+      expect(stderr).toContain("ERROR");
+      const expectedMessage =
+        bad === ""
+          ? "Missing value for flag --categories"
+          : "Invalid value for flag --categories";
+      expect(stderr).toContain(expectedMessage);
+      expect(stderr).not.toContain("[locating_browser]");
     }
 
-    expect(errorThrownZero).toBe(true);
-    expect(getOutput()).toContain(
-      'Invalid runs "0": must be a positive integer',
+    let seenCategories: readonly string[] | undefined;
+    const okOut = createBufferOutput();
+    const okCode = await runCli(
+      [
+        "bun",
+        "devtools",
+        "lighthouse",
+        "https://example.com",
+        "--categories",
+        "performance,seo",
+      ],
+      {
+        env: { NO_COLOR: "1" },
+        output: okOut,
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: async () => "/tmp",
+          ensureReady: async () => {},
+          insertRun: async () => {
+            throw new Error("not used");
+          },
+          listRuns: async () => [],
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async () => {
+            throw new Error("not used");
+          },
+          findPreviousRun: async () => null,
+          diffRuns: async () => {
+            throw new Error("not used");
+          },
+          resolveReportHtmlPath: async () => {
+            throw new Error("not used");
+          },
+          persistBatch: async () => {
+            throw new Error("not used");
+          },
+          runAudit: async (req) => {
+            seenCategories = req.categories;
+            throw new Error("STOP_AFTER_CATEGORIES");
+          },
+        }),
+      },
     );
+    expect(okCode).toBe(1);
+    expect(seenCategories).toEqual(["performance", "seo"]);
+    expect(okOut.stderr.join("\n")).toContain("STOP_AFTER_CATEGORIES");
+  });
 
-    let errorThrownNeg = false;
-    try {
-      await program.parseAsync(
-        ["lighthouse", "https://example.com", "--runs", "-1"],
-        { from: "user" },
+  test("lighthouse rejects non-positive runs option", async () => {
+    for (const bad of ["0", "-1"]) {
+      const output = createBufferOutput();
+      const exitCode = await runCli(
+        ["bun", "devtools", "lighthouse", "https://example.com", "--runs", bad],
+        {
+          env: { NO_COLOR: "1" },
+          output,
+        },
       );
-    } catch {
-      errorThrownNeg = true;
-    }
 
-    expect(errorThrownNeg).toBe(true);
-    expect(getOutput()).toContain(
-      'Invalid runs "-1": must be a positive integer',
-    );
+      expect(exitCode).toBe(1);
+      expect(output.stderr.join("\n")).toContain(
+        `Invalid value for flag --runs: "${bad}". Expected: a positive integer`,
+      );
+    }
   });
 
   test("dispatches lighthouse list subcommand through action handler", async () => {
-    let listCalled = false;
-    let capturedOpts: LighthouseListCommandOptions | undefined;
-
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runList: async (opts) => {
-        listCalled = true;
-        capturedOpts = opts;
+    let capturedLimit: number | undefined;
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "list", "-l", "5", "--json"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: async () => "/tmp",
+          ensureReady: async () => {},
+          insertRun: async () => {
+            throw new Error("not used");
+          },
+          listRuns: async (opts) => {
+            capturedLimit = opts?.limit;
+            return [];
+          },
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async () => {
+            throw new Error("not used");
+          },
+          findPreviousRun: async () => null,
+          diffRuns: async () => {
+            throw new Error("not used");
+          },
+          resolveReportHtmlPath: async () => {
+            throw new Error("not used");
+          },
+          persistBatch: async () => {
+            throw new Error("not used");
+          },
+          runAudit: async () => {
+            throw new Error("not used");
+          },
+        }),
       },
-    });
+    );
 
-    await program.parseAsync(["lighthouse", "list", "-l", "5", "--json"], {
-      from: "user",
-    });
-
-    expect(listCalled).toBe(true);
-    expect(capturedOpts?.limit).toBe(5);
-    expect(capturedOpts?.json).toBe(true);
+    expect(exitCode).toBe(0);
+    expect(capturedLimit).toBe(5);
+    expect(JSON.parse(output.stdout.join("\n"))).toEqual([]);
   });
 
-  test("lighthouse list rejects negative or non-integer limit option via Commander parser", async () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runList: async () => {},
-    });
-    const { getOutput } = setupCommandForTesting(program);
+  test("lighthouse list rejects negative or non-integer limit option", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "list", "-l", "-5"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
+    );
 
-    let errorThrown = false;
-    try {
-      await program.parseAsync(["lighthouse", "list", "-l", "-5"], {
-        from: "user",
-      });
-    } catch {
-      errorThrown = true;
-    }
-
-    expect(errorThrown).toBe(true);
-    expect(getOutput()).toContain(
-      'Invalid limit "-5": must be a non-negative integer',
+    expect(exitCode).toBe(1);
+    expect(output.stderr.join("\n")).toContain(
+      'Invalid value for flag --limit: "-5". Expected: a non-negative integer',
     );
   });
 
-  test("lighthouse list rejects invalid form-factor option via Commander choices", async () => {
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runList: async () => {},
-    });
-    const { getOutput } = setupCommandForTesting(program);
+  test("lighthouse list rejects invalid form-factor option", async () => {
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "list", "-m", "tablet"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+      },
+    );
 
-    let errorThrown = false;
-    try {
-      await program.parseAsync(["lighthouse", "list", "-m", "tablet"], {
-        from: "user",
-      });
-    } catch {
-      errorThrown = true;
-    }
-
-    expect(errorThrown).toBe(true);
-    expect(getOutput()).toContain("argument 'tablet' is invalid");
+    expect(exitCode).toBe(1);
+    expect(output.stderr.join("\n")).toContain(
+      'Invalid value for flag --form-factor: "tablet"',
+    );
   });
 
   test("dispatches lighthouse diff subcommand through action handler", async () => {
-    let diffCalled = false;
-    let capturedId1: string | undefined;
-    let capturedId2: string | undefined;
-
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runDiff: async (id1, id2) => {
-        diffCalled = true;
-        capturedId1 = id1;
-        capturedId2 = id2;
+    let seenArgs: [string, string] | undefined;
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "diff", "run-111", "run-222", "--json"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: async () => "/tmp",
+          ensureReady: async () => {},
+          insertRun: async () => {
+            throw new Error("not used");
+          },
+          listRuns: async () => [],
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async () => {
+            throw new Error("not used");
+          },
+          findPreviousRun: async () => null,
+          diffRuns: async (id1, id2) => {
+            seenArgs = [id1, id2];
+            throw new Error("DIFF_REACHED");
+          },
+          resolveReportHtmlPath: async () => {
+            throw new Error("not used");
+          },
+          persistBatch: async () => {
+            throw new Error("not used");
+          },
+          runAudit: async () => {
+            throw new Error("not used");
+          },
+        }),
       },
-    });
-
-    await program.parseAsync(
-      ["lighthouse", "diff", "run-111", "run-222", "--json"],
-      { from: "user" },
     );
 
-    expect(diffCalled).toBe(true);
-    expect(capturedId1).toBe("run-111");
-    expect(capturedId2).toBe("run-222");
+    expect(exitCode).toBe(1);
+    expect(seenArgs).toEqual(["run-111", "run-222"]);
+    expect(output.stderr.join("\n")).toContain("DIFF_REACHED");
   });
 
   test("dispatches lighthouse open subcommand through action handler", async () => {
-    let openCalled = false;
-    let capturedId: string | undefined;
-
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      exit: () => {},
-      runOpen: async (id) => {
-        openCalled = true;
-        capturedId = id;
+    let seenId: string | undefined;
+    const output = createBufferOutput();
+    const exitCode = await runCli(
+      ["bun", "devtools", "lighthouse", "open", "run-333"],
+      {
+        env: { NO_COLOR: "1" },
+        output,
+        preflightDb: false,
+        openStore: () => ({
+          dbPath: ":memory:",
+          resolveArtifactsDir: async () => "/tmp",
+          ensureReady: async () => {},
+          insertRun: async () => {
+            throw new Error("not used");
+          },
+          listRuns: async () => [],
+          listRunsWithTotal: async () => ({ runs: [], total: 0 }),
+          getRun: async (id) => {
+            seenId = id;
+            throw new Error("OPEN_REACHED");
+          },
+          findPreviousRun: async () => null,
+          diffRuns: async () => {
+            throw new Error("not used");
+          },
+          resolveReportHtmlPath: async () => {
+            throw new Error("not used");
+          },
+          persistBatch: async () => {
+            throw new Error("not used");
+          },
+          runAudit: async () => {
+            throw new Error("not used");
+          },
+        }),
       },
-    });
+    );
 
-    await program.parseAsync(["lighthouse", "open", "run-333"], {
-      from: "user",
-    });
-
-    expect(openCalled).toBe(true);
-    expect(capturedId).toBe("run-333");
+    expect(exitCode).toBe(1);
+    expect(seenId).toBe("run-333");
   });
 
-  test("forwards composition-root openStore, signal, env, output, and exit seams to lighthouse handlers", async () => {
-    const controller = new AbortController();
-    const openStore = () => ({}) as never;
-    const exit = () => {};
-    const env = { DEVTOOLS_DB_PATH: "/tmp/custom.db" };
-    const output = { writeStdout: () => {}, writeStderr: () => {} };
-    const seenDeps: Array<Record<string, unknown> | undefined> = [];
-    const seenEnvs: Array<Record<string, string | undefined> | undefined> = [];
+  test("rejects invalid flag ordering before preflight runs", async () => {
+    const cases = [
+      ["lighthouse", "--fail-under", "bad_rule", "https://example.com"],
+      ["lighthouse", "--form-factor", "tablet", "https://example.com"],
+      ["lighthouse", "--throttling-method", "bad", "https://example.com"],
+      ["lighthouse", "--runs", "2", "list"],
+      ["lighthouse", "--json", "list"],
+    ];
+    for (const args of cases) {
+      const output = createBufferOutput();
+      let opened = false;
+      const exitCode = await runCli(["bun", "devtools", ...args], {
+        env: { NO_COLOR: "1" },
+        output,
+        openStore: () => {
+          opened = true;
+          throw new Error("should not open store");
+        },
+      });
+      expect(exitCode).toBe(1);
+      expect(opened).toBe(false);
+    }
+  });
 
-    const program = new Command();
-    program.name("devtools");
-    registerLighthouseCommands(program, {
-      openStore,
-      signal: controller.signal,
-      env,
-      output,
-      exit,
-      runAudit: async (_url, opts, deps) => {
-        seenEnvs.push(opts?.env);
-        seenDeps.push(deps as unknown as Record<string, unknown>);
-      },
-      runList: async (opts, deps) => {
-        seenEnvs.push(opts?.env);
-        seenDeps.push(deps as unknown as Record<string, unknown>);
-      },
-      runDiff: async (_id1, _id2, opts, deps) => {
-        seenEnvs.push(opts?.env);
-        seenDeps.push(deps as unknown as Record<string, unknown>);
-      },
-      runOpen: async (_id, opts, deps) => {
-        seenEnvs.push(opts?.env);
-        seenDeps.push(deps as unknown as Record<string, unknown>);
-      },
-    });
-
-    await program.parseAsync(["lighthouse", "https://example.com/"], {
-      from: "user",
-    });
-    await program.parseAsync(["lighthouse", "list"], { from: "user" });
-    await program.parseAsync(["lighthouse", "diff", "a", "b"], {
-      from: "user",
-    });
-    await program.parseAsync(["lighthouse", "open", "a"], { from: "user" });
-
-    expect(seenDeps).toHaveLength(4);
-    expect(seenEnvs).toEqual([env, env, env, env]);
-    for (const deps of seenDeps) {
-      expect(deps?.openStore).toBe(openStore);
-      expect(deps?.output).toBe(output);
-      expect(deps?.signal).toBe(controller.signal);
-      expect(deps?.exit).toBe(exit);
+  test("runLighthouseOpenCommand checks real filesystem when fileExists is omitted", async () => {
+    const managedDb = createManagedDatabase({ memory: true });
+    const store = createLighthouseStore({ db: managedDb.db });
+    try {
+      await store.insertRun({
+        id: "real-fs-missing-1",
+        url: "https://example.com/",
+        finalUrl: "https://example.com/",
+        formFactor: "mobile",
+        throttlingMethod: "simulate",
+        performanceScore: 90,
+        accessibilityScore: 95,
+        bestPracticesScore: 90,
+        seoScore: 90,
+        lcpMs: 1500,
+        cls: 0.01,
+        tbtMs: 100,
+        fcpMs: 800,
+        siMs: 1200,
+        ttfbMs: 150,
+        summaryJson: {
+          lcpElement: null,
+          lcpPhases: null,
+          clsCulprits: [],
+          insights: [],
+          failedAudits: [],
+          runWarnings: [],
+          runtimeError: null,
+          medianMetadata: null,
+        },
+        jsonReportPath: "/tmp/artifacts/report.json",
+        htmlReportPath: "/tmp/devtools-definitely-missing-report-xyz.html",
+        durationMs: 3000,
+        createdAt: new Date(),
+      });
+      const errors: string[] = [];
+      const code = await runLighthouseOpenCommand(
+        "real-fs-missing-1",
+        {},
+        {
+          openStore: () => store,
+          error: (msg) => errors.push(msg),
+        },
+      );
+      expect(code).toBe(1);
+      expect(errors.join("\n")).toContain("Report artifact file not found");
+    } finally {
+      await managedDb.dispose();
     }
   });
 });

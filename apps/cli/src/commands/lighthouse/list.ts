@@ -26,7 +26,6 @@ function validateListOptions(
         `Invalid form-factor "${rawFormFactor}": must be "mobile" or "desktop"`,
       ),
     );
-    ctx.exit(1);
     return false;
   }
 
@@ -39,7 +38,6 @@ function validateListOptions(
         `Invalid limit "${options.limit}": must be a non-negative integer`,
       ),
     );
-    ctx.exit(1);
     return false;
   }
 
@@ -47,37 +45,44 @@ function validateListOptions(
 }
 
 /**
- * Executes the `devtools lighthouse list` command, listing recent audit runs from SQLite.
- *
- * @param options - Parsed CLI list options.
- * @param deps - Injected dependencies for hermetic testing.
+ * Executes the `devtools lighthouse list` command, returning the numeric exit code.
  */
 export async function runLighthouseListCommand(
   options: LighthouseListCommandOptions = {},
-  deps: LighthouseListCommandDeps,
-): Promise<void> {
+  deps: LighthouseListCommandDeps = {},
+): Promise<number> {
   const ctx = createLighthouseCliContext(options, deps);
 
   if (!validateListOptions(options, ctx)) {
-    return;
+    return 1;
   }
 
   const store = await connectRequiredLighthouseStore(ctx);
   if (!store) {
-    return;
+    return 1;
   }
 
   try {
     const runs = await store.listRuns({
-      url: options.url,
-      formFactor: options.formFactor,
+      ...(options.url !== undefined ? { url: options.url } : {}),
+      ...(options.formFactor !== undefined
+        ? { formFactor: options.formFactor }
+        : {}),
       limit: options.limit ?? 10,
     });
 
-    ctx.log(options.json ? formatJson(runs) : formatTerminalList(runs));
+    ctx.log(
+      options.json
+        ? formatJson(runs)
+        : formatTerminalList(runs, {
+            env: options.env,
+            isTTY: deps.isStdoutTTY ?? deps.isTTY ?? false,
+          }),
+    );
+    return 0;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     ctx.error(ctx.pc.red(`Error retrieving audit runs: ${message}`));
-    ctx.exit(1);
+    return 1;
   }
 }

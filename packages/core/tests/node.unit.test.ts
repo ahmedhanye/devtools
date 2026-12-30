@@ -18,7 +18,6 @@ import {
   createMemorySignalSource,
   createObservabilityLayer,
   createObservabilityLayerFromEnv,
-  createTeardown,
   findWorkspaceRootEffect,
   formatSpanName,
   isStandaloneRuntime,
@@ -36,130 +35,23 @@ describe("@devtools/core/node workspace utilities", () => {
   });
 });
 
-describe("createTeardown (Scoped LIFO Teardown)", () => {
-  it("aborts signal, executes deferred steps in strict LIFO order, and is idempotent", async () => {
-    const teardown = createTeardown();
-    const order: string[] = [];
-
-    expect(teardown.isShuttingDown).toBe(false);
-    expect(teardown.signal.aborted).toBe(false);
-
-    teardown.defer(() => {
-      order.push("db-close");
-    });
-    teardown.defer(async () => {
-      await Bun.sleep(5);
-      order.push("work-abort");
-    });
-    teardown.defer(() => {
-      expect(teardown.signal.aborted).toBe(true);
-      order.push("http-stop");
-    });
-
-    const p1 = teardown.run("SIGINT");
-    const p2 = teardown.run("SIGTERM");
-    expect(p1).toBe(p2);
-    expect(teardown.isShuttingDown).toBe(true);
-    expect(teardown.signal.aborted).toBe(true);
-    expect(teardown.signal.reason).toBe("SIGINT");
-
-    await p1;
-    expect(order).toEqual(["http-stop", "work-abort", "db-close"]);
-  });
-
-  it("returns an idempotent unregister function scoped to the exact registration", async () => {
-    const teardown = createTeardown();
-    const calls: string[] = [];
-
-    const sharedFn = () => {
-      calls.push("shared");
-    };
-    const removeFirst = teardown.defer(sharedFn);
-    teardown.defer(sharedFn);
-    const removeSkipped = teardown.defer(() => {
-      calls.push("skipped");
-    });
-
-    removeSkipped();
-    removeSkipped();
-    removeFirst();
-    removeFirst();
-
-    await teardown.run();
-    expect(calls).toEqual(["shared"]);
-  });
-
-  it("executes all remaining LIFO steps when earlier steps reject and rethrows the first error", async () => {
-    const teardown = createTeardown();
-    const order: string[] = [];
-
-    teardown.defer(() => {
-      order.push("db-close");
-    });
-    teardown.defer(async () => {
-      order.push("work-abort");
-      throw new Error("work failure");
-    });
-    teardown.defer(() => {
-      order.push("http-stop");
-      throw new Error("http failure");
-    });
-
-    await expect(teardown.run()).rejects.toThrow("http failure");
-    expect(order).toEqual(["http-stop", "work-abort", "db-close"]);
-    expect(teardown.signal.reason).toBeInstanceOf(Error);
-    expect((teardown.signal.reason as Error).message).toBe(
-      "Shutdown requested",
-    );
-  });
-
-  it("ignores unregister() called inside an executing step while earlier steps remain queued, supports re-entrant defer(), and ignores defer() after run() settles", async () => {
-    const teardown = createTeardown();
-    const order: string[] = [];
-
-    teardown.defer(() => {
-      order.push("step-1");
-    });
-
-    let removeStep2!: () => void;
-    removeStep2 = teardown.defer(() => {
-      // step-2 has already been popped; calling removeStep2() must NOT splice step-1
-      removeStep2();
-      teardown.defer(() => {
-        order.push("reentrant-step-3");
-      });
-      order.push("step-2");
-    });
-
-    await teardown.run();
-    expect(order).toEqual(["step-2", "reentrant-step-3", "step-1"]);
-
-    let lateRan = false;
-    teardown.defer(() => {
-      lateRan = true;
-    });
-    await teardown.run();
-    expect(lateRan).toBe(false);
-  });
-});
-
 describe("Host Process Boundary Signal & Output Ports", () => {
   it("handles 1st signal gracefully, forces exit on 2nd signal, and detaches listeners cleanly", async () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
-    const teardown = createTeardown();
     const exitCodes: number[] = [];
+    let shuttingDown = false;
 
     let releaseWork!: () => void;
     const workGate = new Promise<void>((res) => {
       releaseWork = res;
     });
-    teardown.defer(async () => {
-      await workGate;
-    });
 
     const handle = attachHostSignals({
-      onShutdown: (sig) => teardown.run(sig),
+      onShutdown: async () => {
+        shuttingDown = true;
+        await workGate;
+      },
       signals,
       output,
       exit: (code) => {
@@ -177,7 +69,7 @@ describe("Host Process Boundary Signal & Output Ports", () => {
     output.writeStdout("shutdown-started");
     expect(output.stdout).toEqual(["shutdown-started"]);
     expect(output.stderr).toEqual(["Graceful SIGINT"]);
-    expect(teardown.isShuttingDown).toBe(true);
+    expect(shuttingDown).toBe(true);
     expect(exitCodes).toEqual([]);
 
     // 2nd SIGINT forces immediate exit 130
@@ -202,20 +94,18 @@ describe("Host Process Boundary Signal & Output Ports", () => {
   it("supports suppressed second-signal force exit, null message suppression, and shutdown error exit 1", async () => {
     const signals = createMemorySignalSource();
     const output = createBufferOutput();
-    const teardown = createTeardown();
     const exitCodes: number[] = [];
 
     let releaseWork!: () => void;
     const workGate = new Promise<void>((res) => {
       releaseWork = res;
     });
-    teardown.defer(async () => {
-      await workGate;
-      throw new Error("cleanup boom");
-    });
 
     attachHostSignals({
-      onShutdown: (sig) => teardown.run(sig),
+      onShutdown: async () => {
+        await workGate;
+        throw new Error("cleanup boom");
+      },
       signals,
       output,
       exit: (code) => {

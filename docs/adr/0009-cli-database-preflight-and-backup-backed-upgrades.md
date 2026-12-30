@@ -6,7 +6,7 @@ updates: ADR-0006 (adds outer-layer preflight, backup-backed upgrades, and daemo
 
 # CLI database preflight and backup-backed upgrades
 
-DevTools enforces local SQLite compatibility through a two-layer contract: a side-effect-free `@devtools/db` Effect inspector (`inspectDatabase()` over `effect/FileSystem` and `effect/Path`) paired with declarative outer-layer CLI `preAction` policies (`none` | `read` | `read-write`), zero-file read-only paths backed by cached readonly deserialized baseline bytes, peer-only live Daemon PID guarding (`~/.devtools/daemons/<pid>-<id>.json`, decoded via `effect/Schema`), and automatic forward schema upgrades backed by parameterized `VACUUM INTO ?` hot snapshots in `~/.devtools/backups/`.
+DevTools enforces local SQLite compatibility through a two-layer contract: a side-effect-free `@devtools/db` Effect inspector (`inspectDatabase()` over `effect/FileSystem` and `effect/Path`) paired with declarative outer-layer `effect/cli` policies (`Command.provideEffectDiscard` for `none` | `read` | `read-write`), zero-file read-only paths backed by cached readonly deserialized baseline bytes, peer-only live Daemon PID guarding (`~/.devtools/daemons/<pid>-<id>.json`, decoded via `effect/Schema`), and automatic forward schema upgrades backed by parameterized `VACUUM INTO ?` hot snapshots in `~/.devtools/backups/`.
 
 ## Considered options
 

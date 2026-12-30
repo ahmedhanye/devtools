@@ -138,6 +138,14 @@ describe("Lighthouse Budgets (Unit)", () => {
         /Unknown budget metric/i,
       );
     });
+
+    test("throws error for non-finite, negative, and out-of-range category thresholds", () => {
+      expect(() => parseBudgetRules("perf:Infinity")).toThrow(/finite number/i);
+      expect(() => parseBudgetRules("perf:-5")).toThrow(/non-negative/i);
+      expect(() => parseBudgetRules("lcp:-10")).toThrow(/non-negative/i);
+      expect(() => parseBudgetRules("perf:101")).toThrow(/between 0 and 100/i);
+      expect(() => parseBudgetRules("101")).toThrow(/between 0 and 100/i);
+    });
   });
 
   describe("evaluateBudgets", () => {

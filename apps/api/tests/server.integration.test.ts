@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HealthResponseSchema, STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
-import { createTeardown } from "@devtools/core/node";
 import { createManagedDatabase } from "@devtools/db";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   ActiveAuditJobResponseSchema,
@@ -509,7 +510,7 @@ describe("Standalone Server Lifecycle", () => {
     }
   });
 
-  test("stops both HTTP listeners and aborts/awaits active audits when two startServer instances share one Teardown", async () => {
+  test("stops both HTTP listeners and aborts/awaits active audits when two startServer instances share one Scope", async () => {
     const artifactsDir1 = mkdtempSync(join(tmpdir(), "devtools-srv-shared-1-"));
     const artifactsDir2 = mkdtempSync(join(tmpdir(), "devtools-srv-shared-2-"));
     let server1: ServerInstance | null = null;
@@ -584,7 +585,16 @@ describe("Standalone Server Lifecycle", () => {
         artifactsDir: artifactsDir2,
       });
 
-      const teardown = createTeardown();
+      const scope = await Effect.runPromise(Scope.make("sequential"));
+      const abortController = new AbortController();
+      let closePromise: Promise<void> | undefined;
+      const closeScope = (reason?: unknown): Promise<void> => {
+        if (!abortController.signal.aborted) {
+          abortController.abort(reason ?? new Error("Shutdown requested"));
+        }
+        closePromise ??= Effect.runPromise(Scope.close(scope, Exit.void));
+        return closePromise;
+      };
 
       let notifyStarted1!: () => void;
       const started1 = new Promise<void>((resolve) => {
@@ -609,7 +619,7 @@ describe("Standalone Server Lifecycle", () => {
       server1 = await startServer({
         port: 0,
         hostname: "127.0.0.1",
-        signal: teardown.signal,
+        signal: abortController.signal,
         store: store1,
         artifactsDir: artifactsDir1,
         auditRunner: createRunner(
@@ -627,7 +637,7 @@ describe("Standalone Server Lifecycle", () => {
       server2 = await startServer({
         port: 0,
         hostname: "127.0.0.1",
-        signal: teardown.signal,
+        signal: abortController.signal,
         store: store2,
         artifactsDir: artifactsDir2,
         auditRunner: createRunner(
@@ -642,8 +652,18 @@ describe("Standalone Server Lifecycle", () => {
         ),
       });
 
-      teardown.defer(() => server1?.stop());
-      teardown.defer(() => server2?.stop());
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.promise(() => Promise.resolve(server1?.stop())),
+        ),
+      );
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.promise(() => Promise.resolve(server2?.stop())),
+        ),
+      );
 
       const port1 = server1.port;
       const port2 = server2.port;
@@ -666,7 +686,7 @@ describe("Standalone Server Lifecycle", () => {
 
       let shutdownResolved = false;
       const shutdownPromise = (async () => {
-        await teardown.run("SIGTERM");
+        await closeScope("SIGTERM");
         shutdownResolved = true;
       })();
 

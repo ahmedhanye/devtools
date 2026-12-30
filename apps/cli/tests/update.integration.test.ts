@@ -84,7 +84,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
 
       // 1. --check mode
       const checkOut: string[] = [];
-      const checkRes = await runUpdateCommand(
+      const { result: checkRes, exitCode: checkExit } = await runUpdateCommand(
         { check: true, json: true },
         {
           ownership: { isStandalone: true, execPath },
@@ -95,9 +95,9 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
           checkLiveDaemon: () => false,
           log: (msg) => checkOut.push(msg),
           error: () => {},
-          exit: () => {},
         },
       );
+      expect(checkExit).toBe(0);
       expect(
         Schema.decodeUnknownSync(
           UpdateCommandResultSchema,
@@ -108,20 +108,21 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
 
       // 2. Full update with live daemon warning
       const updateOut: string[] = [];
-      const updateRes = await runUpdateCommand(
-        { json: true },
-        {
-          ownership: { isStandalone: true, execPath },
-          currentVersion: "0.1.0",
-          platform: "linux",
-          arch: "x64",
-          releaseBaseUrl,
-          checkLiveDaemon: () => true,
-          log: (msg) => updateOut.push(msg),
-          error: () => {},
-          exit: () => {},
-        },
-      );
+      const { result: updateRes, exitCode: updateExit } =
+        await runUpdateCommand(
+          { json: true },
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            releaseBaseUrl,
+            checkLiveDaemon: () => true,
+            log: (msg) => updateOut.push(msg),
+            error: () => {},
+          },
+        );
+      expect(updateExit).toBe(0);
       expect(updateRes.status).toBe("updated");
       expect(updateRes.updated).toBe(true);
       expect(updateRes.daemonRunning).toBe(true);
@@ -130,20 +131,21 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       expect(statSync(execPath).mode & 0o755).toBe(0o755);
 
       // 3. Already up to date
-      const upToDateRes = await runUpdateCommand(
-        { json: true },
-        {
-          ownership: { isStandalone: true, execPath },
-          currentVersion: "0.2.0",
-          platform: "linux",
-          arch: "x64",
-          releaseBaseUrl,
-          checkLiveDaemon: () => false,
-          log: () => {},
-          error: () => {},
-          exit: () => {},
-        },
-      );
+      const { result: upToDateRes, exitCode: upToDateExit } =
+        await runUpdateCommand(
+          { json: true },
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.2.0",
+            platform: "linux",
+            arch: "x64",
+            releaseBaseUrl,
+            checkLiveDaemon: () => false,
+            log: () => {},
+            error: () => {},
+          },
+        );
+      expect(upToDateExit).toBe(0);
       expect(upToDateRes.status).toBe("up_to_date");
       expect(upToDateRes.updated).toBe(false);
     } finally {
@@ -195,8 +197,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     shaPort = server.port ?? 0;
 
     try {
-      const exitCodes: number[] = [];
-      const res = await runUpdateCommand(
+      const { result: res, exitCode } = await runUpdateCommand(
         {},
         {
           ownership: { isStandalone: true, execPath },
@@ -207,12 +208,11 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
           checkLiveDaemon: () => false,
           log: () => {},
           error: () => {},
-          exit: (code) => exitCodes.push(code),
         },
       );
       expect(res.status).toBe("error");
       expect(res.message).toContain("SHA-256 verification failed");
-      expect(exitCodes).toEqual([1]);
+      expect(exitCode).toBe(1);
       expect(readFileSync(execPath, "utf8")).toBe("original-binary");
     } finally {
       await server.stop(true);
@@ -237,20 +237,19 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
 
     const logs: string[] = [];
     const errs: string[] = [];
-    const exits: number[] = [];
 
     // 1. Blocked non-standalone in human mode
-    const blockedRes = await runUpdateCommand(
-      {},
-      {
-        ownership: { isStandalone: false, execPath },
-        log: (m) => logs.push(m),
-        error: (m) => errs.push(m),
-        exit: (c) => exits.push(c),
-      },
-    );
+    const { result: blockedRes, exitCode: blockedExit } =
+      await runUpdateCommand(
+        {},
+        {
+          ownership: { isStandalone: false, execPath },
+          log: (m) => logs.push(m),
+          error: (m) => errs.push(m),
+        },
+      );
     expect(blockedRes.status).toBe("blocked");
-    expect(exits).toEqual([1]);
+    expect(blockedExit).toBe(1);
 
     // 2. OS-backed exclusive lock contention
     const lockPath = join(installDir, ".devtools-update.lock");
@@ -259,26 +258,27 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     activeLock.run("PRAGMA locking_mode = EXCLUSIVE;");
     activeLock.run("BEGIN EXCLUSIVE;");
     try {
-      const lockedRes = await runUpdateCommand(
-        {},
-        {
-          ownership: { isStandalone: true, execPath },
-          currentVersion: "0.1.0",
-          platform: "linux",
-          arch: "x64",
-          fetch: async () =>
-            new Response(null, {
-              status: 302,
-              headers: {
-                Location:
-                  "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
-              },
-            }),
-          log: (m) => logs.push(m),
-          error: (m) => errs.push(m),
-          exit: (c) => exits.push(c),
-        },
-      );
+      const { result: lockedRes, exitCode: lockedExit } =
+        await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            fetch: async () =>
+              new Response(null, {
+                status: 302,
+                headers: {
+                  Location:
+                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+                },
+              }),
+            log: (m) => logs.push(m),
+            error: (m) => errs.push(m),
+          },
+        );
+      expect(lockedExit).toBe(1);
       expect(lockedRes.status).toBe("error");
       expect(lockedRes.message).toContain("already in progress");
     } finally {
@@ -315,28 +315,28 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
     edgeMockPort = server.port ?? 0;
 
     try {
-      const mismatchRes = await runUpdateCommand(
-        {},
-        {
-          ownership: { isStandalone: true, execPath },
-          currentVersion: "0.1.0",
-          platform: "linux",
-          arch: "x64",
-          releaseBaseUrl: `http://127.0.0.1:${server.port}/releases///`,
-          log: (m) => logs.push(m),
-          error: (m) => errs.push(m),
-          exit: (c) => exits.push(c),
-        },
-      );
+      const { result: mismatchRes, exitCode: mismatchExit } =
+        await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            releaseBaseUrl: `http://127.0.0.1:${server.port}/releases///`,
+            log: (m) => logs.push(m),
+            error: (m) => errs.push(m),
+          },
+        );
+      expect(mismatchExit).toBe(1);
       expect(mismatchRes.status).toBe("error");
       expect(mismatchRes.message).toContain("reported version");
 
       const abortLogs: string[] = [];
       const abortErrs: string[] = [];
-      const abortExits: number[] = [];
       const ac = new AbortController();
       ac.abort();
-      const abortRes = await runUpdateCommand(
+      const { result: abortRes, exitCode: abortExit } = await runUpdateCommand(
         {},
         {
           ownership: { isStandalone: true, execPath },
@@ -344,11 +344,10 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
           releaseBaseUrl: `http://127.0.0.1:${server.port}/releases`,
           log: (m) => abortLogs.push(m),
           error: (m) => abortErrs.push(m),
-          exit: (c) => abortExits.push(c),
         },
       );
       expect(abortRes.message).toBe("Update cancelled.");
-      expect(abortExits).toEqual([130]);
+      expect(abortExit).toBe(130);
       expect(abortLogs).toEqual([]);
       expect(abortErrs).toEqual([]);
 
@@ -357,46 +356,44 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       acNonAbortErr.abort();
       const abort2Logs: string[] = [];
       const abort2Errs: string[] = [];
-      const abort2Exits: number[] = [];
-      const abortNonAbortRes = await runUpdateCommand(
-        {},
-        {
-          ownership: { isStandalone: true, execPath },
-          signal: acNonAbortErr.signal,
-          fetch: async () => {
-            throw new Error("underlying network error");
+      const { result: abortNonAbortRes, exitCode: abort2Exit } =
+        await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            signal: acNonAbortErr.signal,
+            fetch: async () => {
+              throw new Error("underlying network error");
+            },
+            log: (m) => abort2Logs.push(m),
+            error: (m) => abort2Errs.push(m),
           },
-          log: (m) => abort2Logs.push(m),
-          error: (m) => abort2Errs.push(m),
-          exit: (c) => abort2Exits.push(c),
-        },
-      );
+        );
       expect(abortNonAbortRes.status).toBe("error");
       expect(abortNonAbortRes.message).toBe("Update cancelled.");
-      expect(abort2Exits).toEqual([130]);
+      expect(abort2Exit).toBe(130);
       expect(abort2Logs).toEqual([]);
       expect(abort2Errs).toEqual([]);
 
       // Non-Error rejection in human and JSON modes emits error output
       const nonErrLogs: string[] = [];
       const nonErrErrs: string[] = [];
-      const nonErrExits: number[] = [];
-      const nonErrRes = await runUpdateCommand(
-        {},
-        {
-          ownership: { isStandalone: true, execPath },
-          fetch: async () => {
-            // oxlint-disable-next-line typescript/only-throw-error
-            throw "plain-string-error";
+      const { result: nonErrRes, exitCode: nonErrExit } =
+        await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            fetch: async () => {
+              // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error rejection test
+              throw "plain-string-error";
+            },
+            log: (m) => nonErrLogs.push(m),
+            error: (m) => nonErrErrs.push(m),
           },
-          log: (m) => nonErrLogs.push(m),
-          error: (m) => nonErrErrs.push(m),
-          exit: (c) => nonErrExits.push(c),
-        },
-      );
+        );
       expect(nonErrRes.status).toBe("error");
       expect(nonErrRes.message).toBe("plain-string-error");
-      expect(nonErrExits).toEqual([1]);
+      expect(nonErrExit).toBe(1);
       expect(nonErrLogs).toEqual([]);
       expect(nonErrErrs.some((e) => e.includes("plain-string-error"))).toBe(
         true,
@@ -404,19 +401,20 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
 
       const nonErrJsonLogs: string[] = [];
       const nonErrJsonErrs: string[] = [];
-      const nonErrJsonRes = await runUpdateCommand(
-        { json: true },
-        {
-          ownership: { isStandalone: true, execPath },
-          fetch: async () => {
-            // oxlint-disable-next-line typescript/only-throw-error
-            throw "json-string-error";
+      const { result: nonErrJsonRes, exitCode: nonErrJsonExit } =
+        await runUpdateCommand(
+          { json: true },
+          {
+            ownership: { isStandalone: true, execPath },
+            fetch: async () => {
+              // oxlint-disable-next-line typescript/only-throw-error -- intentional non-Error rejection test
+              throw "json-string-error";
+            },
+            log: (m) => nonErrJsonLogs.push(m),
+            error: (m) => nonErrJsonErrs.push(m),
           },
-          log: (m) => nonErrJsonLogs.push(m),
-          error: (m) => nonErrJsonErrs.push(m),
-          exit: () => {},
-        },
-      );
+        );
+      expect(nonErrJsonExit).toBe(1);
       expect(nonErrJsonRes.status).toBe("error");
       expect(nonErrJsonRes.message).toBe("json-string-error");
       expect(nonErrJsonErrs).toEqual([]);
@@ -426,7 +424,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       // 4. 404 on /latest and SHA256SUMS.txt
       for (const tag of [null, "v0.9.9"]) {
         latestTag = tag;
-        const errRes = await runUpdateCommand(
+        const { result: errRes, exitCode: errExit } = await runUpdateCommand(
           {},
           {
             ownership: { isStandalone: true, execPath },
@@ -436,9 +434,9 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
             releaseBaseUrl: `http://127.0.0.1:${server.port}/releases`,
             log: (m) => logs.push(m),
             error: (m) => errs.push(m),
-            exit: (c) => exits.push(c),
           },
         );
+        expect(errExit).toBe(1);
         expect(errRes.status).toBe("error");
         if (tag === null) {
           expect(errRes.message).toContain(
@@ -482,20 +480,21 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       });
       humanPort = humanServer.port ?? 0;
       try {
-        const humanRes = await runUpdateCommand(
-          {},
-          {
-            ownership: { isStandalone: true, execPath },
-            currentVersion: "0.1.0",
-            platform: "linux",
-            arch: "x64",
-            releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
-            checkLiveDaemon: () => true,
-            log: (m) => logs.push(m),
-            error: (m) => errs.push(m),
-            exit: (c) => exits.push(c),
-          },
-        );
+        const { result: humanRes, exitCode: humanExit } =
+          await runUpdateCommand(
+            {},
+            {
+              ownership: { isStandalone: true, execPath },
+              currentVersion: "0.1.0",
+              platform: "linux",
+              arch: "x64",
+              releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
+              checkLiveDaemon: () => true,
+              log: (m) => logs.push(m),
+              error: (m) => errs.push(m),
+            },
+          );
+        expect(humanExit).toBe(0);
         expect(humanRes.status).toBe("updated");
         expect(errs.some((e) => e.includes("Warning:"))).toBe(true);
         // 5b. Leftover lockfile from previously exited process does not block update, and cancellation during smokeTest aborts before swap
@@ -505,48 +504,48 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
         priorLock.close(true);
 
         const smokeAbortController = new AbortController();
-        const smokeAbortExits: number[] = [];
         writeFileSync(execPath, "pre-smoke-abort-binary");
-        const smokeAbortRes = await runUpdateCommand(
-          {},
-          {
-            ownership: { isStandalone: true, execPath },
-            currentVersion: "0.1.0",
-            platform: "linux",
-            arch: "x64",
-            signal: smokeAbortController.signal,
-            releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
-            smokeTest: async () => {
-              smokeAbortController.abort();
-              return "0.2.0";
+        const { result: smokeAbortRes, exitCode: smokeAbortExit } =
+          await runUpdateCommand(
+            {},
+            {
+              ownership: { isStandalone: true, execPath },
+              currentVersion: "0.1.0",
+              platform: "linux",
+              arch: "x64",
+              signal: smokeAbortController.signal,
+              releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
+              smokeTest: async () => {
+                smokeAbortController.abort();
+                return "0.2.0";
+              },
+              checkLiveDaemon: () => false,
+              log: () => {},
+              error: () => {},
             },
-            checkLiveDaemon: () => false,
-            log: () => {},
-            error: () => {},
-            exit: (c) => smokeAbortExits.push(c),
-          },
-        );
+          );
         expect(smokeAbortRes.status).toBe("error");
         expect(smokeAbortRes.message).toBe("Update cancelled.");
-        expect(smokeAbortExits).toEqual([130]);
+        expect(smokeAbortExit).toBe(130);
         expect(readFileSync(execPath, "utf8")).toBe("pre-smoke-abort-binary");
 
         const recoveredLogs: string[] = [];
         const recoveredErrs: string[] = [];
-        const recoveredRes = await runUpdateCommand(
-          {},
-          {
-            ownership: { isStandalone: true, execPath },
-            currentVersion: "0.1.0",
-            platform: "linux",
-            arch: "x64",
-            releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
-            checkLiveDaemon: () => false,
-            log: (m) => recoveredLogs.push(m),
-            error: (m) => recoveredErrs.push(m),
-            exit: (c) => exits.push(c),
-          },
-        );
+        const { result: recoveredRes, exitCode: recoveredExit } =
+          await runUpdateCommand(
+            {},
+            {
+              ownership: { isStandalone: true, execPath },
+              currentVersion: "0.1.0",
+              platform: "linux",
+              arch: "x64",
+              releaseBaseUrl: `http://127.0.0.1:${humanServer.port}/releases`,
+              checkLiveDaemon: () => false,
+              log: (m) => recoveredLogs.push(m),
+              error: (m) => recoveredErrs.push(m),
+            },
+          );
+        expect(recoveredExit).toBe(0);
         expect(recoveredRes.status).toBe("updated");
         expect(recoveredRes.daemonRunning).toBe(false);
         expect(recoveredRes.warnings).toEqual([]);
@@ -630,7 +629,7 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       try {
         for (const ver of ["0.3.0", "0.4.0", "0.5.0", "0.6.0"]) {
           edgeLatestTag = `v${ver}`;
-          const r = await runUpdateCommand(
+          const { result: r, exitCode: rExit } = await runUpdateCommand(
             {},
             {
               ownership: { isStandalone: true, execPath },
@@ -640,93 +639,98 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
               releaseBaseUrl: `http://127.0.0.1:${edgeServer.port}/releases`,
               log: () => {},
               error: () => {},
-              exit: () => {},
             },
           );
+          expect(rExit).toBe(1);
           expect(r.status).toBe("error");
           if (ver === "0.4.0") {
-            expect(r.message).toMatch(/^Failed to extract release archive: .+/);
+            expect(r.message).toMatch(
+              /^Failed to extract release archive .+: .+/,
+            );
             expect(r.message).not.toContain("Error: ");
           }
         }
 
         // Mock fetch returning res.ok && res.url for /releases/latest
-        const urlFallbackRes = await runUpdateCommand(
-          { check: true },
-          {
-            ownership: { isStandalone: true, execPath },
-            currentVersion: "0.1.0",
-            platform: "linux",
-            arch: "x64",
-            releaseBaseUrl: "http://127.0.0.1/releases",
-            fetch: async () => {
-              const r = new Response(null, { status: 200 });
-              Object.defineProperty(r, "url", {
-                value:
-                  "https://github.com/AhmedHanye/devtools/releases/tag/v0.8.0",
-              });
-              return r;
+        const { result: urlFallbackRes, exitCode: urlFallbackExit } =
+          await runUpdateCommand(
+            { check: true },
+            {
+              ownership: { isStandalone: true, execPath },
+              currentVersion: "0.1.0",
+              platform: "linux",
+              arch: "x64",
+              releaseBaseUrl: "http://127.0.0.1/releases",
+              fetch: async () => {
+                const r = new Response(null, { status: 200 });
+                Object.defineProperty(r, "url", {
+                  value:
+                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.8.0",
+                });
+                return r;
+              },
+              log: () => {},
+              error: () => {},
             },
-            log: () => {},
-            error: () => {},
-            exit: () => {},
-          },
-        );
+          );
+        expect(urlFallbackExit).toBe(0);
         expect(urlFallbackRes.status).toBe("update_available");
         expect(urlFallbackRes.targetVersion).toBe("0.8.0");
 
         // Non-contention lockfile error (non-SQLite garbage at lockPath throws inside lock setup)
         writeFileSync(lockPath, "not-a-sqlite-file");
-        const corruptLockRes = await runUpdateCommand(
-          {},
-          {
-            ownership: { isStandalone: true, execPath },
-            currentVersion: "0.1.0",
-            platform: "linux",
-            arch: "x64",
-            fetch: async () =>
-              new Response(null, {
-                status: 302,
-                headers: {
-                  Location:
-                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
-                },
-              }),
-            log: () => {},
-            error: () => {},
-            exit: () => {},
-          },
-        );
+        const { result: corruptLockRes, exitCode: corruptLockExit } =
+          await runUpdateCommand(
+            {},
+            {
+              ownership: { isStandalone: true, execPath },
+              currentVersion: "0.1.0",
+              platform: "linux",
+              arch: "x64",
+              fetch: async () =>
+                new Response(null, {
+                  status: 302,
+                  headers: {
+                    Location:
+                      "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+                  },
+                }),
+              log: () => {},
+              error: () => {},
+            },
+          );
+        expect(corruptLockExit).toBe(1);
         expect(corruptLockRes.status).toBe("error");
         rmSync(lockPath, { force: true });
 
         // Non-EEXIST lockfile error (nonexistent parent directory)
-        const enoentLockRes = await runUpdateCommand(
-          {},
-          {
-            ownership: {
-              isStandalone: true,
-              execPath: join(tmpDir, "missing-dir", "devtools"),
-              realpath: (p) => p,
-              exists: () => false,
-              checkWritable: () => true,
+        const { result: enoentLockRes, exitCode: enoentLockExit } =
+          await runUpdateCommand(
+            {},
+            {
+              ownership: {
+                isStandalone: true,
+                execPath: join(tmpDir, "missing-dir", "devtools"),
+                realpath: (p) => p,
+                exists: () => false,
+                checkWritable: () => true,
+              },
+              currentVersion: "0.1.0",
+              platform: "linux",
+              arch: "x64",
+              fetch: async () =>
+                new Response(null, {
+                  status: 302,
+                  headers: {
+                    Location:
+                      "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+                  },
+                }),
+              log: () => {},
+              error: () => {},
             },
-            currentVersion: "0.1.0",
-            platform: "linux",
-            arch: "x64",
-            fetch: async () =>
-              new Response(null, {
-                status: 302,
-                headers: {
-                  Location:
-                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
-                },
-              }),
-            log: () => {},
-            error: () => {},
-            exit: () => {},
-          },
-        );
+          );
+        expect(enoentLockExit).toBe(1);
         expect(enoentLockRes.status).toBe("error");
       } finally {
         await edgeServer.stop(true);
