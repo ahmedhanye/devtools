@@ -38,7 +38,7 @@ All `effect/cli` imports stay private inside `apps/cli/src/app/` (enforced by `.
 - **`executeCliMain(isMain, deps)`** (`apps/cli/src/app/main.ts`) isolates `process.exit` and second-signal force exit solely to the host executable boundary.
 - **`startDaemon(options)`** composes `createAppEffect` (`/api/*`) and `serveManagedHttpEffect` inside one Effect `Scope` (see [HTTP API architecture](api.md)), registers/removes its daemon PID record via `Effect` + `BunDbPlatformLayer`, and returns `.stop()`, `.port`, `.hostname`, and `.staticDir`.
 
-Command slices export injectable handlers returning numeric exit codes (no `exit` callbacks) for in-process testing (`runBrowserStatusCommand`, `runBrowserInstallCommand`, `runLighthouse*Command`, `createLighthouseCliContext`, `runWebCommand`, `runUpdateCommand`). Interactive port-conflict prompting in `devtools web` runs behind an injected `ConfirmPort` supplied by `apps/cli/src/app/` via `effect/cli` `Prompt.Confirm`, guarded by `stdinIsTerminal && stdoutIsTerminal`.
+Command slices export injectable handlers (no `exit` callbacks) for in-process testing: `runBrowserStatusCommand`, `runBrowserInstallCommand`, and `runLighthouse*Command` return numeric exit codes; `runWebCommand` and `runUpdateCommand` return outcome objects containing `exitCode`; and `createLighthouseCliContext` returns a context object. Interactive port-conflict prompting in `devtools web` runs behind an injected `ConfirmPort` supplied by `apps/cli/src/app/` via `effect/cli` `Prompt.Confirm`, guarded by `stdinIsTerminal && stdoutIsTerminal`.
 
 ## Daemon lifecycle
 
