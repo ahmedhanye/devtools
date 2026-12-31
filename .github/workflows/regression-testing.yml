@@ -89,6 +89,8 @@ jobs:
               - 'tsconfig*.json'
               - '.github/workflows/regression-testing.yml'
             storybook:
+              # Root turbo.json is omitted intentionally so non-UI task graph/cache edits
+              # do not trigger Storybook builds and Chromatic visual regression runs.
               - 'apps/frontend/**'
               - '!apps/frontend/**/*.test.ts'
               - '!apps/frontend/**/*.spec.ts'
@@ -227,7 +229,8 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        uses: actions/cache@v6.1.0
+        id: turbo-cache-typecheck
+        uses: actions/cache/restore@v6.1.0
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-typecheck-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -242,6 +245,13 @@ jobs:
       - name: Run typecheck across all workspaces
         if: needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true'
         run: bun run typecheck
+
+      - name: Save Turborepo cache (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-typecheck.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache-typecheck.outputs.cache-primary-key }}
 
   prepare-binary:
     name: Build CLI Binary
@@ -261,7 +271,8 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        uses: actions/cache@v6.1.0
+        id: turbo-cache-prepare-binary
+        uses: actions/cache/restore@v6.1.0
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-prepare-binary-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -271,6 +282,13 @@ jobs:
 
       - name: Build frontend export, compile CLI binary, and smoke test
         run: bun run smoke:bin
+
+      - name: Save Turborepo cache (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-prepare-binary.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache-prepare-binary.outputs.cache-primary-key }}
 
       - name: Upload compiled CLI binary and frontend export
         uses: actions/upload-artifact@v7.0.2
@@ -308,8 +326,9 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
+        id: turbo-cache-build
         if: needs.prepare-binary.result != 'failure'
-        uses: actions/cache@v6.1.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-build-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -320,6 +339,13 @@ jobs:
       - name: Build documentation site production bundle
         if: needs.prepare-binary.result != 'failure' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true')
         run: bunx turbo run build --filter=@devtools/site
+
+      - name: Save Turborepo cache (main only)
+        if: needs.prepare-binary.result != 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache-build.outputs.cache-primary-key }}
 
       - name: Verify exported documentation site artifact
         if: needs.prepare-binary.result != 'failure' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true')
@@ -368,7 +394,8 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        uses: actions/cache@v6.1.0
+        id: turbo-cache-storybook
+        uses: actions/cache/restore@v6.1.0
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-storybook-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -378,6 +405,13 @@ jobs:
 
       - name: Build Storybook static production bundle
         run: bunx turbo run build-storybook --filter=@devtools/frontend
+
+      - name: Save Turborepo cache (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-storybook.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache-storybook.outputs.cache-primary-key }}
 
       - name: Run Chromatic visual regression tests
         if: steps.token.outputs.present == 'true'
@@ -420,8 +454,9 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
+        id: turbo-cache-test-workspace
         if: needs.prepare-binary.result != 'failure'
-        uses: actions/cache@v6.1.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-test-workspace-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -456,6 +491,13 @@ jobs:
           fi
           bun scripts/merge-coverage/merge-coverage.ts
 
+      - name: Save Turborepo cache (main only)
+        if: needs.prepare-binary.result != 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-test-workspace.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache-test-workspace.outputs.cache-primary-key }}
+
       - name: Upload workspace LCOV coverage
         if: needs.prepare-binary.result != 'failure'
         uses: actions/upload-artifact@v7.0.2
@@ -483,7 +525,8 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        uses: actions/cache@v6.1.0
+        id: turbo-cache-test-frontend
+        uses: actions/cache/restore@v6.1.0
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-test-frontend-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -499,6 +542,13 @@ jobs:
         run: |
           bunx turbo run test:coverage test:a11y:dark --filter=@devtools/frontend --concurrency=1 --output-logs=new-only --log-order=stream
           bun scripts/merge-coverage/merge-coverage.ts
+
+      - name: Save Turborepo cache (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-test-frontend.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .turbo
+          key: ${{ steps.turbo-cache-test-frontend.outputs.cache-primary-key }}
 
       - name: Upload frontend LCOV coverage
         uses: actions/upload-artifact@v7.0.2
