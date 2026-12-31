@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { APP_VERSION } from "@devtools/core";
 import { createBufferOutput } from "@devtools/core/node";
-import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -36,10 +35,18 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
       const markerBin = join(tmpDir, "devtools");
       writeFileSync(markerBin, "bin");
       writeFileSync(join(tmpDir, ".disable-self-update"), "");
+      const markerFsLayer = Layer.mergeAll(
+        FileSystem.layerNoop({
+          realPath: (p) => Effect.succeed(p),
+          exists: (p) =>
+            Effect.succeed(p === join(tmpDir, ".disable-self-update")),
+        }),
+        Path.layer,
+      );
       const markerRes = await Effect.runPromise(
         inspectBinaryOwnershipEffect({
           deps: { isStandalone: true, execPath: markerBin },
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(markerFsLayer)),
       );
       expect(markerRes.allowed).toBe(false);
       expect(markerRes.tier).toBe("packager_marker");
@@ -147,13 +154,39 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
       expect(dirOnlyWritableRes.tier).toBe("unwritable");
 
       // Exercises realpath catch & defaultCheckWritable catch on nonexistent path
+      const missingFsLayer = Layer.mergeAll(
+        FileSystem.layerNoop({
+          realPath: (p) =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "FileSystem",
+                method: "realPath",
+                pathOrDescriptor: p,
+                description: "ENOENT",
+              }),
+            ),
+          exists: () => Effect.succeed(false),
+          access: (p) =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "FileSystem",
+                method: "access",
+                pathOrDescriptor: p,
+                description: "ENOENT",
+              }),
+            ),
+        }),
+        Path.layer,
+      );
       const missingRes = await Effect.runPromise(
         inspectBinaryOwnershipEffect({
           deps: {
             isStandalone: true,
             execPath: "/nonexistent-devtools-dir-xyz/devtools",
           },
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(missingFsLayer)),
       );
       expect(missingRes.allowed).toBe(false);
       expect(missingRes.tier).toBe("unwritable");
@@ -334,13 +367,12 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
       );
 
       // Default arguments and throwing realpath seams
+      const noopFsLayer = Layer.mergeAll(FileSystem.layerNoop({}), Path.layer);
       expect(inspectBinaryOwnership().allowed).toBe(false);
       expect(
         (
           await Effect.runPromise(
-            inspectBinaryOwnershipEffect().pipe(
-              Effect.provide(BunServices.layer),
-            ),
+            inspectBinaryOwnershipEffect().pipe(Effect.provide(noopFsLayer)),
           )
         ).allowed,
       ).toBe(false);
@@ -367,7 +399,7 @@ describe("devtools update ownership guard and helpers (Unit)", () => {
             exists: () => false,
             checkWritable: () => true,
           },
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(noopFsLayer)),
       );
       expect(throwingRealpathEffect.allowed).toBe(true);
     } finally {

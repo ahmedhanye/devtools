@@ -129,6 +129,10 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       source: { value: "node:child_process" },
       specifiers: [
         {
+          type: "ImportDefaultSpecifier",
+          local: { name: "cpDefault" },
+        },
+        {
           type: "ImportSpecifier",
           imported: { name: "spawnSync" },
           local: { name: "runSync" },
@@ -177,6 +181,133 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       "makeServer",
       "runSync",
       "createManagedDatabase",
+    ]);
+  });
+
+  test("no-unit-test-runtime flags BunServices.layer and default real-FS/runtime layers in *.unit.test.*", () => {
+    const rule = getRule("no-unit-test-runtime");
+    const { context, reports } = createFakeContext("tests/leak.unit.test.ts");
+    const visitors = rule.create(context);
+
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunServices" },
+          local: { name: "BunRuntime" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunFileSystem" },
+          local: { name: "RealFs" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunPath" },
+          local: { name: "AllowedPath" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun" },
+      specifiers: [
+        {
+          type: "ImportNamespaceSpecifier",
+          local: { name: "BunPlatform" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-node/NodeFileSystem" },
+      specifiers: [
+        {
+          type: "ImportNamespaceSpecifier",
+          local: { name: "NodeFsNs" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun/BunFileSystem" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+          local: { name: "bunFsLayer" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "typeId" },
+          local: { name: "bunFsId" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "other-pkg/Layer" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+          local: { name: "otherPkgLayer" },
+        },
+      ],
+    });
+
+    for (const [objName, propName] of [
+      ["BunServices", "layer"],
+      ["BunRuntime", "layer"],
+      ["RealFs", "layer"],
+      ["AllowedPath", "layer"],
+      ["NodeFsNs", "layer"],
+      ["bunFsId", "layer"],
+      ["NodeServices", "layer"],
+      ["BunChildProcessSpawner", "layer"],
+      ["BunServices", "otherProp"],
+    ] as const) {
+      visitors.MemberExpression?.({
+        type: "MemberExpression",
+        object: { type: "Identifier", name: objName },
+        property: { type: "Identifier", name: propName },
+        computed: false,
+      });
+    }
+
+    // Chained namespace access: flag runtime exports, allow non-runtime exports
+    for (const [nsName, exportName, propName] of [
+      ["BunPlatform", "BunServices", "layer"],
+      ["BunPlatform", "BunFileSystem", "layer"],
+      ["BunPlatform", "BunPath", "layer"],
+      ["BunPlatform", "BunServices", "otherProp"],
+      ["OtherNs", "BunServices", "layer"],
+    ] as const) {
+      visitors.MemberExpression?.({
+        type: "MemberExpression",
+        object: {
+          type: "MemberExpression",
+          object: { type: "Identifier", name: nsName },
+          property: { type: "Identifier", name: exportName },
+          computed: false,
+        },
+        property: { type: "Identifier", name: propName },
+        computed: false,
+      });
+    }
+
+    expect(reports.map((r) => r.data?.name)).toEqual([
+      "bunFsLayer",
+      "layer",
+      "BunServices.layer",
+      "BunRuntime.layer",
+      "RealFs.layer",
+      "NodeFsNs.layer",
+      "NodeServices.layer",
+      "BunChildProcessSpawner.layer",
+      "BunPlatform.BunServices.layer",
+      "BunPlatform.BunFileSystem.layer",
     ]);
   });
 

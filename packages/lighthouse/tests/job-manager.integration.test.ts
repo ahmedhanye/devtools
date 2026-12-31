@@ -7,7 +7,9 @@ import { API_ERROR_CODES } from "@devtools/core";
 import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -250,6 +252,64 @@ describe("AuditJobManager (packages/lighthouse)", () => {
         error: {
           code: cancelErr.code,
           message: "aborted by shutdown",
+        },
+      },
+    });
+  });
+
+  it("closing the enclosing Effect Scope mid-flight aborts the active job and prevents persistence", async () => {
+    const store = createLighthouseStore({
+      db: managedDb.db,
+      artifactsDir,
+    });
+    let runnerStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      runnerStarted = resolve;
+    });
+    let aborted = false;
+
+    const scope = Effect.runSync(Scope.make("sequential"));
+    const manager = await Effect.runPromise(
+      createAuditJobManagerEffect({
+        store,
+        auditRunner: async (options) =>
+          new Promise<LighthouseBatchExecutionResult>((_resolve, reject) => {
+            runnerStarted();
+            options.signal?.addEventListener(
+              "abort",
+              () => {
+                aborted = true;
+                reject(
+                  new AuditCancelledError({
+                    message: "scope closed mid-flight",
+                  }),
+                );
+              },
+              { once: true },
+            );
+          }),
+      }).pipe(Effect.provideService(Scope.Scope, scope)),
+    );
+
+    const started = await manager.startJob(DEFAULT_REQUEST);
+    if (!started.started) throw new Error("expected job to start");
+    const events: AuditJobStreamEvent[] = [];
+    manager.subscribe(started.job.id, (ev) => events.push(ev));
+
+    await startedPromise;
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+
+    expect(aborted).toBe(true);
+    expect(manager.isShuttingDown).toBe(true);
+    expect(await store.listRuns()).toHaveLength(0);
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      data: {
+        jobId: started.job.id,
+        status: "failed",
+        error: {
+          code: "AUDIT_CANCELLED",
+          message: "scope closed mid-flight",
         },
       },
     });

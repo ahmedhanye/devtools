@@ -11,8 +11,10 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { findWorkspaceRootEffect } from "@devtools/core/node";
-import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
 import {
   resolveArtifactsDir,
@@ -134,10 +136,22 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
     const isolatedDir = mkdtempSync(join(tmpdir(), "devtools-lh-isolated-"));
     writeFileSync(join(isolatedDir, "package.json"), "{ malformed json");
     try {
+      const memoryFsLayer = Layer.mergeAll(
+        FileSystem.layerNoop({
+          exists: (p) =>
+            Effect.succeed(p === join(isolatedDir, "package.json")),
+          readFileString: (p) =>
+            p === join(isolatedDir, "package.json")
+              ? Effect.succeed("{ malformed json")
+              : Effect.die("unexpected read"),
+          makeDirectory: () => Effect.void,
+        }),
+        Path.layer,
+      );
       expect(
         await Effect.runPromise(
           findWorkspaceRootEffect(isolatedDir).pipe(
-            Effect.provide(BunServices.layer),
+            Effect.provide(memoryFsLayer),
           ),
         ),
       ).toBeNull();
@@ -154,7 +168,7 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
           env: { NODE_ENV: "development" },
           cwd: () => isolatedDir,
           isStandalone: false,
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(memoryFsLayer)),
       );
       expect(resolvedEffect).toBe(
         join(isolatedDir, ".devtools", "artifacts", "lighthouse"),
