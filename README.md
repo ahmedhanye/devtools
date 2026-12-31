@@ -44,16 +44,16 @@ bun run verify    # Format and run full verification suite
 
 ## Engineering Docs
 
-| Document                                   | Read when                                                                 |
-| :----------------------------------------- | :------------------------------------------------------------------------ |
-| [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).              |
-| [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                |
-| [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.           |
-| [REVIEW.md](REVIEW.md)                     | Path-scoped verification commands, hooks, or Fallow baseline checks.      |
-| [CONTRIBUTING.md](CONTRIBUTING.md)         | Issues, milestones, branches, commits, PRs, stacks, reviews, or releases. |
-| [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                         |
-| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting or supported release lines.                       |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                         |
+| Document                                   | Read when                                                                     |
+| :----------------------------------------- | :---------------------------------------------------------------------------- |
+| [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).                  |
+| [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                    |
+| [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.               |
+| [REVIEW.md](REVIEW.md)                     | Path-scoped verification commands, hooks, or Fallow baseline checks.          |
+| [CONTRIBUTING.md](CONTRIBUTING.md)         | Local setup, branches, worktrees, contributing overview, and manual fallback. |
+| [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                             |
+| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting or supported release lines.                           |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                             |
 
 ## License
 

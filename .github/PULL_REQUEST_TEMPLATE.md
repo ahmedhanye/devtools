@@ -3,7 +3,7 @@
 <!-- Write 1 short opening paragraph, 1 compact ```diff (preferred for deltas) or ```text (for new layouts or call trees) block, and Closes #<issue> (or Part of #<issue>).
      Keep the PR body to ## Summary, ## Evidence, and ## Merge Danger only.
      Omit Mermaid diagrams, trailing bulleted changelogs, preambles, commit mechanics, and CLI commands.
-     See docs/contributing/pull-request.md#description-visuals-and-evidence. -->
+     See .agents/skills/pull-request/references/description-format.md. -->
 
 Closes #<issue>
 

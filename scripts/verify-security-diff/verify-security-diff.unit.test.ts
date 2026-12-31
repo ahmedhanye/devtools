@@ -34,7 +34,7 @@ describe("verify-security-diff", () => {
     });
 
     it("ignores docs, agent skills, and root config files", () => {
-      expect(isSecurityScannedSourceFile("docs/contributing/branches.md")).toBe(
+      expect(isSecurityScannedSourceFile("docs/architecture/releases.md")).toBe(
         false,
       );
       expect(
@@ -100,7 +100,7 @@ describe("verify-security-diff", () => {
           if (args[0] === "diff") {
             return {
               status: 0,
-              stdout: "docs/contributing/branches.md\0turbo.json\0",
+              stdout: "docs/architecture/releases.md\0turbo.json\0",
               stderr: "",
             };
           }

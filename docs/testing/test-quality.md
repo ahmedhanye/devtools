@@ -35,7 +35,16 @@ Plan first to inspect mutant scope and test mapping before executing mutants:
 bunx fallow mutation <target-src> --allow-dirty --plan
 ```
 
-Run bounded mutations against unit-covered and integration-covered files using the same positional paths and `--allow-dirty` (add `--max-mutants <N>` or `--mutants-per-line <N>` on large diffs). In `apps/frontend`, [`apps/frontend/.fallowrc.json`](../../apps/frontend/.fallowrc.json) scopes mutation testing to `runnerProjects: ["unit"]`.
+Run bounded mutations serially (one `fallow mutation` process at a time; never run parallel invocations) against unit-covered and integration-covered files using the same positional paths and `--allow-dirty`:
+
+```bash
+bunx fallow mutation <target-src> --allow-dirty --time-budget 90s --max-mutants 30 --retry-scope covering
+```
+
+- **Root caps.** [`.fallowrc.json`](../../.fallowrc.json) caps `mutation` at `concurrency: 2`, `mutantsPerLine: 2`, and `mutantTimeCap: "60s"`.
+- **Valid flags.** Pass `--time-budget <DURATION>` (exits `0` with partial JSON when the budget expires), `--max-mutants <N>`, and `--retry-scope <file|covering>` (`covering` is faster for spot-checks; `file` is the stronger default). There is no `--no-retry` flag.
+- **Output paths.** Keep `-o` / `--output-file <PATH>` inside the repository root (for example, `coverage/mutation-before.json`), since external paths are rejected outside the project root, work tree, CI workspace, or temp directory.
+- **Frontend scoping.** In `apps/frontend`, [`apps/frontend/.fallowrc.json`](../../apps/frontend/.fallowrc.json) scopes mutation testing to `runnerProjects: ["unit"]`.
 
 | Mutation outcome      | Action                                                                                         |
 | :-------------------- | :--------------------------------------------------------------------------------------------- |
@@ -47,10 +56,10 @@ Run bounded mutations against unit-covered and integration-covered files using t
 ## Safe test refactoring workflow
 
 1. **Triage.** Read production public seams before judging tests; apply the tables above.
-2. **Capture a baseline.** Save a `fallow mutation` JSON baseline before editing (use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests):
+2. **Capture a baseline.** Save a `fallow mutation` JSON baseline to a repo-local path before editing (use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests):
    ```bash
-   MUTATION_BASELINE="$(mktemp "${TMPDIR:-/tmp}/mutation-before.XXXXXX.json")"
-   bunx fallow mutation <target-src> --allow-dirty --format json --quiet -o "$MUTATION_BASELINE"
+   MUTATION_BASELINE="coverage/mutation-before.json"
+   bunx fallow mutation <target-src> --allow-dirty --time-budget 90s --max-mutants 30 --format json --quiet -o "$MUTATION_BASELINE"
    ```
 3. **Remediate.** Delete redundant change-detector tests, promote overmocked unit tests, replace weak assertions with known-good literals, and isolate shared fixtures.
 4. **Verify no regression.** Run scoped tests, `bun run verify:diff-coverage`, and compare without `--recheck` (since `--recheck` skips previously killed mutants):

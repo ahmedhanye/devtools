@@ -36,6 +36,6 @@ _Avoid_: Client, buyer, account
 - **Be opinionated.** When multiple words exist for the same concept, pick the best one and list the others under `_Avoid_`.
 - **Keep definitions tight.** One or two sentences max. Define what it IS, not what it does.
 - **Keep domain terms pure.** Omit code symbols, file paths, magic numbers, and general programming patterns (timeouts, error types, configuration seams, framework conventions).
-- **No CI/CD, lint rules, or git tracking concepts.** Verification gates belong in `TESTING.md`. Issue hierarchies belong in `CONTRIBUTING.md`.
+- **No CI/CD, lint rules, or git tracking concepts.** Verification gates belong in `TESTING.md`. Issue and git workflow rules belong in repository workflow skills or guides.
 - **No architecture duplication.** Omit relationship maps or component topology that duplicate `ARCHITECTURE.md`.
 - **Flagged ambiguities are strictly bounded.** Only include `## Flagged ambiguities` when an overloaded or confusable term causes genuine friction during design. Limit each entry to a maximum of two sentences explaining the boundary distinction. Never record implementation details, schema definitions, runtime specs, or ticket histories.

@@ -13,6 +13,7 @@ Entry map to system topology, subsystem internals, and Architecture Decision Rec
 | [Persistence and database architecture](docs/architecture/persistence.md) | `packages/db`, scoped Effect `Database`, idle-close fibers, WAL pragmas, or migrations.      |
 | [Browser automation architecture](docs/architecture/browser.md)           | `packages/browser`, Browser Resolution Waterfall, verification, or Managed Browser Cache.    |
 | [Performance auditing architecture](docs/architecture/lighthouse.md)      | `packages/lighthouse`, in-process runs, Representative Run selection, or 3-tier storage.     |
+| [Releases and distribution](docs/architecture/releases.md)                | Release Please triggers, release PRs, native binary builds, or GitHub Pages deployment.      |
 
 > [!IMPORTANT]
 > `packages/*` never import from `apps/*` or `site/`. Only composition roots own `@devtools/db` `Database` scopes; routes and CLI command slices stay DB-free. See [Dependency boundaries](docs/architecture/monorepo.md#dependency-boundaries) for enforced paths.

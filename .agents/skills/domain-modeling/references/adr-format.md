@@ -55,4 +55,4 @@ If any criterion is missing, skip the ADR.
 
 ### What does NOT qualify
 
-Skip an ADR whenever any of the four admission criteria fails. Linter-enforced coding rules belong in `CODING_STANDARDS.md`, verification gates belong in `TESTING.md`, CI and git workflows belong in `CONTRIBUTING.md`, and local refactorings belong in code review.
+Skip an ADR whenever any of the four admission criteria fails. Linter-enforced coding rules belong in `CODING_STANDARDS.md`, verification gates belong in `TESTING.md`, CI and git workflows belong in repository workflow guides or CI configs, and local refactorings belong in code review.

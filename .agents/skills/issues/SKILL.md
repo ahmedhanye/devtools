@@ -3,20 +3,15 @@ name: issues
 description: Draft, split, and publish outcome-focused Specs, Tickets, and issues. Use when creating, editing, splitting, triaging, or closing issues or managing a backlog.
 ---
 
-- **Repository conventions.** Use `CONTRIBUTING.md` to locate and read only the issue-tracking guide before drafting or publishing (check milestone/release guidance only when assigning milestones to committed release Specs) so templates, native types, live labels, milestones, hierarchy links, comment or edit rules, and repository issue tooling match the project.
-- **Outcome and external-contract boundary.** Separate durable issue definitions from execution planning.
-  - **Include.** Concrete user or system problem, observable expected outcomes, verifiable acceptance criteria, explicit non-goals, and hard external contracts such as public CLI flags, routes, status codes, schema compatibility, or invariants.
-  - **Defer to execution.** Leave out internal file paths, module or helper names, internal data structures, step-by-step code recipes, and standard lint, test, or build checks covered by `TESTING.md` or `CODING_STANDARDS.md`.
-- **Vertical slicing and backlog hygiene.**
-  - Split multi-part Specs into small, independently verifiable vertical Tickets across affected layers rather than horizontal database, API, and UI layers. Size each Ticket for one bounded change with explicit blocking edges where order matters, and use expand, migrate in bounded batches, and contract for wide refactors.
-  - Inspect live repository labels and assign matching labels per Ticket. Assign milestones only to committed Now or planned Next release Specs; leave exploratory ideas and backlog items unmilestoned.
-  - Prune duplicate, superseded, or low-value issues during triage, and pair feature work with targeted reliability, toil-reduction, and codebase-ergonomics slices.
-- **Fallback structure.** When the repository defines no templates, keep only sections that add value:
-  - **Spec.** `Overview and problem`, `Expected outcome and acceptance criteria`, and optional `Scope and boundaries`.
-  - **Ticket.** Optional `Problem`, `Expected outcome`, and `Acceptance criteria`.
-- **Preview and confirmation.**
-  - Keep the issue tracker read-only until the user explicitly confirms planned creates, edits, links, comments, status updates, or closures.
-  - Read [`references/preview.md`](references/preview.md) to write the preview artifact before any tracker write, or embed it in the calling workflow's summary artifact when that workflow defines one.
-- **Publish and local fallback.**
-  - After explicit confirmation, create Specs before child Tickets and blockers before blocked issues using the repository conventions above and native sub-issue and blocking links, then post the created or updated links.
-  - When requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` instead and post their paths.
+- **Outcome and external-contract boundary.** Describe concrete user or system problems, observable outcomes, verifiable acceptance criteria, explicit non-goals, and public external contracts (CLI flags, routes, status codes, schemas, invariants). Defer internal file paths, helper names, data structures, code recipes, and routine checks from `CODING_STANDARDS.md` or `TESTING.md` to execution.
+- **Templates, labels, and milestones.** Read [`references/templates-and-labels.md`](references/templates-and-labels.md) for Spec/Ticket/Retro templates, native types, and area labels (verify live labels and milestones via `just issue meta [--json]`). Read [`references/milestones.md`](references/milestones.md) when naming or assigning milestones to committed `Now`/`Next` release Specs; leave Tickets, exploratory ideas, and internal work unmilestoned.
+- **Vertical slicing and backlog hygiene.** Split Specs into small, independently verifiable vertical Tickets with explicit native `blocked_by` edges (expand, migrate in bounded batches, contract for wide refactors). Prune duplicate, superseded, or low-value issues, and pair feature work with targeted reliability, toil-reduction, and ergonomics slices.
+- **Titles and bodies.** Omit bracketed (`[Spec]:`, `[Ticket]:`, `[Slice]:`, `[Bug]:`) and Conventional Commit (`feat(...):`, `fix(...):`) prefixes. Mirror `.github/ISSUE_TEMPLATE/` sections, use plain `- ` bullets (not `- [ ]`), and rely on native sub-issue/`blocked_by` links instead of copying parent/child/blocker lists in bodies.
+- **CLI helpers.** Use `just issue` and `just project-status` instead of bare `gh 2.46.0` calls; run `just issue --help`, `just project-status --help`, or `just ticket-start --help` for flags, the `apply` JSON schema, and `gh` workarounds:
+  - Inspect/meta: `just issue inspect <number>` | `just issue meta [--json]`
+  - Create/batch: `just issue create --title "<t>" --type "<Feature|Task|Bug>" --label "<l>" --body-file <f>` | `just issue apply <manifest.json>` (add `--dry-run` first)
+  - Update/link/close: `just issue edit|comment|close|link-sub|link-blocker ...` | `gh issue list --state open --assignee "" --json number,title,labels`
+  - Board status: `just project-status <number> "<Todo|In Progress|In Review|Done>" [--with-parent]` (`just ticket-start` sets `In Progress`; `just pr` sets `In Review`).
+- **Preview and confirmation.** Keep the issue tracker read-only until the user explicitly confirms planned creates, edits, links, comments, status updates, or closures. Read [`references/preview.md`](references/preview.md) before any tracker write (or embed it in the calling workflow's summary artifact when that workflow defines one).
+- **Publish and lifecycle.** After confirmation, create Specs before child Tickets and blockers before blocked issues using native links, and post created/updated URLs. Leave active single-PR Tickets lean (record final outcomes in the closing PR) and close via `Closes #<ticket>` (leaving parent Specs open until all children close).
+- **Local fallback.** When requested or when no GitHub remote is configured, write numbered files under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` and post their paths.

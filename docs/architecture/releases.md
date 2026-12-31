@@ -1,12 +1,12 @@
 # Releases and distribution
 
-Automated semantic versioning via Google Release Please, standalone binary builds, and GitHub Pages deployment. For milestone naming, cadence, and pairing with Release Please, see [Milestones and release cadence](milestones.md).
+Automated semantic versioning via Google Release Please, standalone binary builds, and GitHub Pages deployment.
 
 ```mermaid
 flowchart LR
   Squash["Squash merge on main<br/>(feat / fix / perf / revert)"] --> RP["Release Please PR<br/>(chore(main): release X.Y.Z)"]
   RP -- Merge --> Tag["Git Tag (vX.Y.Z)"]
-  Tag --> Build["Compile 4 native binaries<br/>(linux/darwin × x64/arm64)"]
+  Tag --> Build["Compile 4 native binaries<br/>(linux/darwin x x64/arm64)"]
   Build --> Checksum["Generate SHA256SUMS.txt<br/>(checksum manifest)"]
   Checksum --> Publish["Attach to GitHub Release"]
 ```
@@ -16,7 +16,7 @@ flowchart LR
 Configured in [`release-please-config.json`](../../release-please-config.json):
 
 - `fix:`, `perf:`, and `revert:` bump patch (`v0.0.X`); `feat:` bumps minor (`v0.X.0`); `!:` bumps minor while `< 1.0.0` (via `"bump-minor-pre-major": true`) and major (`vX.0.0`) from `1.0.0` onward. With no prior release, Release Please uses `initial-version`.
-- Other types (`chore:`, `ci:`, `docs:`, `style:`, `refactor:`, `test:`, `build:`) stay hidden unless paired with `!:`. For runtime-vs-internal type rules and `exclude-paths`, see [Canonical scopes and release safety](commits.md#canonical-scopes-and-release-safety).
+- Other types (`chore:`, `ci:`, `docs:`, `style:`, `refactor:`, `test:`, `build:`) stay hidden unless paired with `!:`. Release Please skips commits when every touched path matches `exclude-paths` in [`release-please-config.json`](../../release-please-config.json); header syntax, scopes, and length caps are enforced by [`commitlint.config.mjs`](../../commitlint.config.mjs).
 - Generated `CHANGELOG.md` and GitHub Release bodies use default section headings (`Features`, `Bug Fixes`, `Performance`, `Reverts`) with no inline `(@author)` handles or extra boilerplate.
 - `CHANGELOG.md` is ignored in [`.oxfmtrc.json`](../../.oxfmtrc.json) and excluded from `lint:docs` ([`verify-docs.ts`](../../scripts/verify-docs/verify-docs.ts)) so Release Please PRs pass formatting and docs checks.
 

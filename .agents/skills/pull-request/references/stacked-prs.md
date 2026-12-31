@@ -1,6 +1,6 @@
 # Stacked pull requests
 
-Workflow for rare 2 to 3 layer dependent pull request stacks using `gh-stack`. Read [Pull requests](pull-request.md#three-tier-pull-request-strategy) first to confirm a stack is required rather than a single pull request or independent pull requests.
+Workflow for rare 2 to 3 layer dependent pull request stacks using `gh-stack`. Read [`pull-request`](../SKILL.md) first to confirm a stack is required rather than a single pull request or independent pull requests.
 
 > [!WARNING]
 > Never merge stacks with `gh pr merge`. Use `gh stack merge` exclusively.
@@ -10,7 +10,7 @@ Workflow for rare 2 to 3 layer dependent pull request stacks using `gh-stack`. R
 
 ## Prerequisites and naming
 
-Install `gh-stack` (`v0.3.0+`) with `gh extension install github/gh-stack`. Name stack layer branches with a distinct prefix per [Branches](branches.md#creating-and-naming-branches) to avoid Git ref collisions.
+Install `gh-stack` (`v0.3.0+`) with `gh extension install github/gh-stack`. Name stack layer branches `<issue>-<topic>/<layer-number>-<layer-name>` per [Branches and worktrees](../../../../CONTRIBUTING.md#branches-and-worktrees) to avoid Git ref collisions.
 
 ## Non-interactive `gh-stack` commands
 
@@ -31,12 +31,12 @@ Key exit codes: `0` (success or non-interactive `Sync aborted`), `2` (branch not
 
 ## Stack CLI commands
 
-Use `just pr` (backed by [`pull_request.py`](../../scripts/workflow/pull-request/pull_request.py)) for stack creation and merge readiness:
+Use `just pr` (`just pr --help` for full flags; backed by [`pull_request.py`](../../../../scripts/workflow/pull-request/pull_request.py)):
 
-| Command                                                                                                        | Behavior                                                                                                                                                                                                                                                                                 |
-| :------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just pr create --mode stack --layer "<branch>\|<title>\|<body-file>\|<labels>" ... [--issue <n>] [--dry-run]` | Validates every layer title against its own changed files, runs one top-branch read-only verification (`bun run verify:check` and `bun run lint:workflows`), submits drafts, patches metadata, opens the stack, syncs upstream tracking refs, and updates project status to `In Review`. |
-| `just pr stack-ready [<pr-or-stack>]`                                                                          | Verifies approvals, unresolved threads (`isResolved == false`), check runs, and stack-number collisions before `gh stack merge`.                                                                                                                                                         |
+| Command                                                                                                          | Behavior                                                                                                                                                                                                                                                                                 |
+| :--------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just pr create --mode stack --layer "<branch>\|<title>\|<body-file>[\|<labels>]" ... [--issue <n>] [--dry-run]` | Validates every layer title against its own changed files, runs one top-branch read-only verification (`bun run verify:check` and `bun run lint:workflows`), submits drafts, patches metadata, opens the stack, syncs upstream tracking refs, and updates project status to `In Review`. |
+| `just pr stack-ready [<pr-or-stack>]`                                                                            | Verifies approvals, unresolved threads (`isResolved == false`), check runs, and stack-number collisions before `gh stack merge`.                                                                                                                                                         |
 
 ## Creating, verifying, and submitting
 
@@ -50,7 +50,7 @@ When changing a lower layer:
 1. Check `git diff <layer>..<upper-layer>` before editing shared files.
 2. Switch via `gh stack checkout <branch>`, commit fixes, and verify with `BASE_REF=<parent-branch> bun run verify:check && bun run lint:workflows`.
 3. Cascade-rebase upper branches with `gh stack rebase --upstack --no-trunk` (resolve conflicts with `git add` and `gh stack rebase --continue`).
-4. Run `git fetch origin && BASE_REF=<parent-branch> gh stack push`, then reply to comments per [Pull request comments](pr-comments.md). Multi-branch pushes fire two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run.
+4. Run `git fetch origin && BASE_REF=<parent-branch> gh stack push`, then reply to comments per [pr-comments.md](../../pr-loop/references/pr-comments.md). Multi-branch pushes fire two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run.
 
 After lower layers squash-merge, run `gh stack sync --prune` and check `git branch --show-current` before editing further.
 
@@ -74,4 +74,4 @@ gh stack view --json
 gh stack merge [<stack-number> | <pr-number>] --yes --squash
 ```
 
-After merging, run `git checkout main && git pull && gh stack sync --prune` (or `git fetch origin && gh stack sync --prune` in a linked worktree) and clean stale branches and worktrees per [Cleaning up branches and worktrees](branches.md#cleaning-up-branches-and-worktrees).
+After merging, run `git checkout main && git pull && gh stack sync --prune` (or `git fetch origin && gh stack sync --prune` in a linked worktree) and clean stale branches and worktrees per [Cleaning up branches and worktrees](../../../../CONTRIBUTING.md#cleaning-up-branches-and-worktrees).
