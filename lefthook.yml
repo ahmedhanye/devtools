@@ -10,8 +10,11 @@ pre-commit:
         jobs:
           - name: oxlint-fix
             glob: "*.{js,jsx,ts,tsx,mjs,cjs}"
-            run: bunx oxlint --deny-warnings --report-unused-disable-directives --fix {staged_files}
+            run: bunx oxlint --deny-warnings --report-unused-disable-directives --fix --format=agent {staged_files}
             stage_fixed: true
+          - name: effect-oxlint
+            glob: "{packages/core/src/node/**/*.{ts,tsx},packages/db/src/**/*.{ts,tsx},packages/browser/src/**/*.{ts,tsx},packages/lighthouse/src/**/*.{ts,tsx},apps/api/src/**/*.{ts,tsx},apps/cli/src/**/*.{ts,tsx}}"
+            run: bunx effect-tsgo oxlint --type-aware -c .oxlintrc.effect.json --deny-warnings --format=agent {staged_files}
           - name: bun-fmt-fix
             run: bun fmt --no-error-on-unmatched-pattern --write {staged_files}
             stage_fixed: true

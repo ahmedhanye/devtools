@@ -25,6 +25,11 @@
   "effect": {
     "schemaExportsAsTypes": true
   },
+  "mutation": {
+    "concurrency": 2,
+    "mutantsPerLine": 2,
+    "mutantTimeCap": "60s"
+  },
   "rulePacks": ["fallow-rule-pack.json"],
   "usedClassMembers": [
     {
