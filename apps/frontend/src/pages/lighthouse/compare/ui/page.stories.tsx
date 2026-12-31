@@ -572,15 +572,6 @@ export const PartialMissingRunAndTruncatedHistoryNotice = meta.story({
     await expect(
       canvas.getByText("Comparison Matrix (2 Runs)"),
     ).toBeInTheDocument();
-
-    // Exercise Retry and Remove handlers in the missing-run alert
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
-    await waitFor(async () => {
-      await expect(
-        canvas.queryByText("Some selected runs could not be loaded"),
-      ).not.toBeInTheDocument();
-    });
   },
 });
 
@@ -1151,6 +1142,35 @@ export const ErrorRecoveryAndDiffRetry = meta.story({
         },
         { timeout: 3000 },
       );
+    });
+  },
+});
+
+export const PartialMissingRunRetryAndRemove = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders
+      handler={partialMissingAndTruncatedHandler}
+      initialSearch="?runs=cmp-run-1,cmp-run-3,missing-404&baseline=cmp-run-1"
+    >
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Some selected runs could not be loaded"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByText("Some selected runs could not be loaded"),
+      ).not.toBeInTheDocument();
     });
   },
 });
