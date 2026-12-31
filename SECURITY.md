@@ -40,9 +40,9 @@ If you cannot access the GitHub Advisory interface, contact repository maintaine
 
 ## Release artifact verification
 
-Release workflows publish `SHA256SUMS.txt` checksums and Sigstore SLSA build provenance attestations for standalone binaries. Verify downloaded release binaries using the built-in GitHub CLI attestation command and checksum file:
+Release workflows publish `SHA256SUMS.txt` checksums, Sigstore SLSA build provenance attestations, and SPDX SBOM attestations for standalone release archives. Verify downloaded release archives using the built-in GitHub CLI attestation command and checksum file:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify devtools-linux-x64 --repo AhmedHanye/devtools
+gh attestation verify devtools-linux-x64.tar.gz --repo AhmedHanye/devtools
 ```

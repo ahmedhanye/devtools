@@ -1,9 +1,16 @@
-import { randomUUID } from "node:crypto";
-import { isPidAlive, STRICT_DECODE_OPTIONS, type EnvMap } from "@devtools/core";
+import {
+  IsoDateTimeStringSchema,
+  STRICT_DECODE_OPTIONS,
+  ValidPortSchema,
+  isPidAlive,
+  type EnvMap,
+} from "@devtools/core";
+import { SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+
 import {
   canonicalizeExistingPath,
   fsExistsSafe,
@@ -17,10 +24,10 @@ export { isPidAlive };
  * Effect Schema validating persisted Daemon PID registration records.
  */
 export const DaemonPidRecordSchema = Schema.Struct({
-  pid: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
-  port: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+  pid: Schema.Int.check(Schema.isGreaterThan(0)),
+  port: ValidPortSchema,
   hostname: Schema.String.check(Schema.isMinLength(1)),
-  startedAt: Schema.String.check(Schema.isMinLength(1)),
+  startedAt: IsoDateTimeStringSchema,
 });
 
 /**
@@ -28,10 +35,19 @@ export const DaemonPidRecordSchema = Schema.Struct({
  */
 export type DaemonPidRecord = typeof DaemonPidRecordSchema.Type;
 
-const decodeDaemonPidRecord = Schema.decodeUnknownResult(
-  DaemonPidRecordSchema,
+const DaemonPidJsonSchema = Schema.fromJsonString(DaemonPidRecordSchema);
+
+const decodeDaemonPidJson: (
+  input: string,
+) => Effect.Effect<DaemonPidRecord, Schema.SchemaError> = Schema.decodeEffect(
+  DaemonPidJsonSchema,
   STRICT_DECODE_OPTIONS,
 );
+
+const encodeDaemonPidJson: (
+  input: DaemonPidRecord,
+) => Effect.Effect<string, Schema.SchemaError> =
+  Schema.encodeEffect(DaemonPidJsonSchema);
 
 /**
  * Options for resolving the `daemons/` registration directory path.
@@ -77,13 +93,9 @@ const readDaemonRecordFile = Effect.fnUntraced(function* (filePath: string) {
   if (content === null) {
     return null;
   }
-  try {
-    const raw: unknown = JSON.parse(content);
-    const decoded = decodeDaemonPidRecord(raw);
-    return decoded._tag === "Success" ? decoded.success : null;
-  } catch {
-    return null;
-  }
+  return yield* decodeDaemonPidJson(content).pipe(
+    Effect.catch(() => Effect.succeed<DaemonPidRecord | null>(null)),
+  );
 });
 
 /**
@@ -93,7 +105,7 @@ export const listLiveDaemons = Effect.fn("db.listLiveDaemons")(function* (
   daemonsDir: string | null,
   checkAlive: (pid: number) => boolean = isPidAlive,
 ) {
-  if (!daemonsDir) {
+  if (daemonsDir === null || daemonsDir.length === 0) {
     return [] as DaemonPidRecord[];
   }
   const fs = yield* FileSystem.FileSystem;
@@ -141,21 +153,28 @@ export const writeDaemonInfo = Effect.fn("db.writeDaemonInfo")(function* (
   daemonsDir: string | null,
   record: DaemonPidRecord,
 ) {
-  if (!daemonsDir) {
+  if (daemonsDir === null || daemonsDir.length === 0) {
     return null;
   }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(daemonsDir, { recursive: true, mode: 0o700 });
-  const id = randomUUID().slice(0, 8);
+  const id = SecureRandom.uuidV4Unsafe().slice(0, 8);
   const tmpPath = path.join(daemonsDir, `.tmp-${record.pid}-${id}`);
   const instancePath = path.join(daemonsDir, `${record.pid}-${id}.json`);
-  const payload = `${JSON.stringify(record, null, 2)}\n`;
+  const encoded = yield* encodeDaemonPidJson(record).pipe(Effect.orDie);
+  const payload = `${encoded}\n`;
+  let renamed = false;
   return yield* Effect.gen(function* () {
     yield* fs.writeFileString(tmpPath, payload, { mode: 0o600 });
     yield* fs.rename(tmpPath, instancePath);
+    renamed = true;
     return instancePath;
-  }).pipe(Effect.tapError(() => fsRemoveSafe(tmpPath)));
+  }).pipe(
+    Effect.ensuring(
+      Effect.suspend(() => (renamed ? Effect.void : fsRemoveSafe(tmpPath))),
+    ),
+  );
 });
 
 const removeIfOwnedOrCorrupt = Effect.fnUntraced(function* (
@@ -176,7 +195,11 @@ export const removeDaemonInfo = Effect.fn("db.removeDaemonInfo")(function* (
   targetPath: string | null,
   ownerPid: number = process.pid,
 ) {
-  if (!targetPath || !(yield* fsExistsSafe(targetPath))) {
+  if (
+    targetPath === null ||
+    targetPath.length === 0 ||
+    !(yield* fsExistsSafe(targetPath))
+  ) {
     return;
   }
   const fs = yield* FileSystem.FileSystem;

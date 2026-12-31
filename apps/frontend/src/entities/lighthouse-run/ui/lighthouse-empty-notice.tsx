@@ -1,4 +1,5 @@
 import type * as React from "react";
+
 import {
   Empty,
   EmptyContent,
@@ -29,7 +30,9 @@ export function LighthouseEmptyNotice({
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {action !== undefined && action !== null && action !== false ? (
+        <EmptyContent>{action}</EmptyContent>
+      ) : null}
     </Empty>
   );
 }

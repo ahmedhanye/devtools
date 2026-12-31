@@ -1,4 +1,7 @@
+import { expect, userEvent, within } from "storybook/test";
+
 import preview from "#storybook/preview";
+
 import {
   Command,
   CommandDialog,
@@ -10,7 +13,6 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "./command";
-import { expect, userEvent, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Shared/Shadcn/Command",

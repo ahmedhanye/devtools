@@ -1,16 +1,19 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { defineConfig } from "drizzle-kit";
 
+const dbPathEnv = process.env.DEVTOOLS_DB_PATH?.trim();
+const dbUrlEnv = process.env.DATABASE_URL?.trim();
 const envPath =
-  process.env.DEVTOOLS_DB_PATH?.trim() || process.env.DATABASE_URL?.trim();
+  dbPathEnv !== undefined && dbPathEnv.length > 0 ? dbPathEnv : dbUrlEnv;
 const isTest =
   process.env.NODE_ENV === "test" || process.env.BUN_ENV === "test";
 const isProduction = process.env.NODE_ENV === "production";
 const url =
   envPath === ":memory:"
     ? ":memory:"
-    : envPath
+    : envPath !== undefined && envPath.length > 0
       ? resolve(process.cwd(), envPath)
       : isTest
         ? ":memory:"

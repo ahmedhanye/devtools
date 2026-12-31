@@ -7,6 +7,19 @@ export interface LcovEntry {
   baseDir: string;
 }
 
+export const DEFAULT_MIN_LINE_COVERAGE = 60;
+export const DEFAULT_MIN_FUNCTION_COVERAGE = 60;
+
+/** Aggregate line and function coverage totals computed from LCOV records. */
+export interface LcovCoverageTotals {
+  linesFound: number;
+  linesHit: number;
+  functionsFound: number;
+  functionsHit: number;
+  linePercent: number;
+  functionPercent: number;
+}
+
 const IGNORED_SCAN_DIRS = new Set([
   "node_modules",
   ".git",
@@ -52,8 +65,8 @@ export function filterWorkspaceLcovRecords(
 ): string {
   const normalized = content.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
   const matchingRecords = normalized.split(END_OF_RECORD_RE).filter((rec) => {
-    const sfMatch = rec.match(/SF:(.+)/);
-    if (!sfMatch?.[1]) return false;
+    const sfMatch = /SF:(.+)/.exec(rec);
+    if (sfMatch?.[1] === undefined || sfMatch[1].length === 0) return false;
     const filePath = sfMatch[1].trim();
     return isScripts
       ? filePath.startsWith("scripts/") || filePath.startsWith("./scripts/")
@@ -76,11 +89,12 @@ export function mergeLcovContents(
   return chunks.length === 0 ? "" : `${chunks.join("\n")}\n`;
 }
 
-/** Returns `true` when `fileName` inside `parentDir` is the `coverage/scripts/lcov.info` report. */
+/** Returns `true` when `fileName` inside `parentDir` is the `scripts` or `scripts-integration` LCOV report. */
 export function isScriptLcov(fileName: string, parentDir: string): boolean {
+  const base = path.basename(parentDir);
   return (
     fileName === "lcov.info" &&
-    path.basename(parentDir) === "scripts" &&
+    (base === "scripts" || base === "scripts-integration") &&
     path.basename(path.dirname(parentDir)) === "coverage"
   );
 }
@@ -92,6 +106,7 @@ export function discoverLcovEntries(
   repoRoot = dir,
   entries: LcovEntry[] = [],
 ): LcovEntry[] {
+  const resolvedDir = path.resolve(dir);
   const resolvedMerged = path.resolve(mergedLcovPath);
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
@@ -101,7 +116,12 @@ export function discoverLcovEntries(
       }
       continue;
     }
-    if (!entry.isFile() || path.resolve(fullPath) === resolvedMerged) {
+    const resolvedFull = path.resolve(fullPath);
+    if (
+      !entry.isFile() ||
+      resolvedFull === resolvedMerged ||
+      !resolvedFull.startsWith(`${resolvedDir}${path.sep}`)
+    ) {
       continue;
     }
     const parentDir = path.dirname(fullPath);
@@ -111,6 +131,7 @@ export function discoverLcovEntries(
     }
     entries.push({
       content: filterWorkspaceLcovRecords(
+        // fallow-ignore-next-line security-sink -- resolvedFull is confined within resolved scan directory
         fs.readFileSync(fullPath, "utf8"),
         isScripts,
       ),
@@ -120,27 +141,98 @@ export function discoverLcovEntries(
   return entries;
 }
 
-/** Discovers workspace LCOV files and writes the unified `coverage/lcov.info` report. */
+/** Aggregates line and function hit totals across all records in an LCOV string. */
+export function computeLcovTotals(lcov: string): LcovCoverageTotals {
+  let linesFound = 0;
+  let linesHit = 0;
+  let functionsFound = 0;
+  let functionsHit = 0;
+
+  for (const rawRecord of lcov.split(END_OF_RECORD_RE)) {
+    const lines = rawRecord.split(/\r?\n/);
+    let recLf: number | undefined;
+    let recLh: number | undefined;
+    let recFnf: number | undefined;
+    let recFnh: number | undefined;
+    let daFound = 0;
+    let daHit = 0;
+    let fndaFound = 0;
+    let fndaHit = 0;
+
+    for (const line of lines) {
+      if (line.startsWith("LF:")) {
+        recLf = Number(line.slice(3));
+      } else if (line.startsWith("LH:")) {
+        recLh = Number(line.slice(3));
+      } else if (line.startsWith("FNF:")) {
+        recFnf = Number(line.slice(4));
+      } else if (line.startsWith("FNH:")) {
+        recFnh = Number(line.slice(4));
+      } else if (line.startsWith("DA:")) {
+        daFound += 1;
+        if (Number(line.slice(3).split(",")[1]) > 0) daHit += 1;
+      } else if (line.startsWith("FNDA:")) {
+        fndaFound += 1;
+        if (Number(line.slice(5).split(",")[0]) > 0) fndaHit += 1;
+      }
+    }
+
+    linesFound += recLf ?? daFound;
+    linesHit += recLh ?? daHit;
+    functionsFound += recFnf ?? fndaFound;
+    functionsHit += recFnh ?? fndaHit;
+  }
+
+  return {
+    linesFound,
+    linesHit,
+    functionsFound,
+    functionsHit,
+    linePercent: linesFound === 0 ? 100 : (linesHit / linesFound) * 100,
+    functionPercent:
+      functionsFound === 0 ? 100 : (functionsHit / functionsFound) * 100,
+  };
+}
+
+/** Discovers workspace LCOV files, enforces aggregate coverage thresholds, and writes `coverage/lcov.info`. */
 export function mergeCoverage(
-  options: { repoRoot?: string; outputDir?: string; allowEmpty?: boolean } = {},
-): { mergedCount: number; outputPath: string } {
+  options: {
+    repoRoot?: string;
+    outputDir?: string;
+    allowEmpty?: boolean;
+    minLines?: number;
+    minFunctions?: number;
+  } = {},
+): { mergedCount: number; outputPath: string; totals: LcovCoverageTotals } {
   const repoRoot = options.repoRoot ?? process.cwd();
   const outputDir = options.outputDir ?? path.join(repoRoot, "coverage");
   const outputPath = path.join(outputDir, "lcov.info");
+  const minLines = options.minLines ?? DEFAULT_MIN_LINE_COVERAGE;
+  const minFunctions = options.minFunctions ?? DEFAULT_MIN_FUNCTION_COVERAGE;
 
   fs.mkdirSync(outputDir, { recursive: true });
   const entries = discoverLcovEntries(repoRoot, outputPath);
   const unified = mergeLcovContents(entries, repoRoot);
   if (!unified) {
-    if (options.allowEmpty) {
-      return { mergedCount: 0, outputPath };
+    if (options.allowEmpty === true) {
+      return {
+        mergedCount: 0,
+        outputPath,
+        totals: computeLcovTotals(""),
+      };
     }
     throw new Error(
       `Coverage merge failed: no LCOV coverage data was found under ${repoRoot}.`,
     );
   }
+  const totals = computeLcovTotals(unified);
+  if (totals.linePercent < minLines || totals.functionPercent < minFunctions) {
+    throw new Error(
+      `Coverage threshold failed: lines ${totals.linePercent.toFixed(2)}% (min ${minLines}%), functions ${totals.functionPercent.toFixed(2)}% (min ${minFunctions}%).`,
+    );
+  }
   fs.writeFileSync(outputPath, unified, "utf8");
-  return { mergedCount: entries.length, outputPath };
+  return { mergedCount: entries.length, outputPath, totals };
 }
 
 /** CLI runner for `merge-coverage.ts`. Returns exit code `0` on success, `2` on invalid args, or `1` on error. */

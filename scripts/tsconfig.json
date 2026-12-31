@@ -1,7 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "allowJs": true,
+    "exactOptionalPropertyTypes": true
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "./**/*.mjs"]
 }

@@ -11,6 +11,7 @@ import {
   type DevtoolsDb,
   type LighthouseRunRow,
 } from "@devtools/db";
+
 import {
   AmbiguousRunIdError,
   LighthouseRunNotFoundError,
@@ -85,10 +86,10 @@ function buildListRunsCondition(
   >,
 ) {
   const conditions = [];
-  if (options.url) {
+  if (options.url !== undefined && options.url.length > 0) {
     conditions.push(eq(lighthouseRuns.url, options.url));
   }
-  if (options.search) {
+  if (options.search !== undefined && options.search.length > 0) {
     const escaped = escapeLikePattern(options.search.toLowerCase());
     conditions.push(
       sql`LOWER(${lighthouseRuns.url}) LIKE ${`%${escaped}%`} ESCAPE '/'`,
@@ -200,7 +201,7 @@ export function findPreviousLighthouseRun(
     eq(lighthouseRuns.url, options.url),
     eq(lighthouseRuns.formFactor, options.formFactor),
   ];
-  if (options.excludeId) {
+  if (options.excludeId !== undefined && options.excludeId.length > 0) {
     conditions.push(ne(lighthouseRuns.id, options.excludeId));
   }
 
@@ -229,9 +230,9 @@ export function resolveLighthouseRun(
   }
 
   if (query.length < MIN_PREFIX_LENGTH) {
-    throw new LighthouseRunNotFoundError(
-      `Run ID prefix "${query}" is too short. Minimum ${MIN_PREFIX_LENGTH} characters required for prefix lookup.`,
-    );
+    throw new LighthouseRunNotFoundError({
+      message: `Run ID prefix "${query}" is too short. Minimum ${MIN_PREFIX_LENGTH} characters required for prefix lookup.`,
+    });
   }
 
   const prefix = /^[0-9a-fA-F-]+$/.test(query) ? query.toLowerCase() : query;
@@ -251,14 +252,16 @@ export function resolveLighthouseRun(
 
   if (matches.length > 1) {
     const candidateIds = matches.map((m) => m.id).join(", ");
-    throw new AmbiguousRunIdError(
-      `Ambiguous run ID prefix "${query}". Matches multiple runs: [${candidateIds}]. Specify more characters to disambiguate.`,
-    );
+    throw new AmbiguousRunIdError({
+      message: `Ambiguous run ID prefix "${query}". Matches multiple runs: [${candidateIds}]. Specify more characters to disambiguate.`,
+    });
   }
 
   const [match] = matches;
   if (!match) {
-    throw new LighthouseRunNotFoundError(`Audit run "${query}" not found.`);
+    throw new LighthouseRunNotFoundError({
+      message: `Audit run "${query}" not found.`,
+    });
   }
 
   return toLighthouseRunRecord(match);
@@ -276,9 +279,9 @@ export function getLatestLighthouseRun(db: DevtoolsDb): LighthouseRunRecord {
     .get();
 
   if (!row) {
-    throw new LighthouseRunNotFoundError(
-      "No audit runs found. Run 'devtools lighthouse <url>' first.",
-    );
+    throw new LighthouseRunNotFoundError({
+      message: "No audit runs found. Run 'devtools lighthouse <url>' first.",
+    });
   }
 
   return toLighthouseRunRecord(row);

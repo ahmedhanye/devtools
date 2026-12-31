@@ -3,6 +3,7 @@ import type {
   LighthouseAuditExecutionResult,
   LighthouseProgressEvent,
 } from "@devtools/lighthouse/contracts";
+
 import {
   evaluateBudgets,
   formatBudgetEvaluationMarkdown,
@@ -29,10 +30,10 @@ function formatAuditOutput(
   pcStdout: { env?: LighthouseAuditCommandOptions["env"]; isTTY?: boolean },
 ): string {
   const { normalized: run, previousRun } = auditOutput;
-  if (options.json) {
+  if (options.json === true) {
     return formatJson(budgetResult ? { ...run, budget: budgetResult } : run);
   }
-  if (options.agent) {
+  if (options.agent === true) {
     const md = formatAgentMarkdown(run, formFactor);
     return budgetResult
       ? `${md}\n\n## Performance Budget\n\n${formatBudgetEvaluationMarkdown(budgetResult)}`
@@ -44,6 +45,82 @@ function formatAuditOutput(
     : summary;
 }
 
+function parseCategoriesOption(
+  raw: string | undefined,
+): RunLighthouseAuditOptions["categories"] {
+  if (raw === undefined || raw.length === 0) return undefined;
+  return raw
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
+function tryParseBudgetOption(
+  failUnder: LighthouseAuditCommandOptions["failUnder"],
+  ctx: ReturnType<typeof createLighthouseCliContext>,
+):
+  | { readonly ok: true; readonly rules?: ReturnType<typeof parseBudgetRules> }
+  | { readonly ok: false } {
+  if (
+    failUnder === undefined ||
+    (typeof failUnder === "string" && failUnder.length === 0)
+  ) {
+    return { ok: true };
+  }
+  try {
+    return { ok: true, rules: parseBudgetRules(failUnder) };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    ctx.writeStderr(ctx.pc.red(`Error parsing budget rules: ${message}\n`));
+    return { ok: false };
+  }
+}
+
+function createProgressReporter(
+  ctx: ReturnType<typeof createLighthouseCliContext>,
+): (event: LighthouseProgressEvent) => void {
+  return (event) => {
+    const runProgress =
+      event.totalRuns !== undefined &&
+      event.totalRuns > 1 &&
+      event.runIndex !== undefined
+        ? ` (run ${event.runIndex + 1}/${event.totalRuns})`
+        : "";
+    ctx.writeStderr(
+      ctx.pc.dim(
+        `[lighthouse] [${event.stage}] ${event.message}${runProgress}\n`,
+      ),
+    );
+  };
+}
+
+function resolveDisableSandbox(
+  options: LighthouseAuditCommandOptions,
+): boolean | undefined {
+  return (
+    options.disableSandbox ?? (options.sandbox === false ? true : undefined)
+  );
+}
+
+async function executeAuditWithErrorHandling(
+  runAudit: (
+    opts: RunLighthouseAuditOptions,
+  ) => Promise<LighthouseAuditExecutionResult>,
+  params: RunLighthouseAuditOptions,
+  ctx: ReturnType<typeof createLighthouseCliContext>,
+): Promise<
+  | { readonly ok: true; readonly output: LighthouseAuditExecutionResult }
+  | { readonly ok: false; readonly exitCode: number }
+> {
+  try {
+    return { ok: true, output: await runAudit(params) };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    ctx.writeStderr(ctx.pc.red(`Error running Lighthouse audit: ${message}\n`));
+    return { ok: false, exitCode: params.signal?.aborted === true ? 130 : 1 };
+  }
+}
+
 /**
  * Executes the `devtools lighthouse <url>` command, returning the numeric exit code.
  */
@@ -53,91 +130,54 @@ export async function runLighthouseAuditCommand(
   deps: LighthouseAuditCommandDeps = {},
 ): Promise<number> {
   const ctx = createLighthouseCliContext(options, deps);
-  const { pc, log, writeStderr } = ctx;
-
   const formFactor = options.formFactor ?? "mobile";
-  const throttlingMethod = options.throttlingMethod ?? "simulate";
-  const categories = options.categories
-    ? (options.categories
-        .split(",")
-        .map((c) => c.trim())
-        .filter(Boolean) as RunLighthouseAuditOptions["categories"])
-    : undefined;
-
-  let budgetRules: ReturnType<typeof parseBudgetRules> | undefined;
-  if (options.failUnder) {
-    try {
-      budgetRules = parseBudgetRules(options.failUnder);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      writeStderr(pc.red(`Error parsing budget rules: ${message}\n`));
-      return 1;
-    }
-  }
+  const parsedBudgets = tryParseBudgetOption(options.failUnder, ctx);
+  if (!parsedBudgets.ok) return 1;
 
   let runAudit = deps.runAudit;
   if (!runAudit) {
     const store = await connectRequiredLighthouseStore(ctx);
-    if (!store) {
-      return 1;
-    }
+    if (!store) return 1;
     runAudit = (opts: RunLighthouseAuditOptions) => store.runAudit(opts);
   }
 
   const auditSignal = options.signal ?? deps.signal;
-  const onProgress = (event: LighthouseProgressEvent) => {
-    const runProgress =
-      event.totalRuns && event.totalRuns > 1 && event.runIndex !== undefined
-        ? ` (run ${event.runIndex + 1}/${event.totalRuns})`
-        : "";
-    writeStderr(
-      pc.dim(`[lighthouse] [${event.stage}] ${event.message}${runProgress}\n`),
-    );
-  };
-
-  let auditOutput: LighthouseAuditExecutionResult | undefined;
-  try {
-    const disableSandbox =
-      options.disableSandbox ?? (options.sandbox === false ? true : undefined);
-
-    auditOutput = await runAudit({
+  const execution = await executeAuditWithErrorHandling(
+    runAudit,
+    {
       url,
       formFactor,
-      throttlingMethod,
+      throttlingMethod: options.throttlingMethod ?? "simulate",
       runs: options.runs,
-      categories,
+      categories: parseCategoriesOption(options.categories),
       chromePath: options.chromePath,
-      disableSandbox,
+      disableSandbox: resolveDisableSandbox(options),
       artifactsDir: options.artifactsDir,
       env: options.env,
       ...(auditSignal ? { signal: auditSignal } : {}),
-      onProgress,
+      onProgress: createProgressReporter(ctx),
       executor: deps.executor,
-    });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    writeStderr(pc.red(`Error running Lighthouse audit: ${message}\n`));
-    return auditSignal?.aborted ? 130 : 1;
-  }
+    },
+    ctx,
+  );
+  if (!execution.ok) return execution.exitCode;
 
+  const auditOutput = execution.output;
   const budgetResult =
-    budgetRules && budgetRules.length > 0
+    parsedBudgets.rules && parsedBudgets.rules.length > 0
       ? evaluateBudgets(
           auditOutput.normalized.scores,
           auditOutput.normalized.metrics,
-          budgetRules,
+          parsedBudgets.rules,
         )
       : undefined;
 
-  log(
+  ctx.log(
     formatAuditOutput(auditOutput, options, formFactor, budgetResult, {
       env: options.env,
       isTTY: deps.isStdoutTTY ?? deps.isTTY ?? false,
     }),
   );
 
-  if (budgetResult) {
-    return budgetResult.passed ? 0 : 1;
-  }
-  return 0;
+  return budgetResult ? (budgetResult.passed ? 0 : 1) : 0;
 }

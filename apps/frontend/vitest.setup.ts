@@ -8,7 +8,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// oxlint-disable-next-line no-console -- capture console.error before wrapping to suppress happy-dom/jsdom iframe DOMException noise
 const originalConsoleError = console.error;
+// oxlint-disable-next-line no-console -- filter noisy iframe DOMException logs in unit test environment
 console.error = (...args: unknown[]): void => {
   const first = args[0];
   if (

@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect } from "react";
 import type * as React from "react";
+import { expect, userEvent, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
@@ -7,8 +9,8 @@ import {
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { ActiveAuditJobIndicator } from "./active-audit-job-indicator";
-import { expect, userEvent, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -76,6 +78,21 @@ export const Default = meta.story({
   },
 });
 
+function SameRouteSearchParamsStory() {
+  useLayoutEffect(() => {
+    const prevHref = window.location.href;
+    updateNativeSearchParams("?id=run-1", { replace: true });
+    return () => {
+      window.history.replaceState({}, "", prevHref);
+    };
+  }, []);
+  return (
+    <IndicatorProviders handler={runningHandler}>
+      <ActiveAuditJobIndicator />
+    </IndicatorProviders>
+  );
+}
+
 export const SameRouteUpdatesNativeSearchParams = meta.story({
   parameters: {
     chromatic: chromaticDisableSnapshot,
@@ -85,23 +102,7 @@ export const SameRouteUpdatesNativeSearchParams = meta.story({
       navigation: { pathname: "/lighthouse/run" },
     },
   },
-  render: () => {
-    const [prevHref] = useState(() => {
-      const prev = window.location.href;
-      updateNativeSearchParams("?id=run-1", { replace: true });
-      return prev;
-    });
-    useEffect(() => {
-      return () => {
-        window.history.replaceState({}, "", prevHref);
-      };
-    }, [prevHref]);
-    return (
-      <IndicatorProviders handler={runningHandler}>
-        <ActiveAuditJobIndicator />
-      </IndicatorProviders>
-    );
-  },
+  render: () => <SameRouteSearchParamsStory />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await step(

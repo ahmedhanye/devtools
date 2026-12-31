@@ -1,9 +1,14 @@
-import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 import { API_ERROR_CODES, type ApiErrorCode } from "@devtools/core";
+import {
+  getHostNetworkInterfaces,
+  type NetworkInterfaceInfo,
+} from "@devtools/core/node";
 import * as Effect from "effect/Effect";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
+
 import { jsonApiError } from "../http";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
@@ -99,7 +104,7 @@ export function isLoopbackAddress(address: string): boolean {
  */
 export function isTrustedLoopbackPeer(
   address: string,
-  interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = getHostNetworkInterfaces(),
 ): boolean {
   if (isLoopbackAddress(address)) {
     return true;
@@ -185,7 +190,9 @@ function checkHeaderViolation(
   predicate: (headerValue: string) => boolean,
   message: string,
 ): RequestViolation | null {
-  return value && !predicate(value) ? forbiddenViolation(message) : null;
+  return value !== undefined && value.length > 0 && !predicate(value)
+    ? forbiddenViolation(message)
+    : null;
 }
 
 function checkLoopbackPeer(
@@ -269,7 +276,13 @@ function evaluateLoopbackRequestViolation(
  * Creates an Effect `HttpMiddleware` enforcing loopback peer, Host, Origin, and CSRF boundaries
  * across all `/api/*` HTTP methods.
  */
-export function createLoopbackProtectionMiddleware() {
+export function createLoopbackProtectionMiddleware(): <E, R>(
+  httpApp: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) => Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  E,
+  R | HttpServerRequest.HttpServerRequest
+> {
   return HttpMiddleware.make((app) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;

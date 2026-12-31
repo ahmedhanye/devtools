@@ -1,7 +1,8 @@
-import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { useCompareDiff } from "./use-compare-diff";
 
 function createWrapper(client: QueryClient) {
@@ -99,11 +100,15 @@ describe("useCompareDiff", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
 
     rerender({ targetId: "run-2" });
-    await waitFor(() => expect(result.current.diffData).toBeDefined());
+    await waitFor(() => {
+      expect(result.current.diffData).toBeDefined();
+    });
 
     act(() => {
       result.current.handleRetryDiff();
     });
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+
 import {
   CRT_HELP_LINES,
   DARK_TERM_PAL,
@@ -678,7 +679,7 @@ function buildCrtMonitor(
     32,
     20,
   );
-  const sPos = screenGeo.attributes["position"];
+  const sPos = screenGeo.attributes.position;
   if (sPos) {
     for (let i = 0; i < sPos.count; i++) {
       const vx = sPos.getX(i);
@@ -1440,11 +1441,11 @@ export function applyRoomLighting(
   isLight: boolean,
 ): RoomLightingConfig {
   const pal = isLight ? LIGHT_TERM_PAL : DARK_TERM_PAL;
-  const uBg = rig.screenMat.uniforms["uBgColor"];
+  const uBg = rig.screenMat.uniforms.uBgColor;
   if (uBg && uBg.value instanceof THREE.Color) {
     uBg.value.set(pal.bg);
   }
-  const uIsLight = rig.screenMat.uniforms["uIsLightTerm"];
+  const uIsLight = rig.screenMat.uniforms.uIsLightTerm;
   if (uIsLight) {
     uIsLight.value = pal.isLight ? 1.0 : 0.0;
   }
@@ -1477,11 +1478,11 @@ export function applyRoomLighting(
  * Applies computed camera pose, shader uniforms, and lamp cone state to the Three.js rig.
  */
 export function applyRoomPose(rig: RoomSceneRig, state: RoomFrameState): void {
-  const uUvScale = rig.screenMat.uniforms["uUvScale"];
+  const uUvScale = rig.screenMat.uniforms.uUvScale;
   if (uUvScale) uUvScale.value = state.uUvScale;
-  const uRadius = rig.screenMat.uniforms["uRadius"];
+  const uRadius = rig.screenMat.uniforms.uRadius;
   if (uRadius) uRadius.value = state.uRadius;
-  const uGlassFx = rig.screenMat.uniforms["uGlassFx"];
+  const uGlassFx = rig.screenMat.uniforms.uGlassFx;
   if (uGlassFx) uGlassFx.value = state.uGlassFx;
 
   rig.camera.position.set(state.camPos[0], state.camPos[1], state.camPos[2]);
@@ -1493,8 +1494,11 @@ export function applyRoomPose(rig: RoomSceneRig, state: RoomFrameState): void {
   rig.camera.updateMatrixWorld();
 }
 
-function disposeMaterialAndTextures(mat: THREE.Material): void {
-  if ("map" in mat && mat.map instanceof THREE.Texture) {
+function disposeMaterialAndTextures(mat: {
+  dispose: () => void;
+  map?: unknown;
+}): void {
+  if (mat.map instanceof THREE.Texture) {
     mat.map.dispose();
   }
   mat.dispose();

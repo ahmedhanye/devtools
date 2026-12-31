@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { getColors, shouldEnableColor } from "../src/shared/terminal";
 
 describe("colors", () => {

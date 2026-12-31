@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import Link from "next/link";
 import { ArrowRight, Gauge, GitCompare, Play, Plus } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+
 import { TriggerAuditSheet } from "@/features/lighthouse/trigger-audit";
 import {
   Badge,
@@ -14,6 +15,7 @@ import {
   CardTitle,
   DevToolsLogoIcon,
 } from "@/shared/ui";
+
 import { useDaemonHealth } from "../model/use-daemon-health";
 
 const LINK_LAUNCHERS = [

@@ -26,6 +26,7 @@ import type * as HttpServerError from "effect/http/HttpServerError";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+
 import { type ApiApp, type ApiHttpEffect, createAppEffect } from "./create-app";
 
 /**
@@ -181,7 +182,7 @@ export interface ScopedServerLifecycle {
   /** Signal aborted when either the caller signal or `closeScope` fires. */
   readonly routeSignal: AbortSignal;
   /** Idempotently aborts `routeSignal` and closes `scope` in LIFO order. */
-  readonly closeScope: (exit?: Exit.Exit<void, unknown>) => Promise<void>;
+  readonly closeScope: (exit?: Exit.Exit<void>) => Promise<void>;
 }
 
 /**
@@ -197,7 +198,7 @@ export async function createScopedServerLifecycle(
     : abortController.signal;
 
   let closePromise: Promise<void> | undefined;
-  const closeScope = (exit: Exit.Exit<void, unknown> = Exit.void) => {
+  const closeScope = (exit: Exit.Exit<void> = Exit.void) => {
     abortController.abort(new Error("Shutdown requested"));
     closePromise ??= Effect.runPromise(Scope.close(scope, exit));
     return closePromise;
@@ -207,7 +208,7 @@ export async function createScopedServerLifecycle(
 }
 
 function isApiApp(app: ApiHttpEffect | ApiApp): app is ApiApp {
-  return typeof app === "object" && app !== null && "httpEffect" in app;
+  return typeof app === "object" && "httpEffect" in app;
 }
 
 /**
@@ -258,7 +259,7 @@ export async function startServer(
       stop: () => closeScope(Exit.void),
     };
   } catch (error) {
-    await closeScope(Exit.fail(error)).catch(() => {});
+    await closeScope(Exit.die(error)).catch(() => {});
     throw error;
   }
 }
@@ -300,23 +301,27 @@ function formatConfigValidationError(record: StartupErrorShape): string | null {
   return `Invalid server configuration: ${messages}`;
 }
 
+function isAddressInUseError(record: StartupErrorShape): boolean {
+  return (
+    record.code === "EADDRINUSE" ||
+    (typeof record.message === "string" && record.message.includes("in use"))
+  );
+}
+
 function formatServerStartupError(
   err: unknown,
   port?: number,
 ): { message: string; raw?: unknown } {
-  if (err instanceof RuntimeConfigError) {
+  if (Schema.is(RuntimeConfigError)(err)) {
     return { message: `Invalid server configuration: ${err.message}` };
   }
   const record =
-    err && typeof err === "object" ? (err as StartupErrorShape) : {};
+    err != null && typeof err === "object" ? (err as StartupErrorShape) : {};
   const configError = formatConfigValidationError(record);
-  if (configError) {
+  if (configError !== null && configError.length > 0) {
     return { message: configError };
   }
-  if (
-    record.code === "EADDRINUSE" ||
-    (typeof record.message === "string" && record.message.includes("in use"))
-  ) {
+  if (isAddressInUseError(record)) {
     return {
       message: `Port ${port ?? "unknown"} is already in use. Set PORT=<port> to use an alternate port.`,
     };
@@ -385,7 +390,7 @@ export async function runServerCli(
       },
     };
   } catch (err: unknown) {
-    await closeScope(Exit.fail(err)).catch(() => {});
+    await closeScope(Exit.die(err)).catch(() => {});
     const formatted = formatServerStartupError(err, config?.port);
     if ("raw" in formatted) {
       const detail =

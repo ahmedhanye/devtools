@@ -1,4 +1,5 @@
 import type { EnvMap } from "@devtools/core";
+
 import type { OwnershipCheckDeps } from "./ownership";
 
 /**

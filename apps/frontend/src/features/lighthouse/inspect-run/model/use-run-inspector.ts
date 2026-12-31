@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
 import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+
 import {
   formatTimestamp,
   lighthouseQueries,
@@ -13,7 +15,15 @@ export type InspectorTab = "summary" | "report";
 /**
  * Manages Audit Run detail fetching and Summary/HTML Report tab state for {@link RunInspectorSheet}.
  */
-export function useRunInspector(runId: string | null) {
+export function useRunInspector(runId: string | null): {
+  run: LighthouseRunDetail | undefined;
+  isPending: boolean;
+  errorMessage: string | null;
+  activeTab: InspectorTab;
+  descriptionText: string;
+  handleTabChange: (nextValue: unknown) => void;
+  handleRetry: () => void;
+} {
   const [tabState, setTabState] = useState<{
     runId: string | null;
     tab: InspectorTab;
@@ -47,7 +57,7 @@ export function useRunInspector(runId: string | null) {
 
   const descriptionText = run
     ? `${run.url} · ${formatTimestamp(run.createdAt)}`
-    : runId
+    : runId !== null && runId.length > 0
       ? `Inspecting run ${shortRunId(runId)}`
       : "Select an Audit Run to inspect";
 

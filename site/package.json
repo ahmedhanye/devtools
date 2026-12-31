@@ -15,10 +15,10 @@
     "test": "bun test --isolate --no-orphans --only-failures",
     "test:unit": "bun test --isolate --no-orphans --only-failures tests/*.unit.test.ts",
     "test:integration": "bun test --isolate --no-orphans --only-failures tests/*.integration.test.ts tests/*.integration.test.tsx",
-    "test:e2e": "bun test --isolate --no-orphans --only-failures tests/*.e2e.test.tsx",
     "test:coverage": "bun test --isolate --no-orphans --only-failures --coverage --coverage-reporter=lcov --coverage-dir=coverage"
   },
   "dependencies": {
+    "@devtools/core": "workspace:*",
     "@gsap/react": "^2.1.2",
     "fumadocs-core": "^16.20.1",
     "fumadocs-ui": "^16.20.1",
@@ -37,6 +37,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
+    "babel-plugin-react-compiler": "1.0.0",
     "fumadocs-mdx": "^16.1.4",
     "happy-dom": "^21.0.1",
     "postcss": "^8.5.34",

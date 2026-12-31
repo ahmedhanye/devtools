@@ -8,17 +8,27 @@ export {
   loadRuntimeConfig,
   normalizeOptionalEnvString,
   readOptionalEnvStrings,
+  readOptionalEnvStringsEffect,
   type LoadRuntimeConfigOptions,
 } from "./config";
 export {
+  getHostHomeDir,
+  getHostNetworkInterfaces,
+  getHostPlatform,
+  getHostTempDir,
+  type NetworkInterfaceInfo,
+} from "./host-env";
+export {
   TRACER_SPAN_NAMESPACES,
+  formatSpanName,
+  type TracerSpanNamespace,
+} from "../tracer";
+export {
   createObservabilityLayer,
   createObservabilityLayerFromEnv,
-  formatSpanName,
   resolveObservabilityConfig,
   type LogFormat,
   type ObservabilityConfig,
-  type TracerSpanNamespace,
 } from "./observability";
 export {
   attachHostSignals,

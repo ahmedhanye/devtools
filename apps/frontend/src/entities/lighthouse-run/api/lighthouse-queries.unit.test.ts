@@ -1,11 +1,12 @@
-import { createElement, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { lighthouseQueries } from "./lighthouse-queries";
 
 describe("lighthouseQueries factory", () => {
@@ -167,11 +168,11 @@ describe("lighthouseQueries factory", () => {
     expect(activeOpts.refetchOnWindowFocus).toBe("always");
 
     const client = new QueryClient();
-    const listResult = await client.fetchQuery(listOpts);
-    const recentResult = await client.fetchQuery(recentOpts);
-    const detailResult = await client.fetchQuery(detailOpts);
-    const diffResult = await client.fetchQuery(diffOpts);
-    const activeResult = await client.fetchQuery(activeOpts);
+    const listResult = await client.query(listOpts);
+    const recentResult = await client.query(recentOpts);
+    const detailResult = await client.query(detailOpts);
+    const diffResult = await client.query(diffOpts);
+    const activeResult = await client.query(activeOpts);
 
     expect(requestedUrls).toEqual([
       "/api/lighthouse/runs?formFactor=desktop",
@@ -236,12 +237,12 @@ describe("lighthouseQueries factory", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(8_000);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     inactiveHook.unmount();
 
     isActive = true;
@@ -253,7 +254,7 @@ describe("lighthouseQueries factory", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4_000);

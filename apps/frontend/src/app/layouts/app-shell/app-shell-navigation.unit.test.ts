@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import {
   BREADCRUMB_BY_ROUTE,
   PLATFORM_NAV_ITEMS,
@@ -18,6 +19,8 @@ describe("app-shell-navigation", () => {
   });
 
   it("matches active nav items strictly for root and by segment prefix otherwise", () => {
+    expect(isNavItemActive(null, "/")).toBe(false);
+    expect(isNavItemActive(null, "/lighthouse")).toBe(false);
     expect(isNavItemActive("/", "/")).toBe(true);
     expect(isNavItemActive("/lighthouse", "/")).toBe(false);
     expect(isNavItemActive("/lighthouse", "/lighthouse")).toBe(true);

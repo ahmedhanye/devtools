@@ -1,8 +1,10 @@
 import { AlertCircle } from "lucide-react";
+import { expect, fn, userEvent, within } from "storybook/test";
+
 import preview from "#storybook/preview";
 import { Button } from "@/shared/ui";
+
 import { LighthouseEmptyNotice } from "./lighthouse-empty-notice";
-import { expect, fn, userEvent, within } from "storybook/test";
 
 const retrySpy = fn();
 

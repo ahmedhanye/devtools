@@ -89,7 +89,7 @@ function sanitizeTagAttributes(rawAttrs: string): {
 
   let lastMatchEnd = 0;
   for (const match of rawAttrs.matchAll(attrRegex)) {
-    lastMatchEnd = (match.index ?? 0) + match[0].length;
+    lastMatchEnd = match.index + match[0].length;
     const formatted = sanitizeSingleAttribute(
       match[1] ?? "",
       match[2],

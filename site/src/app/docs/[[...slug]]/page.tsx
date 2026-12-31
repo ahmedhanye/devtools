@@ -1,27 +1,28 @@
-import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+import { File, Folder, Files } from "fumadocs-ui/components/files";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+import { Tab, Tabs } from "fumadocs-ui/components/tabs";
+import { TypeTable } from "fumadocs-ui/components/type-table";
+import defaultMdxComponents from "fumadocs-ui/mdx";
 import {
   DocsBody,
   DocsDescription,
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/page";
-import defaultMdxComponents from "fumadocs-ui/mdx";
-import { Step, Steps } from "fumadocs-ui/components/steps";
-import { Tab, Tabs } from "fumadocs-ui/components/tabs";
-import { Card, Cards } from "fumadocs-ui/components/card";
-import { File, Folder, Files } from "fumadocs-ui/components/files";
-import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
-import { TypeTable } from "fumadocs-ui/components/type-table";
-import { Callout } from "fumadocs-ui/components/callout";
-import { resolveDocPage, source } from "@/lib/source";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
+import { DocsPageActions } from "@/components/docs-page-actions";
+import { JsonLd } from "@/components/json-ld";
+import { Mermaid } from "@/components/mermaid";
 import { resolvePageDetails } from "@/lib/docs-index";
 import { GITHUB_REPO_URL } from "@/lib/landing/content";
 import { buildDocsJsonLd, buildSharedSocialImages } from "@/lib/seo";
 import { SITE_TITLE, buildSiteUrl } from "@/lib/site-config";
-import { DocsPageActions } from "@/components/docs-page-actions";
-import { JsonLd } from "@/components/json-ld";
-import { Mermaid } from "@/components/mermaid";
+import { resolveDocPage, source } from "@/lib/source";
 
 const BREADCRUMB_CONFIG = { enabled: true } as const;
 const TOC_CONFIG = { enabled: true, style: "clerk" } as const;
@@ -55,11 +56,18 @@ function resolvePageMetadataText(
   page: NonNullable<ReturnType<typeof resolveDocPage>>,
 ) {
   const details = resolvePageDetails(page);
+  const pageDesc =
+    page.data.description !== undefined && page.data.description.length > 0
+      ? page.data.description
+      : undefined;
+  const detailDesc =
+    details.description !== undefined && details.description.length > 0
+      ? details.description
+      : undefined;
   return {
-    title: page.data.title || details.title,
-    description: page.data.description || details.description,
-    fallbackText:
-      page.data.description || details.description || details.content,
+    title: page.data.title.length > 0 ? page.data.title : details.title,
+    description: pageDesc ?? detailDesc,
+    fallbackText: pageDesc ?? detailDesc ?? details.content,
   };
 }
 
@@ -90,7 +98,9 @@ export default async function Page({ params }: PageProps) {
       tableOfContentPopover={TOC_POPOVER_CONFIG}
     >
       <DocsTitle>{title}</DocsTitle>
-      {description ? <DocsDescription>{description}</DocsDescription> : null}
+      {description !== undefined && description.length > 0 ? (
+        <DocsDescription>{description}</DocsDescription>
+      ) : null}
       <DocsPageActions markdown={markdown} githubUrl={githubUrl} />
       <JsonLd
         data={buildDocsJsonLd({

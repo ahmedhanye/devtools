@@ -25,9 +25,10 @@ export interface ResolveConfigOptions {
 }
 ```
 
-- **Server settings fail on blanks.** `loadRuntimeConfig` fails with `RuntimeConfigError` when `HOST`, `PORT`, or `DEVTOOLS_STATIC_DIR` is `""` or whitespace-only, while allowing port `0`.
+- **Server settings fail on blanks.** `loadRuntimeConfig` fails with `RuntimeConfigError` when `HOST`, `PORT`, or `DEVTOOLS_STATIC_DIR` is `""` or whitespace-only, while allowing port `0` (`apps/api/src/app/server.ts` validates host/port via `RuntimeConfigSchema` directly).
 - **Path and discovery fallbacks.** DB, browser, and Lighthouse config modules treat empty or whitespace-only path/discovery values as unset fallbacks via `normalizeOptionalEnvString`.
-- **Composition-root forwarding.** `apps/api` and `apps/cli` pass `env ?? process.env` explicitly into package entrypoints because packages never read `process.env` implicitly.
+- **Composition-root forwarding.** Host CLI entrypoints (`apps/api/src/app/server-cli.ts`, `runCli`, `executeCliMain`) pass `env ?? process.env` explicitly into package entrypoints; programmatic callers (`createAppEffect`, `startServer`, `runCliEffect`) default omitted `env` to `{}` because packages never read `process.env` implicitly.
+- **Host-OS and crypto boundaries.** Import host OS lookups from `@devtools/core/node` (`packages/core/src/node/host-env.ts`) instead of `node:os`, and use `effect/crypto` (`SecureRandom`, `Digest`) instead of `node:crypto` (enforced by [`fallow-rule-pack.json`](../../fallow-rule-pack.json) and [`.oxlintrc.effect.json`](../../.oxlintrc.effect.json)).
 - **Live examples.** `packages/core/src/node/config.ts`, `packages/db/src/config.ts`, `packages/browser/src/config.ts`, `packages/lighthouse/src/config/artifacts-config.ts`.
 
 ## Observability conventions
@@ -41,7 +42,7 @@ Backend Effect runtimes stay silent by default so CLI `--json` and `--agent` std
 
 - Route opt-in logs strictly to stderr via `createObservabilityLayer(config)` or `createObservabilityLayerFromEnv(env?)` (`packages/core/src/node/observability.ts`), which defaults to silent mode when `env` is omitted, sets `Logger.LogToStderr` to `true`, and binds JSON/logfmt formatters with `Logger.withConsoleError`.
 - Backend runtime adapters mount `createObservabilityLayerFromEnv(env)` directly, `apps/api` wires `createObservabilityLayer(resolveObservabilityConfig(hostEnv))` in `createAppEffect`, and `apps/cli` forwards `--log-level` into `DEVTOOLS_LOG_LEVEL` on its explicit env map and mounts `createObservabilityLayer` around command execution.
-- Format `effect/Tracer` span names with `formatSpanName` under canonical namespaces (`devtools.browser.*`, `devtools.lighthouse.*`, `devtools.db.*`) and keep span attributes bounded-cardinality.
+- Format `effect/Tracer` span names with `formatSpanName` under canonical namespaces (`devtools.browser.*`, `devtools.lighthouse.*`, `devtools.db.*`) and keep span attributes bounded-cardinality (`packages/db/src/client.ts` uses `formatSpanName("db", ...)`; legacy `db.*` spans remain in `config.ts`, `daemon-pid.ts`, `migrator.ts`, and `inspector.ts`).
 
 ## Workspace setup
 

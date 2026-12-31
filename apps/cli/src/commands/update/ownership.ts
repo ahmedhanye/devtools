@@ -97,6 +97,32 @@ const STATIC_OWNERSHIP_RULES: ReadonlyArray<{
   },
 ];
 
+function evaluateVersionManagerOutcome(
+  resolvedExecPath: string,
+  force: boolean | undefined,
+): OwnershipCheckResult {
+  const manager = detectVersionManager(resolvedExecPath);
+  if (manager === null || manager.length === 0) {
+    return { allowed: true, tier: "standalone", resolvedExecPath };
+  }
+  if (force !== true) {
+    return {
+      allowed: false,
+      tier: "version_manager",
+      resolvedExecPath,
+      managerName: manager,
+      reason: `devtools is managed by ${manager}.`,
+      remediation: `Run ${manager} upgrade devtools to keep ${manager} and lockfiles in sync (or pass --force to overwrite in place).`,
+    };
+  }
+  return {
+    allowed: true,
+    tier: "version_manager",
+    resolvedExecPath,
+    managerName: manager,
+  };
+}
+
 function evaluateOwnershipFromFacts(params: {
   resolvedExecPath: string;
   markerExists: boolean;
@@ -137,25 +163,7 @@ function evaluateOwnershipFromFacts(params: {
       remediation: `Fix permissions on "${execDir}" or re-install into ~/.local/bin.`,
     };
   }
-
-  const manager = detectVersionManager(resolvedExecPath);
-  if (manager && !force) {
-    return {
-      allowed: false,
-      tier: "version_manager",
-      resolvedExecPath,
-      managerName: manager,
-      reason: `devtools is managed by ${manager}.`,
-      remediation: `Run ${manager} upgrade devtools to keep ${manager} and lockfiles in sync (or pass --force to overwrite in place).`,
-    };
-  }
-
-  return {
-    allowed: true,
-    tier: manager ? "version_manager" : "standalone",
-    resolvedExecPath,
-    ...(manager ? { managerName: manager } : {}),
-  };
+  return evaluateVersionManagerOutcome(resolvedExecPath, force);
 }
 
 function nonStandaloneResult(rawExecPath: string): OwnershipCheckResult {

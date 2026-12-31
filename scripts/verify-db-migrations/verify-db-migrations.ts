@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+
 import {
   type DrizzleSQLiteSnapshotJSON,
   generateSQLiteDrizzleJson,
   generateSQLiteMigration,
 } from "drizzle-kit/api";
+
 import {
   EMBEDDED_SQL_BY_TAG,
   type JournalEntry,
@@ -122,6 +124,7 @@ export async function verifySchemaMatchesLatestSnapshot(
   latestSnapshotJson: DrizzleSQLiteSnapshotJSON,
 ): Promise<VerificationOutcome> {
   const errors: string[] = [];
+  // oxlint-disable-next-line typescript/no-unsafe-assignment -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
   const currentJson = await generateSQLiteDrizzleJson(liveSchema);
   const statements = await generateSQLiteMigration(
     latestSnapshotJson,
@@ -129,19 +132,27 @@ export async function verifySchemaMatchesLatestSnapshot(
   );
 
   const tablesMatch = Bun.deepEquals(
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     latestSnapshotJson.tables,
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     currentJson.tables,
   );
   const viewsMatch = Bun.deepEquals(
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     latestSnapshotJson.views,
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     currentJson.views,
   );
   const enumsMatch = Bun.deepEquals(
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     latestSnapshotJson.enums,
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     currentJson.enums,
   );
   const internalMatch = Bun.deepEquals(
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     latestSnapshotJson.internal,
+    // oxlint-disable-next-line typescript/no-unsafe-member-access -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     currentJson.internal,
   );
 
@@ -299,10 +310,9 @@ export async function runVerifyDbMigrations(
               "when" in entry && typeof entry.when === "number"
                 ? entry.when
                 : 0,
-            idx:
-              "idx" in entry && typeof entry.idx === "number"
-                ? entry.idx
-                : undefined,
+            ...("idx" in entry && typeof entry.idx === "number"
+              ? { idx: entry.idx }
+              : {}),
           },
         ];
       }
@@ -330,6 +340,7 @@ export async function runVerifyDbMigrations(
   if (!existsSync(latestSnapshotPath)) {
     errors.push(`Missing Drizzle snapshot file: ${latestSnapshotPath}`);
   } else {
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- drizzle-kit/api DrizzleSQLiteSnapshotJSON resolves as error under oxlint-tsgolint in scripts/
     const latestSnapshot = JSON.parse(
       readFileSync(latestSnapshotPath, "utf8"),
     ) as DrizzleSQLiteSnapshotJSON;

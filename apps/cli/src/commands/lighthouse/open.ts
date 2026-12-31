@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
 import {
   connectRequiredLighthouseStore,
   createLighthouseCliContext,
@@ -25,7 +26,11 @@ export function defaultIsHeadless(
   if (env.CI === "true" || env.CONTINUOUS_INTEGRATION === "true") {
     return true;
   }
-  if (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY) {
+  if (
+    platform === "linux" &&
+    (env.DISPLAY === undefined || env.DISPLAY.length === 0) &&
+    (env.WAYLAND_DISPLAY === undefined || env.WAYLAND_DISPLAY.length === 0)
+  ) {
     return true;
   }
   return false;
@@ -66,15 +71,15 @@ export const defaultSpawnOpenerEffect = (
         stderr: "ignore",
       });
       const handle = yield* spawner.spawn(command);
-      yield* handle.unref;
+      yield* Effect.asVoid(handle.unref);
     }),
   ).pipe(
     Effect.mapError(
       (err) =>
-        new LighthouseOpenerError(
-          `Failed to open report with ${cmd}: ${err instanceof Error ? err.message : String(err)}`,
-          { cause: err },
-        ),
+        new LighthouseOpenerError({
+          message: `Failed to open report with ${cmd}: ${err instanceof Error ? err.message : String(err)}`,
+          cause: err,
+        }),
     ),
   );
 };
@@ -104,25 +109,21 @@ function invokeOpenerEffect(
 > {
   const attempt: Effect.Effect<
     void,
-    unknown,
+    LighthouseOpenerError,
     ChildProcessSpawner.ChildProcessSpawner
   > = customSpawnOpener
     ? Effect.tryPromise({
         try: async () => {
           await customSpawnOpener(reportPath);
         },
-        catch: (err) => err,
+        catch: (err) =>
+          new LighthouseOpenerError({
+            message: `Failed to launch browser viewer: ${err instanceof Error ? err.message : String(err)}`,
+            ...(err !== undefined ? { cause: err } : {}),
+          }),
       })
     : defaultSpawnOpenerEffect(reportPath);
-  return attempt.pipe(
-    Effect.mapError((err) => {
-      const cause = err instanceof Error ? err : undefined;
-      return new LighthouseOpenerError(
-        `Failed to launch browser viewer: ${cause ? cause.message : String(err)}`,
-        cause ? { cause } : undefined,
-      );
-    }),
-  );
+  return attempt;
 }
 
 /**
@@ -151,7 +152,11 @@ export const runLighthouseOpenCommandEffect = (
 
     const runResult = yield* Effect.tryPromise({
       try: () => store.getRun(id),
-      catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+      catch: (err) =>
+        new LighthouseOpenerError({
+          message: err instanceof Error ? err.message : String(err),
+          cause: err,
+        }),
     }).pipe(Effect.result);
 
     if (runResult._tag === "Failure") {

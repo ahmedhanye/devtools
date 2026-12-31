@@ -52,7 +52,7 @@ export function OptionSelect({
     </Select>
   );
 
-  if (!label) {
+  if (label === undefined || label.length === 0) {
     return selectNode;
   }
 

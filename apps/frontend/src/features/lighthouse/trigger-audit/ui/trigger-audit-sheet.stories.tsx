@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect } from "react";
 import type * as React from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
@@ -7,8 +9,8 @@ import {
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { TriggerAuditSheet } from "./trigger-audit-sheet";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -173,6 +175,18 @@ export const Default = meta.story({
       await expect(args.onOpenChange).toHaveBeenCalledWith(false);
     });
   },
+});
+
+export const Open = meta.story({
+  render: (args) => (
+    <StoryProviders handler={interactiveTriggerHandler}>
+      <TriggerAuditSheet
+        open={args.open}
+        onOpenChange={args.onOpenChange}
+        initialUrl="https://shop.example.com/"
+      />
+    </StoryProviders>
+  ),
 });
 
 export const SubmitNavigatesAndHandlesErrors = meta.story({
@@ -367,6 +381,24 @@ export const ActiveJobAlreadyRunning = meta.story({
   },
 });
 
+function SameRouteBlockerAlertStory({
+  open,
+  onOpenChange,
+}: React.ComponentProps<typeof TriggerAuditSheet>) {
+  useLayoutEffect(() => {
+    const prevHref = window.location.href;
+    updateNativeSearchParams("?id=run-1", { replace: true });
+    return () => {
+      window.history.replaceState({}, "", prevHref);
+    };
+  }, []);
+  return (
+    <StoryProviders handler={activeJobHandler}>
+      <TriggerAuditSheet open={open} onOpenChange={onOpenChange} />
+    </StoryProviders>
+  );
+}
+
 export const SameRouteBlockerAlertUpdatesSearchParams = meta.story({
   parameters: {
     chromatic: chromaticDisableSnapshot,
@@ -376,23 +408,12 @@ export const SameRouteBlockerAlertUpdatesSearchParams = meta.story({
       navigation: { pathname: "/lighthouse/run" },
     },
   },
-  render: (args) => {
-    const [prevHref] = useState(() => {
-      const prev = window.location.href;
-      updateNativeSearchParams("?id=run-1", { replace: true });
-      return prev;
-    });
-    useEffect(() => {
-      return () => {
-        window.history.replaceState({}, "", prevHref);
-      };
-    }, [prevHref]);
-    return (
-      <StoryProviders handler={activeJobHandler}>
-        <TriggerAuditSheet open={args.open} onOpenChange={args.onOpenChange} />
-      </StoryProviders>
-    );
-  },
+  render: (args) => (
+    <SameRouteBlockerAlertStory
+      open={args.open}
+      onOpenChange={args.onOpenChange}
+    />
+  ),
   play: async ({ args, canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
     await step("Preserve URL on ctrl-click and navigate on click", async () => {

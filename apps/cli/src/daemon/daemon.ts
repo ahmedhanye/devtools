@@ -23,6 +23,8 @@ import {
 } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import { BunServices } from "@effect/platform-bun";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -31,6 +33,48 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+
+const STATIC_MIME_TYPES: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+};
+
+function getStaticContentType(filePath: string, path: Path.Path): string {
+  const ext = path.extname(filePath).toLowerCase();
+  return Object.hasOwn(STATIC_MIME_TYPES, ext)
+    ? (STATIC_MIME_TYPES[ext] ?? "application/octet-stream")
+    : "application/octet-stream";
+}
+
+function tryDecodeUriComponent(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+class DaemonStartupError extends Schema.TaggedError<
+  DaemonStartupError,
+  { readonly brand: unique symbol }
+>()("DaemonStartupError", {
+  message: Schema.String,
+}) {}
 
 /**
  * Configuration options for starting the unified loopback daemon via {@link startDaemon}.
@@ -227,7 +271,7 @@ function getStaticCacheControl(
   if (filePath.endsWith(".html")) {
     return "no-cache";
   }
-  if (urlPath?.startsWith("/_next/static/")) {
+  if (urlPath?.startsWith("/_next/static/") === true) {
     return "public, max-age=31536000, immutable";
   }
   return undefined;
@@ -238,7 +282,7 @@ const tryServeFileEffect = (
   status = 200,
   urlPath?: string,
   method = "GET",
-): Effect.Effect<Response | null, never, FileSystem.FileSystem> =>
+): Effect.Effect<Response | null, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const exists = yield* fs
@@ -250,17 +294,24 @@ const tryServeFileEffect = (
     const stat = yield* fs
       .stat(filePath)
       .pipe(Effect.catch(() => Effect.succeed(null)));
-    if (!stat || stat.type !== "File") {
+    if (stat?.type !== "File") {
       return null;
     }
-    const file = Bun.file(filePath);
+    const path = yield* Path.Path;
+    const contentType = getStaticContentType(filePath, path);
     const cacheControl = getStaticCacheControl(filePath, urlPath);
-    return new Response(method === "HEAD" ? null : file, {
+    const body =
+      method === "HEAD"
+        ? null
+        : new Uint8Array(yield* fs.readFile(filePath).pipe(Effect.orDie));
+    return new Response(body, {
       status,
       headers: {
-        "Content-Type": file.type || "application/octet-stream",
+        "Content-Type": contentType,
         "Content-Length": String(Number(stat.size)),
-        ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
+        ...(cacheControl !== undefined && cacheControl.length > 0
+          ? { "Cache-Control": cacheControl }
+          : {}),
       },
     });
   });
@@ -298,10 +349,8 @@ const serveStaticAssetEffect = (
 
     const path = yield* Path.Path;
     const baseDir = path.resolve(staticDir);
-    let decodedPath: string;
-    try {
-      decodedPath = decodeURIComponent(urlPath);
-    } catch {
+    const decodedPath = tryDecodeUriComponent(urlPath);
+    if (decodedPath === null) {
       return new Response("Bad Request", {
         status: 400,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
@@ -402,9 +451,9 @@ export async function startDaemon(
         .pipe(Effect.catch(() => Effect.succeed(false)));
       if (!exists) {
         return yield* Effect.fail(
-          new Error(
-            `Static assets directory not found at "${resolved}". Run "bun run build" in @devtools/frontend to generate static assets, or pass --static-dir <path>.`,
-          ),
+          new DaemonStartupError({
+            message: `Static assets directory not found at "${resolved}". Run "bun run build" in @devtools/frontend to generate static assets, or pass --static-dir <path>.`,
+          }),
         );
       }
       return resolved;
@@ -421,12 +470,8 @@ export async function startDaemon(
       // Register PID removal first so LIFO teardown deletes it last — after HTTP close and DB drain.
       yield* Scope.addFinalizer(
         scope,
-        Effect.promise(() =>
-          Effect.runPromise(
-            removeDaemonInfo(daemonInfoPath).pipe(
-              Effect.provide(BunDbPlatformLayer),
-            ),
-          ),
+        Effect.suspend(() => removeDaemonInfo(daemonInfoPath)).pipe(
+          Effect.provide(BunDbPlatformLayer),
         ),
       );
 
@@ -453,11 +498,12 @@ export async function startDaemon(
         ...(resolvedDbPath !== undefined ? { dbPath: resolvedDbPath } : {}),
         env: currentEnv,
       }).pipe(Effect.provide(BunDbPlatformLayer));
+      const nowMs = yield* Clock.currentTimeMillis;
       daemonInfoPath = yield* writeDaemonInfo(pidDir, {
         pid: process.pid,
         port: bound.port,
         hostname: bound.hostname,
-        startedAt: new Date().toISOString(),
+        startedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
       }).pipe(Effect.provide(BunDbPlatformLayer));
 
       return bound;
@@ -471,7 +517,7 @@ export async function startDaemon(
       stop: () => closeScope(Exit.void),
     };
   } catch (error) {
-    await closeScope(Exit.fail(error)).catch(() => {});
+    await closeScope(Exit.die(error)).catch(() => {});
     throw error;
   }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTheme } from "next-themes";
 import {
   type RefObject,
   useCallback,
@@ -7,16 +8,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { useTheme } from "next-themes";
+
 import {
   AGENT_LOOP_STEPS,
   type AgentLoopStep,
 } from "../../lib/landing/content";
+import { useReducedMotion } from "../../lib/landing/reduced-motion";
 import {
   computeConnectorGeometry,
   type ConnectorGeometry,
 } from "../../lib/landing/room-math";
-import { useReducedMotion } from "../../lib/landing/reduced-motion";
 
 export interface AgentLoopSectionProps {
   readonly autoIntervalMs?: number;
@@ -189,7 +190,9 @@ function AgentLoopRail({
               className={`tb-step${statusCls}${active ? " is-active" : ""}`}
               data-tb-idx={idx}
               aria-pressed={active}
-              onClick={() => onSelectStep(idx)}
+              onClick={() => {
+                onSelectStep(idx);
+              }}
             >
               <span className="tb-dot">{item.num}</span>
               <span className="tb-step-main">
@@ -245,11 +248,15 @@ function useConnectorMeasure(
   }, [activeIdx, gridRef, previewWinRef, stepRefs]);
 
   useEffect(() => {
-    const rafId = requestAnimationFrame(() => measureConnector());
+    const rafId = requestAnimationFrame(() => {
+      measureConnector();
+    });
     const grid = gridRef.current;
     const observer =
       typeof ResizeObserver !== "undefined" && grid
-        ? new ResizeObserver(() => measureConnector())
+        ? new ResizeObserver(() => {
+            measureConnector();
+          })
         : null;
     if (observer && grid) observer.observe(grid);
     window.addEventListener("resize", measureConnector);
@@ -264,7 +271,6 @@ function useConnectorMeasure(
 }
 
 function useConnectorDotAnimation(
-  connector: ConnectorGeometry | null,
   reducedMotion: boolean,
   gridRef: RefObject<HTMLDivElement | null>,
   pathRef: RefObject<SVGPathElement | null>,
@@ -311,7 +317,7 @@ function useConnectorDotAnimation(
       observer?.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [connector, dotRef, gridRef, pathRef, reducedMotion]);
+  }, [dotRef, gridRef, pathRef, reducedMotion]);
 }
 
 function useAgentAutoAdvance(
@@ -325,7 +331,9 @@ function useAgentAutoAdvance(
     const intervalId = setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % AGENT_LOOP_STEPS.length);
     }, autoIntervalMs);
-    return () => clearInterval(intervalId);
+    return () => {
+      clearInterval(intervalId);
+    };
   }, [autoAdvance, autoIntervalMs, reducedMotion, setActiveIdx]);
 }
 
@@ -391,7 +399,7 @@ export function AgentLoopSection({
     previewWinRef,
     stepRefs,
   );
-  useConnectorDotAnimation(connector, reducedMotion, gridRef, pathRef, dotRef);
+  useConnectorDotAnimation(reducedMotion, gridRef, pathRef, dotRef);
   useAgentAutoAdvance(autoAdvance, autoIntervalMs, reducedMotion, setActiveIdx);
 
   return (
@@ -420,7 +428,9 @@ export function AgentLoopSection({
         stepRefs={stepRefs}
         pathRef={pathRef}
         dotRef={dotRef}
-        onToggleAuto={() => setAutoAdvance((prev) => !prev)}
+        onToggleAuto={() => {
+          setAutoAdvance((prev) => !prev);
+        }}
         onSelectStep={(idx) => {
           setAutoAdvance(false);
           setActiveIdx(idx);

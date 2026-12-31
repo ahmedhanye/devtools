@@ -2,7 +2,9 @@
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import type { VariantProps } from "class-variance-authority";
+
 import { cn } from "@/shared/lib";
+
 import { tabsListVariants } from "./tabs.variants";
 
 function Tabs({

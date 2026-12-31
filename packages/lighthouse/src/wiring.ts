@@ -1,9 +1,15 @@
 import { resolveBrowserPath } from "@devtools/browser";
 import { createObservabilityLayerFromEnv } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as Path from "effect/Path";
+import type { ChildProcessSpawner } from "effect/process";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+
 import {
   createAuditJobManagerWithPorts,
   createAuditJobManagerWithPortsEffect,
@@ -13,15 +19,19 @@ import {
   type ExecuteLighthouseBatchOptions,
   type LighthouseStore,
 } from "./application";
-import type { LighthouseBatchExecutionResult } from "./contracts";
 import {
-  serializeAuditError,
-  serializeLighthouseRunDetail,
-} from "./serializers";
+  LighthouseRuntimeError,
+  type LighthouseBatchExecutionResult,
+  type LighthouseDomainError,
+} from "./contracts";
 import {
   createSqliteLighthouseStore,
   type LighthouseStoreOptions,
 } from "./infra/persistence/store-factory";
+import {
+  serializeAuditError,
+  serializeLighthouseRunDetail,
+} from "./serializers";
 export type { LighthouseStoreOptions };
 import {
   executeIteration,
@@ -44,7 +54,11 @@ const DEFAULT_BATCH_PORTS = {
  */
 export function executeLighthouseBatchEffect(
   options: ExecuteLighthouseBatchOptions,
-): Effect.Effect<LighthouseBatchExecutionResult, unknown> {
+): Effect.Effect<
+  LighthouseBatchExecutionResult,
+  LighthouseDomainError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
   return executeBatchWithPortsEffect(options, DEFAULT_BATCH_PORTS);
 }
 
@@ -62,9 +76,20 @@ export async function executeLighthouseBatch(
 ): Promise<LighthouseBatchExecutionResult> {
   return Effect.runPromise(
     executeLighthouseBatchEffect(options).pipe(
-      Effect.provide(createObservabilityLayerFromEnv(options.env)),
+      Effect.provide(
+        Layer.mergeAll(
+          BunServices.layer,
+          createObservabilityLayerFromEnv(options.env),
+        ),
+      ),
     ),
-  );
+  ).catch((err: unknown) => {
+    // Re-throw underlying typed browser error (e.g. InvalidBrowserPathError) at the Promise boundary.
+    if (Schema.is(LighthouseRuntimeError)(err) && err.cause instanceof Error) {
+      throw err.cause;
+    }
+    throw err;
+  });
 }
 
 const DEFAULT_JOB_MANAGER_PORTS = {
@@ -82,7 +107,13 @@ export class LighthouseService extends Context.Service<
   {
     readonly executeBatch: (
       options: ExecuteLighthouseBatchOptions,
-    ) => Effect.Effect<LighthouseBatchExecutionResult, unknown>;
+    ) => Effect.Effect<
+      LighthouseBatchExecutionResult,
+      LighthouseDomainError,
+      | FileSystem.FileSystem
+      | Path.Path
+      | ChildProcessSpawner.ChildProcessSpawner
+    >;
     readonly createStore: (options: LighthouseStoreOptions) => LighthouseStore;
     readonly createJobManager: (
       options: AuditJobManagerOptions,

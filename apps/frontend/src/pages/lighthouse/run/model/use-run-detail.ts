@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
 import { useQuery } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
+
 import { buildCompareUrl, lighthouseQueries } from "@/entities/lighthouse-run";
 
 function findPreviousSameUrlRun(
@@ -28,7 +30,13 @@ function findPreviousSameUrlRun(
  * Fetches Audit Run detail and recent URLs to compute compare links and retry handlers
  * for {@link RunPage}.
  */
-export function useRunDetail(runId: string) {
+export function useRunDetail(runId: string): {
+  run: LighthouseRunDetail | undefined;
+  isRunPending: boolean;
+  errorMessage: string | null;
+  compareHref: string;
+  handleRetryRun: () => void;
+} {
   const {
     data: run,
     isPending: isRunPending,
@@ -43,7 +51,7 @@ export function useRunDetail(runId: string) {
       return buildCompareUrl();
     }
     const previousId = findPreviousSameUrlRun(recentRunsData?.runs ?? [], run);
-    return previousId
+    return previousId !== null && previousId.length > 0
       ? buildCompareUrl({
           runIds: [previousId, run.id],
           baselineId: previousId,

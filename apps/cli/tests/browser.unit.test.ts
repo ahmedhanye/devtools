@@ -1,5 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import { createBufferOutput } from "@devtools/core/node";
+
 import { runCli } from "../src";
 import {
   type BrowserInstallOptions,
@@ -216,7 +218,11 @@ describe("CLI Browser Command Surface (Unit)", () => {
     );
 
     expect(exitCode).toBe(1);
-    const parsed = JSON.parse(output.stdout.join("\n").trim());
+    const parsed = JSON.parse(output.stdout.join("\n").trim()) as {
+      found?: boolean;
+      code?: string;
+      error?: string;
+    };
     expect(parsed.found).toBe(false);
     expect(parsed.code).toBe("BROWSER_NOT_FOUND");
     expect(parsed.error).toContain("No Chromium-compatible browser found.");
@@ -584,5 +590,18 @@ describe("CLI Browser Command Surface (Unit)", () => {
     expect(jsonCode).toBe(130);
     expect(jsonOut.stdout).toEqual([]);
     expect(jsonOut.stderr).toEqual([]);
+
+    // Exercise default no-op writeStderr when both output and writeStderr are omitted
+    const quietInstallExit = await runBrowserInstallCommand(
+      { env: { NO_COLOR: "1" } },
+      {
+        isStderrTTY: true,
+        installBrowser: async (opts) => {
+          opts?.onProgress?.(50, 100);
+          throw new Error("quiet install failure");
+        },
+      },
+    );
+    expect(quietInstallExit).toBe(1);
   });
 });

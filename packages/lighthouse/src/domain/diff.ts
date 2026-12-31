@@ -1,5 +1,6 @@
 import { STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
+
 import {
   type InsightDiffSummary,
   type LighthouseDiffDeltas,
@@ -44,6 +45,15 @@ function computeNumericDelta(
     : null;
 }
 
+const decodeSummary = Schema.decodeUnknownResult(
+  LighthouseRunSummaryDataSchema,
+  STRICT_DECODE_OPTIONS,
+);
+const decodeSummaryJson = Schema.decodeUnknownResult(
+  Schema.fromJsonString(LighthouseRunSummaryDataSchema),
+  STRICT_DECODE_OPTIONS,
+);
+
 /**
  * Parses and validates a raw `summaryJson` column value into {@link LighthouseRunSummary},
  * returning `null` if missing or malformed.
@@ -54,21 +64,13 @@ function computeNumericDelta(
 export function parseRunSummary(
   rawSummary: unknown,
 ): LighthouseRunSummary | null {
-  if (!rawSummary) {
+  if (rawSummary == null) {
     return null;
   }
-  let candidate: unknown = rawSummary;
-  if (typeof rawSummary === "string") {
-    try {
-      candidate = JSON.parse(rawSummary);
-    } catch {
-      return null;
-    }
-  }
-  const parsed = Schema.decodeUnknownResult(
-    LighthouseRunSummaryDataSchema,
-    STRICT_DECODE_OPTIONS,
-  )(candidate);
+  const parsed =
+    typeof rawSummary === "string"
+      ? decodeSummaryJson(rawSummary)
+      : decodeSummary(rawSummary);
   return parsed._tag === "Success" ? parsed.success : null;
 }
 
@@ -76,7 +78,7 @@ function collectFailingInsights(
   summary: LighthouseRunSummary,
 ): Map<string, { id: string; title: string }> {
   const failing = new Map<string, { id: string; title: string }>();
-  for (const item of summary.insights ?? []) {
+  for (const item of summary.insights) {
     if (isFailingInsight(item)) {
       failing.set(item.id, { id: item.id, title: item.title });
     }
@@ -118,8 +120,8 @@ export function computeInsightDiff(
   const resolved = collectMissingInsights(fail1, fail2);
   const regressed = collectMissingInsights(fail2, fail1);
 
-  const culprit1 = s1.clsCulprits?.length ?? 0;
-  const culprit2 = s2.clsCulprits?.length ?? 0;
+  const culprit1 = s1.clsCulprits.length;
+  const culprit2 = s2.clsCulprits.length;
   const clsCulpritDelta = culprit2 - culprit1;
 
   return { resolved, regressed, clsCulpritDelta };

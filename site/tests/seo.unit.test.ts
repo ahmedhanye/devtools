@@ -1,16 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import {
-  buildAssetPath,
-  buildSiteUrl,
-  resolveSiteBasePath,
-  resolveSiteUrl,
-} from "../src/lib/site-config";
+
 import {
   buildDocsJsonLd,
   buildLandingJsonLd,
   buildSharedSocialImages,
   serializeJsonLd,
 } from "../src/lib/seo";
+import {
+  buildAssetPath,
+  buildSiteUrl,
+  resolveSiteBasePath,
+  resolveSiteUrl,
+} from "../src/lib/site-config";
 
 describe("site URL config and SEO helpers", () => {
   it("resolves default site URL when env is omitted or blank and normalizes trailing slashes", () => {

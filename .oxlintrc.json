@@ -1,9 +1,12 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/refs/heads/main/npm/oxlint/configuration_schema.json",
   "options": {
-    "typeAware": true
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "deny"
   },
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "jsdoc"],
+  "jsPlugins": ["./scripts/oxlint-plugins/devtools-hygiene.mjs"],
   "categories": {
     "correctness": "deny",
     "suspicious": "deny",
@@ -18,10 +21,38 @@
     "typescript/no-explicit-any": "deny",
     "typescript/no-non-null-assertion": "deny",
     "typescript/consistent-type-imports": "deny",
+    "typescript/consistent-type-exports": "deny",
     "typescript/ban-types": "deny",
     "typescript/only-throw-error": "deny",
     "typescript/switch-exhaustiveness-check": "deny",
     "typescript/no-unsafe-type-assertion": "deny",
+    "typescript/no-mixed-enums": "deny",
+    "typescript/no-unnecessary-qualifier": "deny",
+    "typescript/non-nullable-type-assertion-style": "deny",
+    "typescript/prefer-find": "deny",
+    "typescript/prefer-includes": "deny",
+    "typescript/prefer-reduce-type-parameter": "deny",
+    "typescript/prefer-return-this-type": "deny",
+    "typescript/related-getter-setter-pairs": "deny",
+    "typescript/restrict-plus-operands": "deny",
+    "typescript/return-await": "deny",
+    "typescript/no-unsafe-return": "deny",
+    "typescript/prefer-string-starts-ends-with": "deny",
+    "typescript/prefer-readonly": "deny",
+    "typescript/use-unknown-in-catch-callback-variable": "deny",
+    "typescript/no-unsafe-call": "deny",
+    "typescript/prefer-promise-reject-errors": "deny",
+    "typescript/no-unsafe-argument": "deny",
+    "typescript/dot-notation": "deny",
+    "typescript/no-deprecated": "deny",
+    "typescript/no-unsafe-assignment": "deny",
+    "typescript/no-unsafe-member-access": "deny",
+    "typescript/prefer-nullish-coalescing": "deny",
+    "typescript/prefer-regexp-exec": "deny",
+    "typescript/prefer-optional-chain": "deny",
+    "typescript/no-unnecessary-condition": "deny",
+    "typescript/strict-boolean-expressions": "deny",
+    "typescript/no-confusing-void-expression": "deny",
     "typescript/ban-ts-comment": [
       "deny",
       {
@@ -69,47 +100,33 @@
     "promise/catch-or-return": "deny",
     "promise/no-return-wrap": "deny",
     "unicorn/prefer-node-protocol": "deny",
-    "react/react-in-jsx-scope": "off",
+    "unicorn/no-abusive-eslint-disable": "deny",
+    "devtools/oxlint-disable-format": "deny",
+    "devtools/no-internal-barrel-reexport": "deny",
+    "devtools/no-unit-test-runtime": "deny",
+    "devtools/no-prohibited-test-selector": "deny",
     "no-underscore-dangle": ["deny", { "allow": ["_tag"] }]
   },
   "overrides": [
     {
-      "files": ["apps/frontend/**", "site/**"],
-      "plugins": ["react", "react-perf", "jsx-a11y", "nextjs"],
+      "files": ["**/*.ts"],
+      "excludeFiles": [
+        "**/*.test.ts",
+        "**/*.spec.ts",
+        "**/tests/**/*.ts",
+        "**/*.d.ts",
+        "**/*.stories.ts",
+        "**/*.config.ts",
+        "**/.storybook/**"
+      ],
       "rules": {
-        "no-console": "deny",
-        "react/react-in-jsx-scope": "off",
-        "react/rules-of-hooks": "deny",
-        "react/button-has-type": "deny",
-        "react/no-danger": "deny",
-        "react/jsx-no-comment-textnodes": "deny",
-        "react/no-unstable-nested-components": "deny",
-        "react/exhaustive-deps": "deny",
-        "react/jsx-key": "deny",
-        "react/jsx-no-duplicate-props": "deny",
-        "react/jsx-no-constructed-context-values": "warn",
-        "react/set-state-in-effect": "deny",
-        "nextjs/no-head-element": "deny",
-        "nextjs/no-sync-scripts": "deny",
-        "jsx-a11y/alt-text": "deny",
-        "jsx-a11y/anchor-is-valid": "deny",
-        "jsx-a11y/click-events-have-key-events": "warn",
-        "jsx-a11y/prefer-tag-over-role": "off",
-        "react-perf/jsx-no-jsx-as-prop": "off",
-        "react-perf/jsx-no-new-function-as-prop": "off"
+        "typescript/explicit-module-boundary-types": "deny"
       }
     },
     {
       "files": ["**/vitest.config.ts"],
       "rules": {
         "no-underscore-dangle": "off"
-      }
-    },
-    {
-      "files": ["apps/frontend/src/shared/ui/shadcn/**"],
-      "rules": {
-        "no-shadow": "off",
-        "typescript/no-unsafe-type-assertion": "off"
       }
     },
     {
@@ -159,6 +176,14 @@
               {
                 "name": "node:child_process",
                 "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              },
+              {
+                "name": "node:os",
+                "message": "Use the centralized host-env helper from @devtools/core/node instead of importing node:os directly."
+              },
+              {
+                "name": "node:crypto",
+                "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
               }
             ]
           }
@@ -171,9 +196,51 @@
             "message": "Use effect/process/ChildProcessSpawner instead of Bun.spawn in migrated backend packages."
           },
           {
+            "object": "Bun",
+            "property": "file",
+            "message": "Use effect/FileSystem instead of Bun.file in backend and CLI runtime code."
+          },
+          {
+            "object": "Bun",
+            "property": "serve",
+            "message": "Use @effect/platform-bun/BunHttpServer instead of Bun.serve in backend and CLI runtime code."
+          },
+          {
             "object": "ConfigProvider",
             "property": "fromEnv",
             "message": "Use createEnvConfigProvider (ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })) instead of ambient ConfigProvider.fromEnv()."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/packages/core/src/node/host-env.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "deny",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Use effect/FileSystem instead of node:fs in migrated backend packages."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Use effect/FileSystem instead of node:fs/promises in migrated backend packages."
+              },
+              {
+                "name": "node:path",
+                "message": "Use effect/Path instead of node:path in migrated backend packages."
+              },
+              {
+                "name": "node:child_process",
+                "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              },
+              {
+                "name": "node:crypto",
+                "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
+              }
+            ]
           }
         ]
       }
@@ -201,6 +268,14 @@
               {
                 "name": "node:child_process",
                 "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              },
+              {
+                "name": "node:os",
+                "message": "Use the centralized host-env helper from @devtools/core/node instead of importing node:os directly."
+              },
+              {
+                "name": "node:crypto",
+                "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
               }
             ],
             "patterns": [
@@ -227,6 +302,61 @@
       }
     },
     {
+      "files": ["**/packages/lighthouse/src/contracts/schemas.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "deny",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Use effect/FileSystem instead of node:fs in migrated backend packages."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Use effect/FileSystem instead of node:fs/promises in migrated backend packages."
+              },
+              {
+                "name": "node:path",
+                "message": "Use effect/Path instead of node:path in migrated backend packages."
+              },
+              {
+                "name": "node:child_process",
+                "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              },
+              {
+                "name": "node:os",
+                "message": "Use the centralized host-env helper from @devtools/core/node instead of importing node:os directly."
+              },
+              {
+                "name": "node:crypto",
+                "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "effect",
+                  "effect/**",
+                  "@effect/*",
+                  "!effect/Schema",
+                  "!effect/SchemaIssue",
+                  "!effect/SchemaAST",
+                  "!effect/SchemaGetter",
+                  "!effect/SchemaTransformation",
+                  "!effect/SchemaParser",
+                  "!effect/StandardSchema",
+                  "!effect/JsonSchema"
+                ],
+                "caseSensitive": true,
+                "message": "@devtools/lighthouse/schemas may only import the 8 stable Effect schema subpaths (effect/Schema, effect/SchemaIssue, effect/SchemaAST, effect/SchemaGetter, effect/SchemaTransformation, effect/SchemaParser, effect/StandardSchema, effect/JsonSchema)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["**/packages/lighthouse/src/infra/runtime/virtual-fs.ts"],
       "rules": {
         "no-restricted-imports": [
@@ -244,6 +374,58 @@
               {
                 "name": "node:child_process",
                 "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              },
+              {
+                "name": "node:os",
+                "message": "Use the centralized host-env helper from @devtools/core/node instead of importing node:os directly."
+              },
+              {
+                "name": "node:crypto",
+                "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/cli/src/**"],
+      "excludeFiles": ["apps/cli/src/app/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "deny",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Use effect/FileSystem instead of node:fs in migrated backend packages."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Use effect/FileSystem instead of node:fs/promises in migrated backend packages."
+              },
+              {
+                "name": "node:path",
+                "message": "Use effect/Path instead of node:path in migrated backend packages."
+              },
+              {
+                "name": "node:child_process",
+                "message": "Use effect/process/ChildProcessSpawner instead of node:child_process in migrated backend packages."
+              },
+              {
+                "name": "node:os",
+                "message": "Use the centralized host-env helper from @devtools/core/node instead of importing node:os directly."
+              },
+              {
+                "name": "node:crypto",
+                "message": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["effect/cli", "effect/cli/*"],
+                "caseSensitive": true,
+                "message": "Keep effect/cli private inside apps/cli/src/app/**."
               }
             ]
           }
@@ -290,20 +472,6 @@
       }
     },
     {
-      "files": [".agents/**"],
-      "rules": {
-        "typescript/no-unnecessary-type-assertion": "off",
-        "typescript/no-non-null-assertion": "off",
-        "typescript/no-unsafe-type-assertion": "off"
-      }
-    },
-    {
-      "files": ["**/*.stories.tsx", "apps/frontend/.storybook/**"],
-      "rules": {
-        "typescript/no-unsafe-type-assertion": "off"
-      }
-    },
-    {
       "files": [
         "**/*.test.{ts,tsx,js}",
         "**/*.spec.{ts,tsx,js}",
@@ -318,8 +486,16 @@
         "vitest/valid-expect": "deny",
         "vitest/expect-expect": "warn",
         "vitest/no-identical-title": "deny",
+        "vitest/no-conditional-expect": "deny",
+        "vitest/no-standalone-expect": "deny",
+        "vitest/no-duplicate-hooks": "deny",
+        "vitest/no-test-return-statement": "deny",
+        "vitest/require-to-throw-message": "deny",
+        "vitest/require-awaited-expect-poll": "deny",
+        "vitest/prefer-called-once": "deny",
         "vitest/require-mock-type-parameters": "off",
         "typescript/await-thenable": "off",
+        "typescript/no-confusing-void-expression": "off",
         "typescript/no-non-null-assertion": "off",
         "typescript/no-unsafe-type-assertion": "off",
         "no-console": "off",

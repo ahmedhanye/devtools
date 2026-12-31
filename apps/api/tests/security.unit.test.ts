@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { formatError } from "../src/shared/http";
 import {
   isLoopbackAddress,

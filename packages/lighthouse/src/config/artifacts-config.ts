@@ -1,13 +1,14 @@
-import { homedir, tmpdir } from "node:os";
-import { BunServices } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
 import {
   findWorkspaceRootEffect,
   formatSpanName,
+  getHostHomeDir,
+  getHostTempDir,
   isStandaloneRuntime,
   normalizeOptionalEnvString,
-  readOptionalEnvStrings,
+  readOptionalEnvStringsEffect,
 } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -47,7 +48,7 @@ function normalizeArtifactsInput(
   customDirOrOptions?: string | ResolveArtifactsDirOptions,
   maybeEnv?: EnvMap,
 ): NormalizedArtifactsInput {
-  if (typeof customDirOrOptions === "object" && customDirOrOptions !== null) {
+  if (typeof customDirOrOptions === "object") {
     return {
       customDir: customDirOrOptions.customDir,
       env: customDirOrOptions.env ?? {},
@@ -63,28 +64,36 @@ function normalizeArtifactsInput(
   };
 }
 
-function resolveStaticArtifactsTier(
+const resolveStaticArtifactsTierEffect = Effect.fnUntraced(function* (
   input: NormalizedArtifactsInput,
   pathService: Path.Path,
-): string | null {
-  const envConfig = readOptionalEnvStrings(input.env, ARTIFACTS_ENV_KEYS);
+) {
+  const envConfig = yield* readOptionalEnvStringsEffect(
+    input.env,
+    ARTIFACTS_ENV_KEYS,
+  );
   const rawOverride =
     normalizeOptionalEnvString(input.customDir) ??
     envConfig.DEVTOOLS_LIGHTHOUSE_ARTIFACTS_DIR;
-  if (rawOverride) {
+  if (rawOverride !== undefined && rawOverride.length > 0) {
     return pathService.resolve(input.cwd, rawOverride);
   }
   if (envConfig.NODE_ENV === "test" || envConfig.BUN_ENV === "test") {
-    return pathService.join(tmpdir(), "devtools-tests", "lighthouse");
+    return pathService.join(getHostTempDir(), "devtools-tests", "lighthouse");
   }
   if (
     isStandaloneRuntime(input.isStandalone) ||
     envConfig.NODE_ENV === "production"
   ) {
-    return pathService.join(homedir(), ".devtools", "artifacts", "lighthouse");
+    return pathService.join(
+      getHostHomeDir(),
+      ".devtools",
+      "artifacts",
+      "lighthouse",
+    );
   }
   return null;
-}
+});
 
 /**
  * Effect-native resolver for the target Lighthouse artifacts directory without creating directories on disk.
@@ -97,7 +106,10 @@ export const resolveArtifactsTargetDirEffect = Effect.fn(
 ) {
   const pathService = yield* Path.Path;
   const input = normalizeArtifactsInput(customDirOrOptions, maybeEnv);
-  const staticTier = resolveStaticArtifactsTier(input, pathService);
+  const staticTier = yield* resolveStaticArtifactsTierEffect(
+    input,
+    pathService,
+  );
   if (staticTier !== null) {
     return staticTier;
   }

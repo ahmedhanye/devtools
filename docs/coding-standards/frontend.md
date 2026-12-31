@@ -31,7 +31,7 @@ Each UI `.tsx` exports one component. Slice `ui/` folders omit `ui/index.ts` (ex
 
 ## React 19 and design system
 
-Shadcn, token, and React rules are enforced by [`apps/frontend/.oxlintrc.json`](../../apps/frontend/.oxlintrc.json) and root [`.oxlintrc.json`](../../.oxlintrc.json):
+Shadcn, token, React Compiler, and design rules are enforced by [`apps/frontend/.oxlintrc.json`](../../apps/frontend/.oxlintrc.json), [`site/.oxlintrc.json`](../../site/.oxlintrc.json) (both running `oxlint-plugin-react-doctor`), and root [`.oxlintrc.json`](../../.oxlintrc.json). Both `apps/frontend/next.config.ts` and `site/next.config.mjs` enable `reactCompiler: true` and `reactStrictMode: true` (`react-perf/jsx-no-new-{object,array}-as-prop` are disabled accordingly).
 
 - **React 19 APIs.** Accept `ref` as a regular prop (no `React.forwardRef`). Render `<Context value={val}>` (no `.Provider`) and read with `use(Context)`.
 - **Semantic theme tokens.** Use tokens (`bg-primary`, `bg-success-subtle`, `text-muted-foreground`, `border-border`) instead of raw palette classes (`bg-blue-500`), inline `style` props, or arbitrary bracket values (`w-[360px]`). Prefer CVA variants or static lookup records over dynamic class strings.

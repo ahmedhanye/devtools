@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+
 import { YAML } from "bun";
 
 /**
@@ -125,7 +126,7 @@ export function parseFrontmatter(content: string): ParsedFrontmatterError {
     return { exists: true, data, body };
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
-    const lineMatch = errorMsg.match(/line (\d+)/i);
+    const lineMatch = /line (\d+)/i.exec(errorMsg);
     const parsedLine = lineMatch ? Number(lineMatch[1]) + 1 : 2;
     return {
       exists: true,
@@ -151,8 +152,8 @@ export function checkCodeFences(content: string, filePath: string): Finding[] {
   let openLine = 0;
 
   for (let i = 0; i < lines.length; i++) {
-    const match = (lines[i] ?? "").match(/^(\s*)(`{3,}|~{3,})/);
-    if (!match?.[2]) continue;
+    const match = /^(\s*)(`{3,}|~{3,})/.exec(lines[i] ?? "");
+    if (match?.[2] === undefined || match[2].length === 0) continue;
 
     const marker = match[2];
     if (!insideFence) {
@@ -161,7 +162,7 @@ export function checkCodeFences(content: string, filePath: string): Finding[] {
       openLine = i + 1;
     } else if (
       marker.length >= fenceMarker.length &&
-      marker[0] === fenceMarker[0]
+      marker.startsWith(fenceMarker.slice(0, 1))
     ) {
       insideFence = false;
       fenceMarker = "";
@@ -196,14 +197,14 @@ export function forEachNonFencedLine(
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    const fenceMatch = line.match(/^(\s*)(`{3,}|~{3,})/);
-    if (fenceMatch?.[2]) {
+    const fenceMatch = /^(\s*)(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch?.[2] !== undefined && fenceMatch[2].length > 0) {
       const marker = fenceMatch[2];
       if (!fenceMarker) {
         fenceMarker = marker;
       } else if (
         marker.length >= fenceMarker.length &&
-        marker[0] === fenceMarker[0]
+        marker.startsWith(fenceMarker.slice(0, 1))
       ) {
         fenceMarker = "";
       }
@@ -272,8 +273,8 @@ function stripHtmlTags(input: string): string {
  * @returns Lowercase heading slug (or explicit `[#custom-id]` when present).
  */
 export function slugifyHeading(rawHeading: string): string {
-  const customMatch = rawHeading.match(/\s*\[#([^\]]+)\]\s*$/);
-  if (customMatch?.[1]) {
+  const customMatch = /\s*\[#([^\]]+)\]\s*$/.exec(rawHeading);
+  if (customMatch?.[1] !== undefined && customMatch[1].length > 0) {
     return customMatch[1].trim().toLowerCase();
   }
 
@@ -299,8 +300,8 @@ export function extractHeadingSlugs(content: string): Set<string> {
   const counts = new Map<string, number>();
 
   forEachNonFencedLine(fm.body, (line) => {
-    const match = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
-    if (!match?.[1]) return;
+    const match = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
+    if (match?.[1] === undefined || match[1].length === 0) return;
 
     const base = slugifyHeading(match[1]);
     if (!base) return;
@@ -365,7 +366,7 @@ function forEachNonFencedMarkdownLink(
       ?.trim()
       .split(/\s+["']/)[0]
       ?.trim();
-    if (!rawTarget) continue;
+    if (rawTarget === undefined || rawTarget.length === 0) continue;
 
     let lineNumber = 1;
     for (let i = 0; i < match.index; i++) {
@@ -708,7 +709,7 @@ function validateFrontmatterPresence(
       severity: "error",
     };
   }
-  if (fm.error) {
+  if (fm.error !== undefined && fm.error.length > 0) {
     return {
       file: filePath,
       line: fm.errorLine ?? 1,
@@ -916,7 +917,7 @@ function validateSkillNameField(
   isVendor: boolean,
   skillDirName?: string,
 ): Finding | null {
-  if (!data.name || typeof data.name !== "string") {
+  if (typeof data.name !== "string" || data.name.length === 0) {
     return {
       file: filePath,
       line: 2,
@@ -925,7 +926,12 @@ function validateSkillNameField(
       severity: "error",
     };
   }
-  if (!isVendor && skillDirName && data.name !== skillDirName) {
+  if (
+    !isVendor &&
+    skillDirName !== undefined &&
+    skillDirName.length > 0 &&
+    data.name !== skillDirName
+  ) {
     return {
       file: filePath,
       line: 2,
@@ -963,7 +969,7 @@ export function validateSkillFile(
     findings.push(...checkMachinePaths(content, filePath));
   }
 
-  if (options.isMainSkillFile) {
+  if (options.isMainSkillFile === true) {
     const envelopeError = validateFrontmatterPresence(
       fm,
       filePath,
@@ -1002,7 +1008,7 @@ export function validateSkillFile(
         severity: "error",
       });
     }
-  } else if (fm.exists && fm.error) {
+  } else if (fm.exists && fm.error !== undefined && fm.error.length > 0) {
     findings.push({
       file: filePath,
       line: fm.errorLine ?? 1,
@@ -1236,7 +1242,7 @@ function validateProductTarget(
           return existsSync(localPath) ? localPath : null;
         })();
 
-  if (!resolvedPath) {
+  if (resolvedPath === null || resolvedPath.length === 0) {
     return {
       file: filePath,
       line: lineNumber,
@@ -1291,6 +1297,7 @@ export function checkProductDocLinks(
   );
 
   const absSource = resolve(repoRoot, filePath);
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- sharedCtx is assigned inside scanMarkdownTargets callback
   const ctx: LinkTargetContext = sharedCtx ?? {
     absSource,
     fileDir: dirname(absSource),
@@ -1302,7 +1309,7 @@ export function checkProductDocLinks(
   forEachNonFencedLine(content, (line, lineNumber) => {
     for (const match of line.matchAll(JSX_DOCS_HREF_REGEX)) {
       const href = match[1];
-      if (!href) continue;
+      if (href === undefined || href.length === 0) continue;
       const err = validateProductTarget(
         href,
         filePath,
@@ -1500,7 +1507,7 @@ export function checkOrphanEngineeringDocs(
 
   while (queue.length > 0) {
     const current = queue.shift();
-    if (!current) continue;
+    if (current === undefined || current.length === 0) continue;
     const absCurrent = resolve(repoRoot, current);
     if (!existsSync(absCurrent)) continue;
 
@@ -1742,7 +1749,8 @@ export function runDocsCli(
       `\n❌ Docs verification failed with ${findings.length} error(s) across ${scannedCount} file(s) in ${elapsed}ms:\n`,
     );
     for (const err of findings) {
-      const loc = err.line ? `:${err.line}` : "";
+      const loc =
+        err.line !== undefined && err.line !== 0 ? `:${err.line}` : "";
       console.error(`  - ${err.file}${loc} [${err.rule}] ${err.message}`);
     }
     return 1;

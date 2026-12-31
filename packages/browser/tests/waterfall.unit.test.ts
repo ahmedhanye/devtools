@@ -1,13 +1,21 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { RuntimeConfigError } from "@devtools/core";
 import { BunPath, BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
+
 import type { BrowserConfigSeam } from "../src/config";
 import {
   BrowserAbortedError,
@@ -21,13 +29,10 @@ import {
 } from "../src/waterfall";
 
 describe("Browser Resolution Waterfall", () => {
-  const testDir = join(
-    tmpdir(),
-    ".devtools-test-waterfall-" + Math.random().toString(36).slice(2),
-  );
+  let testDir: string;
 
   beforeEach(() => {
-    mkdirSync(testDir, { recursive: true });
+    testDir = mkdtempSync(join(tmpdir(), "devtools-test-waterfall-"));
   });
 
   afterEach(() => {
@@ -201,6 +206,7 @@ describe("Browser Resolution Waterfall", () => {
       ),
     ).rejects.toThrow(BrowserNotFoundError);
 
+    let caught: unknown;
     try {
       await resolveBrowserPath(
         {
@@ -214,17 +220,18 @@ describe("Browser Resolution Waterfall", () => {
         },
       );
     } catch (err: unknown) {
-      expect(err).toBeInstanceOf(Error);
-      expect((err as Error).message).toContain(
-        "No Chromium-compatible browser found.",
-      );
-      expect((err as Error).message).toContain(
-        'Run "devtools browser install"',
-      );
-      expect((err as Error).message).toContain(
-        'or pass "--chrome-path <path>"',
-      );
+      caught = err;
     }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toContain(
+      "No Chromium-compatible browser found.",
+    );
+    expect((caught as Error).message).toContain(
+      'Run "devtools browser install"',
+    );
+    expect((caught as Error).message).toContain(
+      'or pass "--chrome-path <path>"',
+    );
   });
 
   test("Tier 1: strictly throws InvalidBrowserPathError when explicit --chrome-path is empty or whitespace", async () => {
@@ -359,6 +366,7 @@ describe("Browser Resolution Waterfall", () => {
     const stringStatus = await getBrowserStatus(
       {},
       {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- intentionally tests non-Error string rejection handling
         probeManagedCache: () => Promise.reject("Raw string failure"),
       },
     );
@@ -568,7 +576,9 @@ describe("Browser Resolution Waterfall", () => {
     const controller = new AbortController();
     const removeSpy = spyOn(controller.signal, "removeEventListener");
     const startedAt = Date.now();
-    setTimeout(() => controller.abort("cancel-probe"), 40);
+    setTimeout(() => {
+      controller.abort("cancel-probe");
+    }, 40);
 
     const err = await Effect.runPromise(
       Effect.flip(

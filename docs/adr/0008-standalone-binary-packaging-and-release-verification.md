@@ -10,7 +10,7 @@ DevTools compiles standalone executables through a single centralized `Bun.build
 ## Considered options
 
 - **Duplicated `bun build --compile` CLI invocations across `package.json`, `apps/cli/package.json`, and `release.yml`:** Rejected because drift across entrypoints caused missing asset embeds, inconsistent flags, and unverified Lighthouse runtime crashes.
-- **`Bun.embeddedFiles` heap materialization for frontend assets:** Rejected in favor of native `/$bunfs/root/` asset serving via `node:fs` and `Bun.file()`, avoiding unnecessary heap copies while preserving `--static-dir` and `DEVTOOLS_STATIC_DIR` overrides.
+- **`Bun.embeddedFiles` heap materialization for frontend assets:** Rejected in favor of native `/$bunfs/root/` asset serving via `effect/FileSystem`, `effect/Path`, and `Bun.file()`, avoiding unnecessary heap copies while preserving `--static-dir` and `DEVTOOLS_STATIC_DIR` overrides.
 - **Linux-to-macOS cross-compilation or raw uncompressed binaries:** Rejected because cross-compiled Mach-O binaries lack native `codesign` verification and raw binaries (~126 MB) cost nearly 3× the download size of `.tar.gz` archives (~48 MB).
 - **Running the full 4-OS Chromium matrix on every code PR:** Rejected because `action_required` approval gates on external/bot PRs and slow macOS/ARM builds add unnecessary latency; Tier 1 runs one fast Linux outside-repo smoke check on code PRs while Tier 2 verifies all 4 native targets on Release Please PR approval and before un-drafting releases.
 

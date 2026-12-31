@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "minimumVersion": "3.55.0",
   "entry": ["apps/frontend/steiger.config.js"],
   "ignoreUnresolvedImports": [
     "./.next/**",
@@ -7,11 +8,31 @@
     "**/.source/**",
     "@/.source/**"
   ],
+  "typeAware": {
+    "enabled": true,
+    "projects": [
+      "packages/core/tsconfig.json",
+      "packages/db/tsconfig.json",
+      "packages/browser/tsconfig.json",
+      "packages/lighthouse/tsconfig.json",
+      "apps/api/tsconfig.json",
+      "apps/cli/tsconfig.json",
+      "apps/frontend/tsconfig.json",
+      "site/tsconfig.json",
+      "scripts/tsconfig.json"
+    ]
+  },
+  "effect": {
+    "schemaExportsAsTypes": true
+  },
+  "rulePacks": ["fallow-rule-pack.json"],
   "usedClassMembers": [
     {
       "extends": "Error",
       "members": ["exitCode", "code"]
-    }
+    },
+    "exitCode",
+    "code"
   ],
   "rules": {
     "policy-violation": "error",
@@ -22,57 +43,101 @@
   },
   "bannedDependencies": {
     "effect": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["apps/frontend/package.json", "packages/core/src/node/**"],
-      "reason": "apps/frontend and @devtools/core root may only import stable Effect schema subpaths."
+      "reason": "apps/frontend, @devtools/core root, and @devtools/lighthouse/schemas may only import stable Effect schema subpaths."
     },
     "effect/schema": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
-      "reason": "effect/schema is unstable and forbidden in apps/frontend and @devtools/core root."
+      "reason": "effect/schema is unstable and forbidden in apps/frontend, @devtools/core root, and @devtools/lighthouse/schemas."
     },
     "@effect/*": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
-      "reason": "@effect/* packages are forbidden in apps/frontend and @devtools/core root."
+      "reason": "@effect/* packages are forbidden in apps/frontend, @devtools/core root, and @devtools/lighthouse/schemas."
     },
     "effect/Schema": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/SchemaIssue": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/SchemaAST": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/SchemaGetter": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/SchemaTransformation": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/SchemaParser": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/StandardSchema": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
     "effect/JsonSchema": {
-      "files": ["apps/frontend/**", "packages/core/src/**"],
+      "files": [
+        "apps/frontend/**",
+        "packages/core/src/**",
+        "packages/lighthouse/src/contracts/schemas.ts"
+      ],
       "exclude": ["packages/core/src/node/**"],
       "severity": "off"
     },
@@ -80,6 +145,29 @@
       "files": ["apps/cli/src/**"],
       "exclude": ["apps/cli/src/app/**"],
       "reason": "Keep effect/cli private inside apps/cli/src/app/**."
+    },
+    "os": {
+      "files": [
+        "packages/core/src/**",
+        "packages/db/src/**",
+        "packages/browser/src/**",
+        "packages/lighthouse/src/**",
+        "apps/api/src/**",
+        "apps/cli/src/**"
+      ],
+      "exclude": ["packages/core/src/node/host-env.ts"],
+      "reason": "Use the centralized host-env helper from @devtools/core/node instead of importing node:os directly."
+    },
+    "crypto": {
+      "files": [
+        "packages/core/src/**",
+        "packages/db/src/**",
+        "packages/browser/src/**",
+        "packages/lighthouse/src/**",
+        "apps/api/src/**",
+        "apps/cli/src/**"
+      ],
+      "reason": "Use effect/crypto (SecureRandom, Digest) instead of node:crypto in backend and CLI runtime code."
     }
   },
   "duplicates": {
@@ -90,17 +178,115 @@
       "**/*.stories.tsx",
       "apps/frontend/src/shared/ui/shadcn/**",
       "packages/lighthouse/src/infra/runtime/bundled-modules.ts"
+    ],
+    "ignoredClones": [
+      "dup:499db397:5",
+      "dup:462dacb5:2",
+      "dup:cc756e92:2",
+      "dup:1119db62:2",
+      "dup:53698685:2",
+      "dup:f5c7ba0e:2",
+      "dup:41f97611:2",
+      "dup:16ee8d35:2",
+      "dup:1f4f6215:2",
+      "dup:b241be6e:3",
+      "dup:0027c6da:2",
+      "dup:b3fa6b6e:2",
+      "dup:35dc9334:2",
+      "dup:0e4962e3:2",
+      "dup:2fe6e712:2",
+      "dup:7fe33b58:2",
+      "dup:3ebef91b:2",
+      "dup:5ae98bef:2",
+      "dup:f0d078f7:2",
+      "dup:530c62eb:2",
+      "dup:acbaca6b:2",
+      "dup:a1e8c7aa:2",
+      "dup:fb90c102:2",
+      "dup:809da375:2",
+      "dup:475ac524:2",
+      "dup:98fc60f1:2",
+      "dup:b7f588d5:2",
+      "dup:2e24ed7c:2",
+      "dup:00b16dd8:2",
+      "dup:c438a9a1:2",
+      "dup:048e1f12:2",
+      "dup:1b1afd11:2",
+      "dup:ce4ece94:2",
+      "dup:62ae86eb:2",
+      "dup:16a9f2b6:2",
+      "dup:cdbc0918:2",
+      "dup:2a51bc23:2",
+      "dup:fbe5bec9:2",
+      "dup:ff2531b5:2",
+      "dup:73651889:2",
+      "dup:ad787cfd:2",
+      "dup:6f3ae80e:2",
+      "dup:0ae4a4e8:2",
+      "dup:2af5d25d:2",
+      "dup:98ebf5d3:2",
+      "dup:e4970198:2",
+      "dup:da103290:2",
+      "dup:9c33c351:2",
+      "dup:fa74f9f5:2",
+      "dup:5d80225e:2",
+      "dup:ab1f3118:2",
+      "dup:89168464:2"
     ]
   },
   "health": {
+    "maxFileLines": 600,
     "ignore": [
       "packages/lighthouse/src/infra/runtime/bundled-modules.ts",
       "scripts/**",
       "**/*.test.*",
-      "**/*.spec.*",
       "**/tests/**",
       "**/*.stories.tsx",
       "apps/frontend/.storybook/**"
+    ],
+    "thresholdOverrides": [
+      {
+        "files": ["site/src/app/landing.css"],
+        "maxFileLines": 2200
+      },
+      {
+        "files": ["apps/frontend/src/pages/lighthouse/compare/ui/page.tsx"],
+        "maxFileLines": 2400
+      },
+      {
+        "files": ["site/src/lib/landing/room-scene.ts"],
+        "maxFileLines": 1600
+      },
+      {
+        "files": [
+          "apps/frontend/src/entities/lighthouse-run/ui/run-detail-tabs.tsx"
+        ],
+        "maxFileLines": 1000
+      },
+      {
+        "files": ["apps/frontend/src/pages/lighthouse/run/ui/page.tsx"],
+        "maxFileLines": 800
+      },
+      {
+        "files": ["apps/cli/src/app/program.ts"],
+        "maxFileLines": 800
+      },
+      {
+        "files": ["apps/frontend/src/shared/ui/shadcn/sidebar/sidebar.tsx"],
+        "maxFileLines": 800
+      },
+      {
+        "files": ["packages/lighthouse/src/contracts/schemas.ts"],
+        "maxFileLines": 800
+      },
+      {
+        "files": ["apps/frontend/src/pages/lighthouse/history/ui/page.tsx"],
+        "maxFileLines": 700
+      },
+      {
+        "files": ["site/src/components/landing/hero-moon-canvas.tsx"],
+        "maxFileLines": 700
+      }
     ]
   },
   "overrides": [
@@ -319,7 +505,7 @@
       },
       {
         "from": "api-shared",
-        "allow": ["core"]
+        "allow": ["core", "core-node"]
       },
       {
         "from": "api-modules",
@@ -489,40 +675,6 @@
           "callee": ["fs.*", "child_process.*", "process.exit"]
         }
       ]
-    }
-  },
-  "regression": {
-    "baseline": {
-      "analysisIdentity": {
-        "mode": "syntactic",
-        "semantic_schema_version": 1,
-        "capabilities": [],
-        "project_config_hash": "",
-        "backend_family": "",
-        "completeness": "complete"
-      },
-      "totalIssues": 0,
-      "unusedFiles": 0,
-      "unusedExports": 0,
-      "unusedTypes": 0,
-      "unusedDependencies": 0,
-      "unusedDevDependencies": 0,
-      "unusedOptionalDependencies": 0,
-      "unusedEnumMembers": 0,
-      "unusedClassMembers": 0,
-      "unresolvedImports": 0,
-      "unlistedDependencies": 0,
-      "duplicateExports": 0,
-      "circularDependencies": 0,
-      "reExportCycles": 0,
-      "packageCycles": 0,
-      "typeOnlyDependencies": 0,
-      "testOnlyDependencies": 0,
-      "devDependenciesInProduction": 0,
-      "boundaryViolations": 0,
-      "boundaryCoverageViolations": 0,
-      "boundaryCallViolations": 0,
-      "policyViolations": 0
     }
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { EmptyRunsError, type SingleIterationResult } from "../src/contracts";
 import { computeRepresentativeRun } from "../src/domain";
 

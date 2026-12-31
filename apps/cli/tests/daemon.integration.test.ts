@@ -10,22 +10,24 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import {
   ApiErrorResponseSchema,
   HealthResponseSchema,
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
 import { createManagedDatabase } from "@devtools/db";
 import { AuditCancelledError } from "@devtools/lighthouse/contracts";
-import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   ListLighthouseRunsResponseSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+
 import {
   type DaemonInstance,
   type StartDaemonOptions,
@@ -63,8 +65,10 @@ function createGatedAuditControl(): GatedAuditControl {
     notifyStarted();
     await cleanupGate;
     finished = true;
-    if (signal?.aborted) {
-      throw new AuditCancelledError("Audit cancelled during daemon shutdown");
+    if (signal?.aborted === true) {
+      throw new AuditCancelledError({
+        message: "Audit cancelled during daemon shutdown",
+      });
     }
     throw new Error(`Expected abort signal for ${url} before gate release`);
   };
@@ -414,7 +418,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     const healthRes = await fetch(`${baseUrl}/api/health`);
     expect(healthRes.status).toBe(200);
     expect(healthRes.headers.get("content-type")).toContain("application/json");
-    const healthJson = await healthRes.json();
+    const healthJson: unknown = await healthRes.json();
     const validatedHealth = Schema.decodeUnknownSync(
       HealthResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -424,7 +428,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
     // 3. In-process API 404: GET /api/nonexistent returns validated error response
     const apiNotFoundRes = await fetch(`${baseUrl}/api/nonexistent`);
     expect(apiNotFoundRes.status).toBe(404);
-    const apiNotFoundJson = await apiNotFoundRes.json();
+    const apiNotFoundJson: unknown = await apiNotFoundRes.json();
     const validatedError = Schema.decodeUnknownSync(
       ApiErrorResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -505,14 +509,6 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
 
     const res = await fetch(`${baseUrl}/index.html`, { method: "POST" });
     expect(res.status).toBe(405);
-  });
-
-  test("rejects non-GET/HEAD methods on static assets with 405 Method Not Allowed", async () => {
-    activeDaemon = await startDaemon({ port: 0, host: "127.0.0.1" });
-    const baseUrl = `http://127.0.0.1:${activeDaemon.port}`;
-
-    const res = await fetch(`${baseUrl}/index.html`, { method: "POST" });
-    expect(res.status).toBe(405);
     expect(res.headers.get("content-type")).toContain("text/plain");
   });
 
@@ -560,6 +556,7 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       join(tmpDir, "index.html"),
       "<!DOCTYPE html><html><body>Custom Static</body></html>",
     );
+    writeFileSync(join(tmpDir, "blob.bin"), "opaque");
 
     try {
       activeDaemon = await startDaemon({
@@ -572,6 +569,14 @@ describe("Unified Loopback Daemon Lifecycle and Routing", () => {
       expect(res.status).toBe(200);
       const text = await res.text();
       expect(text).toContain("Custom Static");
+
+      const binRes = await fetch(
+        `http://127.0.0.1:${activeDaemon.port}/blob.bin`,
+      );
+      expect(binRes.status).toBe(200);
+      expect(binRes.headers.get("content-type")).toBe(
+        "application/octet-stream",
+      );
 
       const missingRes = await fetch(
         `http://127.0.0.1:${activeDaemon.port}/missing-route`,

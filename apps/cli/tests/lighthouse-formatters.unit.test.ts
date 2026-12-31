@@ -1,18 +1,20 @@
 import { describe, expect, test } from "bun:test";
+
 import type {
   LighthouseRunRecord,
   NormalizedLighthouseRun,
 } from "@devtools/lighthouse/contracts";
+
 import {
   formatAgentMarkdown,
   stripAnsi,
 } from "../src/commands/lighthouse/formatters/agent";
 import { formatJson } from "../src/commands/lighthouse/formatters/json";
 import {
-  formatTerminalDiff,
   formatTerminalList,
   formatTerminalSummary,
 } from "../src/commands/lighthouse/formatters/terminal";
+import { formatTerminalDiff } from "../src/commands/lighthouse/formatters/terminal-diff";
 
 const sampleNormalizedRun: NormalizedLighthouseRun = {
   requestedUrl: "https://example.com/",
@@ -172,8 +174,7 @@ describe("Lighthouse Formatters (Unit)", () => {
   describe("formatAgentMarkdown", () => {
     test("produces clean, un-truncated markdown with zero ANSI escape codes", () => {
       const output = formatAgentMarkdown(sampleNormalizedRun, "mobile");
-      // Check for zero ANSI
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence in agent markdown
       expect(/\u001b\[/.test(output)).toBe(false);
       // Contains header and category scores
       expect(output).toContain(
@@ -266,7 +267,7 @@ describe("Lighthouse Formatters (Unit)", () => {
 
     test("accepts a LighthouseRunRecord directly", () => {
       const output = formatAgentMarkdown(sampleRow2);
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence for LighthouseRunRecord output
       expect(/\u001b\[/.test(output)).toBe(false);
       expect(output).toContain(
         "# Lighthouse Audit: https://example.com/ (mobile)",
@@ -283,7 +284,7 @@ describe("Lighthouse Formatters (Unit)", () => {
         summaryJson: null,
       };
       const output = formatAgentMarkdown(damagedRow);
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence for null summaryJson record
       expect(/\u001b\[/.test(output)).toBe(false);
       expect(output).toContain(
         "# Lighthouse Audit: https://example.com/ (mobile)",
@@ -530,6 +531,34 @@ describe("Lighthouse Formatters (Unit)", () => {
       };
       const poorTerm = formatTerminalSummary(poorRun);
       expect(poorTerm).toContain("Poor");
+    });
+
+    test("handles insights without displayValue, null diff cells, and unserializable JSON", () => {
+      const noSavingsRun: NormalizedLighthouseRun = {
+        ...sampleNormalizedRun,
+        summary: {
+          ...sampleNormalizedRun.summary,
+          insights: [
+            {
+              ...sampleNormalizedRun.summary.insights[0]!,
+              displayValue: null,
+            },
+          ],
+        },
+      };
+      expect(formatTerminalSummary(noSavingsRun)).toContain(
+        "Reduce unused JavaScript",
+      );
+
+      const diffWithNull = formatTerminalDiff(
+        { ...sampleRow1, performanceScore: null },
+        sampleRow2,
+      );
+      expect(stripAnsi(diffWithNull)).toContain("N/A");
+
+      const circular: Record<string, unknown> = {};
+      circular.self = circular;
+      expect(() => formatJson(circular)).toThrow();
     });
   });
 });

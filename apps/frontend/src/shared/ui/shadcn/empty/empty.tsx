@@ -1,6 +1,8 @@
-import * as React from "react";
 import type { VariantProps } from "class-variance-authority";
+import * as React from "react";
+
 import { cn } from "@/shared/lib";
+
 import { emptyMediaVariants } from "./empty.variants";
 
 function Empty({ className, ...props }: React.ComponentProps<"div">) {

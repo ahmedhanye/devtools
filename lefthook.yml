@@ -33,6 +33,9 @@ pre-commit:
           - name: lint-workflows
             glob: "{.github/**,**/*.sh}"
             run: bun run lint:workflows
+          - name: verify-story-pairing
+            glob: "apps/frontend/src/**/*.tsx"
+            run: bun run verify:story-pairing
 
 commit-msg:
   jobs:

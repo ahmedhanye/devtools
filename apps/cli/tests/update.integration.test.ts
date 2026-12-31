@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   mkdtempSync,
@@ -11,8 +11,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { STRICT_DECODE_OPTIONS } from "@devtools/core";
 import * as Schema from "effect/Schema";
+
 import {
   runUpdateCommand,
   UpdateCommandResultSchema,
@@ -283,6 +285,97 @@ describe("devtools update mock-server lifecycle (Integration)", () => {
       expect(lockedRes.message).toContain("already in progress");
     } finally {
       activeLock.close(true);
+    }
+
+    // 2b. Non-contention lock error without `.code` & ROLLBACK failure during lock release
+    const origDbRun = Object.getOwnPropertyDescriptor(Database.prototype, "run")
+      ?.value as typeof Database.prototype.run;
+    try {
+      Database.prototype.run = function (this: Database, query, ...args) {
+        if (query === "BEGIN EXCLUSIVE;") {
+          throw new Error("plain lock failure");
+        }
+        return origDbRun.call(this, query, ...args);
+      };
+      const { result: plainErrRes, exitCode: plainErrExit } =
+        await runUpdateCommand(
+          {},
+          {
+            ownership: { isStandalone: true, execPath },
+            currentVersion: "0.1.0",
+            platform: "linux",
+            arch: "x64",
+            fetch: async () =>
+              new Response(null, {
+                status: 302,
+                headers: {
+                  Location:
+                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+                },
+              }),
+            log: (m) => logs.push(m),
+            error: (m) => errs.push(m),
+          },
+        );
+      expect(plainErrExit).toBe(1);
+      expect(plainErrRes.message).toContain("plain lock failure");
+    } finally {
+      Database.prototype.run = origDbRun;
+    }
+
+    // 2c. Schema encode failure in --json mode (malformed currentVersion via test seam)
+    await expect(
+      runUpdateCommand(
+        { json: true },
+        {
+          ownership: { isStandalone: false, execPath },
+          currentVersion: 123 as unknown as string,
+          log: () => {},
+          error: () => {},
+        },
+      ),
+    ).rejects.toThrow();
+
+    // 2d. Rollback error ignored cleanly during lock release
+    try {
+      Database.prototype.run = function (this: Database, query, ...args) {
+        if (query === "ROLLBACK;") {
+          throw new Error("no transaction active");
+        }
+        return origDbRun.call(this, query, ...args);
+      };
+      const { exitCode: rollbackExit } = await runUpdateCommand(
+        {},
+        {
+          ownership: { isStandalone: true, execPath },
+          currentVersion: "0.1.0",
+          platform: "linux",
+          arch: "x64",
+          fetch: async (input) => {
+            const url =
+              typeof input === "string"
+                ? input
+                : input instanceof URL
+                  ? input.href
+                  : input.url;
+            if (url.endsWith("/releases/latest")) {
+              return new Response(null, {
+                status: 302,
+                headers: {
+                  Location:
+                    "https://github.com/AhmedHanye/devtools/releases/tag/v0.2.0",
+                },
+              });
+            }
+            return new Response("missing", { status: 404 });
+          },
+          log: () => {},
+          error: () => {},
+        },
+      );
+      expect(rollbackExit).toBe(1);
+    } finally {
+      Database.prototype.run = origDbRun;
     }
 
     // 3. Smoke test mismatch + AbortSignal cancellation

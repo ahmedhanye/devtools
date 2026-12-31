@@ -1,7 +1,8 @@
-import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { useActiveAuditJob } from "./use-active-audit-job";
 
 function createWrapper(client: QueryClient) {
@@ -34,7 +35,9 @@ describe("useActiveAuditJob", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.job).toBeNull());
+    await waitFor(() => {
+      expect(result.current.job).toBeNull();
+    });
   });
 
   it("computes progress percentage and stage label when an Audit Job is active", async () => {
@@ -80,7 +83,9 @@ describe("useActiveAuditJob", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.job?.id).toBe("job-1"));
+    await waitFor(() => {
+      expect(result.current.job?.id).toBe("job-1");
+    });
     expect(result.current.pct).toBeGreaterThan(0);
     expect(result.current.stageLabel).toBeTruthy();
 
@@ -134,7 +139,9 @@ describe("useActiveAuditJob", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.job?.id).toBe("job-multi"));
+    await waitFor(() => {
+      expect(result.current.job?.id).toBe("job-multi");
+    });
     // Run 2 of 3 launching_browser must be past the 1/3 mark (45%), not reset to 33%
     expect(result.current.pct).toBe(45);
   });

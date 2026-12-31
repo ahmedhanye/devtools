@@ -2,11 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import {
   generateSQLiteDrizzleJson,
   type DrizzleSQLiteSnapshotJSON,
 } from "drizzle-kit/api";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+
 import {
   resolveLatestSnapshotPath,
   runDrizzleKitCheck,
@@ -71,6 +73,7 @@ describe("verifySchemaMatchesLatestSnapshot", () => {
     const tableV1 = sqliteTable("sample_items", {
       id: text("id").primaryKey(),
     });
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     const snapshotV1 = await generateSQLiteDrizzleJson({
       sampleItems: tableV1,
     });
@@ -98,12 +101,15 @@ describe("verifySchemaMatchesLatestSnapshot", () => {
     const tableV1 = sqliteTable("sample_items", {
       id: text("id").primaryKey(),
     });
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     const snapshotV1 = await generateSQLiteDrizzleJson({
       sampleItems: tableV1,
     });
 
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
     const alteredSnapshot: DrizzleSQLiteSnapshotJSON = {
       ...snapshotV1,
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- drizzle-kit/api types resolve as error under oxlint-tsgolint in scripts/
       views: {
         fake_view: {
           name: "fake_view",
@@ -215,7 +221,7 @@ describe("resolveLatestSnapshotPath & runVerifyDbMigrations", () => {
       writeFileSync(
         join(metaDir, "_journal.json"),
         JSON.stringify({
-          entries: [{ idx: 0, tag: "0000_init", when: 1 }],
+          entries: [{ tag: "0000_init" }],
         }),
       );
       writeFileSync(join(tmpDir, "drizzle", "0000_init.sql"), "-- sql");

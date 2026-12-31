@@ -7,8 +7,7 @@
     "DO_NOT_TRACK",
     "NEXT_TELEMETRY_DISABLED",
     "STORYBOOK_DISABLE_TELEMETRY",
-    "FALLOW_TELEMETRY_DISABLED",
-    "REACT_DOCTOR_NO_TELEMETRY"
+    "FALLOW_TELEMETRY_DISABLED"
   ],
   "tasks": {
     "transit": {
@@ -121,6 +120,7 @@
       "description": "Run tests for repository scripts",
       "inputs": [
         "scripts/**/*.ts",
+        "scripts/**/*.mjs",
         "scripts/**/*.sh",
         "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
@@ -143,6 +143,7 @@
       "description": "Run unit tests for repository scripts",
       "inputs": [
         "scripts/**/*.ts",
+        "scripts/**/*.mjs",
         "scripts/**/*.sh",
         "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
@@ -161,6 +162,20 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
+    "//#test:integration:scripts": {
+      "description": "Run integration tests for repository scripts",
+      "inputs": [
+        "scripts/**/*.ts",
+        "scripts/**/*.mjs",
+        "scripts/**/*.sh",
+        "scripts/tsconfig.json",
+        ".oxlintrc.json",
+        "bunfig.toml",
+        "bun.lock"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": ["coverage/scripts-integration/lcov.info"]
+    },
     "//#test:workflow": {
       "description": "Run Python unit tests for workflow scripts",
       "inputs": [
@@ -176,6 +191,7 @@
       "description": "Run repository script tests with LCOV coverage output",
       "inputs": [
         "scripts/**/*.ts",
+        "scripts/**/*.mjs",
         "scripts/**/*.sh",
         "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
@@ -221,10 +237,10 @@
     "//#lint": {
       "description": "Lint repository source files with oxlint",
       "inputs": [
-        "apps/**/*.{ts,tsx,js,jsx,mjs}",
-        "packages/**/*.{ts,tsx,js,jsx,mjs}",
-        "site/**/*.{ts,tsx,js,jsx,mjs}",
-        "scripts/**/*.{ts,tsx,js,jsx,mjs}",
+        "apps/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "packages/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "site/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "scripts/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         ".oxlintrc.json",
         "apps/frontend/.oxlintrc.json",
         "site/.oxlintrc.json",
@@ -241,6 +257,28 @@
         "!**/.source/**",
         "!**/dist/**",
         "!**/storybook-static/**",
+        "!**/.turbo/**"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": []
+    },
+    "//#lint:effect": {
+      "description": "Lint backend and CLI Effect v4 runtime sources with effect-tsgo",
+      "inputs": [
+        "packages/core/src/node/**/*.{ts,tsx}",
+        "packages/db/src/**/*.{ts,tsx}",
+        "packages/browser/src/**/*.{ts,tsx}",
+        "packages/lighthouse/src/**/*.{ts,tsx}",
+        "apps/api/src/**/*.{ts,tsx}",
+        "apps/cli/src/**/*.{ts,tsx}",
+        ".oxlintrc.effect.json",
+        "packages/*/tsconfig.json",
+        "apps/*/tsconfig.json",
+        "tsconfig.base.json",
+        "package.json",
+        "bun.lock",
+        "!**/coverage/**",
+        "!**/dist/**",
         "!**/.turbo/**"
       ],
       "outputLogs": "errors-only",
@@ -283,6 +321,7 @@
         "site/**/*.{ts,tsx}",
         "scripts/**/*.ts",
         ".fallowrc.json",
+        "fallow-rule-pack.json",
         "apps/frontend/.fallowrc.json",
         "apps/frontend/steiger.config.js",
         "fallow-baselines/**",
@@ -349,24 +388,11 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
-    "//#react-doctor:design": {
-      "description": "Run react-doctor design and accessibility checks on frontend and site",
+    "//#verify:story-pairing": {
+      "description": "Verify exact 1:1 pairing between frontend UI .tsx components and *.stories.tsx files",
       "inputs": [
-        "apps/frontend/**/*.{ts,tsx,css}",
-        "site/**/*.{ts,tsx,css}",
-        "apps/frontend/package.json",
-        "site/package.json",
-        "apps/frontend/.oxlintrc.json",
-        "site/.oxlintrc.json",
-        "package.json",
-        "doctor.config.json",
-        "!**/coverage/**",
-        "!**/.next/**",
-        "!**/out/**",
-        "!**/.source/**",
-        "!**/dist/**",
-        "!**/storybook-static/**",
-        "!**/.turbo/**"
+        "apps/frontend/src/**/*.tsx",
+        "scripts/verify-story-pairing/**"
       ],
       "outputLogs": "errors-only",
       "outputs": []

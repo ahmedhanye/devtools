@@ -8,6 +8,7 @@ minimumReleaseAge = 604800
 # Ignore frontend Vitest tests during root bun test runs
 pathIgnorePatterns = ["apps/frontend/**"]
 coverageReporter = ["text", "lcov"]
+coverageSkipTestFiles = true
 preload = ["./scripts/test-preload/test-preload.ts"]
 # Bun 1.4.2+ ignores test.isolate in bunfig.toml; test scripts pass --isolate explicitly.
 randomize = true

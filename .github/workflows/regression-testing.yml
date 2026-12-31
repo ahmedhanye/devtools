@@ -18,7 +18,6 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
   STORYBOOK_DISABLE_TELEMETRY: "1"
   FALLOW_TELEMETRY_DISABLED: "1"
-  REACT_DOCTOR_NO_TELEMETRY: "1"
 
 jobs:
   changes:
@@ -27,12 +26,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # Required by dorny/paths-filter to list PR changed files
     outputs:
       code: ${{ steps.filter.outputs.code }}
       frontend: ${{ steps.filter.outputs.frontend }}
       storybook: ${{ steps.filter.outputs.storybook }}
-      react_doctor: ${{ steps.filter.outputs.react_doctor }}
       site: ${{ steps.filter.outputs.site }}
       scripts: ${{ steps.filter.outputs.scripts }}
     steps:
@@ -61,16 +59,21 @@ jobs:
               - '.github/workflows/**'
               - '.github/actions/**'
               - '.oxlintrc.json'
+              - '.oxlintrc.effect.json'
               - '.oxfmtrc.json'
               - '.fallowrc.json'
+              - 'fallow-rule-pack.json'
               - '.fallow/**'
               - 'fallow-baselines/**'
-              - 'doctor.config.json'
               - 'lefthook.yml'
               - 'turbo.json'
               - 'scripts/build-bin/**'
               - 'scripts/verify-bin/**'
+              - 'scripts/verify-security-diff/**'
+              - 'scripts/verify-db-migrations/**'
+              - 'scripts/verify-docs/**'
               - 'scripts/tsconfig.json'
+              - 'site/.oxlintrc.json'
               - 'commitlint.config.mjs'
             frontend:
               - 'apps/frontend/**'
@@ -89,8 +92,6 @@ jobs:
               - 'apps/frontend/**'
               - '!apps/frontend/**/*.test.ts'
               - '!apps/frontend/**/*.spec.ts'
-              - '!apps/frontend/vitest.config.ts'
-              - '!apps/frontend/vitest.setup.ts'
               - '!apps/frontend/steiger.config.js'
               - '!apps/frontend/.oxlintrc.json'
               - '!apps/frontend/.fallowrc.json'
@@ -104,10 +105,6 @@ jobs:
               - 'bun.lock'
               - 'mise.toml'
               - 'tsconfig*.json'
-            react_doctor:
-              - 'doctor.config.json'
-              - 'apps/frontend/.oxlintrc.json'
-              - 'package.json'
             site:
               - 'site/**'
               - 'mise.toml'
@@ -141,9 +138,17 @@ jobs:
       - name: Run root Oxlint
         run: bun run lint
 
+      - name: Run Effect lint (effect-tsgo)
+        if: needs.changes.outputs.code == 'true'
+        run: bun run lint:effect
+
       - name: Run Steiger FSD architecture linting
         if: needs.changes.outputs.frontend == 'true'
         run: bun run lint:fsd
+
+      - name: Verify 1:1 UI component story pairing
+        if: needs.changes.outputs.frontend == 'true'
+        run: bun run verify:story-pairing
 
       - name: Verify docs and agent governance
         run: bun run lint:docs
@@ -156,6 +161,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      security-events: write # Required for uploading Fallow security SARIF to GitHub Code Scanning
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -170,6 +176,13 @@ jobs:
         run: bun run boundaries
 
       - name: Verify dead code, boundaries, private type leaks, health, and duplication (Fallow)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: bun run fallow:check -- --fail-on-baseline-growth --baseline-base "$BASE_REF"
+
+      - name: Verify dead code, boundaries, private type leaks, health, and duplication (Fallow on push)
+        if: github.event_name != 'pull_request'
         run: bun run fallow:check
 
       - name: Verify database schema and migration parity
@@ -179,17 +192,22 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: origin/${{ github.base_ref }}
+          SARIF_FILE: fallow-security.sarif
         run: bun run verify:security-diff
 
       - name: Verify new security sinks on push (Fallow)
         if: github.event_name == 'push'
         env:
           BASE_REF: HEAD~1
+          SARIF_FILE: fallow-security.sarif
         run: bun run verify:security-diff
 
-      - name: Scan React design regressions (React Doctor)
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.react_doctor == 'true'
-        run: bun run react-doctor:design
+      - name: Upload Fallow security SARIF
+        if: always() && hashFiles('fallow-security.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4.39.7
+        with:
+          sarif_file: fallow-security.sarif
+          category: fallow-security
 
   typecheck:
     name: Typecheck
@@ -422,7 +440,7 @@ jobs:
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
         timeout-minutes: 5
         run: |
-          bunx turbo run test:coverage:scripts test:workflow --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage:scripts test:integration:scripts test:workflow --output-logs=new-only --log-order=stream
           bun scripts/merge-coverage/merge-coverage.ts
 
       - name: Execute workspace and script test suites with coverage
@@ -431,7 +449,7 @@ jobs:
         env:
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
-          bunx turbo run test:coverage test:coverage:scripts test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage test:coverage:scripts test:integration:scripts test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
           if [ "$CODE_CHANGED" = "true" ]; then
             chmod +x dist/devtools
             bun run --cwd apps/cli test:coverage
@@ -528,7 +546,20 @@ jobs:
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
           mkdir -p coverage
-          cat "$RUNNER_TEMP"/lcov-*/lcov.info > coverage/lcov.info
+          bun -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            import { mergeLcovContents } from "./scripts/merge-coverage/merge-coverage.ts";
+            const tempDir = process.env.RUNNER_TEMP ?? "";
+            const entries = fs.readdirSync(tempDir, { withFileTypes: true })
+              .filter((d) => d.isDirectory() && d.name.startsWith("lcov-"))
+              .map((d) => path.join(tempDir, d.name, "lcov.info"))
+              .filter((p) => fs.existsSync(p))
+              .map((p) => ({ content: fs.readFileSync(p, "utf8"), baseDir: process.cwd() }));
+            const merged = mergeLcovContents(entries, process.cwd());
+            if (!merged) throw new Error("No LCOV reports found to merge");
+            fs.writeFileSync("coverage/lcov.info", merged, "utf8");
+          '
 
       - name: Verify 100% diff coverage gate
         if: github.event_name == 'pull_request' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.scripts == 'true')

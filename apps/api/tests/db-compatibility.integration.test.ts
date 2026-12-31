@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { API_ERROR_CODES } from "@devtools/core";
 import {
   BunDbPlatformLayer,
@@ -18,8 +19,9 @@ import {
   initializeBaselineSchema,
   resolveEmbeddedMigrations,
 } from "@devtools/db";
-import * as Effect from "effect/Effect";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
+import * as Effect from "effect/Effect";
+
 import { createApp } from "../src/app";
 import { executeApiRequest } from "./http-test-helper";
 
@@ -69,25 +71,30 @@ describe("API database compatibility error mapping (apps/api)", () => {
   });
 
   it("maps locked and daemon_active DatabaseCompatibilityError to 503 SERVICE_UNAVAILABLE", async () => {
+    const daemonErr = new DatabaseCompatibilityError({
+      reason: new DatabaseDaemonActiveReason({
+        dbPath: "/tmp/devtools.db",
+        daemonPid: 12345,
+        description:
+          "Cannot upgrade database while devtools web (PID 12345) is running.",
+      }),
+    });
+    const lockedErr = new DatabaseCompatibilityError({
+      reason: new DatabaseLockedReason({
+        dbPath: "/tmp/devtools.db",
+        description: "Database is locked.",
+      }),
+    });
     const store = {
       resolveArtifactsDir: async () => "/tmp/artifacts",
       listRunsWithTotal: async () => {
-        throw new DatabaseCompatibilityError({
-          reason: new DatabaseDaemonActiveReason({
-            dbPath: "/tmp/devtools.db",
-            daemonPid: 12345,
-            description:
-              "Cannot upgrade database while devtools web (PID 12345) is running.",
-          }),
-        });
+        throw daemonErr;
+      },
+      getRun: async () => {
+        throw daemonErr;
       },
       ensureReady: async () => {
-        throw new DatabaseCompatibilityError({
-          reason: new DatabaseLockedReason({
-            dbPath: "/tmp/devtools.db",
-            description: "Database is locked.",
-          }),
-        });
+        throw lockedErr;
       },
     } as unknown as LighthouseStore;
 
@@ -108,6 +115,17 @@ describe("API database compatibility error mapping (apps/api)", () => {
       expect(listJson.error.code).toBe(API_ERROR_CODES.SERVICE_UNAVAILABLE);
       expect(listJson.error.details?.kind).toBe("daemon_active");
       expect(listJson.error.details?.remediation).toBeTruthy();
+
+      const getRes = await executeApiRequest(
+        app.httpEffect,
+        "/api/lighthouse/runs/run-123",
+      );
+      expect(getRes.status).toBe(503);
+      const getJson = (await getRes.json()) as {
+        error: { code: string; details?: { kind?: string } };
+      };
+      expect(getJson.error.code).toBe(API_ERROR_CODES.SERVICE_UNAVAILABLE);
+      expect(getJson.error.details?.kind).toBe("daemon_active");
 
       const postRes = await executeApiRequest(
         app.httpEffect,
@@ -134,7 +152,7 @@ describe("API database compatibility error mapping (apps/api)", () => {
     try {
       const dbPath = join(tmpDir, "outdated.db");
       const raw = new Database(dbPath, { create: true });
-      const firstOnly = resolveEmbeddedMigrations(
+      const firstOnly = await resolveEmbeddedMigrations(
         [{ tag: "0000_init", when: 1000 }],
         {
           "0000_init": readFileSync(

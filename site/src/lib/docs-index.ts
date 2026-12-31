@@ -1,15 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "fumadocs-core/source";
+
 import type { StructuredData } from "fumadocs-core/mdx-plugins";
+import type { Page } from "fumadocs-core/source";
 
 export function parseMarkdownMetadata(raw: string): {
   title: string;
   description?: string;
   content: string;
 } {
-  const emptyMatch = raw.match(/^---\r?\n---\r?\n([\s\S]*)$/);
-  if (emptyMatch && emptyMatch[1] !== undefined) {
+  const emptyMatch = /^---\r?\n---\r?\n([\s\S]*)$/.exec(raw);
+  if (emptyMatch?.[1] !== undefined) {
     return {
       title: "DevTools Documentation",
       description: undefined,
@@ -17,8 +18,8 @@ export function parseMarkdownMetadata(raw: string): {
     };
   }
 
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
-  if (!match || match[2] === undefined) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(raw);
+  if (match?.[2] === undefined) {
     return {
       title: "DevTools Documentation",
       description: undefined,
@@ -32,18 +33,21 @@ export function parseMarkdownMetadata(raw: string): {
   let title: string | undefined;
   let description: string | undefined;
 
-  const titleMatch = frontmatterStr.match(/^title:\s*(.+)$/m);
-  if (titleMatch?.[1]) {
+  const titleMatch = /^title:\s*(.+)$/m.exec(frontmatterStr);
+  if (titleMatch?.[1] !== undefined && titleMatch[1].length > 0) {
     title = titleMatch[1].trim().replace(/^['"]|['"]$/g, "");
   }
 
-  const descMatch = frontmatterStr.match(/^description:\s*(.+)$/m);
-  if (descMatch?.[1]) {
+  const descMatch = /^description:\s*(.+)$/m.exec(frontmatterStr);
+  if (descMatch?.[1] !== undefined && descMatch[1].length > 0) {
     description = descMatch[1].trim().replace(/^['"]|['"]$/g, "");
   }
 
   return {
-    title: title || "DevTools Documentation",
+    title:
+      title !== undefined && title.length > 0
+        ? title
+        : "DevTools Documentation",
     description,
     content: bodyContent,
   };
@@ -60,9 +64,6 @@ function readConfinedDocFile(
       canonicalTarget !== canonicalRoot &&
       !canonicalTarget.startsWith(`${canonicalRoot}${path.sep}`)
     ) {
-      return null;
-    }
-    if (!fs.statSync(canonicalTarget).isFile()) {
       return null;
     }
     // fallow-ignore-next-line security-sink -- canonical realpath is confined within canonical docsRoot
@@ -83,6 +84,33 @@ function isStructuredData(value: unknown): value is StructuredData {
   );
 }
 
+function hasFullPathInfo(info: unknown): boolean {
+  return (
+    typeof info === "object" &&
+    info !== null &&
+    "fullPath" in info &&
+    typeof info.fullPath === "string" &&
+    info.fullPath.length > 0
+  );
+}
+
+function readRawBodyIfString(page: Page, docsRoot: string): string | null {
+  const rawBody = "body" in page.data ? page.data.body : undefined;
+  return typeof rawBody === "string"
+    ? readConfinedDocFile(rawBody, docsRoot)
+    : null;
+}
+
+function readFrontmatterFallback(
+  page: Page,
+  docsRoot: string,
+): { title: string; description?: string; content: string } | null {
+  const rawInfo = "info" in page.data ? page.data.info : undefined;
+  if (!hasFullPathInfo(rawInfo)) return null;
+  const raw = readConfinedDocFile(path.resolve(docsRoot, page.path), docsRoot);
+  return raw !== null ? parseMarkdownMetadata(raw) : null;
+}
+
 export function resolvePageDetails(
   page: Page,
   options?: { docsRoot?: string },
@@ -93,59 +121,44 @@ export function resolvePageDetails(
 } {
   const docsRoot =
     options?.docsRoot ?? path.resolve(process.cwd(), "content/docs");
-  const rawBody = "body" in page.data ? page.data.body : undefined;
-  if (typeof rawBody === "string") {
-    const raw = readConfinedDocFile(rawBody, docsRoot);
-    if (raw !== null) {
-      return parseMarkdownMetadata(raw);
-    }
+  const rawBody = readRawBodyIfString(page, docsRoot);
+  if (rawBody !== null) {
+    return parseMarkdownMetadata(rawBody);
   }
 
   const title = (page.data as { title?: string }).title;
   const description = (page.data as { description?: string }).description;
+  if (title !== undefined && title.length > 0) {
+    return { title, description, content: description ?? "" };
+  }
 
-  if (title) {
-    return {
-      title,
+  return (
+    readFrontmatterFallback(page, docsRoot) ?? {
+      title: "DevTools Documentation",
       description,
       content: description ?? "",
-    };
-  }
-
-  const rawInfo = "info" in page.data ? page.data.info : undefined;
-  const infoPath =
-    typeof rawInfo === "object" &&
-    rawInfo !== null &&
-    "fullPath" in rawInfo &&
-    typeof rawInfo.fullPath === "string"
-      ? rawInfo.fullPath
-      : undefined;
-  if (infoPath) {
-    const raw = readConfinedDocFile(
-      path.resolve(docsRoot, page.path),
-      docsRoot,
-    );
-    if (raw !== null) {
-      return parseMarkdownMetadata(raw);
     }
-  }
-
-  return {
-    title: "DevTools Documentation",
-    description,
-    content: description ?? "",
-  };
+  );
 }
 
-export async function buildSearchIndex(page: Page) {
+function isAsyncLoader(value: unknown): value is () => Promise<unknown> {
+  return typeof value === "function";
+}
+
+export async function buildSearchIndex(page: Page): Promise<{
+  title: string;
+  description: string | undefined;
+  url: string;
+  id: string;
+  structuredData: StructuredData;
+}> {
   const details = resolvePageDetails(page);
 
   let rawStructured: unknown;
   if ("structuredData" in page.data) {
-    const candidate = page.data.structuredData;
-    rawStructured =
-      typeof candidate === "function" ? await candidate() : candidate;
-  } else if ("load" in page.data && typeof page.data.load === "function") {
+    const candidate: unknown = page.data.structuredData;
+    rawStructured = isAsyncLoader(candidate) ? await candidate() : candidate;
+  } else if ("load" in page.data && isAsyncLoader(page.data.load)) {
     const loaded: unknown = await page.data.load();
     if (
       typeof loaded === "object" &&
@@ -160,17 +173,18 @@ export async function buildSearchIndex(page: Page) {
     ? rawStructured
     : undefined;
 
-  if (!structuredData) {
-    structuredData = {
-      headings: [{ id: "overview", content: details.title }],
-      contents: [
-        {
-          heading: undefined,
-          content: details.content || details.description || "",
-        },
-      ],
-    };
-  }
+  structuredData ??= {
+    headings: [{ id: "overview", content: details.title }],
+    contents: [
+      {
+        heading: undefined,
+        content:
+          details.content.length > 0
+            ? details.content
+            : (details.description ?? ""),
+      },
+    ],
+  };
 
   return {
     title: details.title,

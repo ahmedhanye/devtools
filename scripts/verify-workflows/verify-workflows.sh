@@ -25,8 +25,8 @@ echo "== actionlint"
 actionlint -no-color || status=1
 
 echo "== zizmor"
-zizmor_args=(--offline .)
-[[ "${1:-}" == "--online" ]] && zizmor_args=(.)
+zizmor_args=(--offline --persona=pedantic .)
+[[ "${1:-}" == "--online" ]] && zizmor_args=(--persona=pedantic .)
 zizmor "${zizmor_args[@]}" || status=1
 
 mapfile -t raw_scripts < <(git ls-files -co --exclude-standard ':(glob)**/*.sh')

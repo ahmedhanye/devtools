@@ -4,6 +4,7 @@ import type {
 } from "@devtools/lighthouse/schemas";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import {
   computeProgressMetrics,
   formatProgressDescription,

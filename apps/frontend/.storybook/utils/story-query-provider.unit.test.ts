@@ -1,7 +1,23 @@
 import { cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { StoryQueryProvider } from "./story-query-provider";
+
+function renderWithProvider(
+  handler: (url: string) => Promise<Response>,
+  label: string,
+  strict = false,
+) {
+  const provider = React.createElement(StoryQueryProvider, {
+    handler,
+    // oxlint-disable-next-line react/no-children-prop -- unit test uses React.createElement without JSX (vitest unit glob matches .ts only)
+    children: React.createElement("div", null, label),
+  });
+  return render(
+    strict ? React.createElement(React.StrictMode, null, provider) : provider,
+  );
+}
 
 describe("StoryQueryProvider", () => {
   afterEach(() => {
@@ -12,15 +28,10 @@ describe("StoryQueryProvider", () => {
     const originalFetch = globalThis.fetch;
     const seenUrls: string[] = [];
 
-    const { unmount } = render(
-      React.createElement(StoryQueryProvider, {
-        handler: async (url: string) => {
-          seenUrls.push(url);
-          return new Response(JSON.stringify({ ok: true }), { status: 200 });
-        },
-        children: React.createElement("div", null, "child"),
-      }),
-    );
+    const { unmount } = renderWithProvider(async (url: string) => {
+      seenUrls.push(url);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }, "child");
 
     await globalThis.fetch("https://example.com/one");
     await globalThis.fetch(new URL("https://example.com/two"));
@@ -40,18 +51,13 @@ describe("StoryQueryProvider", () => {
     const originalFetch = globalThis.fetch;
     const seenUrls: string[] = [];
 
-    const { unmount } = render(
-      React.createElement(
-        React.StrictMode,
-        null,
-        React.createElement(StoryQueryProvider, {
-          handler: async (url: string) => {
-            seenUrls.push(url);
-            return new Response(JSON.stringify({ ok: true }), { status: 200 });
-          },
-          children: React.createElement("div", null, "strict"),
-        }),
-      ),
+    const { unmount } = renderWithProvider(
+      async (url: string) => {
+        seenUrls.push(url);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+      "strict",
+      true,
     );
 
     expect(globalThis.fetch).not.toBe(originalFetch);
@@ -66,15 +72,10 @@ describe("StoryQueryProvider", () => {
     const originalFetch = globalThis.fetch;
     const seenTags: string[] = [];
 
-    const { rerender, unmount } = render(
-      React.createElement(StoryQueryProvider, {
-        handler: async (url: string) => {
-          seenTags.push(`first:${url}`);
-          return new Response(null, { status: 200 });
-        },
-        children: React.createElement("div", null, "child"),
-      }),
-    );
+    const { rerender, unmount } = renderWithProvider(async (url: string) => {
+      seenTags.push(`first:${url}`);
+      return new Response(null, { status: 200 });
+    }, "child");
 
     rerender(
       React.createElement(StoryQueryProvider, {
@@ -82,6 +83,7 @@ describe("StoryQueryProvider", () => {
           seenTags.push(`second:${url}`);
           return new Response(null, { status: 200 });
         },
+        // oxlint-disable-next-line react/no-children-prop -- unit test uses React.createElement without JSX (vitest unit glob matches .ts only)
         children: React.createElement("div", null, "child"),
       }),
     );

@@ -1,13 +1,15 @@
-import type * as React from "react";
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
+import type * as React from "react";
+import { expect, fn, userEvent, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
   type StoryFetchHandler,
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
+
 import { RunInspectorSheet } from "./run-inspector-sheet";
-import { expect, fn, userEvent, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -108,6 +110,14 @@ export const Default = meta.story({
       await expect(args.onOpenChange).toHaveBeenCalledWith(false);
     });
   },
+});
+
+export const Open = meta.story({
+  render: (args) => (
+    <InspectorProviders handler={summaryHandler}>
+      <RunInspectorSheet runId={args.runId} onOpenChange={args.onOpenChange} />
+    </InspectorProviders>
+  ),
 });
 
 export const ErrorAndRetryRecovery = meta.story({

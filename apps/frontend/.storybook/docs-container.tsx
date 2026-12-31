@@ -3,6 +3,7 @@ import {
   type DocsContainerProps,
 } from "@storybook/addon-docs/blocks";
 import { type PropsWithChildren, useEffect, useState } from "react";
+
 import {
   SHELL_THEME_CHANGE_EVENT,
   type ShellTheme,
@@ -22,20 +23,20 @@ export function ShellDocsContainer({
   );
 
   useEffect(() => {
-    const channel = context?.channel;
+    const channel = context.channel;
     const handleChannelChange = (nextTheme: unknown) => {
       if (isShellTheme(nextTheme)) {
         setShellTheme(nextTheme);
       }
     };
 
-    channel?.on(SHELL_THEME_CHANGE_EVENT, handleChannelChange);
+    channel.on(SHELL_THEME_CHANGE_EVENT, handleChannelChange);
 
     const unsubscribeStorage = subscribeStoredShellTheme(setShellTheme);
     const unsubscribeSystem = subscribeSystemShellTheme(setShellTheme);
 
     return () => {
-      channel?.off(SHELL_THEME_CHANGE_EVENT, handleChannelChange);
+      channel.off(SHELL_THEME_CHANGE_EVENT, handleChannelChange);
       unsubscribeStorage();
       unsubscribeSystem();
     };

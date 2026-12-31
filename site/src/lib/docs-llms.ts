@@ -1,7 +1,8 @@
-import { source } from "@/lib/source";
+import { llms } from "fumadocs-core/source";
+
 import { resolvePageDetails } from "@/lib/docs-index";
 import { buildSiteUrl } from "@/lib/site-config";
-import { llms } from "fumadocs-core/source";
+import { source } from "@/lib/source";
 
 function buildDocUrl(pathname: string): string {
   const hashIndex = pathname.indexOf("#");
@@ -20,7 +21,8 @@ function rewriteDocLinks(markdown: string): string {
 
 function getNodePageDetails(node: unknown) {
   if (
-    node &&
+    node !== undefined &&
+    node !== null &&
     typeof node === "object" &&
     "type" in node &&
     node.type === "page" &&
@@ -54,7 +56,7 @@ const docsLlms = llms(source, {
   renderDescription: (node) => {
     const details = getNodePageDetails(node);
     if (details) {
-      return details.description || "";
+      return details.description ?? "";
     }
     if (
       "description" in node &&

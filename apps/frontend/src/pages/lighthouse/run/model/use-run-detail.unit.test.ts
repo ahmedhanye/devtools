@@ -1,7 +1,8 @@
-import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { useRunDetail } from "./use-run-detail";
 
 function createWrapper(client: QueryClient) {
@@ -101,15 +102,19 @@ describe("useRunDetail", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.run?.id).toBe("run-2"));
-    await waitFor(() =>
-      expect(result.current.compareHref).toContain("runs=run-1%2Crun-2"),
-    );
+    await waitFor(() => {
+      expect(result.current.run?.id).toBe("run-2");
+    });
+    await waitFor(() => {
+      expect(result.current.compareHref).toContain("runs=run-1%2Crun-2");
+    });
 
     act(() => {
       result.current.handleRetryRun();
     });
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+    });
   });
 
   it("falls back to single-run compareHref when no prior run exists for the same URL", async () => {
@@ -154,8 +159,12 @@ describe("useRunDetail", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.run?.id).toBe("run-2"));
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      expect(result.current.run?.id).toBe("run-2");
+    });
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
 
     expect(result.current.compareHref).toBe(
       "/lighthouse/compare?runs=run-2&baseline=run-2",
@@ -217,20 +226,20 @@ describe("useRunDetail", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(result.current.compareHref).toBe(
         "/lighthouse/compare?runs=run-1%2Crun-2&baseline=run-1",
-      ),
-    );
+      );
+    });
 
     const { result: oldestResult } = renderHook(() => useRunDetail("run-0"), {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(oldestResult.current.compareHref).toBe(
         "/lighthouse/compare?runs=run-0&baseline=run-0",
-      ),
-    );
+      );
+    });
   });
 });

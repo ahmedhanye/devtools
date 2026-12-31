@@ -69,9 +69,9 @@ export function computeRepresentativeRun(
 ): RepresentativeRunSelection {
   const [firstRun] = runs;
   if (!firstRun) {
-    throw new EmptyRunsError(
-      "Cannot compute a representative run from an empty runs array",
-    );
+    throw new EmptyRunsError({
+      message: "Cannot compute a representative run from an empty runs array",
+    });
   }
 
   if (runs.length === 1) {

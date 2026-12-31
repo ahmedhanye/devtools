@@ -35,7 +35,7 @@ Plan first to inspect mutant scope and test mapping before executing mutants:
 bunx fallow mutation <target-src> --allow-dirty --plan
 ```
 
-Run bounded mutations against unit-covered and integration-covered files using the same positional paths and `--allow-dirty` (add `--max-mutants <N>` or `--mutants-per-line <N>` on large diffs).
+Run bounded mutations against unit-covered and integration-covered files using the same positional paths and `--allow-dirty` (add `--max-mutants <N>` or `--mutants-per-line <N>` on large diffs). In `apps/frontend`, [`apps/frontend/.fallowrc.json`](../../apps/frontend/.fallowrc.json) scopes mutation testing to `runnerProjects: ["unit"]`.
 
 | Mutation outcome      | Action                                                                                         |
 | :-------------------- | :--------------------------------------------------------------------------------------------- |

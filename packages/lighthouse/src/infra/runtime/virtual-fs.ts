@@ -1,14 +1,19 @@
 import "./declarations.d.ts";
 import { Buffer } from "node:buffer";
 import fs from "node:fs";
+
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import flowJs from "lighthouse/dist/report/flow.js" with { type: "text" };
-import lighthousePkg from "lighthouse/package.json" with { type: "json" };
 import standaloneJs from "lighthouse/dist/report/standalone.js" with { type: "text" };
 import flowReportTemplate from "lighthouse/flow-report/assets/standalone-flow-template.html" with { type: "text" };
-import flowStylesCss from "lighthouse/flow-report/assets/styles.css" with { type: "text" };
+import lighthousePkg from "lighthouse/package.json" with { type: "json" };
 import standaloneTemplate from "lighthouse/report/assets/standalone-template.html" with { type: "text" };
-import reportStylesCss from "lighthouse/report/assets/styles.css" with { type: "text" };
+
 import virtualDirsJson from "./virtual-dirs.json" with { type: "json" };
+
+import flowStylesCss from "lighthouse/flow-report/assets/styles.css" with { type: "text" };
+import reportStylesCss from "lighthouse/report/assets/styles.css" with { type: "text" };
 
 /**
  * Complete list of canonical locale message files bundled in `lighthouse@13.7.0`.
@@ -68,10 +73,17 @@ export const CANONICAL_LOCALES_FILES: readonly string[] = [
   "zh-TW.json",
 ] as const;
 
-const LIGHTHOUSE_PKG_FALLBACK = JSON.stringify({
-  name: lighthousePkg.name,
-  version: lighthousePkg.version,
-});
+const LIGHTHOUSE_PKG_FALLBACK = (() => {
+  const encoded = Schema.encodeUnknownResult(
+    Schema.fromJsonString(
+      Schema.Struct({ name: Schema.String, version: Schema.String }),
+    ),
+  )({
+    name: lighthousePkg.name,
+    version: lighthousePkg.version,
+  });
+  return Result.isSuccess(encoded) ? encoded.success : "{}";
+})();
 
 const VIRTUAL_DIRS: Record<string, string[]> = virtualDirsJson;
 
@@ -117,6 +129,36 @@ function getVirtualReaddir(targetPath: unknown): string[] | null {
   return null;
 }
 
+interface VirtualAssetRule {
+  readonly suffixes: readonly string[];
+  readonly content: string;
+  readonly includes?: string;
+}
+
+const VIRTUAL_ASSET_RULES: readonly VirtualAssetRule[] = [
+  { suffixes: ["/standalone-flow-template.html"], content: flowReportTemplate },
+  { suffixes: ["/standalone-template.html"], content: standaloneTemplate },
+  {
+    includes: "flow-report",
+    suffixes: ["/styles.css"],
+    content: flowStylesCss,
+  },
+  {
+    suffixes: [
+      "/report/assets/styles.css",
+      "/assets/styles.css",
+      "/styles.css",
+    ],
+    content: reportStylesCss,
+  },
+  { suffixes: ["/dist/report/flow.js", "/flow.js"], content: flowJs },
+  {
+    suffixes: ["/dist/report/standalone.js", "/standalone.js"],
+    content: standaloneJs,
+  },
+  { suffixes: ["/package.json"], content: LIGHTHOUSE_PKG_FALLBACK },
+];
+
 function getVirtualAssetContent(targetPath: unknown): string | null {
   if (typeof targetPath !== "string") {
     return null;
@@ -125,35 +167,12 @@ function getVirtualAssetContent(targetPath: unknown): string | null {
   if (!isLighthousePath(norm)) {
     return null;
   }
-  if (norm.endsWith("/standalone-flow-template.html")) {
-    return flowReportTemplate;
-  }
-  if (norm.endsWith("/standalone-template.html")) {
-    return standaloneTemplate;
-  }
-  if (norm.includes("flow-report") && norm.endsWith("/styles.css")) {
-    return flowStylesCss;
-  }
-  if (
-    norm.endsWith("/report/assets/styles.css") ||
-    norm.endsWith("/assets/styles.css") ||
-    norm.endsWith("/styles.css")
-  ) {
-    return reportStylesCss;
-  }
-  if (norm.endsWith("/dist/report/flow.js") || norm.endsWith("/flow.js")) {
-    return flowJs;
-  }
-  if (
-    norm.endsWith("/dist/report/standalone.js") ||
-    norm.endsWith("/standalone.js")
-  ) {
-    return standaloneJs;
-  }
-  if (norm.endsWith("/package.json")) {
-    return LIGHTHOUSE_PKG_FALLBACK;
-  }
-  return null;
+  const matched = VIRTUAL_ASSET_RULES.find(
+    (rule) =>
+      (rule.includes === undefined || norm.includes(rule.includes)) &&
+      rule.suffixes.some((suffix) => norm.endsWith(suffix)),
+  );
+  return matched?.content ?? null;
 }
 
 function extractEncoding(options?: unknown): string | undefined {
@@ -189,7 +208,11 @@ function formatReadFileResult(
   if (encoding === "utf-8" || encoding === "utf8") {
     return content;
   }
-  if (encoding && encoding !== "buffer" && Buffer.isEncoding(encoding)) {
+  if (
+    encoding !== undefined &&
+    encoding !== "buffer" &&
+    Buffer.isEncoding(encoding)
+  ) {
     return Buffer.from(content, "utf-8").toString(encoding);
   }
   return Buffer.from(content, "utf-8");
@@ -246,7 +269,8 @@ function formatReaddirResult(
   dirPath = "",
 ): string[] | Buffer[] | fs.Dirent[] {
   if (
-    options &&
+    options !== undefined &&
+    options !== null &&
     typeof options === "object" &&
     "withFileTypes" in options &&
     Boolean(options.withFileTypes)

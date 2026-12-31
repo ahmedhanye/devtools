@@ -4,11 +4,16 @@ import type {
 } from "@devtools/browser";
 import type { EnvMap } from "@devtools/core";
 import type * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
+import type { ChildProcessSpawner } from "effect/process";
+
 import type {
   FindPreviousRunOptions,
   LighthouseAuditExecutionResult,
   LighthouseBatchExecutionResult,
   LighthouseDiffDeltas,
+  LighthouseDomainError,
   LighthouseFormFactor,
   LighthouseProgressEvent,
   LighthouseRunListRecord,
@@ -55,14 +60,19 @@ export type BrowserResolverPort = (
 /**
  * Runtime ports injected by composition wiring into {@link executeBatchWithPorts}.
  */
-export interface ExecuteBatchPorts {
+export interface ExecuteBatchPorts<
+  R =
+    | FileSystem.FileSystem
+    | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner,
+> {
   /** Default single-iteration executor when `options.executor` is omitted. */
   executeIteration: LighthouseIterationExecutor;
   /** Optional Effect-native single-iteration executor composed directly inside the batch fiber. */
   executeIterationEffect?:
     | ((
         params: ExecuteIterationParams,
-      ) => Effect.Effect<SingleIterationResult, unknown>)
+      ) => Effect.Effect<SingleIterationResult, LighthouseDomainError, R>)
     | undefined;
   /** Default browser discovery resolver when `options.resolveBrowser` is omitted. */
   resolveBrowser: BrowserResolverPort;

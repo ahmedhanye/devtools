@@ -1,9 +1,12 @@
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import {
   chromaticDisableSnapshot,
   desktopModes,
   responsiveModes,
 } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { TooltipProvider } from "../tooltip";
 import {
   Sidebar,
@@ -22,7 +25,6 @@ import {
   SidebarSeparator,
   SidebarTrigger,
 } from "./sidebar";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 function clearSidebarStorage(Story: React.ComponentType) {
   if (typeof window !== "undefined") {
@@ -164,15 +166,14 @@ export const InteractiveToggle = meta.story({
   render: () => <SampleSidebar defaultOpen />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    const sidebar = canvasElement.querySelector('[data-slot="sidebar"]');
     const trigger = canvas.getByRole("button", { name: "Toggle Sidebar" });
 
     await step("Collapse sidebar and verify persistence", async () => {
-      await expect(sidebar).toHaveAttribute("data-state", "expanded");
       await expect(trigger).toBeInTheDocument();
+      await expect(canvas.getByText("Navigation")).toBeVisible();
       await userEvent.click(trigger);
       await waitFor(async () => {
-        await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+        await expect(canvas.getByText("Navigation")).not.toBeVisible();
         await expect(window.localStorage.getItem("sidebar_state")).toBe(
           "false",
         );
@@ -182,9 +183,29 @@ export const InteractiveToggle = meta.story({
     await step("Expand sidebar and verify persistence", async () => {
       await userEvent.click(trigger);
       await waitFor(async () => {
-        await expect(sidebar).toHaveAttribute("data-state", "expanded");
+        await expect(canvas.getByText("Navigation")).toBeVisible();
         await expect(window.localStorage.getItem("sidebar_state")).toBe("true");
       });
+    });
+  },
+});
+
+export const MobileToggle = meta.story({
+  globals: {
+    viewport: { value: "mobile1", isRotated: false },
+  },
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: () => <SampleSidebar defaultOpen />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: "Toggle Sidebar" });
+    await userEvent.click(trigger);
+    await waitFor(async () => {
+      await expect(
+        within(document.body).getByRole("dialog"),
+      ).toBeInTheDocument();
     });
   },
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { BunPath } from "@effect/platform-bun";
 import { Launcher } from "chrome-launcher";
 import * as Effect from "effect/Effect";
@@ -6,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
+
 import { BrowserAbortedError, InvalidBrowserPathError } from "../src/errors";
 import {
   launchBrowserSession,
@@ -240,6 +242,7 @@ describe("launchBrowserSession", () => {
     await expect(
       launchBrowserSession(
         { browser: MOCK_BROWSER },
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- intentionally tests non-Error string rejection handling
         { launchChrome: () => Promise.reject("raw launch failure") },
       ),
     ).rejects.toThrow("raw launch failure");
@@ -362,7 +365,9 @@ describe("launchBrowserSession", () => {
     // 2. Aborting options.signal cancels a pending resolveBrowser immediately
     const abortController = new AbortController();
     let releaseSignalResolve!: (res: BrowserResolution) => void;
-    setTimeout(() => abortController.abort("cancel-resolve"), 20);
+    setTimeout(() => {
+      abortController.abort("cancel-resolve");
+    }, 20);
     const signalErr = await Effect.runPromise(
       Effect.flip(
         Effect.scoped(

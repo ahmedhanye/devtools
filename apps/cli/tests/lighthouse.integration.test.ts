@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+
 import { createBufferOutput } from "@devtools/core/node";
 import { createManagedDatabase } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+
 import { runCli } from "../src";
 import { runLighthouseOpenCommand } from "../src/commands/lighthouse/open";
 

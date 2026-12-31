@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import React from "react";
+
 import { Mermaid } from "../src/components/mermaid";
 
 interface GlobalWithReactAct {
@@ -38,11 +40,11 @@ describe("diagram rendering component client lifecycle (integration)", () => {
     const holder: { config: CapturedMermaidConfig | null } = { config: null };
     const origInitialize = mermaid.initialize;
     mermaid.initialize = (cfg: Parameters<typeof mermaid.initialize>[0]) => {
-      holder.config = cfg ?? {};
-      return origInitialize(cfg);
+      holder.config = cfg;
+      origInitialize(cfg);
     };
     mermaid.render = (async (id: string) => ({
-      svg: `<svg id="${id}" data-testid="live-svg"></svg>`,
+      svg: `<svg id="${id}" aria-label="Live mermaid diagram"></svg>`,
     })) as unknown as typeof mermaid.render;
 
     try {
@@ -65,7 +67,9 @@ describe("diagram rendering component client lifecycle (integration)", () => {
 
       expect(holder.config?.securityLevel).toBe("strict");
       expect(holder.config?.startOnLoad).toBe(false);
-      expect(container.innerHTML).toContain('data-testid="live-svg"');
+      expect(container.innerHTML).toContain(
+        'aria-label="Live mermaid diagram"',
+      );
 
       mermaid.render = async () => {
         throw new Error("Syntax error in diagram");

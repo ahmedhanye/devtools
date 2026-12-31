@@ -1,6 +1,8 @@
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { ApiRequestError } from "@/shared/api";
+
 import {
   buildLighthouseRunsQueryString,
   getActiveAuditJob,
@@ -269,7 +271,7 @@ describe("lighthouse-api client", () => {
         }),
       }),
     );
-    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledOnce();
 
     es1.emit("complete", new Event("complete"));
     es1.emit(
@@ -283,14 +285,14 @@ describe("lighthouse-api client", () => {
         }),
       }),
     );
-    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledOnce();
     expect(es1.closed).toBe(true);
     unsub1();
 
     subscribeToAuditJob("job-2", { onComplete, onConnectionError });
     const es2 = FakeEventSource.latest!;
     es2.emit("complete", new MessageEvent("complete", { data: "not-json" }));
-    expect(onConnectionError).toHaveBeenCalledTimes(1);
+    expect(onConnectionError).toHaveBeenCalledOnce();
 
     subscribeToAuditJob("job-2b", { onConnectionError });
     const es2b = FakeEventSource.latest!;
@@ -317,7 +319,7 @@ describe("lighthouse-api client", () => {
         }),
       }),
     );
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledOnce();
 
     subscribeToAuditJob("job-5", { onConnectionError });
     const es5 = FakeEventSource.latest!;
@@ -382,6 +384,8 @@ describe("lighthouse-api client", () => {
   it("no-ops SSE subscription when EventSource is unavailable", () => {
     vi.stubGlobal("EventSource", undefined);
     const unsub = subscribeToAuditJob("job-ssr", {});
-    expect(() => unsub()).not.toThrow();
+    expect(() => {
+      unsub();
+    }).not.toThrow();
   });
 });

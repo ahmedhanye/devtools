@@ -8,7 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
 import type { Page } from "fumadocs-core/source";
+
 import { buildSearchIndex, resolvePageDetails } from "../src/lib/docs-index";
 
 describe("resolvePageDetails path confinement (Unit)", () => {
@@ -24,10 +26,12 @@ describe("resolvePageDetails path confinement (Unit)", () => {
 
     mkdirSync(subDir, { recursive: true });
     mkdirSync(siblingDir, { recursive: true });
+    const noTitleDoc = path.join(docsRoot, "no-title.mdx");
     writeFileSync(
       validDoc,
       "---\ntitle: Confined Intro\ndescription: Safe doc\n---\nBody",
     );
+    writeFileSync(noTitleDoc, "---\ndescription: Only desc\n---\nBody");
     writeFileSync(outsideDoc, "---\ntitle: SECRET_OUTSIDE\n---\nLeak");
     writeFileSync(siblingDoc, "---\ntitle: SIBLING_SECRET\n---\nLeak");
     symlinkSync(outsideDoc, symlinkDoc);
@@ -50,6 +54,20 @@ describe("resolvePageDetails path confinement (Unit)", () => {
       expect(resolvePageDetails(validBodyPage, { docsRoot }).title).toBe(
         "Confined Intro",
       );
+
+      expect(
+        resolvePageDetails(
+          {
+            path: "no-title.mdx",
+            data: { info: { fullPath: noTitleDoc } },
+          } as unknown as Page,
+          { docsRoot },
+        ),
+      ).toEqual({
+        title: "DevTools Documentation",
+        description: "Only desc",
+        content: "Body",
+      });
 
       const traversedBodyPage = {
         path: "intro.mdx",
@@ -207,5 +225,16 @@ describe("resolvePageDetails path confinement (Unit)", () => {
     expect(fallbackIndex.structuredData.contents[0]?.content).toBe(
       "Summary fallback",
     );
+
+    const emptyDescFallback = await buildSearchIndex({
+      url: "/docs/empty",
+      path: "empty.mdx",
+      data: {
+        title: "",
+        load: async () => ({ structuredData: null }),
+      },
+    } as unknown as Page);
+    expect(emptyDescFallback.title).toBe("DevTools Documentation");
+    expect(emptyDescFallback.structuredData.contents[0]?.content).toBe("");
   });
 });

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
+
 import type { LighthouseStore } from "../src/application";
 import type { LighthouseProgressEvent } from "../src/contracts";
 import { createLighthouseStore } from "../src/wiring";

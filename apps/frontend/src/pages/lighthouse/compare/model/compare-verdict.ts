@@ -3,6 +3,7 @@ import type {
   LighthouseInsightItem,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
+
 import {
   computeDelta,
   formatCwvValue,
@@ -251,7 +252,12 @@ export function resolveInsightAuditRowData(
   baselineInsights: ReadonlyMap<string, LighthouseInsightItem>,
   comparisonInsights: ReadonlyMap<string, LighthouseInsightItem>,
   variant: "resolved" | "regressed",
-) {
+): {
+  savings: string | null;
+  beforeVal: string;
+  afterVal: string;
+  description: string | undefined;
+} {
   const base = baselineInsights.get(itemId);
   const comp = comparisonInsights.get(itemId);
   const fallbacks = INSIGHT_STATUS_FALLBACKS[variant];
@@ -267,7 +273,13 @@ export function buildMsCwvMetric(
   label: string,
   key: "lcpMs" | "tbtMs",
   diff: LighthouseDiffResponse,
-) {
+): {
+  label: string;
+  a: string;
+  b: string;
+  delta: number | null;
+  unit: string;
+} {
   const rawDelta = diff.deltas.metrics[key];
   return {
     label,

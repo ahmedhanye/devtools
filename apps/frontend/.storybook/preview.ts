@@ -7,11 +7,14 @@ import addonVitest from "@storybook/addon-vitest";
 import { definePreview } from "@storybook/nextjs-vite";
 import addonPseudoStates from "storybook-addon-pseudo-states";
 import { INITIAL_VIEWPORTS } from "storybook/viewport";
+
 import { setDefaultTimestampTimeZone } from "../src/entities/lighthouse-run";
+
 import "../src/app/globals.css";
 import { ShellDocsContainer } from "./docs-container";
 import { STORYBOOK_VIEWPORTS, themeModes } from "./modes";
 import { withPreviewTheme } from "./preview-theme";
+
 import "./storybook.css";
 
 setDefaultTimestampTimeZone("UTC");

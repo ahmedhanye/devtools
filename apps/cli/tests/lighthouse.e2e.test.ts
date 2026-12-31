@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { createManagedDatabase } from "@devtools/db";
 import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import type { Server } from "bun";

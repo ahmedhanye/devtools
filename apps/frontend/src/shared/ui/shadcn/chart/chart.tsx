@@ -3,7 +3,9 @@
 import * as React from "react";
 import type * as RechartsPrimitive from "recharts";
 import type { TooltipValueType } from "recharts";
+
 import { cn } from "@/shared/lib";
+
 import {
   formatTooltipValue,
   getPayloadConfigFromPayload,
@@ -119,7 +121,7 @@ function renderTooltipHeader(args: {
   const content = args.labelFormatter
     ? args.labelFormatter(rawTitle, args.payload)
     : rawTitle;
-  return content ? (
+  return content !== undefined && content !== null && content !== false ? (
     <div className={cn("font-medium", args.labelClassName)}>{content}</div>
   ) : null;
 }
@@ -253,10 +255,21 @@ function TooltipItemRow({
   const rowClass =
     indicator === "dot" ? TOOLTIP_ROW_DOT_CLASS : TOOLTIP_ROW_BASE_CLASS;
 
-  if (formatter && item.value !== undefined && item.name) {
+  if (
+    formatter &&
+    item.value !== undefined &&
+    item.name !== undefined &&
+    item.name !== ""
+  ) {
+    type NonNullFormatter = NonNullable<TooltipFormatter>;
+    const rowPayload: Parameters<NonNullFormatter>[4] = Array.isArray(
+      item.payload,
+    )
+      ? (item.payload as Parameters<NonNullFormatter>[4])
+      : [];
     return (
       <div className={rowClass}>
-        {formatter(item.value, item.name, item, index, item.payload)}
+        {formatter(item.value, item.name, item, index, rowPayload)}
       </div>
     );
   }
@@ -306,7 +319,7 @@ function ChartTooltipContent({
   >) {
   const { config } = useChart();
 
-  if (!active || !payload?.length) {
+  if (active !== true || payload === undefined || payload.length === 0) {
     return null;
   }
 
@@ -356,6 +369,7 @@ function ChartLegendContent({
   className,
   hideIcon = false,
   payload,
+  // oxlint-disable-next-line typescript/no-deprecated -- mirrors Recharts DefaultLegendContentProps.verticalAlign passed by Legend
   verticalAlign = "bottom",
   nameKey,
 }: React.ComponentProps<"div"> & {
@@ -364,7 +378,7 @@ function ChartLegendContent({
 } & RechartsPrimitive.DefaultLegendContentProps) {
   const { config } = useChart();
 
-  if (!payload?.length) {
+  if (payload === undefined || payload.length === 0) {
     return null;
   }
 

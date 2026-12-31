@@ -51,5 +51,6 @@ Match the components registered in [`page.tsx`](src/app/docs/[[...slug]]/page.ts
 | :-------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | `bun run dev:site`                                  | Start the local Fumadocs dev server on port `3001`.                                                           |
 | `bun run lint:docs`                                 | Validate MDX code fences, `/docs/...` links, `#heading` anchors, machine paths, and `meta.json` completeness. |
+| `bun run lint`                                      | Run Oxlint including [`site/.oxlintrc.json`](.oxlintrc.json) (`oxlint-plugin-react-doctor` and React rules).  |
 | `bun run format:check`                              | Verify Markdown and MDX formatting.                                                                           |
 | `bunx turbo run build test --filter=@devtools/site` | Build the static export and run the `@devtools/site` test suite.                                              |

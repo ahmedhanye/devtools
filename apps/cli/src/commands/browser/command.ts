@@ -5,7 +5,14 @@ import type {
 } from "@devtools/browser";
 import type { EnvMap } from "@devtools/core";
 import type { OutputPort } from "@devtools/core/node";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+
 import { createStreamColors } from "../../shared/terminal";
+
+const encodePrettyJson = Schema.encodeUnknownResult(
+  Schema.fromJsonString(Schema.Unknown, { space: 2 }),
+);
 
 function createBrowserIoPorts(deps: {
   output?: OutputPort | undefined;
@@ -13,11 +20,23 @@ function createBrowserIoPorts(deps: {
 }) {
   const output = deps.output;
   return {
-    log: output ? (msg: string) => output.writeStdout(msg) : () => {},
-    error: output ? (msg: string) => output.writeStderr(msg) : () => {},
+    log: output
+      ? (msg: string) => {
+          output.writeStdout(msg);
+        }
+      : () => {},
+    error: output
+      ? (msg: string) => {
+          output.writeStderr(msg);
+        }
+      : () => {},
     writeStderr:
       deps.writeStderr ??
-      (output ? (chunk: string) => output.writeStderr(chunk) : () => {}),
+      (output
+        ? (chunk: string) => {
+            output.writeStderr(chunk);
+          }
+        : () => {}),
   };
 }
 
@@ -74,14 +93,15 @@ export async function runBrowserStatusCommand(
     ...(options.signal ? { signal: options.signal } : {}),
   });
 
-  if (options.signal?.aborted) {
+  if (options.signal?.aborted === true) {
     return 130;
   }
 
   const { pcStderr, pcStdout } = createStreamColors(options.env, deps);
 
-  if (options.json) {
-    log(JSON.stringify(status, null, 2));
+  if (options.json === true) {
+    const encoded = encodePrettyJson(status);
+    log(Result.isSuccess(encoded) ? encoded.success : "{}");
     return status.found ? 0 : 1;
   }
 
@@ -167,6 +187,6 @@ export async function runBrowserInstallCommand(
     }
     const message = err instanceof Error ? err.message : String(err);
     error(pcStderr.red(`Failed to install browser: ${message}`));
-    return options.signal?.aborted ? 130 : 1;
+    return options.signal?.aborted === true ? 130 : 1;
   }
 }

@@ -1,15 +1,16 @@
 "use client";
 
-import type * as React from "react";
-import { useCallback } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import type {
   AuditJob,
   LighthouseCategoryId,
   LighthouseFormFactor,
 } from "@devtools/lighthouse/schemas";
 import { AlertCircle, Monitor, Play, Smartphone } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import type * as React from "react";
+import { useCallback, useId } from "react";
+
 import {
   buildActiveJobUrl,
   CATEGORY_LABELS,
@@ -38,6 +39,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/shared/ui";
+
 import {
   TRIGGER_ITERATION_ITEMS,
   useTriggerAuditForm,
@@ -133,18 +135,24 @@ function CategoryCheckboxCard({
   checked: boolean;
   onToggle: (categoryId: LighthouseCategoryId) => void;
 }) {
+  const checkboxId = useId();
   const handleCheckedChange = useCallback(() => {
     onToggle(categoryId);
   }, [categoryId, onToggle]);
 
   return (
     <label
+      htmlFor={checkboxId}
       className={cn(
         "flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-start transition-colors hover:bg-accent/50",
         checked ? "border-foreground bg-card" : "",
       )}
     >
-      <Checkbox checked={checked} onCheckedChange={handleCheckedChange} />
+      <Checkbox
+        id={checkboxId}
+        checked={checked}
+        onCheckedChange={handleCheckedChange}
+      />
       <div className="min-w-0">
         <div className="text-xs font-medium text-foreground">
           {CATEGORY_LABELS[categoryId]}
@@ -188,7 +196,10 @@ function ActiveJobBlockerAlert({
       <AlertDescription>
         <span>
           Only one Audit Job executes at a time
-          {jobUrl ? ` (${shortUrlLabel(jobUrl)})` : ""}.{" "}
+          {jobUrl !== undefined && jobUrl.length > 0
+            ? ` (${shortUrlLabel(jobUrl)})`
+            : ""}
+          .{" "}
         </span>
         <Link
           href={buildActiveJobUrl(jobId)}
@@ -202,6 +213,14 @@ function ActiveJobBlockerAlert({
   );
 }
 
+function getTriggerSubmitLabel(
+  hasActiveJob: boolean,
+  isPending: boolean,
+): string {
+  if (hasActiveJob) return "Audit Job Active...";
+  return isPending ? "Starting Audit..." : "Run Lighthouse Audit";
+}
+
 function TriggerAuditForm({
   initialUrl,
   onClose,
@@ -212,19 +231,18 @@ function TriggerAuditForm({
   onJobStarted?: (job: AuditJob) => void;
 }) {
   const form = useTriggerAuditForm({ initialUrl, onClose, onJobStarted });
-
-  const submitLabel = form.effectiveActiveJobId
-    ? "Audit Job Active..."
-    : form.isPending
-      ? "Starting Audit..."
-      : "Run Lighthouse Audit";
+  const activeJobId = form.effectiveActiveJobId ?? "";
+  const submitLabel = getTriggerSubmitLabel(
+    activeJobId.length > 0,
+    form.isPending,
+  );
 
   return (
     <form onSubmit={form.handleSubmit} className="flex flex-1 flex-col">
       <div className="flex flex-1 flex-col gap-5 px-4">
-        {form.effectiveActiveJobId ? (
+        {activeJobId.length > 0 ? (
           <ActiveJobBlockerAlert
-            jobId={form.effectiveActiveJobId}
+            jobId={activeJobId}
             jobUrl={form.activeJob?.url}
             onNavigate={onClose}
           />
@@ -248,7 +266,9 @@ function TriggerAuditForm({
                   type="button"
                   variant="outline"
                   size="xs"
-                  onClick={() => form.setUrl(entry.url)}
+                  onClick={() => {
+                    form.setUrl(entry.url);
+                  }}
                 >
                   {entry.label}
                 </Button>
@@ -306,7 +326,8 @@ function TriggerAuditForm({
           </div>
         </div>
 
-        {form.submissionErrorMessage ? (
+        {form.submissionErrorMessage !== null &&
+        form.submissionErrorMessage.length > 0 ? (
           <Alert variant="destructive">
             <AlertCircle className="size-4" />
             <AlertTitle>Unable to start audit</AlertTitle>

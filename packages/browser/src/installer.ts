@@ -8,11 +8,15 @@ import {
 } from "@puppeteer/browsers";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+
 import { resolveManagedCacheDir } from "./config";
 import {
   type BrowserAbortedError,
-  UnsupportedBrowserPlatformError,
+  type BrowserOperationError,
+  type UnsupportedBrowserPlatformError,
+  makeUnsupportedBrowserPlatformError,
   runAbortableBrowserEffect,
+  toBrowserOperationError,
   withAbortSignal,
 } from "./errors";
 import type { InstallBrowserOptions, InstalledBrowser } from "./types";
@@ -41,10 +45,6 @@ export interface BrowserInstallerDependencies {
     | undefined;
 }
 
-function toInstallError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
-}
-
 function buildArchiveInstallOptions(
   buildId: string,
   cacheDir: string,
@@ -70,14 +70,14 @@ function buildArchiveInstallOptions(
 
 function ensureCacheDirEffect(
   options: InstallBrowserOptions | undefined,
-): Effect.Effect<string, Error, FileSystem.FileSystem> {
+): Effect.Effect<string, BrowserOperationError, FileSystem.FileSystem> {
   const cacheDir =
     options?.cacheDir ??
     resolveManagedCacheDir(undefined, { env: options?.env });
   return Effect.flatMap(FileSystem.FileSystem, (fs) =>
     fs
       .makeDirectory(cacheDir, { recursive: true })
-      .pipe(Effect.mapError(toInstallError), Effect.as(cacheDir)),
+      .pipe(Effect.mapError(toBrowserOperationError), Effect.as(cacheDir)),
   );
 }
 
@@ -90,7 +90,7 @@ export const installBrowserEffect = (
   deps?: BrowserInstallerDependencies,
 ): Effect.Effect<
   InstalledBrowser,
-  BrowserAbortedError | UnsupportedBrowserPlatformError | Error,
+  BrowserAbortedError | UnsupportedBrowserPlatformError | BrowserOperationError,
   FileSystem.FileSystem
 > =>
   withAbortSignal(
@@ -103,14 +103,14 @@ export const installBrowserEffect = (
       const runInstall = deps?.install ?? defaultInstall;
 
       const platform = detectBrowserPlatform();
-      if (!platform) {
-        return yield* Effect.fail(new UnsupportedBrowserPlatformError());
+      if (platform === undefined) {
+        return yield* Effect.fail(makeUnsupportedBrowserPlatformError());
       }
 
       const buildId = yield* Effect.tryPromise({
         try: () =>
           resolveBuild(Browser.CHROMEHEADLESSSHELL, platform, "stable"),
-        catch: toInstallError,
+        catch: toBrowserOperationError,
       });
 
       const installed = yield* Effect.tryPromise({
@@ -118,7 +118,7 @@ export const installBrowserEffect = (
           runInstall(
             buildArchiveInstallOptions(buildId, cacheDir, options?.onProgress),
           ),
-        catch: toInstallError,
+        catch: toBrowserOperationError,
       });
 
       return {

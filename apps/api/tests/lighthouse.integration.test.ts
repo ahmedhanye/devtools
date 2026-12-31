@@ -1,9 +1,5 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
 import {
   existsSync,
   mkdirSync,
@@ -14,19 +10,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import {
   API_ERROR_CODES,
   ApiErrorResponseSchema,
   STRICT_DECODE_OPTIONS,
 } from "@devtools/core";
-import * as Schema from "effect/Schema";
+import { createManagedDatabase, type ManagedDatabase } from "@devtools/db";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
 import type {
   LighthouseBatchExecutionResult,
   NewLighthouseRunRecord,
 } from "@devtools/lighthouse/contracts";
 import { EMPTY_LIGHTHOUSE_RUN_SUMMARY } from "@devtools/lighthouse/domain";
-import { createLighthouseStore } from "@devtools/lighthouse/wiring";
 import {
   ActiveAuditJobResponseSchema,
   LighthouseDiffResponseSchema,
@@ -34,6 +30,12 @@ import {
   ListLighthouseRunsResponseSchema,
   TriggerLighthouseAuditResponseSchema,
 } from "@devtools/lighthouse/schemas";
+import { createLighthouseStore } from "@devtools/lighthouse/wiring";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+
 import { createApp } from "../src/index";
 import { executeApiRequest } from "./http-test-helper";
 
@@ -347,7 +349,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       expect(badRunsErr.error.details).toMatchObject({
         formErrors: [],
         fieldErrors: {
-          runs: expect.any(Array),
+          runs: expect.any(Array) as unknown,
         },
       });
 
@@ -428,7 +430,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         "/api/lighthouse/runs?limit=2&offset=0",
       );
       expect(allRes.status).toBe(200);
-      const allRaw = await allRes.json();
+      const allRaw: unknown = await allRes.json();
       const allData = Schema.decodeUnknownSync(
         ListLighthouseRunsResponseSchema,
         STRICT_DECODE_OPTIONS,
@@ -484,7 +486,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       expect(invalidQueryErr.error.details).toMatchObject({
         formErrors: [],
         fieldErrors: {
-          limit: expect.any(Array),
+          limit: expect.any(Array) as unknown,
         },
       });
 
@@ -1053,7 +1055,7 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       expect(missingParamsErr.error.details).toMatchObject({
         formErrors: [],
         fieldErrors: {
-          comparison: expect.any(Array),
+          comparison: expect.any(Array) as unknown,
         },
       });
 
@@ -1158,8 +1160,12 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
       let closeBody!: () => void;
       const slowBody = new ReadableStream<Uint8Array>({
         start(controller) {
-          enqueueBody = (c) => controller.enqueue(c);
-          closeBody = () => controller.close();
+          enqueueBody = (c) => {
+            controller.enqueue(c);
+          };
+          closeBody = () => {
+            controller.close();
+          };
         },
       });
       const pendingPost = executeApiRequest(

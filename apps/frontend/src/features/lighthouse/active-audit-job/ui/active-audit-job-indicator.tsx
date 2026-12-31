@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+
 import { buildActiveJobUrl, shortUrlLabel } from "@/entities/lighthouse-run";
 import {
   Badge,
@@ -9,6 +10,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/shared/ui";
+
 import { useActiveAuditJob } from "../model/use-active-audit-job";
 
 /**

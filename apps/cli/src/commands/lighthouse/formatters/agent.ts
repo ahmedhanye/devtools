@@ -1,6 +1,10 @@
 import type {
+  AttributedElement,
+  LighthouseCategoryScores,
+  LighthouseCoreWebVitals,
   LighthouseFormFactor,
   LighthouseRunRecord,
+  LighthouseRunSummary,
   NormalizedLighthouseRun,
 } from "@devtools/lighthouse/contracts";
 import { EMPTY_LIGHTHOUSE_RUN_SUMMARY } from "@devtools/lighthouse/domain";
@@ -43,11 +47,188 @@ function getCwvStatus(
 ): "GOOD" | "NEEDS IMPROVEMENT" | "POOR" | "N/A" {
   if (val === null || val === undefined) return "N/A";
   const [goodMax, poorMax] = CWV_THRESHOLDS[metric];
-  return val <= goodMax
-    ? "GOOD"
-    : val <= poorMax
-      ? "NEEDS IMPROVEMENT"
-      : "POOR";
+  if (val <= goodMax) return "GOOD";
+  return val <= poorMax ? "NEEDS IMPROVEMENT" : "POOR";
+}
+
+function nonEmpty(value: string | null | undefined): string | null {
+  return value !== null && value !== undefined && value.length > 0
+    ? value
+    : null;
+}
+
+function extractFirstSentence(description: string): string | null {
+  if (description.length === 0) return null;
+  const firstPart = description.split(/\.\s+/)[0]?.trim();
+  return nonEmpty(firstPart) ?? description;
+}
+
+interface AgentRunView {
+  readonly url: string;
+  readonly factor: LighthouseFormFactor;
+  readonly scores: LighthouseCategoryScores;
+  readonly metrics: LighthouseCoreWebVitals;
+  readonly summary: LighthouseRunSummary;
+}
+
+function resolveAgentRunView(
+  run: NormalizedLighthouseRun | LighthouseRunRecord,
+  formFactor?: LighthouseFormFactor,
+): AgentRunView {
+  if ("summaryJson" in run) {
+    return {
+      url: run.url,
+      factor: formFactor ?? run.formFactor,
+      scores: {
+        performanceScore: run.performanceScore,
+        accessibilityScore: run.accessibilityScore,
+        bestPracticesScore: run.bestPracticesScore,
+        seoScore: run.seoScore,
+      },
+      metrics: {
+        lcpMs: run.lcpMs,
+        cls: run.cls,
+        tbtMs: run.tbtMs,
+        fcpMs: run.fcpMs,
+        siMs: run.siMs,
+        ttfbMs: run.ttfbMs,
+      },
+      summary: run.summaryJson ?? EMPTY_LIGHTHOUSE_RUN_SUMMARY,
+    };
+  }
+  return {
+    url: run.requestedUrl,
+    factor: formFactor ?? "mobile",
+    scores: run.scores,
+    metrics: run.metrics,
+    summary: run.summary,
+  };
+}
+
+function formatElementDetailLines(element: AttributedElement): string[] {
+  const lines: string[] = [];
+  const snippet = nonEmpty(element.snippet);
+  if (snippet !== null) {
+    lines.push(`  - Snippet: \`${snippet}\``);
+  }
+  if (element.boundingRect) {
+    const { width, height, left, top } = element.boundingRect;
+    lines.push(`  - Rect: ${width}x${height} at (${left}, ${top})`);
+  }
+  return lines;
+}
+
+function buildCwvSection(
+  metrics: LighthouseCoreWebVitals,
+  summary: LighthouseRunSummary,
+): string[] {
+  const lcpSelector = nonEmpty(summary.lcpElement?.selector);
+  const clsSelector = nonEmpty(summary.clsCulprits[0]?.element.selector);
+  return [
+    "## Core Web Vitals",
+    "| Metric | Value | Target | Status | Note |",
+    "| :--- | :--- | :--- | :--- | :--- |",
+    `| LCP | ${formatMs(metrics.lcpMs)} | <= 2,500 ms | ${getCwvStatus("lcp", metrics.lcpMs)} | ${lcpSelector !== null ? `Element: ${lcpSelector}` : "-"} |`,
+    `| CLS | ${formatFloat(metrics.cls)} | <= 0.100 | ${getCwvStatus("cls", metrics.cls)} | ${clsSelector !== null ? `Culprit: ${clsSelector}` : "-"} |`,
+    `| TBT | ${formatMs(metrics.tbtMs)} | <= 200 ms | ${getCwvStatus("tbt", metrics.tbtMs)} | - |`,
+    `| FCP | ${formatMs(metrics.fcpMs)} | <= 1,800 ms | ${getCwvStatus("fcp", metrics.fcpMs)} | - |`,
+    `| TTFB | ${formatMs(metrics.ttfbMs)} | <= 800 ms | ${getCwvStatus("ttfb", metrics.ttfbMs)} | - |`,
+    "",
+  ];
+}
+
+function buildAttributionSection(summary: LighthouseRunSummary): string[] {
+  if (summary.lcpElement === null && summary.clsCulprits.length === 0) {
+    return [];
+  }
+  const lines = ["## High-Priority Element Attributions"];
+  if (summary.lcpElement) {
+    lines.push(`- **LCP Element**: \`${summary.lcpElement.selector}\``);
+    lines.push(...formatElementDetailLines(summary.lcpElement));
+    if (summary.lcpPhases) {
+      const {
+        timeToFirstByteMs,
+        resourceLoadDelayMs,
+        resourceLoadDurationMs,
+        elementRenderDelayMs,
+      } = summary.lcpPhases;
+      lines.push(
+        `  - Phases: TTFB: ${formatMs(timeToFirstByteMs)} | Load Delay: ${formatMs(resourceLoadDelayMs)} | Load Duration: ${formatMs(resourceLoadDurationMs)} | Render Delay: ${formatMs(elementRenderDelayMs)}`,
+      );
+    }
+  }
+  for (const culprit of summary.clsCulprits.slice(0, 3)) {
+    lines.push(
+      `- **CLS Culprit**: \`${culprit.element.selector}\` (Shift Score: ${culprit.score.toFixed(3)})`,
+    );
+    lines.push(...formatElementDetailLines(culprit.element));
+    if (culprit.causes.length > 0) {
+      lines.push(`  - Cause: ${culprit.causes.map((c) => c.cause).join("; ")}`);
+    }
+  }
+  lines.push("");
+  return lines;
+}
+
+function formatDiagnosticItem(
+  index: number,
+  title: string,
+  id: string,
+  suffix: string,
+  description: string,
+): string[] {
+  const lines = [`${index}. **${title}** (\`${id}\`)${suffix}`];
+  const sentence = extractFirstSentence(description);
+  if (sentence !== null) {
+    lines.push(`   - ${sentence}.`);
+  }
+  return lines;
+}
+
+function buildDiagnosticsSection(summary: LighthouseRunSummary): string[] {
+  const sortedInsights = summary.insights.toSorted((a, b) => {
+    const sumA = Object.values(a.metricSavings).reduce((x, y) => x + y, 0);
+    const sumB = Object.values(b.metricSavings).reduce((x, y) => x + y, 0);
+    return sumB - sumA;
+  });
+  if (sortedInsights.length === 0 && summary.failedAudits.length === 0) {
+    return [];
+  }
+  const lines = ["## Prioritized Diagnostics & Action Items"];
+  let itemIdx = 1;
+  const entries = [
+    ...sortedInsights.slice(0, 5).map((insight) => {
+      const savings = nonEmpty(insight.displayValue);
+      return {
+        title: insight.title,
+        id: insight.id,
+        suffix: savings !== null ? ` (${savings})` : "",
+        description: insight.description,
+      };
+    }),
+    ...summary.failedAudits.slice(0, 3).map((audit) => {
+      const category = nonEmpty(audit.category);
+      return {
+        title: audit.title,
+        id: audit.id,
+        suffix: category !== null ? ` [${category}]` : "",
+        description: audit.description,
+      };
+    }),
+  ];
+  for (const entry of entries) {
+    lines.push(
+      ...formatDiagnosticItem(
+        itemIdx++,
+        entry.title,
+        entry.id,
+        entry.suffix,
+        entry.description,
+      ),
+    );
+  }
+  lines.push("");
+  return lines;
 }
 
 /**
@@ -62,159 +243,17 @@ export function formatAgentMarkdown(
   run: NormalizedLighthouseRun | LighthouseRunRecord,
   formFactor?: LighthouseFormFactor,
 ): string {
-  const isRow = "summaryJson" in run;
-
-  const url = isRow ? run.url : run.requestedUrl;
-  const factor = formFactor ?? (isRow ? run.formFactor : "mobile");
-
-  const scores = isRow
-    ? {
-        performanceScore: run.performanceScore,
-        accessibilityScore: run.accessibilityScore,
-        bestPracticesScore: run.bestPracticesScore,
-        seoScore: run.seoScore,
-      }
-    : run.scores;
-
-  const metrics = isRow
-    ? {
-        lcpMs: run.lcpMs,
-        cls: run.cls,
-        tbtMs: run.tbtMs,
-        fcpMs: run.fcpMs,
-        siMs: run.siMs,
-        ttfbMs: run.ttfbMs,
-      }
-    : run.metrics;
-
-  const summary = isRow
-    ? (run.summaryJson ?? EMPTY_LIGHTHOUSE_RUN_SUMMARY)
-    : run.summary;
-
-  const md: string[] = [];
-
-  // Header & Scores
-  md.push(`# Lighthouse Audit: ${url} (${factor})`);
-  md.push(
+  const { url, factor, scores, metrics, summary } = resolveAgentRunView(
+    run,
+    formFactor,
+  );
+  const md = [
+    `# Lighthouse Audit: ${url} (${factor})`,
     `Scores: Performance: ${scores.performanceScore ?? "N/A"} | Accessibility: ${scores.accessibilityScore ?? "N/A"} | Best Practices: ${scores.bestPracticesScore ?? "N/A"} | SEO: ${scores.seoScore ?? "N/A"}`,
-  );
-  md.push("");
-
-  // Core Web Vitals
-  md.push("## Core Web Vitals");
-  md.push("| Metric | Value | Target | Status | Note |");
-  md.push("| :--- | :--- | :--- | :--- | :--- |");
-
-  const lcpStatus = getCwvStatus("lcp", metrics.lcpMs);
-  const clsStatus = getCwvStatus("cls", metrics.cls);
-  const tbtStatus = getCwvStatus("tbt", metrics.tbtMs);
-  const fcpStatus = getCwvStatus("fcp", metrics.fcpMs);
-  const ttfbStatus = getCwvStatus("ttfb", metrics.ttfbMs);
-
-  md.push(
-    `| LCP | ${formatMs(metrics.lcpMs)} | <= 2,500 ms | ${lcpStatus} | ${summary.lcpElement?.selector ? `Element: ${summary.lcpElement.selector}` : "-"} |`,
-  );
-  md.push(
-    `| CLS | ${formatFloat(metrics.cls)} | <= 0.100 | ${clsStatus} | ${summary.clsCulprits[0]?.element.selector ? `Culprit: ${summary.clsCulprits[0].element.selector}` : "-"} |`,
-  );
-  md.push(
-    `| TBT | ${formatMs(metrics.tbtMs)} | <= 200 ms | ${tbtStatus} | - |`,
-  );
-  md.push(
-    `| FCP | ${formatMs(metrics.fcpMs)} | <= 1,800 ms | ${fcpStatus} | - |`,
-  );
-  md.push(
-    `| TTFB | ${formatMs(metrics.ttfbMs)} | <= 800 ms | ${ttfbStatus} | - |`,
-  );
-  md.push("");
-
-  // Attributed Elements
-  const hasAttributions = summary.lcpElement || summary.clsCulprits.length > 0;
-  if (hasAttributions) {
-    md.push("## High-Priority Element Attributions");
-
-    if (summary.lcpElement) {
-      md.push(`- **LCP Element**: \`${summary.lcpElement.selector}\``);
-      if (summary.lcpElement.snippet) {
-        md.push(`  - Snippet: \`${summary.lcpElement.snippet}\``);
-      }
-      if (summary.lcpElement.boundingRect) {
-        const { width, height, left, top } = summary.lcpElement.boundingRect;
-        md.push(`  - Rect: ${width}x${height} at (${left}, ${top})`);
-      }
-      if (summary.lcpPhases) {
-        const {
-          timeToFirstByteMs,
-          resourceLoadDelayMs,
-          resourceLoadDurationMs,
-          elementRenderDelayMs,
-        } = summary.lcpPhases;
-        md.push(
-          `  - Phases: TTFB: ${formatMs(timeToFirstByteMs)} | Load Delay: ${formatMs(resourceLoadDelayMs)} | Load Duration: ${formatMs(resourceLoadDurationMs)} | Render Delay: ${formatMs(elementRenderDelayMs)}`,
-        );
-      }
-    }
-
-    if (summary.clsCulprits.length > 0) {
-      for (const culprit of summary.clsCulprits.slice(0, 3)) {
-        md.push(
-          `- **CLS Culprit**: \`${culprit.element.selector}\` (Shift Score: ${culprit.score.toFixed(3)})`,
-        );
-        if (culprit.element.snippet) {
-          md.push(`  - Snippet: \`${culprit.element.snippet}\``);
-        }
-        if (culprit.element.boundingRect) {
-          const { width, height, left, top } = culprit.element.boundingRect;
-          md.push(`  - Rect: ${width}x${height} at (${left}, ${top})`);
-        }
-        if (culprit.causes.length > 0) {
-          const causeDesc = culprit.causes.map((c) => c.cause).join("; ");
-          md.push(`  - Cause: ${causeDesc}`);
-        }
-      }
-    }
-
-    md.push("");
-  }
-
-  // Prioritized Diagnostics
-  const sortedInsights = summary.insights.toSorted((a, b) => {
-    const sumA = Object.values(a.metricSavings).reduce((x, y) => x + y, 0);
-    const sumB = Object.values(b.metricSavings).reduce((x, y) => x + y, 0);
-    return sumB - sumA;
-  });
-
-  const hasDiagnostics =
-    sortedInsights.length > 0 || summary.failedAudits.length > 0;
-  if (hasDiagnostics) {
-    md.push("## Prioritized Diagnostics & Action Items");
-    let itemIdx = 1;
-
-    for (const insight of sortedInsights.slice(0, 5)) {
-      const savingsStr = insight.displayValue ?? "";
-      const savingsInfo = savingsStr ? ` (${savingsStr})` : "";
-      md.push(
-        `${itemIdx++}. **${insight.title}** (\`${insight.id}\`)${savingsInfo}`,
-      );
-      if (insight.description) {
-        // Take first sentence of description to conserve tokens
-        const firstSentence =
-          insight.description.split(/\.\s+/)[0]?.trim() || insight.description;
-        md.push(`   - ${firstSentence}.`);
-      }
-    }
-
-    for (const audit of summary.failedAudits.slice(0, 3)) {
-      const cat = audit.category ? ` [${audit.category}]` : "";
-      md.push(`${itemIdx++}. **${audit.title}** (\`${audit.id}\`)${cat}`);
-      if (audit.description) {
-        const firstSentence =
-          audit.description.split(/\.\s+/)[0]?.trim() || audit.description;
-        md.push(`   - ${firstSentence}.`);
-      }
-    }
-    md.push("");
-  }
-
+    "",
+    ...buildCwvSection(metrics, summary),
+    ...buildAttributionSection(summary),
+    ...buildDiagnosticsSection(summary),
+  ];
   return stripAnsi(md.join("\n"));
 }

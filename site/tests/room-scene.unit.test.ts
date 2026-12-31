@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import * as THREE from "three";
+
 import { DARK_TERM_PAL, LIGHT_TERM_PAL } from "../src/lib/landing/content";
 import { computeRoomFrameState } from "../src/lib/landing/room-math";
 import {
@@ -74,7 +76,7 @@ describe("room-scene unit tests", () => {
     expect(rig.ambientLight.color.getHex()).toBe(0x2b251e);
     expect(rig.morningSunDirLight.color.getHex()).toBe(0xffebd0);
     expect(rig.morningSunDirLight.intensity).toBe(0);
-    expect(rig.screenMat.uniforms["uIsLightTerm"]?.value).toBe(0);
+    expect(rig.screenMat.uniforms.uIsLightTerm?.value).toBe(0);
 
     const lightCfg = applyRoomLighting(rig, true);
     expect(lightCfg.clearColor).toBe(0x2e2218);
@@ -82,13 +84,13 @@ describe("room-scene unit tests", () => {
     expect(rig.morningSunDirLight.color.getHex()).toBe(0xfff0d8);
     expect(rig.morningSunDirLight.intensity).toBe(2.6);
     expect(rig.lampPointLight.intensity).toBe(0.2);
-    expect(rig.screenMat.uniforms["uIsLightTerm"]?.value).toBe(1);
+    expect(rig.screenMat.uniforms.uIsLightTerm?.value).toBe(1);
 
     const pose = computeRoomFrameState(1.0, 1440, 800, 26, false);
     applyRoomPose(rig, pose);
     expect(rig.coneMesh.visible).toBe(true);
     expect(rig.matLightCone.opacity).toBe(1);
-    expect(rig.screenMat.uniforms["uRadius"]?.value).toBeCloseTo(0.085, 5);
+    expect(rig.screenMat.uniforms.uRadius?.value).toBeCloseTo(0.085, 5);
 
     const multiMat = new THREE.MeshBasicMaterial();
     let multiMatDisposed = false;
@@ -100,7 +102,9 @@ describe("room-scene unit tests", () => {
     ]);
     rig.scene.add(multiMatMesh);
 
-    expect(() => disposeRoomScene(rig)).not.toThrow();
+    expect(() => {
+      disposeRoomScene(rig);
+    }).not.toThrow();
     expect(multiMatDisposed).toBe(true);
   });
 });

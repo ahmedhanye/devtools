@@ -1,0 +1,326 @@
+import { describe, expect, test } from "bun:test";
+
+import plugin from "./devtools-hygiene.mjs";
+
+interface ReportedIssue {
+  messageId: string;
+  data?: Record<string, string>;
+}
+
+function createFakeContext(
+  filename: string,
+  comments: Array<{ value: string }> = [],
+) {
+  const reports: ReportedIssue[] = [];
+  const context = {
+    filename,
+    sourceCode: {
+      getAllComments: () =>
+        comments.map((comment, idx) => ({
+          value: comment.value,
+          loc: {
+            start: { line: idx + 1, column: 0 },
+            end: { line: idx + 1, column: comment.value.length },
+          },
+        })),
+    },
+    report(issue: ReportedIssue) {
+      reports.push(issue);
+    },
+  };
+  return { context, reports };
+}
+
+function getRule(name: string) {
+  const rule = plugin.rules[name];
+  if (!rule) {
+    throw new Error(`Missing rule: ${name}`);
+  }
+  return rule;
+}
+
+describe("devtools-hygiene oxlint plugin (Unit)", () => {
+  test("exports all four hygiene rules", () => {
+    expect(Object.keys(plugin.rules).toSorted()).toEqual([
+      "no-internal-barrel-reexport",
+      "no-prohibited-test-selector",
+      "no-unit-test-runtime",
+      "oxlint-disable-format",
+    ]);
+  });
+
+  test("oxlint-disable-format validates rule names, prefixes, and rationale", () => {
+    const rule = getRule("oxlint-disable-format");
+    const { context, reports } = createFakeContext("src/sample.ts", [
+      {
+        value:
+          " oxlint-disable-next-line no-control-regex -- assert ANSI absence",
+      },
+      { value: " oxlint-disable-next-line no-control-regex" },
+      {
+        value:
+          " oxlint-disable-next-line eslint/no-await-in-loop -- incremental read",
+      },
+      { value: " oxlint-disable-next-line -- missing rule name" },
+      { value: " oxlint-disable-line unicorn/no-thenable -- x" },
+      { value: " ordinary comment explaining logic" },
+    ]);
+    const visitors = rule.create(context);
+    visitors.Program?.({});
+
+    expect(reports.map((r) => r.messageId)).toEqual([
+      "missingRationale",
+      "eslintPrefix",
+      "missingRule",
+      "missingRationale",
+    ]);
+  });
+
+  test("no-internal-barrel-reexport allows boundary files and flags internal re-exports", () => {
+    const rule = getRule("no-internal-barrel-reexport");
+    const allowedFiles = [
+      "packages/core/src/index.ts",
+      "packages/core/src/node/index.ts",
+      "packages/db/src/schema/schema.ts",
+      "apps/frontend/src/shared/ui/shadcn/button/index.ts",
+      "apps/api/src/modules/lighthouse/index.ts",
+    ];
+    for (const file of allowedFiles) {
+      const { context, reports } = createFakeContext(file);
+      const visitors = rule.create(context);
+      visitors.ExportNamedDeclaration?.({ source: { value: "./x" } });
+      expect(reports).toEqual([]);
+    }
+
+    for (const file of [
+      "apps/frontend/src/features/demo/ui/barrel.ts",
+      "packages/core/src/internal/index.ts",
+    ]) {
+      const { context, reports } = createFakeContext(file);
+      const visitors = rule.create(context);
+      visitors.ExportNamedDeclaration?.({ source: null });
+      expect(reports).toEqual([]);
+      visitors.ExportNamedDeclaration?.({ source: { value: "./x" } });
+      expect(reports.map((r) => r.messageId)).toEqual(["internalBarrel"]);
+    }
+  });
+
+  test("no-unit-test-runtime flags runtime APIs only in *.unit.test.*", () => {
+    const rule = getRule("no-unit-test-runtime");
+
+    const integration = createFakeContext("tests/ok.integration.test.ts");
+    expect(Object.keys(rule.create(integration.context))).toEqual([]);
+
+    const { context, reports } = createFakeContext("tests/bad.unit.test.ts");
+    const visitors = rule.create(context);
+
+    visitors.ImportDeclaration?.({
+      source: { value: "node:http" },
+      specifiers: [
+        { type: "ImportDefaultSpecifier", local: { name: "httpAlias" } },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "createServer" },
+          local: { name: "makeServer" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "node:child_process" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "spawnSync" },
+          local: { name: "runSync" },
+        },
+      ],
+    });
+
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "Bun" },
+        property: { type: "Identifier", name: "serve" },
+        computed: false,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "Bun" },
+        property: { type: "Identifier", name: "spawn" },
+        computed: false,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "httpAlias" },
+        property: { type: "Identifier", name: "createServer" },
+        computed: false,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: { type: "Identifier", name: "makeServer" },
+    });
+    visitors.CallExpression?.({
+      callee: { type: "Identifier", name: "runSync" },
+    });
+    visitors.CallExpression?.({
+      callee: { type: "Identifier", name: "createManagedDatabase" },
+    });
+
+    expect(reports.map((r) => r.data?.name)).toEqual([
+      "Bun.serve",
+      "Bun.spawn",
+      "httpAlias.createServer",
+      "makeServer",
+      "runSync",
+      "createManagedDatabase",
+    ]);
+  });
+
+  test("no-prohibited-test-selector flags *ByTestId, data-testid, and querySelector in target suites", () => {
+    const rule = getRule("no-prohibited-test-selector");
+
+    const prod = createFakeContext("apps/frontend/src/app.tsx");
+    expect(Object.keys(rule.create(prod.context))).toEqual([]);
+
+    const { context, reports } = createFakeContext(
+      "apps/frontend/src/comp.stories.tsx",
+    );
+    const visitors = rule.create(context);
+
+    visitors.MemberExpression?.({
+      property: { type: "Identifier", name: "getByTestId" },
+      computed: false,
+    });
+    visitors.MemberExpression?.({
+      property: { type: "Identifier", name: "querySelector" },
+      computed: false,
+    });
+    visitors.MemberExpression?.({
+      property: { type: "Identifier", name: "contains" },
+      computed: false,
+    });
+    visitors.CallExpression?.({
+      callee: { type: "Identifier", name: "findAllByTestId" },
+    });
+    const testIdAttr = ["data", "testid"].join("-");
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        property: { type: "Identifier", name: "getAttribute" },
+        computed: false,
+      },
+      arguments: [{ type: "Literal", value: testIdAttr }],
+    });
+    visitors.JSXAttribute?.({
+      name: { type: "JSXIdentifier", name: testIdAttr },
+    });
+    visitors.Literal?.({
+      value: `[${testIdAttr}='hero']`,
+    });
+    visitors.TemplateElement?.({
+      value: { raw: `[${testIdAttr}="card"]` },
+    });
+
+    expect(reports.map((r) => r.messageId)).toEqual([
+      "testIdQuery",
+      "querySelector",
+      "testIdQuery",
+      "dataTestId",
+      "dataTestId",
+      "dataTestId",
+      "dataTestId",
+    ]);
+  });
+
+  test("handles legacy ESLint context getters and malformed AST nodes gracefully", () => {
+    const reports: ReportedIssue[] = [];
+    const legacyCtx = {
+      getFilename: () => "apps/frontend/src/legacy.stories.tsx",
+      getSourceCode: () => ({
+        getAllComments: () => [
+          {
+            value: " oxlint-disable-next-line no-console",
+            loc: { start: { line: 1, column: 0 }, end: { line: 1, column: 5 } },
+          },
+        ],
+      }),
+      report: (issue: ReportedIssue) => reports.push(issue),
+    };
+    const disableRule = getRule("oxlint-disable-format");
+    disableRule.create(legacyCtx).Program?.({});
+    expect(reports.map((r) => r.messageId)).toEqual(["missingRationale"]);
+
+    // Trigger getFilename(context) legacy getter fallback and empty fallback
+    const legacyBarrel = getRule("no-internal-barrel-reexport");
+    expect(
+      legacyBarrel.create({
+        getFilename: () => "packages/core/src/index.ts",
+        report: () => {},
+      }),
+    ).toEqual({});
+    expect(
+      Object.keys(
+        legacyBarrel.create({
+          report: () => {},
+        }),
+      ),
+    ).toEqual(["ExportNamedDeclaration"]);
+
+    const emptyCtx = { report: () => {} };
+    expect(disableRule.create(emptyCtx).Program?.({})).toBeUndefined();
+
+    const selectorReports: ReportedIssue[] = [];
+    const selectorRule = getRule("no-prohibited-test-selector");
+    const selectorVisitors = selectorRule.create({
+      filename: "apps/frontend/src/x.stories.tsx",
+      report: (issue: ReportedIssue) => selectorReports.push(issue),
+    });
+    selectorVisitors.MemberExpression?.({ computed: true });
+    selectorVisitors.MemberExpression?.({
+      computed: false,
+      property: { type: "Literal", value: "querySelector" },
+    });
+    expect(selectorReports).toEqual([]);
+
+    const runtimeReports: ReportedIssue[] = [];
+    const runtimeRule = getRule("no-unit-test-runtime");
+    const runtimeVisitors = runtimeRule.create({
+      filename: "tests/edge.unit.test.ts",
+      report: (issue: ReportedIssue) => runtimeReports.push(issue),
+    });
+    runtimeVisitors.ImportDeclaration?.({ source: null, specifiers: null });
+    runtimeVisitors.CallExpression?.({ callee: null });
+    runtimeVisitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "Bun" },
+        property: { type: "Identifier", name: "spawnSync" },
+        computed: false,
+      },
+    });
+    runtimeVisitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "http" },
+        property: { type: "Identifier", name: "createServer" },
+        computed: false,
+      },
+    });
+    runtimeVisitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "other" },
+        property: { type: "Identifier", name: "fn" },
+        computed: false,
+      },
+    });
+    expect(runtimeReports.map((r) => r.data?.name)).toEqual([
+      "Bun.spawnSync",
+      "http.createServer",
+    ]);
+  });
+});

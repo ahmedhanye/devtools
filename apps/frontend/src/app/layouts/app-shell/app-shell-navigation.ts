@@ -1,5 +1,5 @@
-import type * as React from "react";
 import { Gauge, LayoutDashboard } from "lucide-react";
+import type * as React from "react";
 
 export interface ShellNavItem {
   title: string;
@@ -43,7 +43,13 @@ export const BREADCRUMB_BY_ROUTE: Record<string, BreadcrumbRouteSpec> = {
   },
 };
 
-export function isNavItemActive(pathname: string, href: string): boolean {
+export function isNavItemActive(
+  pathname: string | null,
+  href: string,
+): boolean {
+  if (pathname === null) {
+    return false;
+  }
   if (href === "/") {
     return pathname === "/";
   }
@@ -53,7 +59,7 @@ export function isNavItemActive(pathname: string, href: string): boolean {
 export function resolveBreadcrumbSpec(
   pathname: string | null,
 ): BreadcrumbRouteSpec {
-  if (!pathname || pathname === "/") {
+  if (pathname === null || pathname.length === 0 || pathname === "/") {
     return { currentLabel: "Dashboard" };
   }
   const exact = BREADCRUMB_BY_ROUTE[pathname];

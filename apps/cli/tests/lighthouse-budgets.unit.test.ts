@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import {
   evaluateBudgets,
   formatBudgetEvaluationMarkdown,
@@ -324,7 +325,7 @@ describe("Lighthouse Budgets (Unit)", () => {
       expect(output).toContain("| Performance | >= 80 | 85 | PASS |");
       expect(output).toContain("| LCP | <= 2500 | 2200 | PASS |");
       expect(output).toContain("Performance Budget Passed");
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence in passing budget markdown
       expect(/\u001b\[/.test(output)).toBe(false);
     });
 
@@ -352,7 +353,7 @@ describe("Lighthouse Budgets (Unit)", () => {
       expect(output).toContain("| Performance | >= 90 | 85 | FAIL |");
       expect(output).toContain("| LCP | <= 2000 | 2200 | FAIL |");
       expect(output).toContain("Performance Budget Failed");
-      // oxlint-disable-next-line no-control-regex
+      // oxlint-disable-next-line no-control-regex -- assert ANSI escape absence in failing budget markdown
       expect(/\u001b\[/.test(output)).toBe(false);
     });
   });

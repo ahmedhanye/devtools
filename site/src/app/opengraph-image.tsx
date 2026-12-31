@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
+
 import { DevToolsLogoIcon } from "@/components/brand-mark";
 import { SHARED_OG_IMAGE_HEIGHT, SHARED_OG_IMAGE_WIDTH } from "@/lib/seo";
 import {

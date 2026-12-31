@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import {
   API_ERROR_CODES,
   ApiErrorResponseSchema,
@@ -8,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
+
 import { createApp } from "../src/index";
 import { executeApiRequest } from "./http-test-helper";
 
@@ -21,7 +23,7 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     expect(contentType).toBeTruthy();
     expect(contentType).toContain("application/json");
 
-    const json = await res.json();
+    const json: unknown = await res.json();
     const parsed = Schema.decodeUnknownSync(
       HealthResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -39,7 +41,7 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     const res = await executeApiRequest(rootApp.httpEffect, "/health");
     expect(res.status).toBe(200);
 
-    const json = await res.json();
+    const json: unknown = await res.json();
     const parsed = Schema.decodeUnknownSync(
       HealthResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -108,7 +110,7 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     );
     expect(res.status).toBe(404);
 
-    const json = await res.json();
+    const json: unknown = await res.json();
     const parsed = Schema.decodeUnknownSync(
       ApiErrorResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -147,7 +149,7 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
     );
     expect(res.status).toBe(500);
 
-    const json = await res.json();
+    const json: unknown = await res.json();
     const parsed = Schema.decodeUnknownSync(
       ApiErrorResponseSchema,
       STRICT_DECODE_OPTIONS,
@@ -454,7 +456,7 @@ describe("Health API Endpoint (/api/health) & Security Boundaries", () => {
       },
     });
     expect(res.status).toBe(403);
-    const json = await res.json();
+    const json: unknown = await res.json();
     const parsed = Schema.decodeUnknownSync(
       ApiErrorResponseSchema,
       STRICT_DECODE_OPTIONS,

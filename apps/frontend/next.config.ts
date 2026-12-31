@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV !== "production";
 
 const nextConfig: NextConfig = {
+  reactStrictMode: true,
+  reactCompiler: true,
   output: "export",
   pageExtensions: ["next.tsx", "next.ts"],
   agentRules: false,

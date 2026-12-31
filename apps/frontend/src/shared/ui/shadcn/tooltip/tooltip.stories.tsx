@@ -1,5 +1,8 @@
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
+
 import { Button } from "../button";
 import {
   Tooltip,
@@ -7,11 +10,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "./tooltip";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 async function hoverToOpenTooltip(
   trigger: HTMLElement,
-  body: ReturnType<typeof within>,
+  body: {
+    queryByText: (text: string) => HTMLElement | null;
+    getByText: (text: string) => HTMLElement;
+  },
   expectedText: string,
 ) {
   // Retry hover until Base UI's passive useEffect attaches mouseenter (delay={0} skips onMouseMove).

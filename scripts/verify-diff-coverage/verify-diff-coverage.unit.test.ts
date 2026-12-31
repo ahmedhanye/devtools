@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
+
 import {
   calculateDiffCoverage,
   generateMarkdownSummary,
+  isTypeOnlyFile,
   isTypeOnlySource,
   parseGitDiff,
   parseLcov,
@@ -565,6 +567,56 @@ diff --git a/counter.ts b/counter.ts
       );
       expect(code).toBe(0);
       expect(writtenPath).toBe("out/summary.md");
+    });
+
+    it("isTypeOnlyFile rejects paths outside cwd, returns false for missing files, and checks in-cwd files", () => {
+      expect(isTypeOnlyFile("../outside.ts")).toBe(false);
+      expect(isTypeOnlyFile("scripts/does-not-exist-12345.ts")).toBe(false);
+      expect(
+        isTypeOnlyFile("scripts/verify-diff-coverage/verify-diff-coverage.ts"),
+      ).toBe(false);
+    });
+
+    it("covers default lcovPath, git diff error fallback messages, and BASE_REF env in runCli", async () => {
+      const errors: string[] = [];
+      const missingLcovCode = verifyDiffCoverage({
+        fileExists: () => false,
+        error: (m) => errors.push(m),
+      });
+      expect(missingLcovCode).toBe(1);
+      expect(errors[0]).toContain("coverage/lcov.info");
+
+      const stdoutErrCode = verifyDiffCoverage({
+        fileExists: () => true,
+        error: (m) => errors.push(m),
+        gitCommand: () => ({ status: 128, stdout: "git stdout err" }),
+      });
+      expect(stdoutErrCode).toBe(1);
+      expect(errors.at(-1)).toContain("git stdout err");
+
+      const unknownErrCode = verifyDiffCoverage({
+        fileExists: () => true,
+        error: (m) => errors.push(m),
+        gitCommand: () => ({ status: 128, stdout: "", stderr: "" }),
+      });
+      expect(unknownErrCode).toBe(1);
+      expect(errors.at(-1)).toContain("unknown error");
+
+      let seenBase = "";
+      const envCode = await runCli([], {
+        env: { BASE_REF: "origin/custom-base" },
+        fileExists: () => true,
+        error: () => {},
+        gitCommand: (args) => {
+          if (args[0] === "merge-base") {
+            seenBase = args[1] ?? "";
+          }
+          return { status: 0, stdout: "" };
+        },
+        log: () => {},
+      });
+      expect(envCode).toBe(0);
+      expect(seenBase).toBe("origin/custom-base");
     });
   });
 });

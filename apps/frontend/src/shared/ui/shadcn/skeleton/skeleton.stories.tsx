@@ -1,4 +1,5 @@
 import preview from "#storybook/preview";
+
 import { Skeleton } from "./skeleton";
 
 const meta = preview.meta({

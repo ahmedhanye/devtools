@@ -1,5 +1,6 @@
 import type { EnvMap } from "@devtools/core";
 import type { LighthouseStore } from "@devtools/lighthouse/application";
+
 import { getColors } from "../../shared/terminal";
 import type { LighthouseCliContextDeps } from "./types";
 
@@ -24,7 +25,9 @@ function resolveOutputStream(
     return override;
   }
   if (output) {
-    return (chunk: string) => output[method](chunk);
+    return (chunk: string) => {
+      output[method](chunk);
+    };
   }
   return () => {};
 }
@@ -64,7 +67,7 @@ export function createLighthouseCliContext(
           "openStore dependency is required in Lighthouse CLI context",
         );
       }
-      return await deps.openStore(
+      return deps.openStore(
         options.env !== undefined ? { env: options.env } : undefined,
       );
     },

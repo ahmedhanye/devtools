@@ -1,9 +1,11 @@
 "use client";
 
+import type { AuditJob } from "@devtools/lighthouse/schemas";
+import { useQuery } from "@tanstack/react-query";
+import { usePathname } from "next/navigation";
 import type * as React from "react";
 import { useCallback } from "react";
-import { usePathname } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+
 import {
   computeAuditProgressPercent,
   lighthouseQueries,
@@ -15,7 +17,12 @@ import { isPlainPrimaryClick, updateNativeSearchParams } from "@/shared/lib";
  * Subscribes to the active Lighthouse Audit Job query and derives progress percentage,
  * stage label, and same-route navigation handling.
  */
-export function useActiveAuditJob() {
+export function useActiveAuditJob(): {
+  job: AuditJob | null;
+  pct: number;
+  stageLabel: string;
+  handleNavigate: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+} {
   const pathname = usePathname();
   const activeJobQuery = useQuery(lighthouseQueries.activeJob());
   const job =

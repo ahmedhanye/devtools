@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
+
 import { BunPath, BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
-import { DEFAULT_BROWSER_NOT_FOUND_MESSAGE } from "../src/errors";
+
+import {
+  DEFAULT_BROWSER_NOT_FOUND_MESSAGE,
+  toBrowserOperationError,
+} from "../src/errors";
 import * as browser from "../src/index";
 
 describe("@devtools/browser exports", () => {
@@ -27,7 +32,7 @@ describe("@devtools/browser exports", () => {
   });
 
   test("error classes are Schema.TaggedError subclasses preserving instanceof, _tag, code, exitCode, and message", () => {
-    const notFound = new browser.BrowserNotFoundError();
+    const notFound = browser.makeBrowserNotFoundError();
     expect(notFound).toBeInstanceOf(Error);
     expect(notFound).toBeInstanceOf(browser.BrowserNotFoundError);
     expect(notFound._tag).toBe("BrowserNotFoundError");
@@ -35,7 +40,7 @@ describe("@devtools/browser exports", () => {
     expect(notFound.code).toBe("BROWSER_NOT_FOUND");
     expect(notFound.message).toBe(DEFAULT_BROWSER_NOT_FOUND_MESSAGE);
 
-    const invalidPath = new browser.InvalidBrowserPathError(
+    const invalidPath = browser.makeInvalidBrowserPathError(
       "/bad/path",
       "not executable",
     );
@@ -46,12 +51,12 @@ describe("@devtools/browser exports", () => {
     expect(invalidPath.code).toBe("INVALID_BROWSER_PATH");
     expect(invalidPath.message).toContain("/bad/path");
 
-    const invalidNoReason = new browser.InvalidBrowserPathError("/bad/path");
+    const invalidNoReason = browser.makeInvalidBrowserPathError("/bad/path");
     expect(invalidNoReason.message).toBe(
       'Specified browser path is invalid or non-executable: "/bad/path"',
     );
 
-    const aborted = new browser.BrowserAbortedError("resolution", "stop");
+    const aborted = browser.makeBrowserAbortedError("resolution", "stop");
     expect(aborted).toBeInstanceOf(Error);
     expect(aborted).toBeInstanceOf(browser.BrowserAbortedError);
     expect(aborted._tag).toBe("BrowserAbortedError");
@@ -60,11 +65,11 @@ describe("@devtools/browser exports", () => {
     expect(aborted.message).toBe("Browser resolution was aborted");
     expect(aborted.cause).toBe("stop");
 
-    const abortedNoCause = new browser.BrowserAbortedError("launch");
+    const abortedNoCause = browser.makeBrowserAbortedError("launch");
     expect(abortedNoCause.message).toBe("Browser launch was aborted");
     expect(abortedNoCause.cause).toBeUndefined();
 
-    const unsupported = new browser.UnsupportedBrowserPlatformError();
+    const unsupported = browser.makeUnsupportedBrowserPlatformError();
     expect(unsupported).toBeInstanceOf(Error);
     expect(unsupported).toBeInstanceOf(browser.UnsupportedBrowserPlatformError);
     expect(unsupported._tag).toBe("UnsupportedBrowserPlatformError");
@@ -73,6 +78,11 @@ describe("@devtools/browser exports", () => {
     expect(unsupported.message).toBe(
       "Unsupported platform for browser installation",
     );
+
+    const existingOp = new browser.BrowserOperationError({
+      message: "already wrapped",
+    });
+    expect(toBrowserOperationError(existingOp)).toBe(existingOp);
   });
 
   test("BrowserServiceLive exposes Effect-native browser operations", async () => {

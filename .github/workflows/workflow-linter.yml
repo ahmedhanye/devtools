@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      security-events: write
+      security-events: write # Required for uploading Zizmor SARIF findings
       contents: read
     steps:
       - name: Checkout repository
@@ -72,6 +72,8 @@ jobs:
 
       - name: Run zizmor static analyzer
         uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          persona: pedantic
 
   actions-lock:
     name: Verify Actions Lockfile

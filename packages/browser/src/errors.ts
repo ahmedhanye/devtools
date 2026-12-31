@@ -2,9 +2,10 @@ import type { EnvMap } from "@devtools/core";
 import { createObservabilityLayerFromEnv } from "@devtools/core/node";
 import { BunServices } from "@effect/platform-bun";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 /**
@@ -18,26 +19,22 @@ export const DEFAULT_BROWSER_NOT_FOUND_MESSAGE =
  * Terminal error thrown when all browser discovery tiers are exhausted without
  * finding a runnable Chromium-compatible executable.
  */
-export class BrowserNotFoundError extends Schema.TaggedError<BrowserNotFoundError>()(
-  "BrowserNotFoundError",
-  {
-    message: Schema.String,
-  },
-) {
+export class BrowserNotFoundError extends Schema.TaggedError<
+  BrowserNotFoundError,
+  { readonly brand: unique symbol }
+>()("BrowserNotFoundError", {
+  message: Schema.String,
+}) {
   /** Suggested CLI exit code (`1`) when this error terminates a command. */
   readonly exitCode = 1;
   /** Machine-readable error code (`"BROWSER_NOT_FOUND"`). */
   readonly code = "BROWSER_NOT_FOUND" as const;
-  override readonly name = "BrowserNotFoundError";
+}
 
-  /**
-   * Creates a new {@link BrowserNotFoundError}.
-   *
-   * @param message - Optional custom error message. Defaults to {@link DEFAULT_BROWSER_NOT_FOUND_MESSAGE}.
-   */
-  constructor(message = DEFAULT_BROWSER_NOT_FOUND_MESSAGE) {
-    super({ message });
-  }
+export function makeBrowserNotFoundError(
+  message = DEFAULT_BROWSER_NOT_FOUND_MESSAGE,
+): BrowserNotFoundError {
+  return new BrowserNotFoundError({ message });
 }
 
 /**
@@ -48,31 +45,29 @@ export class BrowserNotFoundError extends Schema.TaggedError<BrowserNotFoundErro
  * Tier 1 explicit overrides halt immediately with this error rather than falling back
  * to Tier 2 system discovery so misconfigured paths surface deterministically.
  */
-export class InvalidBrowserPathError extends Schema.TaggedError<InvalidBrowserPathError>()(
-  "InvalidBrowserPathError",
-  {
-    path: Schema.String,
-    reason: Schema.optionalKey(Schema.String),
-    message: Schema.String,
-  },
-) {
+export class InvalidBrowserPathError extends Schema.TaggedError<
+  InvalidBrowserPathError,
+  { readonly brand: unique symbol }
+>()("InvalidBrowserPathError", {
+  path: Schema.String,
+  reason: Schema.optionalKey(Schema.String),
+  message: Schema.String,
+}) {
   /** Suggested CLI exit code (`1`) when this error terminates a command. */
   readonly exitCode = 1;
   /** Machine-readable error code (`"INVALID_BROWSER_PATH"`). */
   readonly code = "INVALID_BROWSER_PATH" as const;
-  override readonly name = "InvalidBrowserPathError";
+}
 
-  /**
-   * Creates a new {@link InvalidBrowserPathError}.
-   *
-   * @param path - The invalid browser path string supplied by the caller.
-   * @param reason - Optional diagnostic explanation of why verification failed.
-   */
-  constructor(path: string, reason?: string) {
-    const detail = reason ? `: ${reason}` : "";
-    const message = `Specified browser path is invalid or non-executable: "${path}"${detail}`;
-    super(reason !== undefined ? { path, reason, message } : { path, message });
-  }
+export function makeInvalidBrowserPathError(
+  path: string,
+  reason?: string,
+): InvalidBrowserPathError {
+  const detail = reason !== undefined && reason.length > 0 ? `: ${reason}` : "";
+  const message = `Specified browser path is invalid or non-executable: "${path}"${detail}`;
+  return new InvalidBrowserPathError(
+    reason !== undefined ? { path, reason, message } : { path, message },
+  );
 }
 
 /**
@@ -83,59 +78,77 @@ export type BrowserAbortOperation = "resolution" | "launch" | "installation";
 /**
  * Tagged error raised when browser resolution, launch, or installation is aborted.
  */
-export class BrowserAbortedError extends Schema.TaggedError<BrowserAbortedError>()(
-  "BrowserAbortedError",
-  {
-    operation: Schema.Literals(["resolution", "launch", "installation"]),
-    message: Schema.String,
-    cause: Schema.optionalKey(Schema.Unknown),
-  },
-) {
+export class BrowserAbortedError extends Schema.TaggedError<
+  BrowserAbortedError,
+  { readonly brand: unique symbol }
+>()("BrowserAbortedError", {
+  operation: Schema.Literals(["resolution", "launch", "installation"]),
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
   /** Suggested CLI exit code (`1`) when this error terminates a command. */
   readonly exitCode = 1;
   /** Machine-readable error code (`"BROWSER_ABORTED"`). */
   readonly code = "BROWSER_ABORTED" as const;
-  override readonly name = "BrowserAbortedError";
+}
 
-  /**
-   * Creates a new {@link BrowserAbortedError}.
-   *
-   * @param operation - Browser lifecycle operation that was aborted.
-   * @param cause - Optional underlying abort reason.
-   */
-  constructor(operation: BrowserAbortOperation, cause?: unknown) {
-    const message = `Browser ${operation} was aborted`;
-    super(
-      cause !== undefined
-        ? { operation, message, cause }
-        : { operation, message },
-    );
-  }
+export function makeBrowserAbortedError(
+  operation: BrowserAbortOperation,
+  cause?: unknown,
+): BrowserAbortedError {
+  const message = `Browser ${operation} was aborted`;
+  return new BrowserAbortedError(
+    cause !== undefined
+      ? { operation, message, cause }
+      : { operation, message },
+  );
 }
 
 /**
  * Tagged error raised when attempting to install a managed browser on an unsupported platform.
  */
-export class UnsupportedBrowserPlatformError extends Schema.TaggedError<UnsupportedBrowserPlatformError>()(
-  "UnsupportedBrowserPlatformError",
-  {
-    message: Schema.String,
-  },
-) {
+export class UnsupportedBrowserPlatformError extends Schema.TaggedError<
+  UnsupportedBrowserPlatformError,
+  { readonly brand: unique symbol }
+>()("UnsupportedBrowserPlatformError", {
+  message: Schema.String,
+}) {
   /** Suggested CLI exit code (`1`) when this error terminates a command. */
   readonly exitCode = 1;
   /** Machine-readable error code (`"UNSUPPORTED_BROWSER_PLATFORM"`). */
   readonly code = "UNSUPPORTED_BROWSER_PLATFORM" as const;
-  override readonly name = "UnsupportedBrowserPlatformError";
+}
 
-  /**
-   * Creates a new {@link UnsupportedBrowserPlatformError}.
-   *
-   * @param message - Optional custom error message.
-   */
-  constructor(message = "Unsupported platform for browser installation") {
-    super({ message });
+export function makeUnsupportedBrowserPlatformError(
+  message = "Unsupported platform for browser installation",
+): UnsupportedBrowserPlatformError {
+  return new UnsupportedBrowserPlatformError({ message });
+}
+
+/**
+ * Tagged error wrapping unexpected browser installation, launch, or probe failures.
+ */
+export class BrowserOperationError extends Schema.TaggedError<
+  BrowserOperationError,
+  { readonly brand: unique symbol }
+>()("BrowserOperationError", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  /** Suggested CLI exit code (`1`) when this error terminates a command. */
+  readonly exitCode = 1;
+  /** Machine-readable error code (`"BROWSER_OPERATION_ERROR"`). */
+  readonly code = "BROWSER_OPERATION_ERROR" as const;
+}
+
+export function toBrowserOperationError(err: unknown): BrowserOperationError {
+  if (Schema.is(BrowserOperationError)(err)) {
+    return err;
   }
+  return new BrowserOperationError({
+    message: err instanceof Error ? err.message : String(err),
+    cause: err,
+  });
 }
 
 /**
@@ -155,15 +168,15 @@ export function withAbortSignal<A, E, R>(
     Effect.gen(function* () {
       if (signal.aborted) {
         return yield* Effect.fail(
-          new BrowserAbortedError(operation, signal.reason),
+          makeBrowserAbortedError(operation, signal.reason),
         );
       }
-      const fiber = yield* Effect.acquireRelease(
-        Effect.forkChild(effect),
-        (child) => Fiber.interrupt(child),
-      );
+      const aborted = yield* Deferred.make<never, BrowserAbortedError>();
       const onAbort = (): void => {
-        Effect.runFork(Fiber.interrupt(fiber));
+        Deferred.doneUnsafe(
+          aborted,
+          Exit.fail(makeBrowserAbortedError(operation, signal.reason)),
+        );
       };
       yield* Effect.acquireRelease(
         Effect.sync(() => {
@@ -174,13 +187,7 @@ export function withAbortSignal<A, E, R>(
             signal.removeEventListener("abort", onAbort);
           }),
       );
-      const exit = yield* Fiber.await(fiber);
-      if (signal.aborted) {
-        return yield* Effect.fail(
-          new BrowserAbortedError(operation, signal.reason),
-        );
-      }
-      return yield* exit;
+      return yield* Effect.raceFirst(effect, Deferred.await(aborted));
     }),
   );
 }
@@ -189,27 +196,32 @@ export function withAbortSignal<A, E, R>(
  * Runs a browser Effect on `BunServices.layer` with opt-in stderr observability
  * and `AbortSignal` interruption mapped consistently to {@link BrowserAbortedError}.
  */
+function isSignalAborted(signal?: AbortSignal): boolean {
+  return signal?.aborted === true;
+}
+
 export async function runAbortableBrowserEffect<A, E>(
   operation: BrowserAbortOperation,
   effect: Effect.Effect<A, E, BunServices.BunServices>,
   signal?: AbortSignal,
   env?: EnvMap,
 ): Promise<A> {
-  if (signal?.aborted) {
-    throw new BrowserAbortedError(operation, signal.reason);
+  if (isSignalAborted(signal)) {
+    throw makeBrowserAbortedError(operation, signal?.reason);
   }
+  const runtimeLayer = Layer.mergeAll(
+    BunServices.layer,
+    createObservabilityLayerFromEnv(env),
+  );
   const exit = await Effect.runPromiseExit(
-    effect.pipe(
-      Effect.provide(BunServices.layer),
-      Effect.provide(createObservabilityLayerFromEnv(env)),
-    ),
+    effect.pipe(Effect.provide(runtimeLayer)),
     signal ? { signal } : undefined,
   );
   if (Exit.isSuccess(exit)) {
     return exit.value;
   }
-  if (signal?.aborted) {
-    throw new BrowserAbortedError(operation, signal.reason);
+  if (isSignalAborted(signal)) {
+    throw makeBrowserAbortedError(operation, signal?.reason);
   }
   throw Cause.squash(exit.cause);
 }

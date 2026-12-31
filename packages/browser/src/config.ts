@@ -1,7 +1,10 @@
-import { homedir, platform } from "node:os";
-import { BunPath } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
-import { createEnvConfigProvider } from "@devtools/core/node";
+import {
+  createEnvConfigProvider,
+  getHostHomeDir,
+  getHostPlatform,
+} from "@devtools/core/node";
+import { BunPath } from "@effect/platform-bun";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -55,7 +58,7 @@ function toPlatformProvider(
   if (typeof rawPlat === "function") {
     return rawPlat;
   }
-  if (rawPlat) {
+  if (rawPlat !== undefined && rawPlat.length > 0) {
     return () => rawPlat;
   }
   return undefined;
@@ -77,9 +80,7 @@ function extractSeamEnv(
     }
     return normalized;
   }
-  return typeof input.env === "object" && input.env !== null
-    ? input.env
-    : undefined;
+  return typeof input.env === "object" ? input.env : undefined;
 }
 
 /**
@@ -95,13 +96,11 @@ export function resolveSeam(
   platformOverride?: string,
 ): BrowserConfigSeam | undefined {
   if (!input || typeof input !== "object") {
-    return platformOverride ? { platform: () => platformOverride } : undefined;
+    return platformOverride !== undefined && platformOverride.length > 0
+      ? { platform: () => platformOverride }
+      : undefined;
   }
-  if (
-    "seam" in input &&
-    typeof input.seam === "object" &&
-    input.seam !== null
-  ) {
+  if ("seam" in input && typeof input.seam === "object") {
     return input.seam;
   }
 
@@ -152,7 +151,7 @@ function resolveTrimmedEnvVar(
   seam?: BrowserConfigSeam,
 ): string | undefined {
   const val = readRawEnvVar(key, resolveEnv(seam))?.trim();
-  return val && val.length > 0 ? val : undefined;
+  return val !== undefined && val.length > 0 ? val : undefined;
 }
 
 /**
@@ -162,7 +161,7 @@ function resolveTrimmedEnvVar(
  * @returns OS platform string (such as `"linux"`, `"darwin"`, or `"win32"`).
  */
 export function resolvePlatform(seam?: BrowserConfigSeam): string {
-  return seam?.platform ? seam.platform() : platform();
+  return seam?.platform ? seam.platform() : getHostPlatform();
 }
 
 /**
@@ -173,7 +172,7 @@ export function resolvePlatform(seam?: BrowserConfigSeam): string {
  */
 export function resolveCwd(seam?: BrowserConfigSeam): string {
   const initCwd = resolveTrimmedEnvVar("INIT_CWD", seam);
-  if (initCwd) {
+  if (initCwd !== undefined && initCwd.length > 0) {
     return initCwd;
   }
   return seam?.cwd ? seam.cwd() : process.cwd();
@@ -192,14 +191,18 @@ export function resolveManagedCacheDir(
 ): string {
   const trimmed =
     typeof explicitDir === "string" ? explicitDir.trim() : undefined;
-  if (trimmed && trimmed.length > 0) {
+  if (trimmed !== undefined && trimmed.length > 0) {
     return trimmed;
   }
   const envDir = resolveTrimmedEnvVar("DEVTOOLS_BROWSERS_DIR", seam);
-  if (envDir) {
+  if (envDir !== undefined && envDir.length > 0) {
     return envDir;
   }
-  return getDefaultPathService().join(homedir(), ".devtools", "browsers");
+  return getDefaultPathService().join(
+    getHostHomeDir(),
+    ".devtools",
+    "browsers",
+  );
 }
 
 /**

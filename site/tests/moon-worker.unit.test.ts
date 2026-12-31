@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import {
   attachMoonWorkerScope,
   createMoonWorkerHandler,
@@ -43,10 +44,8 @@ describe("moon-worker unit tests", () => {
     }> = [];
 
     const fakeScope: WorkerGlobalScopeLike = {
-      addEventListener(type, listener) {
-        if (type === "message") {
-          messageListener = listener;
-        }
+      addEventListener(_type, listener) {
+        messageListener = listener;
       },
       postMessage(message, transfer) {
         posted.push({ message, transfer });

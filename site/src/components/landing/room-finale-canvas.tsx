@@ -1,11 +1,12 @@
 "use client";
 
-import { type RefObject, useEffect, useRef } from "react";
-import { useTheme } from "next-themes";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useTheme } from "next-themes";
+import { type RefObject, useEffect, useRef } from "react";
 import * as THREE from "three";
+
 import { DARK_TERM_PAL, LIGHT_TERM_PAL } from "../../lib/landing/content";
 import {
   clamp01,
@@ -98,10 +99,14 @@ function bindRoomScrollTrigger(
     end: () => `bottom ${56 + pinEl.offsetHeight}px`,
     pin: false,
     scrub: 0.6,
-    onUpdate: (self) => onUpdate(self.progress),
+    onUpdate: (self) => {
+      onUpdate(self.progress);
+    },
   });
   ScrollTrigger.refresh();
-  return () => st.kill();
+  return () => {
+    st.kill();
+  };
 }
 
 interface RoomCanvasState {
@@ -226,7 +231,9 @@ function mountRoomCanvas(
 
   const pinRo =
     typeof ResizeObserver !== "undefined"
-      ? new ResizeObserver(() => resize())
+      ? new ResizeObserver(() => {
+          resize();
+        })
       : null;
   pinRo?.observe(pinEl);
 
@@ -264,7 +271,7 @@ function mountRoomCanvas(
       : null;
   visIo?.observe(pinEl);
 
-  if (document.fonts) {
+  if ("fonts" in document) {
     void document.fonts.ready.then(() => {
       if (disposed) return undefined;
       refs.stateRef.current.lastTermKey = "";
@@ -308,12 +315,14 @@ export function RoomFinaleCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { resolvedTheme } = useTheme();
   const isLightRef = useRef(resolvedTheme === "light");
-  isLightRef.current = resolvedTheme === "light";
-
   const onProgressRef = useRef(onProgressChange);
-  onProgressRef.current = onProgressChange;
   const onFallbackRef = useRef(onFallback);
-  onFallbackRef.current = onFallback;
+
+  useEffect(() => {
+    isLightRef.current = resolvedTheme === "light";
+    onProgressRef.current = onProgressChange;
+    onFallbackRef.current = onFallback;
+  }, [resolvedTheme, onProgressChange, onFallback]);
 
   const stateRef = useRef<RoomCanvasState>({
     progress: 0,
@@ -335,7 +344,9 @@ export function RoomFinaleCanvas({
       triggerEl,
       canvas,
       createRenderer,
-      () => onFallbackRef.current(),
+      () => {
+        onFallbackRef.current();
+      },
       {
         isLightRef,
         onProgressRef,

@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+
 import type { BunPlugin } from "bun";
+
+import { parseCliFlags } from "../shared/parse-cli-flags";
 
 const REPO_ROOT = resolve(import.meta.dir, "../..");
 
@@ -83,20 +86,21 @@ export function parseBuildBinArgs(argv: readonly string[]): {
   target?: Bun.Build.CompileTarget;
   outfile?: string;
 } {
-  const flags = new Map<string, string>();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
-    const eqIdx = arg.indexOf("=");
-    if (arg.startsWith("--") && eqIdx > 2) {
-      flags.set(arg.slice(2, eqIdx), arg.slice(eqIdx + 1));
-    } else if (arg.startsWith("--") && argv[i + 1]) {
-      flags.set(arg.slice(2), argv[++i] ?? "");
-    }
-  }
+  const flags = parseCliFlags(argv);
+  const getString = (k: string): string | undefined => {
+    const v = flags.get(k);
+    return typeof v === "string" ? v : undefined;
+  };
+  const rawTarget = getString("target");
+  const outfile = getString("outfile");
   return {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated by Bun.build compile.target.
-    target: flags.get("target") as Bun.Build.CompileTarget | undefined,
-    outfile: flags.get("outfile"),
+    ...(rawTarget !== undefined
+      ? {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated by Bun.build compile.target.
+          target: rawTarget as Bun.Build.CompileTarget,
+        }
+      : {}),
+    ...(outfile !== undefined ? { outfile } : {}),
   };
 }
 

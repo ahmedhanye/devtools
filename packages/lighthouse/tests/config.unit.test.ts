@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -9,9 +9,11 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BunServices } from "@effect/platform-bun";
+
 import { findWorkspaceRootEffect } from "@devtools/core/node";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
+
 import {
   resolveArtifactsDir,
   resolveArtifactsDirEffect,
@@ -21,7 +23,11 @@ import {
 } from "../src/config";
 
 describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
-  const tempRoot = join(tmpdir(), `devtools-lh-config-${Date.now()}`);
+  let tempRoot: string;
+
+  beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), "devtools-lh-config-"));
+  });
 
   afterEach(() => {
     rmSync(tempRoot, { recursive: true, force: true });
@@ -125,8 +131,7 @@ describe("resolveArtifactsDir (4-tier precedence waterfall)", () => {
   });
 
   it("Tier 3: falls back to cwd when findWorkspaceRootEffect returns null outside a workspace", async () => {
-    const isolatedDir = join(tmpdir(), `devtools-lh-isolated-${Date.now()}`);
-    mkdirSync(isolatedDir, { recursive: true });
+    const isolatedDir = mkdtempSync(join(tmpdir(), "devtools-lh-isolated-"));
     writeFileSync(join(isolatedDir, "package.json"), "{ malformed json");
     try {
       expect(

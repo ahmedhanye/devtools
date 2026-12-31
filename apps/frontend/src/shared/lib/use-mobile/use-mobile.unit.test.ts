@@ -1,5 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+
 import {
   getMobileSnapshot,
   getServerMobileSnapshot,
@@ -19,7 +20,9 @@ describe("useIsMobile", () => {
         matches: true,
         media: query,
         onchange: null,
+        // oxlint-disable-next-line typescript/no-deprecated -- MediaQueryList mock implements deprecated DOM members for type completeness
         addListener: vi.fn<() => void>(),
+        // oxlint-disable-next-line typescript/no-deprecated -- MediaQueryList mock implements deprecated DOM members for type completeness
         removeListener: vi.fn<() => void>(),
         addEventListener,
         removeEventListener,
@@ -48,7 +51,9 @@ describe("useIsMobile", () => {
         matches: false,
         media: query,
         onchange: null,
+        // oxlint-disable-next-line typescript/no-deprecated -- MediaQueryList mock implements deprecated DOM members for type completeness
         addListener: vi.fn<() => void>(),
+        // oxlint-disable-next-line typescript/no-deprecated -- MediaQueryList mock implements deprecated DOM members for type completeness
         removeListener: vi.fn<() => void>(),
         addEventListener: vi.fn<() => void>(),
         removeEventListener: vi.fn<() => void>(),

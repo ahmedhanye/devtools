@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { isPidAlive } from "../src/process";
 
 describe("isPidAlive (Unit)", () => {

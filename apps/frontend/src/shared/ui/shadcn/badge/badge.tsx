@@ -1,7 +1,9 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import type { VariantProps } from "class-variance-authority";
+
 import { cn } from "@/shared/lib";
+
 import { badgeVariants } from "./badge.variants";
 
 function Badge({

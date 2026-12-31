@@ -1,10 +1,11 @@
 import type { LighthouseStore } from "@devtools/lighthouse/application";
+
 import {
   connectRequiredLighthouseStore,
   createLighthouseCliContext,
 } from "./context";
 import { formatJson } from "./formatters/json";
-import { formatTerminalDiff } from "./formatters/terminal";
+import { formatTerminalDiff } from "./formatters/terminal-diff";
 import type {
   LighthouseDiffCommandDeps,
   LighthouseDiffCommandOptions,
@@ -38,7 +39,7 @@ export async function runLighthouseDiffCommand(
 
   const { baseline: run1, comparison: run2, deltas } = diffResult;
 
-  if (options.json) {
+  if (options.json === true) {
     log(formatJson({ baseline: run1, comparison: run2, deltas }));
   } else {
     log(

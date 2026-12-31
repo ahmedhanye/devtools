@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -21,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
+
 import {
   asc,
   BunDbPlatformLayer,
@@ -421,7 +423,7 @@ describe("Database Scoped Effect Service Lifecycle, Idle-Close, Migrations & Con
       // 4. Out-of-order branch merge migration
       const outOfOrderDb = new BunSqliteDatabase(":memory:", { create: true });
       try {
-        const laterOnly = resolveEmbeddedMigrations(
+        const laterOnly = await resolveEmbeddedMigrations(
           [{ tag: "m_later", when: 2000 }],
           {
             m_later: "CREATE TABLE t_later (id INTEGER PRIMARY KEY);",
@@ -433,7 +435,7 @@ describe("Database Scoped Effect Service Lifecycle, Idle-Close, Migrations & Con
           ),
         );
 
-        const bothMigrations = resolveEmbeddedMigrations(
+        const bothMigrations = await resolveEmbeddedMigrations(
           [
             { tag: "m_earlier", when: 1000 },
             { tag: "m_later", when: 2000 },
@@ -1062,7 +1064,7 @@ describe("Database Scoped Effect Service Lifecycle, Idle-Close, Migrations & Con
                   )
                 : base.makeDirectory(dirPath, opts),
             access: (targetPath, opts) =>
-              opts?.writable &&
+              opts?.writable === true &&
               (targetPath === tmpDir || targetPath === roFileDb)
                 ? Effect.fail(
                     PlatformError.systemError({
@@ -1124,16 +1126,15 @@ describe("Database Scoped Effect Service Lifecycle, Idle-Close, Migrations & Con
           Effect.scoped(
             Effect.gen(function* () {
               const db = yield* Database;
-              yield* db.write((tx) =>
-                tx
-                  .insert(systemMetadata)
+              yield* db.write((tx) => {
+                tx.insert(systemMetadata)
                   .values({
                     key: "k",
                     value: "v",
                     updatedAt: new Date(),
                   })
-                  .run(),
-              );
+                  .run();
+              });
             }).pipe(
               Effect.provide(
                 Database.layer({

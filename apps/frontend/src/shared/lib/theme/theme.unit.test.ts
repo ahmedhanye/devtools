@@ -1,6 +1,8 @@
 import { runInNewContext } from "node:vm";
+
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   getServerThemeSnapshot,
   getThemeSnapshot,
@@ -146,7 +148,7 @@ describe("theme store", () => {
     });
 
     media.setMatches(true);
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledOnce();
     expect(
       getThemeSnapshot({
         window,
@@ -426,7 +428,7 @@ describe("theme store", () => {
       });
     });
 
-    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).toHaveBeenCalledOnce();
     expect(result.current).toEqual({ mode: "dark", resolved: "dark" });
     expect(document.documentElement.classList.contains("dark")).toBe(true);
 
@@ -439,7 +441,7 @@ describe("theme store", () => {
         matchMedia,
       });
     });
-    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).toHaveBeenCalledOnce();
 
     // Reduced motion skips startViewTransition
     const reducedMotionMatchMedia = vi.fn((query: string) => ({
@@ -455,7 +457,7 @@ describe("theme store", () => {
         matchMedia: reducedMotionMatchMedia,
       });
     });
-    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).toHaveBeenCalledOnce();
     expect(result.current).toEqual({ mode: "light", resolved: "light" });
 
     // Missing startViewTransition falls back to direct setThemeMode
@@ -498,7 +500,7 @@ describe("theme store", () => {
         matchMedia,
       });
     });
-    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).toHaveBeenCalledOnce();
     expect(result.current).toEqual({ mode: "light", resolved: "light" });
 
     // Cross-origin iframe (accessing top throws) skips startViewTransition
@@ -520,7 +522,7 @@ describe("theme store", () => {
         matchMedia,
       });
     });
-    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).toHaveBeenCalledOnce();
     expect(result.current).toEqual({ mode: "dark", resolved: "dark" });
 
     // Missing window with defined document skips startViewTransition
@@ -532,7 +534,7 @@ describe("theme store", () => {
         matchMedia,
       });
     });
-    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).toHaveBeenCalledOnce();
 
     unmount();
   });

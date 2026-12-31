@@ -1,4 +1,5 @@
 import path from "node:path";
+
 import { defineMain } from "@storybook/nextjs-vite/node";
 
 export default defineMain({
@@ -19,7 +20,10 @@ export default defineMain({
     viteConfig.resolve ??= {};
     if (Array.isArray(existingAlias)) {
       viteConfig.resolve.alias = [
-        ...existingAlias,
+        ...(existingAlias as Array<{
+          find: string | RegExp;
+          replacement: string;
+        }>),
         { find: "#storybook", replacement: storybookAlias },
       ];
     } else {

@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import {
   buildStandaloneBinary,
   lighthouseStandalonePlugin,
@@ -17,10 +18,7 @@ import {
 
 describe("build-bin script (Unit)", () => {
   it("parses --target and --outfile flags in both space and equals forms", () => {
-    expect(parseBuildBinArgs([])).toEqual({
-      target: undefined,
-      outfile: undefined,
-    });
+    expect(parseBuildBinArgs([])).toEqual({});
     expect(
       parseBuildBinArgs(["--target", "bun-linux-x64", "--outfile", "dist/out"]),
     ).toEqual({
@@ -34,10 +32,7 @@ describe("build-bin script (Unit)", () => {
       outfile: "dist/mac",
     });
     expect(parseBuildBinArgs(["--=ignored", "positional", "--target"])).toEqual(
-      {
-        target: undefined,
-        outfile: undefined,
-      },
+      {},
     );
   });
 
@@ -169,32 +164,37 @@ describe("build-bin script (Unit)", () => {
       const defaultOut = await buildStandaloneBinary({ repoRoot: tmpDir });
       expect(defaultOut).toBe(resolve(tmpDir, "dist/devtools"));
       expect(buildSpy).toHaveBeenCalledTimes(1);
-      const firstCall = buildSpy.mock.calls[0]?.[0] as {
-        minify?: boolean;
-        bytecode?: boolean;
-        format?: string;
-        compile?: Record<string, unknown>;
-      };
-      expect(firstCall.minify).toBe(true);
-      expect(firstCall.bytecode).toBe(true);
-      expect(firstCall.format).toBe("esm");
-      expect(firstCall.compile?.outfile).toBe(resolve(tmpDir, "dist/devtools"));
-      expect(firstCall.compile?.target).toBeUndefined();
-      expect(firstCall.compile?.autoloadDotenv).toBe(false);
-      expect(firstCall.compile?.autoloadBunfig).toBe(false);
-      expect(firstCall.compile?.autoloadTsconfig).toBe(false);
-      expect(firstCall.compile?.autoloadPackageJson).toBe(false);
+      const firstCall = buildSpy.mock.calls[0]?.[0];
+      const firstCompile =
+        firstCall?.compile !== undefined &&
+        firstCall.compile !== false &&
+        typeof firstCall.compile === "object"
+          ? firstCall.compile
+          : undefined;
+      expect(firstCall?.minify).toBe(true);
+      expect(firstCall?.bytecode).toBe(true);
+      expect(firstCall?.format).toBe("esm");
+      expect(firstCompile?.outfile).toBe(resolve(tmpDir, "dist/devtools"));
+      expect(firstCompile?.target).toBeUndefined();
+      expect(firstCompile?.autoloadDotenv).toBe(false);
+      expect(firstCompile?.autoloadBunfig).toBe(false);
+      expect(firstCompile?.autoloadTsconfig).toBe(false);
+      expect(firstCompile?.autoloadPackageJson).toBe(false);
 
       await buildStandaloneBinary({
         repoRoot: tmpDir,
         target: "bun-linux-x64",
         outfile: "custom/bin",
       });
-      const secondCall = buildSpy.mock.calls[1]?.[0] as {
-        compile?: Record<string, unknown>;
-      };
-      expect(secondCall.compile?.target).toBe("bun-linux-x64");
-      expect(secondCall.compile?.outfile).toBe(resolve(tmpDir, "custom/bin"));
+      const secondCall = buildSpy.mock.calls[1]?.[0];
+      const secondCompile =
+        secondCall?.compile !== undefined &&
+        secondCall.compile !== false &&
+        typeof secondCall.compile === "object"
+          ? secondCall.compile
+          : undefined;
+      expect(secondCompile?.target).toBe("bun-linux-x64");
+      expect(secondCompile?.outfile).toBe(resolve(tmpDir, "custom/bin"));
     } finally {
       buildSpy.mockRestore();
       rmSync(tmpDir, { recursive: true, force: true });

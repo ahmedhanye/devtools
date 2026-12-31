@@ -6,6 +6,7 @@ import type {
   LighthouseRunListItem,
   LighthouseThrottlingMethod,
 } from "@devtools/lighthouse/schemas";
+
 import type { RadialGaugeTone } from "@/shared/ui";
 
 /**
@@ -220,7 +221,7 @@ export function formatCwvValue(
   if (value === null) {
     return "N/A";
   }
-  if (CWV_THRESHOLDS[metric].isUnitless) {
+  if (CWV_THRESHOLDS[metric].isUnitless === true) {
     return value.toFixed(3);
   }
   if (value >= 1000) {
@@ -276,7 +277,9 @@ function formatIsoDate(
   const resolvedTimeZone = timeZone ?? defaultTimestampTimeZone;
   return parsed.toLocaleString(
     "en-US",
-    resolvedTimeZone ? { ...options, timeZone: resolvedTimeZone } : options,
+    resolvedTimeZone !== undefined && resolvedTimeZone.length > 0
+      ? { ...options, timeZone: resolvedTimeZone }
+      : options,
   );
 }
 
@@ -411,7 +414,11 @@ export function buildCompareUrl(options?: {
   if (options?.runIds && options.runIds.length > 0) {
     params.set("runs", options.runIds.join(","));
   }
-  if (options?.baselineId) {
+  if (
+    options?.baselineId !== undefined &&
+    options.baselineId !== null &&
+    options.baselineId.length > 0
+  ) {
     params.set("baseline", options.baselineId);
   }
   const qs = params.toString();

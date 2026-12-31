@@ -1,14 +1,19 @@
-import { STRICT_DECODE_OPTIONS, extractSchemaIssues } from "@devtools/core";
+import {
+  STRICT_DECODE_OPTIONS,
+  createLinkedAbortController,
+  extractSchemaIssues,
+} from "@devtools/core";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import {
   InvalidAuditOptionsError,
   normalizeLighthouseAuditRequest,
+  toLighthouseDomainError,
   TriggerLighthouseAuditRequestSchema,
   type LighthouseBatchExecutionResult,
-  type LighthouseCategoryId,
-  type LighthouseFormFactor,
-  type LighthouseThrottlingMethod,
+  type LighthouseDomainError,
   type SingleIterationResult,
 } from "../contracts";
 import {
@@ -27,46 +32,39 @@ import type {
 function runPromiseExecutorInterruptibly(
   executor: LighthouseIterationExecutor,
   params: ExecuteIterationParams,
-): Effect.Effect<SingleIterationResult, unknown> {
+): Effect.Effect<SingleIterationResult, LighthouseDomainError> {
   return Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const linked = new AbortController();
-      const parentSignal = params.signal;
-      const onParentAbort = (): void => {
-        linked.abort(parentSignal?.reason);
-      };
-      parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+      const { controller, detach } = createLinkedAbortController(params.signal);
 
       const executionPromise = (() => {
         try {
           return Promise.resolve(
-            executor({ ...params, signal: linked.signal }),
+            executor({ ...params, signal: controller.signal }),
           );
         } catch (err) {
-          return Promise.reject(err);
+          return Promise.reject(
+            err instanceof Error ? err : new Error(String(err), { cause: err }),
+          );
         }
       })();
 
       return yield* restore(
         Effect.tryPromise({
           try: () => executionPromise,
-          catch: (err) => err,
+          catch: toLighthouseDomainError,
         }),
       ).pipe(
         Effect.onInterrupt(() =>
           Effect.sync(() => {
-            linked.abort();
+            controller.abort();
           }).pipe(
             Effect.andThen(
               Effect.promise(() => executionPromise.catch(() => undefined)),
             ),
           ),
         ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            parentSignal?.removeEventListener("abort", onParentAbort);
-          }),
-        ),
+        Effect.ensuring(Effect.sync(detach)),
       );
     }),
   );
@@ -84,21 +82,17 @@ function compactDefined(obj: Record<string, unknown>): Record<string, unknown> {
 
 /**
  * Validates and normalizes audit execution options via {@link TriggerLighthouseAuditRequestSchema},
- * throwing {@link InvalidAuditOptionsError} on schema violation.
+ * failing with {@link InvalidAuditOptionsError} on schema violation.
  */
-function validateAuditOptions(options: ExecuteLighthouseBatchOptions): {
-  url: string;
-  formFactor: LighthouseFormFactor;
-  throttlingMethod: LighthouseThrottlingMethod;
-  runs: number;
-  categories: LighthouseCategoryId[];
-} {
+const validateAuditOptionsEffect = Effect.fnUntraced(function* (
+  options: ExecuteLighthouseBatchOptions,
+) {
   const categories =
     options.categories && options.categories.length > 0
       ? options.categories
       : undefined;
 
-  const parsed = Schema.decodeUnknownResult(
+  const parsed = yield* Schema.decodeUnknownEffect(
     TriggerLighthouseAuditRequestSchema,
     STRICT_DECODE_OPTIONS,
   )(
@@ -109,32 +103,32 @@ function validateAuditOptions(options: ExecuteLighthouseBatchOptions): {
       runs: options.runs,
       categories,
     }),
+  ).pipe(
+    Effect.mapError((cause) => {
+      const firstIssue = extractSchemaIssues(cause)[0];
+      return new InvalidAuditOptionsError({
+        message: firstIssue?.message ?? "Invalid Lighthouse audit options",
+        cause,
+      });
+    }),
   );
 
-  if (parsed._tag === "Failure") {
-    const firstIssue = extractSchemaIssues(parsed.failure)[0];
-    throw new InvalidAuditOptionsError(
-      firstIssue?.message ?? "Invalid Lighthouse audit options",
-      { cause: parsed.failure },
-    );
-  }
-
-  return normalizeLighthouseAuditRequest(parsed.success);
-}
+  return normalizeLighthouseAuditRequest(parsed);
+});
 
 /**
  * Effect-native multi-run Lighthouse batch executor using injected runtime ports,
- * sequential `Effect.forEach`, and `devtools.lighthouse.batch` tracing spans.
+ * sequential execution, and `devtools.lighthouse.batch` tracing spans.
  */
 export const executeBatchWithPortsEffect = Effect.fn(
   "devtools.lighthouse.batch",
-)(function* (options: ExecuteLighthouseBatchOptions, ports: ExecuteBatchPorts) {
-  const startTime = performance.now();
+)(function* <R = never>(
+  options: ExecuteLighthouseBatchOptions,
+  ports: ExecuteBatchPorts<R>,
+) {
+  const startTime = yield* Clock.currentTimeMillis;
   yield* failIfAborted(options.signal);
-  const validated = yield* Effect.try({
-    try: () => validateAuditOptions(options),
-    catch: (err) => err,
-  });
+  const validated = yield* validateAuditOptionsEffect(options);
   yield* Effect.annotateCurrentSpan({
     formFactor: validated.formFactor,
     throttlingMethod: validated.throttlingMethod,
@@ -206,7 +200,7 @@ export const executeBatchWithPortsEffect = Effect.fn(
 
   const { representative, runIndex, medianMetadata } = yield* Effect.try({
     try: () => computeRepresentativeRun(iterations),
-    catch: (err) => err,
+    catch: toLighthouseDomainError,
   });
   const normalized = normalizeLhr(representative.lhr, medianMetadata);
 
@@ -217,13 +211,8 @@ export const executeBatchWithPortsEffect = Effect.fn(
     totalRuns: validated.runs,
   });
   if (options.onProgress) {
-    // Yield a macrotask so SSE flushes generating_report before synchronous HTML rendering.
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, 0);
-        }),
-    );
+    // Yield cooperatively so SSE flushes generating_report before synchronous HTML rendering.
+    yield* Effect.yieldNow;
     yield* failIfAborted(options.signal);
   }
 
@@ -233,12 +222,13 @@ export const executeBatchWithPortsEffect = Effect.fn(
     (generateHtmlReport
       ? yield* Effect.tryPromise({
           try: async () => generateHtmlReport(representative.lhr),
-          catch: (err) => err,
+          catch: toLighthouseDomainError,
         })
       : `<html><body><pre>${representative.reportJson}</pre></body></html>`);
   yield* failIfAborted(options.signal);
 
-  const durationMs = Math.max(1, Math.round(performance.now() - startTime));
+  const endTime = yield* Clock.currentTimeMillis;
+  const durationMs = Math.max(1, Math.round(endTime - startTime));
 
   return {
     validatedUrl: validated.url,
@@ -263,7 +253,7 @@ export const executeBatchWithPortsEffect = Effect.fn(
  */
 export async function executeBatchWithPorts(
   options: ExecuteLighthouseBatchOptions,
-  ports: ExecuteBatchPorts,
+  ports: ExecuteBatchPorts<never>,
 ): Promise<LighthouseBatchExecutionResult> {
   return Effect.runPromise(executeBatchWithPortsEffect(options, ports));
 }

@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import type * as React from "react";
 import type {
   LighthouseDiffResponse,
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
+import { useEffect, useState } from "react";
+import type * as React from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
@@ -13,8 +15,8 @@ import {
 } from "#storybook/utils/story-query-provider";
 import { shortRunId } from "@/entities/lighthouse-run";
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { ComparePage } from "./page";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
@@ -888,6 +890,18 @@ export const ChartPointAndBarInspect = meta.story({
       name: "Inspect charted runs",
     });
 
+    await step("Hover chart surface to activate trend tooltip", async () => {
+      const chartApp = await canvas.findByRole("application");
+      const rect = chartApp.getBoundingClientRect();
+      await userEvent.pointer({
+        target: chartApp,
+        coords: {
+          clientX: rect.left + rect.width * 0.5,
+          clientY: rect.top + rect.height * 0.5,
+        },
+      });
+    });
+
     await step(
       "Inspect run from accessible chart control in area mode",
       async () => {
@@ -1128,6 +1142,35 @@ export const ErrorRecoveryAndDiffRetry = meta.story({
         },
         { timeout: 3000 },
       );
+    });
+  },
+});
+
+export const PartialMissingRunRetryAndRemove = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders
+      handler={partialMissingAndTruncatedHandler}
+      initialSearch="?runs=cmp-run-1,cmp-run-3,missing-404&baseline=cmp-run-1"
+    >
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Some selected runs could not be loaded"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByText("Some selected runs could not be loaded"),
+      ).not.toBeInTheDocument();
     });
   },
 });

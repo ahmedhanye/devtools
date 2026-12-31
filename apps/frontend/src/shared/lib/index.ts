@@ -6,13 +6,7 @@
 export { cn } from "./cn/cn";
 export {
   createLocalStorageStore,
-  // fallow-ignore-next-line unused-export -- generic localStorage hook exported for upcoming consumers
-  useLocalStorage,
-  // fallow-ignore-next-line unused-type -- generic localStorage store types exported for upcoming consumers
-  type LocalStorageEnvironment,
   type LocalStorageStore,
-  // fallow-ignore-next-line unused-type -- generic localStorage store types exported for upcoming consumers
-  type LocalStorageStoreOptions,
 } from "./local-storage/local-storage";
 export {
   setThemeMode,
@@ -20,10 +14,6 @@ export {
   THEME_STORAGE_KEY,
   transitionThemeMode,
   useTheme,
-  // fallow-ignore-next-line unused-type -- public theme store types exported for upcoming consumers
-  type ResolvedTheme,
-  // fallow-ignore-next-line unused-type -- public theme store types exported for upcoming consumers
-  type ThemeMode,
 } from "./theme/theme";
 export { useIsMounted } from "./use-is-mounted/use-is-mounted";
 export { useIsMobile } from "./use-mobile/use-mobile";

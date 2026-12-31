@@ -1,18 +1,21 @@
-import { EventEmitter } from "node:events";
 import { describe, expect, it, spyOn } from "bun:test";
+import { EventEmitter } from "node:events";
+
 import type {
   BrowserResolution,
   ResolveBrowserOptions,
 } from "@devtools/browser";
 import { RuntimeConfigError } from "@devtools/core";
+import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { AuditCancelledError } from "../src/contracts";
+
 import {
   executeBatchWithPorts,
   executeBatchWithPortsEffect,
   type ExecuteIterationParams,
 } from "../src/application";
+import { AuditCancelledError } from "../src/contracts";
 import type {
   LighthouseProgressEvent,
   RawLighthouseResult,
@@ -28,8 +31,8 @@ import {
   mapLighthouseStatusToProgress,
   resetLighthouseRuntimeCache,
 } from "../src/infra/runtime/iteration";
-import { executeLighthouseBatch } from "../src/wiring";
 import { restoreLighthouseVirtualFs } from "../src/infra/runtime/virtual-fs";
+import { executeLighthouseBatch } from "../src/wiring";
 
 describe("Lighthouse Iteration Pure Configuration & Report Helpers", () => {
   it("buildLighthouseConfig constructs mobile and desktop configs with default 4 categories and throttling overrides", () => {
@@ -92,17 +95,24 @@ describe("Lighthouse Iteration Pure Configuration & Report Helpers", () => {
 
   it("AuditCancelledError and throwIfAborted enforce structured cancellation metadata", () => {
     const reason = new Error("shutdown requested");
-    const err = new AuditCancelledError("Audit stopped", { cause: reason });
+    const err = new AuditCancelledError({
+      message: "Audit stopped",
+      cause: reason,
+    });
     expect(err).toBeInstanceOf(Error);
     expect(err.name).toBe("AuditCancelledError");
     expect(err.code).toBe("AUDIT_CANCELLED");
     expect(err.exitCode).toBe(1);
     expect(err.cause).toBe(reason);
 
-    expect(() => throwIfAborted(undefined)).not.toThrow();
+    expect(() => {
+      throwIfAborted(undefined);
+    }).not.toThrow();
 
     const controller = new AbortController();
-    expect(() => throwIfAborted(controller.signal)).not.toThrow();
+    expect(() => {
+      throwIfAborted(controller.signal);
+    }).not.toThrow();
 
     controller.abort(reason);
     let caught: unknown;
@@ -686,7 +696,7 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
         yield* Fiber.interrupt(fiber);
         expect(killCount).toBe(1);
         expect(emitter.listenerCount("status")).toBe(0);
-      }),
+      }).pipe(Effect.provide(BunServices.layer)),
     );
 
     releaseRunner();

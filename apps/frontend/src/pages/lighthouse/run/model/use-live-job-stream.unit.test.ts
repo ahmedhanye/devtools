@@ -1,12 +1,14 @@
-import { createElement, type ReactNode } from "react";
 import type {
   AuditJob,
   LighthouseRunDetail,
 } from "@devtools/lighthouse/schemas";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { useLiveJobStream } from "./use-live-job-stream";
 
 class FakeEventSource {
@@ -129,7 +131,9 @@ describe("useLiveJobStream", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.activeJob?.id).toBe("job-1"));
+    await waitFor(() => {
+      expect(result.current.activeJob?.id).toBe("job-1");
+    });
     const source = FakeEventSource.instances[0]!;
 
     act(() => {
@@ -171,7 +175,9 @@ describe("useLiveJobStream", () => {
 
     expect(result.current.isCompleting).toBe(true);
     expect(client.getQueryData(["lighthouse", "run", "run-99"])).toEqual(run);
-    await waitFor(() => expect(window.location.search).toBe("?id=run-99"));
+    await waitFor(() => {
+      expect(window.location.search).toBe("?id=run-99");
+    });
     unmount();
     client.clear();
   });
@@ -282,7 +288,9 @@ describe("useLiveJobStream", () => {
       source.emit("error", new Event("error"));
     });
 
-    await waitFor(() => expect(result.current.isExpired).toBe(true));
+    await waitFor(() => {
+      expect(result.current.isExpired).toBe(true);
+    });
     expect(FakeEventSource.instances).toHaveLength(1);
     unmount();
     client.clear();
@@ -484,7 +492,7 @@ describe("useLiveJobStream", () => {
   });
 
   it("marks sawActive on SSE progress even if REST active-job poll has not returned active", async () => {
-    let active = false;
+    const active = false as boolean;
     const fetchMock = vi.fn(
       async () =>
         new Response(
@@ -505,7 +513,9 @@ describe("useLiveJobStream", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
 
     act(() => {
       FakeEventSource.instances[0]!.emit(
@@ -526,7 +536,9 @@ describe("useLiveJobStream", () => {
       FakeEventSource.instances[0]!.emit("error", new Event("error"));
     });
 
-    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    await waitFor(() => {
+      expect(FakeEventSource.instances).toHaveLength(2);
+    });
     expect(result.current.isExpired).toBe(false);
 
     unmount();
@@ -555,20 +567,26 @@ describe("useLiveJobStream", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.activeJob?.id).toBe("job-1"));
+    await waitFor(() => {
+      expect(result.current.activeJob?.id).toBe("job-1");
+    });
 
     active = false;
     await act(async () => {
       FakeEventSource.instances[0]!.emit("error", new Event("error"));
     });
 
-    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    await waitFor(() => {
+      expect(FakeEventSource.instances).toHaveLength(2);
+    });
     expect(result.current.isExpired).toBe(false);
 
     await act(async () => {
       FakeEventSource.instances[1]!.emit("error", new Event("error"));
     });
-    await waitFor(() => expect(result.current.isExpired).toBe(true));
+    await waitFor(() => {
+      expect(result.current.isExpired).toBe(true);
+    });
 
     unmount();
     client.clear();
@@ -651,7 +669,9 @@ describe("useLiveJobStream", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.activeJob?.id).toBe("job-1"));
+    await waitFor(() => {
+      expect(result.current.activeJob?.id).toBe("job-1");
+    });
 
     act(() => {
       FakeEventSource.instances[0]!.emit("error", new Event("error"));
@@ -690,14 +710,14 @@ describe("useLiveJobStream", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(
         client.getQueryData<{ active: boolean; job: AuditJob | null }>([
           "lighthouse",
           "active-job",
         ])?.job?.id,
-      ).toBe("job-other"),
-    );
+      ).toBe("job-other");
+    });
 
     act(() => {
       FakeEventSource.instances[0]!.emit(
@@ -755,7 +775,9 @@ describe("useLiveJobStream", () => {
       wrapper: createWrapper(client),
     });
 
-    await waitFor(() => expect(result.current.activeJob?.id).toBe("job-1"));
+    await waitFor(() => {
+      expect(result.current.activeJob?.id).toBe("job-1");
+    });
 
     act(() => {
       FakeEventSource.instances[0]!.emit(

@@ -47,88 +47,88 @@ const baseReasonFields = {
 /**
  * Reason payload when a database schema is behind the embedded migrations.
  */
-export class DatabaseOutdatedReason extends Schema.TaggedError<DatabaseOutdatedReason>()(
-  "DatabaseOutdatedReason",
-  {
-    ...baseReasonFields,
-    pendingCount: Schema.Number,
-    appliedCount: Schema.optionalKey(Schema.Number),
-  },
-) {}
+export class DatabaseOutdatedReason extends Schema.TaggedError<
+  DatabaseOutdatedReason,
+  { readonly brand: unique symbol }
+>()("DatabaseOutdatedReason", {
+  ...baseReasonFields,
+  pendingCount: Schema.Number,
+  appliedCount: Schema.optionalKey(Schema.Number),
+}) {}
 
 /**
  * Reason payload when a database schema was created by a newer CLI version.
  */
-export class DatabaseNewerReason extends Schema.TaggedError<DatabaseNewerReason>()(
-  "DatabaseNewerReason",
-  {
-    ...baseReasonFields,
-    appliedCount: Schema.Number,
-    knownCount: Schema.optionalKey(Schema.Number),
-  },
-) {}
+export class DatabaseNewerReason extends Schema.TaggedError<
+  DatabaseNewerReason,
+  { readonly brand: unique symbol }
+>()("DatabaseNewerReason", {
+  ...baseReasonFields,
+  appliedCount: Schema.Number,
+  knownCount: Schema.optionalKey(Schema.Number),
+}) {}
 
 /**
  * Reason payload when a SQLite file contains unrelated user tables.
  */
-export class DatabaseForeignReason extends Schema.TaggedError<DatabaseForeignReason>()(
-  "DatabaseForeignReason",
-  baseReasonFields,
-) {}
+export class DatabaseForeignReason extends Schema.TaggedError<
+  DatabaseForeignReason,
+  { readonly brand: unique symbol }
+>()("DatabaseForeignReason", baseReasonFields) {}
 
 /**
  * Reason payload when migration history cannot be reconciled with embedded migrations.
  */
-export class DatabaseDivergedReason extends Schema.TaggedError<DatabaseDivergedReason>()(
-  "DatabaseDivergedReason",
-  {
-    ...baseReasonFields,
-    appliedCount: Schema.Number,
-  },
-) {}
+export class DatabaseDivergedReason extends Schema.TaggedError<
+  DatabaseDivergedReason,
+  { readonly brand: unique symbol }
+>()("DatabaseDivergedReason", {
+  ...baseReasonFields,
+  appliedCount: Schema.Number,
+}) {}
 
 /**
  * Reason payload when a SQLite file is corrupted or invalid.
  */
-export class DatabaseCorruptReason extends Schema.TaggedError<DatabaseCorruptReason>()(
-  "DatabaseCorruptReason",
-  baseReasonFields,
-) {}
+export class DatabaseCorruptReason extends Schema.TaggedError<
+  DatabaseCorruptReason,
+  { readonly brand: unique symbol }
+>()("DatabaseCorruptReason", baseReasonFields) {}
 
 /**
  * Reason payload when the database path is invalid (directory, broken symlink, or `ENOTDIR`).
  */
-export class DatabasePathErrorReason extends Schema.TaggedError<DatabasePathErrorReason>()(
-  "DatabasePathErrorReason",
-  baseReasonFields,
-) {}
+export class DatabasePathErrorReason extends Schema.TaggedError<
+  DatabasePathErrorReason,
+  { readonly brand: unique symbol }
+>()("DatabasePathErrorReason", baseReasonFields) {}
 
 /**
  * Reason payload when another process holds an incompatible SQLite lock.
  */
-export class DatabaseLockedReason extends Schema.TaggedError<DatabaseLockedReason>()(
-  "DatabaseLockedReason",
-  baseReasonFields,
-) {}
+export class DatabaseLockedReason extends Schema.TaggedError<
+  DatabaseLockedReason,
+  { readonly brand: unique symbol }
+>()("DatabaseLockedReason", baseReasonFields) {}
 
 /**
  * Reason payload when the database file or parent directory lacks required write permissions.
  */
-export class DatabaseUnwritableReason extends Schema.TaggedError<DatabaseUnwritableReason>()(
-  "DatabaseUnwritableReason",
-  baseReasonFields,
-) {}
+export class DatabaseUnwritableReason extends Schema.TaggedError<
+  DatabaseUnwritableReason,
+  { readonly brand: unique symbol }
+>()("DatabaseUnwritableReason", baseReasonFields) {}
 
 /**
  * Reason payload when a live peer `devtools web` daemon blocks schema upgrade.
  */
-export class DatabaseDaemonActiveReason extends Schema.TaggedError<DatabaseDaemonActiveReason>()(
-  "DatabaseDaemonActiveReason",
-  {
-    ...baseReasonFields,
-    daemonPid: Schema.Number,
-  },
-) {}
+export class DatabaseDaemonActiveReason extends Schema.TaggedError<
+  DatabaseDaemonActiveReason,
+  { readonly brand: unique symbol }
+>()("DatabaseDaemonActiveReason", {
+  ...baseReasonFields,
+  daemonPid: Schema.Number,
+}) {}
 
 /**
  * Effect Schema union covering every typed {@link DatabaseCompatibilityError} reason.
@@ -215,14 +215,13 @@ function reasonToIssue(
  * imperative callers can inspect `instanceof`, `.code`, `.kind`, `.dbPath`,
  * `.remediation`, and `.message`.
  */
-export class DatabaseCompatibilityError extends Schema.TaggedError<DatabaseCompatibilityError>()(
-  "DatabaseCompatibilityError",
-  {
-    reason: DatabaseCompatibilityReasonSchema,
-  },
-) {
+export class DatabaseCompatibilityError extends Schema.TaggedError<
+  DatabaseCompatibilityError,
+  { readonly brand: unique symbol }
+>()("DatabaseCompatibilityError", {
+  reason: DatabaseCompatibilityReasonSchema,
+}) {
   readonly code = "DATABASE_COMPATIBILITY_ERROR";
-  override readonly name = "DatabaseCompatibilityError";
 
   get kind(): DatabaseCompatibilityIssue {
     return reasonToIssue(this.reason);
@@ -247,16 +246,27 @@ export class DatabaseCompatibilityError extends Schema.TaggedError<DatabaseCompa
 /**
  * Typed Effect error raised when a {@link Database} service method is invoked after its scope closes.
  */
-export class DatabaseClosedError extends Schema.TaggedError<DatabaseClosedError>()(
-  "DatabaseClosedError",
-  {
-    dbPath: Schema.String,
-    detail: Schema.optionalKey(Schema.String),
-  },
-) {
-  override readonly name = "DatabaseClosedError";
-
+export class DatabaseClosedError extends Schema.TaggedError<
+  DatabaseClosedError,
+  { readonly brand: unique symbol }
+>()("DatabaseClosedError", {
+  dbPath: Schema.String,
+  detail: Schema.optionalKey(Schema.String),
+}) {
   override get message(): string {
     return this.detail ?? "Database handle is closed";
   }
+}
+
+/**
+ * Typed Effect error raised when embedded SQL migrations are missing or fail post-migration integrity checks.
+ */
+export class DatabaseMigrationError extends Schema.TaggedError<
+  DatabaseMigrationError,
+  { readonly brand: unique symbol }
+>()("DatabaseMigrationError", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  readonly code = "DATABASE_MIGRATION_ERROR";
 }

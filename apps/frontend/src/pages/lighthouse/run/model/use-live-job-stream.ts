@@ -1,18 +1,20 @@
 "use client";
 
-import type * as React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  ActiveAuditJobResponse,
+  AuditJob,
+  AuditSseCompleteEvent,
+  AuditSseErrorEvent,
+  AuditSseProgressEvent,
+} from "@devtools/lighthouse/schemas";
 import {
   type QueryClient,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type {
-  ActiveAuditJobResponse,
-  AuditSseCompleteEvent,
-  AuditSseErrorEvent,
-  AuditSseProgressEvent,
-} from "@devtools/lighthouse/schemas";
+import type * as React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
 import {
   lighthouseQueries,
   subscribeToAuditJob,
@@ -161,7 +163,7 @@ async function handleStreamConnectionDrop(params: {
     return;
   }
 
-  if (result.isError) {
+  if (result.isError === true) {
     tracker.awaitingInactiveFinal = true;
     scheduleRetryOrDisconnect({
       isDisposed,
@@ -393,6 +395,7 @@ function useAuditStreamSubscription(
     setLatestProgress,
     setSseError,
     setStreamAttempt,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- streamAttempt intentionally forces SSE re-subscription on reconnect
     streamAttempt,
     trackerRef,
   ]);
@@ -403,7 +406,15 @@ function useAuditStreamSubscription(
  * drops while the job remains active and performing a final terminal-snapshot check
  * when the job transitions to inactive before falling back to expired state.
  */
-export function useLiveJobStream(jobId: string) {
+export function useLiveJobStream(jobId: string): {
+  activeJob: AuditJob | null;
+  latestProgress: AuditSseProgressEvent | null;
+  sseError: AuditSseErrorEvent["error"] | null;
+  isExpired: boolean;
+  isCompleting: boolean;
+  isStreamDisconnected: boolean;
+  handleReconnect: () => void;
+} {
   const queryClient = useQueryClient();
   const [latestProgress, setLatestProgress] =
     useState<AuditSseProgressEvent | null>(null);

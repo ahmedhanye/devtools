@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+
 import {
   AUDIT_META,
   AUDIT_OUTPUTS,
@@ -19,6 +20,13 @@ export interface CliAuditSectionProps {
   readonly charDelayMs?: number;
   readonly progressDelayMs?: number;
   readonly stdoutDelayMs?: number;
+}
+
+function clearTimerList(timers: ReturnType<typeof setTimeout>[]) {
+  for (const id of timers) {
+    clearTimeout(id);
+  }
+  timers.splice(0, timers.length);
 }
 
 export function CliAuditSection({
@@ -44,15 +52,13 @@ export function CliAuditSection({
   const outputs = AUDIT_OUTPUTS[mode];
 
   function clearAllTimers() {
-    for (const id of timersRef.current) {
-      clearTimeout(id);
-    }
-    timersRef.current = [];
+    clearTimerList(timersRef.current);
   }
 
   useEffect(() => {
+    const timers = timersRef.current;
     return () => {
-      clearAllTimers();
+      clearTimerList(timers);
     };
   }, []);
 
@@ -71,7 +77,9 @@ export function CliAuditSection({
   function replayTyping() {
     clearAllTimers();
     const reduced =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false;
     if (reduced) {
       selectMode(mode);
       return;
@@ -103,7 +111,9 @@ export function CliAuditSection({
       }
       setProgressCount(pIdx + 1);
       timersRef.current.push(
-        setTimeout(() => stepProgress(pIdx + 1), progressDelayMs),
+        setTimeout(() => {
+          stepProgress(pIdx + 1);
+        }, progressDelayMs),
       );
     }
 
@@ -113,7 +123,9 @@ export function CliAuditSection({
       }
       setOutputCount(oIdx + 1);
       timersRef.current.push(
-        setTimeout(() => stepStdout(oIdx + 1), stdoutDelayMs),
+        setTimeout(() => {
+          stepStdout(oIdx + 1);
+        }, stdoutDelayMs),
       );
     }
 
@@ -166,7 +178,9 @@ export function CliAuditSection({
                       className={`z-pl${active ? " is-active" : ""}`}
                       data-qa-tab={tab.mode}
                       aria-pressed={active}
-                      onClick={() => selectMode(tab.mode)}
+                      onClick={() => {
+                        selectMode(tab.mode);
+                      }}
                     >
                       {tab.label}
                     </button>

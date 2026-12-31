@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import {
   defaultGitCommand,
   defaultRunFallow,
@@ -11,12 +12,17 @@ import {
 
 describe("verify-security-diff", () => {
   describe("isSecurityScannedSourceFile", () => {
-    it("matches JS/TS source files under apps/, packages/, and site/", () => {
+    it("matches JS/TS source files under apps/, packages/, site/, and scripts/", () => {
       expect(isSecurityScannedSourceFile("apps/cli/src/index.ts")).toBe(true);
       expect(isSecurityScannedSourceFile("packages/core/src/config.tsx")).toBe(
         true,
       );
       expect(isSecurityScannedSourceFile("site/next.config.mjs")).toBe(true);
+      expect(
+        isSecurityScannedSourceFile(
+          "scripts/verify-security-diff/verify-security-diff.ts",
+        ),
+      ).toBe(true);
       expect(isSecurityScannedSourceFile("apps\\api\\src\\app.js")).toBe(true);
       expect(isSecurityScannedSourceFile("apps/api/src/new.mts")).toBe(true);
       expect(isSecurityScannedSourceFile("packages/core/src/new.cts")).toBe(
@@ -27,17 +33,12 @@ describe("verify-security-diff", () => {
       );
     });
 
-    it("ignores docs, scripts, agent skills, and root config files", () => {
+    it("ignores docs, agent skills, and root config files", () => {
       expect(isSecurityScannedSourceFile("docs/contributing/branches.md")).toBe(
         false,
       );
       expect(
         isSecurityScannedSourceFile(".agents/skills/implement/SKILL.md"),
-      ).toBe(false);
-      expect(
-        isSecurityScannedSourceFile(
-          "scripts/verify-security-diff/verify-security-diff.ts",
-        ),
       ).toBe(false);
       expect(isSecurityScannedSourceFile("package.json")).toBe(false);
     });
@@ -62,6 +63,27 @@ describe("verify-security-diff", () => {
         stderr: "",
       });
       expect(defaultRunFallow("origin/main", mockSpawn)).toBe(1);
+    });
+
+    it("passes newly-reachable gate and optional --sarif-file to fallow", () => {
+      let capturedArgs: readonly string[] = [];
+      const mockSpawn: SpawnSyncFn = (_command, args) => {
+        capturedArgs = args;
+        return { status: 0 };
+      };
+
+      expect(
+        defaultRunFallow("origin/main", mockSpawn, "coverage/fallow.sarif"),
+      ).toBe(0);
+      expect(capturedArgs).toEqual([
+        "security",
+        "--gate",
+        "newly-reachable",
+        "--changed-since",
+        "origin/main",
+        "--sarif-file",
+        "coverage/fallow.sarif",
+      ]);
     });
   });
 
@@ -181,6 +203,110 @@ describe("verify-security-diff", () => {
 
       expect(code).toBe(2);
       expect(spawnCalls.length).toBe(4);
+    });
+
+    it("forwards --sarif-file flag to runFallow in runCli", () => {
+      let receivedSarif: string | undefined;
+      const code = runCli(
+        {
+          gitCommand: (args): GitCommandResult => {
+            if (args[0] === "merge-base") {
+              return { status: 0, stdout: "abc123\n", stderr: "" };
+            }
+            if (args[0] === "diff") {
+              return {
+                status: 0,
+                stdout:
+                  "scripts/verify-security-diff/verify-security-diff.ts\0",
+                stderr: "",
+              };
+            }
+            return { status: 0, stdout: "", stderr: "" };
+          },
+          runFallow: (_base, sarifFile) => {
+            receivedSarif = sarifFile;
+            return 0;
+          },
+        },
+        ["--sarif-file", "coverage/fallow.sarif"],
+      );
+
+      expect(code).toBe(0);
+      expect(receivedSarif).toBe("coverage/fallow.sarif");
+
+      // Default baseRef fallback and env BASE_REF/SARIF_FILE parsing
+      const prevBase = process.env.BASE_REF;
+      const prevSarif = process.env.SARIF_FILE;
+      process.env.BASE_REF = "origin/env-base";
+      process.env.SARIF_FILE = "env.sarif";
+      let seenBase = "";
+      let seenSarif: string | undefined;
+      try {
+        expect(
+          runCli({
+            gitCommand: (args) => {
+              if (args[0] === "merge-base") {
+                seenBase = args[1] ?? "";
+                return { status: 0, stdout: "abc\n", stderr: "" };
+              }
+              if (args[0] === "diff") {
+                return {
+                  status: 0,
+                  stdout: "packages/core/src/index.ts\0",
+                  stderr: "",
+                };
+              }
+              return { status: 0, stdout: "", stderr: "" };
+            },
+            runFallow: (base, sarif) => {
+              seenBase = base;
+              seenSarif = sarif;
+              return 0;
+            },
+          }),
+        ).toBe(0);
+        expect(seenBase).toBe("origin/env-base");
+        expect(seenSarif).toBe("env.sarif");
+      } finally {
+        if (prevBase === undefined) delete process.env.BASE_REF;
+        else process.env.BASE_REF = prevBase;
+        if (prevSarif === undefined) delete process.env.SARIF_FILE;
+        else process.env.SARIF_FILE = prevSarif;
+      }
+
+      expect(
+        verifySecurityDiff({
+          gitCommand: () => ({ status: 0, stdout: "", stderr: "" }),
+          log: () => {},
+        }),
+      ).toBe(0);
+    });
+
+    it("prints usage and exits 0 on --help or -h in runCli", () => {
+      const logs: string[] = [];
+      expect(runCli({ log: (msg) => logs.push(msg) }, ["--help"])).toBe(0);
+      expect(runCli({ log: (msg) => logs.push(msg) }, ["-h"])).toBe(0);
+      expect(logs).toHaveLength(2);
+      expect(logs[0]).toContain("Usage: verify-security-diff.ts");
+    });
+
+    it("rejects missing --sarif-file values and unknown flags with exit code 2", () => {
+      const errors: string[] = [];
+      const error = (msg: string) => {
+        errors.push(msg);
+      };
+
+      expect(runCli({ error }, ["--sarif-file"])).toBe(2);
+      expect(runCli({ error }, ["--sarif-file", ""])).toBe(2);
+      expect(runCli({ error }, ["--sarif-file", "--bogus"])).toBe(2);
+      expect(runCli({ error }, ["--bogus"])).toBe(2);
+      expect(runCli({ error }, ["--sarif=out.sarif"])).toBe(2);
+
+      expect(errors[0]).toContain("Missing value for --sarif-file");
+      expect(errors[1]).toContain("Missing value for --sarif-file");
+      expect(errors[2]).toContain("Missing value for --sarif-file");
+      expect(errors[3]).toContain("Unknown argument: --bogus");
+      expect(errors[4]).toContain("Unknown argument: --sarif=out.sarif");
     });
 
     it("fails closed when git diff returns a non-zero exit code", () => {

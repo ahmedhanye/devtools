@@ -104,7 +104,12 @@ describe("CLI Browser Command Subprocess Execution (E2E)", () => {
     expect(exitCode).toBe(0);
 
     const stdout = await new Response(proc.stdout).text();
-    const parsed = JSON.parse(stdout.trim());
+    const parsed = JSON.parse(stdout.trim()) as {
+      found?: boolean;
+      path?: string;
+      version?: string;
+      source?: string;
+    };
     expect(parsed.found).toBe(true);
     expect(parsed.path).toBe(mockBin);
     expect(parsed.version).toBe("Mock Chromium 131.0.0");
@@ -128,7 +133,12 @@ describe("CLI Browser Command Subprocess Execution (E2E)", () => {
     expect(exitCode).toBe(0);
 
     const stdout = await new Response(proc.stdout).text();
-    const parsed = JSON.parse(stdout.trim());
+    const parsed = JSON.parse(stdout.trim()) as {
+      found?: boolean;
+      path?: string;
+      version?: string;
+      source?: string;
+    };
     expect(parsed.found).toBe(true);
     expect(parsed.path).toBe(mockBin);
     expect(parsed.version).toBe("Flag Chromium 132.0.0");

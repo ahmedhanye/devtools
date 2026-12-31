@@ -1,4 +1,5 @@
 import Link from "next/link";
+
 import {
   GETTING_STARTED_URL,
   INSTALL_COMMAND,

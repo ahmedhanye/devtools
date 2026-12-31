@@ -1,12 +1,13 @@
-import { homedir } from "node:os";
-import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import type { EnvMap } from "@devtools/core";
 import {
   findWorkspaceRootEffect,
+  getHostHomeDir,
   isStandaloneRuntime,
   normalizeOptionalEnvString,
   readOptionalEnvStrings,
+  readOptionalEnvStringsEffect,
 } from "@devtools/core/node";
+import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -118,7 +119,7 @@ function normalizeResolutionInput(
   customPathOrOptions?: string | ResolveDatabasePathOptions,
   maybeEnv?: EnvMap,
 ): ResolveDatabasePathOptions & { env: EnvMap } {
-  if (typeof customPathOrOptions === "object" && customPathOrOptions !== null) {
+  if (typeof customPathOrOptions === "object") {
     return {
       ...customPathOrOptions,
       env: customPathOrOptions.env ?? {},
@@ -140,7 +141,7 @@ function resolveExplicitDatabasePath(
     normalizeOptionalEnvString(input.customPath) ??
     envConfig.DEVTOOLS_DB_PATH ??
     envConfig.DATABASE_URL;
-  if (!envPath) {
+  if (envPath === undefined || envPath.length === 0) {
     return null;
   }
   return envPath === ":memory:"
@@ -152,8 +153,9 @@ function resolveExplicitDatabasePath(
  * Resolves the static (non-workspace-discovery) tiers of database path resolution.
  * Returns `null` when local development requires workspace root lookup.
  */
-function resolveStaticDatabaseTargetPath(
+function resolveStaticDatabaseTargetPathFromEnv(
   input: ResolveDatabasePathOptions & { env: EnvMap },
+  envConfig: Partial<Record<(typeof DB_ENV_KEYS)[number], string | undefined>>,
   pathService: Path.Path,
   currentCwd: string,
 ): string | null {
@@ -161,7 +163,6 @@ function resolveStaticDatabaseTargetPath(
     return ":memory:";
   }
 
-  const envConfig = readOptionalEnvStrings(input.env, DB_ENV_KEYS);
   const explicit = resolveExplicitDatabasePath(
     input,
     envConfig,
@@ -182,10 +183,27 @@ function resolveStaticDatabaseTargetPath(
     isStandaloneRuntime(input.isStandalone) ||
     envConfig.NODE_ENV === "production"
   ) {
-    return pathService.join(homedir(), ".devtools", "devtools.db");
+    return pathService.join(getHostHomeDir(), ".devtools", "devtools.db");
   }
 
   return null;
+}
+
+function resolveStaticDatabaseTargetPath(
+  input: ResolveDatabasePathOptions & { env: EnvMap },
+  pathService: Path.Path,
+  currentCwd: string,
+): string | null {
+  if (input.memory === true) {
+    return ":memory:";
+  }
+  const envConfig = readOptionalEnvStrings(input.env, DB_ENV_KEYS);
+  return resolveStaticDatabaseTargetPathFromEnv(
+    input,
+    envConfig,
+    pathService,
+    currentCwd,
+  );
 }
 
 /**
@@ -233,8 +251,10 @@ export const resolveDatabaseTargetPathEffect = Effect.fn(
   const input = normalizeResolutionInput(customPathOrOptions, maybeEnv);
   const pathService = yield* Path.Path;
   const currentCwd = input.cwd ? input.cwd() : process.cwd();
-  const staticTier = resolveStaticDatabaseTargetPath(
+  const envConfig = yield* readOptionalEnvStringsEffect(input.env, DB_ENV_KEYS);
+  const staticTier = resolveStaticDatabaseTargetPathFromEnv(
     input,
+    envConfig,
     pathService,
     currentCwd,
   );

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
 import type {
   AuditJob,
   AuditSseProgressEvent,
   LighthouseProgressStage,
 } from "@devtools/lighthouse/schemas";
+import { useEffect, useState } from "react";
+
 import {
   ACTIVE_PROGRESS_STAGE_ORDER,
   computeAuditProgressPercent,
@@ -115,8 +116,7 @@ export function formatProgressDescription(
     ? event.message
     : "Initializing isolated Lighthouse runner...";
   if (
-    !event ||
-    event.runIndex === undefined ||
+    event?.runIndex === undefined ||
     event.totalRuns === undefined ||
     event.totalRuns <= 1 ||
     event.stage === "locating_browser" ||
@@ -131,7 +131,7 @@ export function formatProgressDescription(
 export function computeProgressMetrics(
   latestProgress: AuditSseProgressEvent | null,
   activeJob: AuditJob | null,
-) {
+): { stageIdx: number; pct: number; description: string } {
   const event = resolveProgressEvent(latestProgress, activeJob);
   const currentStage: LighthouseProgressStage = event
     ? event.stage
@@ -166,7 +166,13 @@ export function resolveLiveJobDisplayMetrics(
   latestProgress: AuditSseProgressEvent | null,
   activeJob: AuditJob | null,
   isCompleting: boolean,
-) {
+): {
+  pct: number;
+  stageIdx: number;
+  totalRuns: number;
+  activeRunIdx: number;
+  description: string;
+} {
   const event = resolveProgressEvent(latestProgress, activeJob);
   const metrics = computeProgressMetrics(latestProgress, activeJob);
   const totalRuns = Math.max(1, event?.totalRuns ?? activeJob?.runs ?? 1);

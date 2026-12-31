@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
+import { useEffect, useRef } from "react";
+
 import {
   MOON_RIG,
   buildLunarMaps,
@@ -19,17 +20,13 @@ import { useReducedMotion } from "../../lib/landing/reduced-motion";
 
 let cachedLunarMaps: LunarMaps | null = null;
 function getLunarMaps(): LunarMaps {
-  if (!cachedLunarMaps) {
-    cachedLunarMaps = buildLunarMaps(768, 384);
-  }
+  cachedLunarMaps ??= buildLunarMaps(768, 384);
   return cachedLunarMaps;
 }
 
 let cachedPreviewMaps: LunarMaps | null = null;
 function getPreviewLunarMaps(): LunarMaps {
-  if (!cachedPreviewMaps) {
-    cachedPreviewMaps = buildLunarMaps(64, 32);
-  }
+  cachedPreviewMaps ??= buildLunarMaps(64, 32);
   return cachedPreviewMaps;
 }
 
@@ -346,8 +343,7 @@ function createMoonRenderer(
       rot: targetRot,
       lightMode,
     };
-    // Worker.postMessage accepts (message, transfer), not targetOrigin
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Worker.postMessage accepts (message, transfer), not targetOrigin
     worker.postMessage(msg);
   }
 
@@ -355,7 +351,16 @@ function createMoonRenderer(
     worker.addEventListener(
       "message",
       (event: MessageEvent<MoonWorkerResponse>) => {
-        if (disposed || event.data?.type !== "frame") return;
+        const data: unknown = event.data;
+        if (
+          disposed ||
+          typeof data !== "object" ||
+          data === null ||
+          !("type" in data) ||
+          data.type !== "frame"
+        ) {
+          return;
+        }
         inFlight = false;
         if (moonCtx && moonImg && event.data.bufSize === MOON_BUF) {
           moonImg.data.set(new Uint8ClampedArray(event.data.buffer));
@@ -463,17 +468,22 @@ export function HeroMoonCanvas({
 }: HeroMoonCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { resolvedTheme } = useTheme();
-  const isLightRef = useRef(false);
   const domLight =
     typeof document !== "undefined" &&
     document.documentElement.classList.contains("light");
-  isLightRef.current =
+  const isLight =
     forceLight ??
     (resolvedTheme === undefined ? domLight : resolvedTheme === "light");
+  const isLightRef = useRef(isLight);
   const drawFrameRef = useRef<(() => void) | null>(null);
+  const syncMotionRef = useRef<(() => void) | null>(null);
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
-  reducedMotionRef.current = reducedMotion;
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+    syncMotionRef.current?.();
+  }, [reducedMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -561,14 +571,22 @@ export function HeroMoonCanvas({
       rafId = requestAnimationFrame(tick);
     }
 
+    function syncMotion() {
+      if (!reducedMotionRef.current && isVisible && rafId === null) {
+        lastFrameMs = null;
+        rafId = requestAnimationFrame(tick);
+      } else if (reducedMotionRef.current && rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
     const observer =
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver(
             (entries) => {
               isVisible = entries.some((e) => e.isIntersecting);
-              if (isVisible && !reducedMotionRef.current && rafId === null) {
-                rafId = requestAnimationFrame(tick);
-              }
+              syncMotion();
             },
             { threshold: 0.02 },
           )
@@ -577,24 +595,26 @@ export function HeroMoonCanvas({
     observer?.observe(canvas);
 
     drawFrameRef.current = drawFrame;
+    syncMotionRef.current = syncMotion;
     drawFrame();
-    if (!reducedMotionRef.current) {
-      rafId = requestAnimationFrame(tick);
-    }
+    syncMotion();
 
     return () => {
       drawFrameRef.current = null;
+      syncMotionRef.current = null;
       observer?.disconnect();
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
       moonRenderer.dispose();
     };
-  }, [initialRot, reducedMotion]);
+  }, [initialRot]);
 
   useEffect(() => {
+    if (isLightRef.current === isLight) return;
+    isLightRef.current = isLight;
     drawFrameRef.current?.();
-  }, [resolvedTheme, forceLight]);
+  }, [isLight]);
 
   return (
     <canvas

@@ -1,9 +1,5 @@
 "use client";
 
-import type * as React from "react";
-import { useCallback, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import * as Schema from "effect/Schema";
 import {
   type LighthouseFormFactor,
   LighthouseFormFactorSchema,
@@ -11,6 +7,11 @@ import {
   type LighthouseThrottlingMethod,
   LighthouseThrottlingMethodSchema,
 } from "@devtools/lighthouse/schemas";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import * as Schema from "effect/Schema";
+import type * as React from "react";
+import { useCallback, useMemo, useState } from "react";
+
 import {
   buildCompareUrl,
   extractDistinctUrls,
@@ -264,7 +265,15 @@ function useHistoryUrlOptions() {
 /**
  * Manages Audit History filtering, pagination, and multi-run checkbox selection.
  */
-export function useHistoryController() {
+export function useHistoryController(): {
+  latestRun: LighthouseRunListItem | null;
+  total: number;
+  checkedCount: number;
+  compareSelectedHref: string;
+  onClearChecked: () => void;
+  filters: HistoryFiltersModel;
+  tableState: HistoryTableStateModel;
+} {
   const inputs = useHistoryFilterInputs();
   const latestQuery = useQuery(lighthouseQueries.list({ limit: 1, offset: 0 }));
   const { urlOptions, urlFilterItems } = useHistoryUrlOptions();

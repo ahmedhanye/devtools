@@ -16,7 +16,8 @@ Routing index for engineering baselines and authoring rules across the DevTools 
 
 ## Cross-cutting invariants
 
-- **Strict TypeScript.** Workspaces inherit [`tsconfig.base.json`](tsconfig.base.json); guard indexed accesses and ban `any` and unsafe assertions.
+- **Strict TypeScript.** Workspaces inherit [`tsconfig.base.json`](tsconfig.base.json) (including `noUncheckedIndexedAccess`, `noUncheckedSideEffectImports`, `verbatimModuleSyntax`); `scripts/` and backend/CLI workspaces also enable `exactOptionalPropertyTypes`.
+- **Effect & Hygiene Linting.** Root `oxlint` runs type-aware checks, `scripts/oxlint-plugins/devtools-hygiene.mjs`, and React/design rules (`apps/frontend/.oxlintrc.json`, `site/.oxlintrc.json`); backend/CLI runtimes additionally run `bun run lint:effect` ([`.oxlintrc.effect.json`](.oxlintrc.effect.json)).
 - **Schema-first boundaries.** Validate external data with `effect/Schema` and `STRICT_DECODE_OPTIONS`, deriving types via `typeof Schema.Type`.
 - **Headless package isolation.** `packages/*` never import from `apps/*` or `site/` and export direct TypeScript source via `package.json` `exports`.
 - **Behavioral hermetic tests.** Test observable behavior, contracts, and failure states using isolated resources (`port: 0`, `:memory:`).

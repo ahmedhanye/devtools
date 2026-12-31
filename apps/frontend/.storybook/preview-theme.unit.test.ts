@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { applyPreviewTheme, resolvePreviewTheme } from "./preview-theme";
 
 describe("resolvePreviewTheme", () => {
@@ -26,6 +27,16 @@ describe("resolvePreviewTheme", () => {
     ).toBe("light");
   });
 });
+
+function findTransitionLockStyle(): Element | null {
+  return (
+    Array.from(document.head.children).find(
+      (el) =>
+        el.tagName === "STYLE" &&
+        el.hasAttribute("data-storybook-theme-transition-lock"),
+    ) ?? null
+  );
+}
 
 describe("applyPreviewTheme", () => {
   let rafCallback: FrameRequestCallback | null = null;
@@ -65,19 +76,13 @@ describe("applyPreviewTheme", () => {
   it("locks transitions for one animation frame when .dark changes", () => {
     applyPreviewTheme("dark");
 
-    const lockStyle = document.head.querySelector(
-      "style[data-storybook-theme-transition-lock]",
-    );
+    const lockStyle = findTransitionLockStyle();
     expect(lockStyle).not.toBeNull();
     expect(rafCallback).not.toBeNull();
 
     rafCallback?.(16);
 
-    expect(
-      document.head.querySelector(
-        "style[data-storybook-theme-transition-lock]",
-      ),
-    ).toBeNull();
+    expect(findTransitionLockStyle()).toBeNull();
   });
 
   it("skips transition lock when suppressTransitions is false", () => {
@@ -85,11 +90,7 @@ describe("applyPreviewTheme", () => {
 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.style.colorScheme).toBe("dark");
-    expect(
-      document.head.querySelector(
-        "style[data-storybook-theme-transition-lock]",
-      ),
-    ).toBeNull();
+    expect(findTransitionLockStyle()).toBeNull();
   });
 
   it("is a no-op when .dark and colorScheme already match", () => {
@@ -98,10 +99,6 @@ describe("applyPreviewTheme", () => {
 
     applyPreviewTheme("dark");
 
-    expect(
-      document.head.querySelector(
-        "style[data-storybook-theme-transition-lock]",
-      ),
-    ).toBeNull();
+    expect(findTransitionLockStyle()).toBeNull();
   });
 });

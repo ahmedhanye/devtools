@@ -1,4 +1,5 @@
 import preview from "#storybook/preview";
+
 import { Input } from "../input";
 import { Label } from "./label";
 

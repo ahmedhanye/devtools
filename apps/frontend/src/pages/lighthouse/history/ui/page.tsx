@@ -1,7 +1,5 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import Link from "next/link";
 import type { LighthouseRunListItem } from "@devtools/lighthouse/schemas";
 import {
   AlertCircle,
@@ -11,6 +9,9 @@ import {
   RotateCw,
   Search,
 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+
 import {
   formatCwvValue,
   formatTimestamp,
@@ -44,6 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui";
+
 import {
   HISTORY_PAGE_SIZE,
   type HistoryFiltersModel,
@@ -127,7 +129,9 @@ function HistoryLatestStrip({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => onInspect(run.id)}
+          onClick={() => {
+            onInspect(run.id);
+          }}
         >
           Inspect
         </Button>
@@ -135,7 +139,9 @@ function HistoryLatestStrip({
           type="button"
           variant="secondary"
           size="sm"
-          onClick={() => onRerun(run.url)}
+          onClick={() => {
+            onRerun(run.url);
+          }}
         >
           <RotateCw className="size-3.5" />
           <span>Re-run</span>
@@ -324,7 +330,9 @@ function HistoryTableRow({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => onInspect(run.id)}
+            onClick={() => {
+              onInspect(run.id);
+            }}
           >
             Inspect
           </Button>
@@ -332,7 +340,9 @@ function HistoryTableRow({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => onRerun(run.url)}
+            onClick={() => {
+              onRerun(run.url);
+            }}
           >
             Re-run
           </Button>
@@ -355,7 +365,7 @@ function HistoryEmptyOrError({
   onOpenNewAudit: () => void;
   onRetry: () => void;
 }) {
-  if (errorMessage) {
+  if (errorMessage !== null && errorMessage.length > 0) {
     return (
       <LighthouseEmptyNotice
         icon={<AlertCircle />}
@@ -522,7 +532,10 @@ function HistoryTableBody({
     );
   }
 
-  if (state.errorMessage || state.runs.length === 0) {
+  if (
+    (state.errorMessage !== null && state.errorMessage.length > 0) ||
+    state.runs.length === 0
+  ) {
     return (
       <HistoryEmptyOrError
         hasFilters={state.hasFilters}

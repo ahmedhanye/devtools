@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
 import { staticClient } from "fumadocs-core/search/client/orama-static";
+
 import { GET, revalidate } from "../src/app/api/search/route";
 import { parseMarkdownMetadata } from "../src/lib/docs-index";
 import { buildAssetPath } from "../src/lib/site-config";

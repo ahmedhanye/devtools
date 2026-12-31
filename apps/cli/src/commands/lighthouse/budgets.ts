@@ -2,6 +2,7 @@ import type {
   LighthouseCategoryScores,
   LighthouseCoreWebVitals,
 } from "@devtools/lighthouse/contracts";
+
 import { type ColorOptions, getColors } from "../../shared/terminal";
 import { InvalidBudgetRuleError } from "./errors";
 import type {
@@ -180,9 +181,9 @@ const METRIC_MAP: Record<string, MetricMeta> = {
 
 function parseCategoryThreshold(token: string, threshold: number): number {
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
-    throw new InvalidBudgetRuleError(
-      `Invalid budget threshold in rule "${token}". Category score thresholds must be between 0 and 100.`,
-    );
+    throw new InvalidBudgetRuleError({
+      message: `Invalid budget threshold in rule "${token}". Category score thresholds must be between 0 and 100.`,
+    });
   }
   return threshold;
 }
@@ -201,9 +202,9 @@ function parseBudgetToken(token: string): BudgetRule {
   // Split on either ':' or '='
   const separatorIdx = token.search(/[:=]/);
   if (separatorIdx === -1) {
-    throw new InvalidBudgetRuleError(
-      `Invalid budget rule "${token}". Expected format: "<metric>:<threshold>" or "<metric>=<threshold>".`,
-    );
+    throw new InvalidBudgetRuleError({
+      message: `Invalid budget rule "${token}". Expected format: "<metric>:<threshold>" or "<metric>=<threshold>".`,
+    });
   }
 
   const rawKey = token.slice(0, separatorIdx).trim().toLowerCase();
@@ -211,22 +212,22 @@ function parseBudgetToken(token: string): BudgetRule {
   const threshold = Number(rawVal);
 
   if (!rawKey || !rawVal || !Number.isFinite(threshold)) {
-    throw new InvalidBudgetRuleError(
-      `Invalid budget threshold in rule "${token}". Threshold must be a valid finite number.`,
-    );
+    throw new InvalidBudgetRuleError({
+      message: `Invalid budget threshold in rule "${token}". Threshold must be a valid finite number.`,
+    });
   }
 
   const meta = METRIC_MAP[rawKey];
   if (!meta) {
-    throw new InvalidBudgetRuleError(
-      `Unknown budget metric "${rawKey}" in rule "${token}". Supported: perf, a11y, best, seo, lcp, cls, tbt, fcp, si, ttfb.`,
-    );
+    throw new InvalidBudgetRuleError({
+      message: `Unknown budget metric "${rawKey}" in rule "${token}". Supported: perf, a11y, best, seo, lcp, cls, tbt, fcp, si, ttfb.`,
+    });
   }
 
   if (threshold < 0) {
-    throw new InvalidBudgetRuleError(
-      `Invalid budget threshold in rule "${token}". Threshold must be non-negative.`,
-    );
+    throw new InvalidBudgetRuleError({
+      message: `Invalid budget threshold in rule "${token}". Threshold must be non-negative.`,
+    });
   }
 
   return {
@@ -249,7 +250,8 @@ function parseBudgetToken(token: string): BudgetRule {
  * @throws {@link InvalidBudgetRuleError} When an unrecognized metric identifier is supplied.
  */
 export function parseBudgetRules(input?: string | string[]): BudgetRule[] {
-  if (!input) return [];
+  if (input === undefined || (typeof input === "string" && input.length === 0))
+    return [];
 
   const rawList: string[] = Array.isArray(input) ? input : [input];
   const tokens: string[] = [];
@@ -291,7 +293,7 @@ export function evaluateBudgets(
     const actual = metricValues.get(rule.key) ?? null;
 
     let passed = false;
-    if (actual !== null && actual !== undefined) {
+    if (actual !== null) {
       if (rule.polarity === "higher-is-better") {
         passed = actual >= rule.threshold;
       } else {
@@ -321,6 +323,21 @@ export function evaluateBudgets(
   };
 }
 
+function formatBudgetItem(item: BudgetRuleEvaluation): {
+  readonly label: string;
+  readonly target: string;
+  readonly actual: string;
+  readonly status: "PASS" | "FAIL";
+} {
+  const operator = item.polarity === "higher-is-better" ? ">=" : "<=";
+  return {
+    label: item.label,
+    target: `${operator} ${item.threshold}`,
+    actual: item.actual !== null ? String(item.actual) : "null",
+    status: item.passed ? "PASS" : "FAIL",
+  };
+}
+
 /**
  * Formats a terminal-friendly table showing performance budget evaluation results.
  *
@@ -341,16 +358,11 @@ export function formatBudgetEvaluationTerminal(
   lines.push("─".repeat(60));
 
   for (const item of result.evaluations) {
-    const operator = item.polarity === "higher-is-better" ? ">=" : "<=";
-    const targetStr = `${operator} ${item.threshold}`;
-    const actualStr = item.actual !== null ? String(item.actual) : "null";
-    const statusStr = item.passed ? pc.green("PASS") : pc.red("FAIL");
-
-    const labelPad = item.label.padEnd(16);
-    const targetPad = targetStr.padEnd(14);
-    const actualPad = `Actual: ${actualStr}`.padEnd(18);
-
-    lines.push(`  ${labelPad} ${targetPad} ${actualPad} [${statusStr}]`);
+    const row = formatBudgetItem(item);
+    const statusStr = item.passed ? pc.green(row.status) : pc.red(row.status);
+    lines.push(
+      `  ${row.label.padEnd(16)} ${row.target.padEnd(14)} ${`Actual: ${row.actual}`.padEnd(18)} [${statusStr}]`,
+    );
   }
 
   lines.push("─".repeat(60));
@@ -394,12 +406,9 @@ export function formatBudgetEvaluationMarkdown(
   lines.push("| :--- | :--- | :--- | :--- |");
 
   for (const item of result.evaluations) {
-    const operator = item.polarity === "higher-is-better" ? ">=" : "<=";
-    const targetStr = `${operator} ${item.threshold}`;
-    const actualStr = item.actual !== null ? String(item.actual) : "null";
-    const statusStr = item.passed ? "PASS" : "FAIL";
+    const row = formatBudgetItem(item);
     lines.push(
-      `| ${item.label} | ${targetStr} | ${actualStr} | ${statusStr} |`,
+      `| ${row.label} | ${row.target} | ${row.actual} | ${row.status} |`,
     );
   }
 

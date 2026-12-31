@@ -1,7 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { Buffer } from "node:buffer";
 import fs from "node:fs";
 
-import { describe, expect, it } from "bun:test";
 import lighthousePackageJson from "lighthouse/package.json" with { type: "json" };
 
 import {
@@ -104,17 +104,22 @@ describe("virtual-fs", () => {
       // readFileSync without options returns Buffer
       const rawBuf = fs.readFileSync("/$bunfs/package.json");
       expect(Buffer.isBuffer(rawBuf)).toBe(true);
-      expect(JSON.parse(rawBuf.toString("utf-8")).name).toBe("lighthouse");
+      const parsedBuf = JSON.parse(rawBuf.toString("utf-8")) as {
+        name?: string;
+      };
+      expect(parsedBuf.name).toBe("lighthouse");
 
       // readFileSync with string encoding returns string
       const strResult = fs.readFileSync("/$bunfs/package.json", "utf-8");
       expect(typeof strResult).toBe("string");
-      expect(JSON.parse(strResult).name).toBe("lighthouse");
+      const parsedStr = JSON.parse(strResult) as { name?: string };
+      expect(parsedStr.name).toBe("lighthouse");
 
       // readFileSync with utf8 (no hyphen) returns string
       const utf8Result = fs.readFileSync("/$bunfs/package.json", "utf8");
       expect(typeof utf8Result).toBe("string");
-      expect(JSON.parse(utf8Result).name).toBe("lighthouse");
+      const parsedUtf8 = JSON.parse(utf8Result) as { name?: string };
+      expect(parsedUtf8.name).toBe("lighthouse");
 
       // readFileSync with null encoding in options returns Buffer
       const nullBufResult = fs.readFileSync("/$bunfs/package.json", {
@@ -134,7 +139,8 @@ describe("virtual-fs", () => {
         encoding: "utf-8",
       });
       expect(typeof objResult).toBe("string");
-      expect(JSON.parse(objResult).name).toBe("lighthouse");
+      const parsedObj = JSON.parse(objResult) as { name?: string };
+      expect(parsedObj.name).toBe("lighthouse");
 
       // readFileSync with alternative string encoding converts buffer to requested encoding
       const base64Result = fs.readFileSync("/$bunfs/package.json", "base64");
@@ -197,7 +203,7 @@ describe("virtual-fs", () => {
 
       // package.json fallback
       const pkgRaw = fs.readFileSync("/$bunfs/package.json", "utf-8");
-      const pkg = JSON.parse(pkgRaw);
+      const pkg = JSON.parse(pkgRaw) as { name?: string; version?: string };
       expect(pkg.name).toBe("lighthouse");
       expect(pkg.version).toBe(lighthousePackageJson.version);
 

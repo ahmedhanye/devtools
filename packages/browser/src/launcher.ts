@@ -4,12 +4,15 @@ import { launch, Launcher } from "chrome-launcher";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
-import type * as Scope from "effect/Scope";
 import type { ChildProcessSpawner } from "effect/process";
+import type * as Scope from "effect/Scope";
+
 import { resolveChromeSandboxDisabled } from "./config";
 import {
-  BrowserAbortedError,
+  type BrowserAbortedError,
+  makeBrowserAbortedError,
   runAbortableBrowserEffect,
+  toBrowserOperationError,
   withAbortSignal,
 } from "./errors";
 import type {
@@ -109,13 +112,9 @@ export interface BrowserSessionDependencies {
 function checkLaunchSignal(
   signal: AbortSignal | undefined,
 ): Effect.Effect<void, BrowserAbortedError> {
-  return signal?.aborted
-    ? Effect.fail(new BrowserAbortedError("launch", signal.reason))
+  return signal?.aborted === true
+    ? Effect.fail(makeBrowserAbortedError("launch", signal.reason))
     : Effect.void;
-}
-
-function toLaunchError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
 }
 
 function buildChromeFlags(
@@ -156,7 +155,7 @@ function resolveBrowserForLaunch(
   return customResolve
     ? Effect.tryPromise({
         try: () => customResolve(resolveOpts),
-        catch: toLaunchError,
+        catch: toBrowserOperationError,
       })
     : resolveBrowserPathEffect(resolveOpts);
 }
@@ -234,13 +233,14 @@ function acquireLaunchedSessionEffect(
           handleSIGINT: false,
           ignoreDefaultFlags: true,
         }),
-      catch: toLaunchError,
+      catch: toBrowserOperationError,
     }).pipe(
       Effect.tap((handle) =>
-        options.signal?.aborted
-          ? Effect.tryPromise(() => Promise.resolve(handle.kill())).pipe(
-              Effect.catch(() => Effect.void),
-            )
+        options.signal?.aborted === true
+          ? Effect.tryPromise({
+              try: () => Promise.resolve(handle.kill()),
+              catch: toBrowserOperationError,
+            }).pipe(Effect.catch(() => Effect.void))
           : Effect.void,
       ),
     );
@@ -253,7 +253,7 @@ function acquireLaunchedSessionEffect(
 const releaseBrowserSession = (session: BrowserSession): Effect.Effect<void> =>
   Effect.tryPromise({
     try: () => session.kill(),
-    catch: toLaunchError,
+    catch: toBrowserOperationError,
   }).pipe(Effect.orDie);
 
 function acquireBrowserSessionEffect(

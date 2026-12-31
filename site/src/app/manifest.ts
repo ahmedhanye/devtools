@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+
 import {
   SITE_DESCRIPTION,
   SITE_NAME,

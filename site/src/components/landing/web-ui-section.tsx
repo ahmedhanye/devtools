@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+
 import { WEB_UI_MODULES, type WebUiModule } from "../../lib/landing/content";
 import { useReducedMotion } from "../../lib/landing/reduced-motion";
 import { useIntersectionOnce } from "../../lib/landing/use-intersection-once";
@@ -144,17 +145,26 @@ function isInertCapable(el: Element): el is HTMLElement {
   return "inert" in el;
 }
 
+function markSiblingsInert(
+  current: HTMLElement,
+  parentEl: HTMLElement,
+): HTMLElement[] {
+  const madeInert: HTMLElement[] = [];
+  for (const child of Array.from(parentEl.children)) {
+    if (child !== current && isInertCapable(child) && !child.inert) {
+      child.inert = true;
+      madeInert.push(child);
+    }
+  }
+  return madeInert;
+}
+
 function markAncestorsInert(dialog: HTMLElement | null): HTMLElement[] {
   const madeInert: HTMLElement[] = [];
   let current: HTMLElement | null = dialog;
-  while (current && current.parentElement && current !== document.body) {
+  while (current?.parentElement && current !== document.body) {
     const parentEl: HTMLElement = current.parentElement;
-    for (const child of Array.from(parentEl.children)) {
-      if (child !== current && isInertCapable(child) && !child.inert) {
-        child.inert = true;
-        madeInert.push(child);
-      }
-    }
+    madeInert.push(...markSiblingsInert(current, parentEl));
     current = parentEl;
   }
   return madeInert;
@@ -167,10 +177,11 @@ function WebUiLightbox({
   readonly onClose: () => void;
   readonly returnFocusRef: React.RefObject<HTMLButtonElement | null>;
 }) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    const returnFocusEl = returnFocusRef.current;
     const madeInert = markAncestorsInert(dialogRef.current);
     closeBtnRef.current?.focus();
 
@@ -178,18 +189,23 @@ function WebUiLightbox({
       for (const el of madeInert) {
         el.inert = false;
       }
-      returnFocusRef.current?.focus();
+      returnFocusEl?.focus();
     };
   }, [returnFocusRef]);
 
   return (
-    <div
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- native dialog handles Escape via window listener and cancel event; click closes on backdrop tap
+    <dialog
       ref={dialogRef}
+      open
       className="lb-modal"
       id="lb-modal"
-      role="dialog"
       aria-modal="true"
       aria-label="Lighthouse Web UI preview"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -224,7 +240,7 @@ function WebUiLightbox({
           <source src={VIDEO_MP4_SRC} type="video/mp4" />
         </video>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -246,7 +262,9 @@ function ModuleCards({
             className={`sbs-card${active ? " is-active" : ""}`}
             data-mod={mod.key}
             aria-pressed={active}
-            onClick={() => onSelect(mod.key)}
+            onClick={() => {
+              onSelect(mod.key);
+            }}
           >
             <div className="sbs-card-head">
               <div className="sbs-card-head-left">
@@ -267,6 +285,67 @@ function ModuleCards({
   );
 }
 
+function observeVideoPlayback(
+  video: HTMLVideoElement,
+  onVisibilityChange: (visible: boolean) => void,
+): (() => void) | undefined {
+  if (typeof IntersectionObserver === "undefined") {
+    return undefined;
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      onVisibilityChange(entries.some((e) => e.isIntersecting));
+    },
+    { threshold: 0.1 },
+  );
+  observer.observe(video);
+  return () => {
+    observer.disconnect();
+  };
+}
+
+function useAutoplayVideoObserver(
+  shouldLoadVideo: boolean,
+  active: boolean,
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+): void {
+  useEffect(() => {
+    if (!shouldLoadVideo) return undefined;
+    const video = videoRef.current;
+    if (!video) return undefined;
+    if (!active) {
+      video.pause();
+      return undefined;
+    }
+    let cancelled = false;
+    const stopObserving = observeVideoPlayback(video, (visible) => {
+      if (cancelled) return;
+      if (visible) {
+        void video.play().catch(() => {});
+      } else {
+        video.pause();
+      }
+    });
+    return () => {
+      cancelled = true;
+      stopObserving?.();
+    };
+  }, [active, shouldLoadVideo, videoRef]);
+}
+
+function useSyncReducedMotion(
+  reducedMotion: boolean,
+  onReduced: () => void,
+): void {
+  const [prevReducedMotion, setPrevReducedMotion] = useState(reducedMotion);
+  if (prevReducedMotion !== reducedMotion) {
+    setPrevReducedMotion(reducedMotion);
+    if (reducedMotion) {
+      onReduced();
+    }
+  }
+}
+
 function useWebUiController() {
   const reducedMotion = useReducedMotion();
   const [activeMod, setActiveMod] = useState<ModuleKey>("lighthouse");
@@ -274,15 +353,13 @@ function useWebUiController() {
   const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
+  useSyncReducedMotion(reducedMotion, () => {
+    setIsPlaying(false);
+  });
+
   const sectionRef = useRef<HTMLElement | null>(null);
   const inlineVideoRef = useRef<HTMLVideoElement | null>(null);
   const expandBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      setIsPlaying(false);
-    }
-  }, [reducedMotion]);
 
   const handleLoadVideo = useCallback(() => {
     setShouldLoadVideo(true);
@@ -294,39 +371,11 @@ function useWebUiController() {
     onIntersect: handleLoadVideo,
   });
 
-  useEffect(() => {
-    if (!shouldLoadVideo) return undefined;
-    const video = inlineVideoRef.current;
-    if (!video) return undefined;
-
-    if (lightboxOpen || !isPlaying || activeMod !== "lighthouse") {
-      video.pause();
-      return undefined;
-    }
-
-    let cancelled = false;
-    const observer =
-      typeof IntersectionObserver !== "undefined"
-        ? new IntersectionObserver(
-            (entries) => {
-              if (cancelled) return;
-              const visible = entries.some((e) => e.isIntersecting);
-              if (visible) {
-                void video.play().catch(() => {});
-              } else {
-                video.pause();
-              }
-            },
-            { threshold: 0.1 },
-          )
-        : null;
-
-    observer?.observe(video);
-    return () => {
-      cancelled = true;
-      observer?.disconnect();
-    };
-  }, [activeMod, isPlaying, lightboxOpen, shouldLoadVideo]);
+  useAutoplayVideoObserver(
+    shouldLoadVideo,
+    !lightboxOpen && isPlaying && activeMod === "lighthouse",
+    inlineVideoRef,
+  );
 
   useEffect(() => {
     if (!lightboxOpen) return undefined;
@@ -477,7 +526,9 @@ export function WebUiSection() {
                   title={currentModule.title}
                   desc={currentModule.desc}
                   cards={currentModule.cards}
-                  onBack={() => setActiveMod("lighthouse")}
+                  onBack={() => {
+                    setActiveMod("lighthouse");
+                  }}
                 />
               )}
             </div>

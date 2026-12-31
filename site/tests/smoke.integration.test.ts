@@ -1,7 +1,9 @@
+import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "bun:test";
+
 import { icons } from "lucide-react";
+
 import { source } from "../src/lib/source";
 
 describe("documentation source loader", () => {
@@ -95,7 +97,7 @@ describe("documentation source loader", () => {
       (node) => node.type === "folder" && node.name === "Lighthouse",
     );
     expect(lighthouseFolder).toBeDefined();
-    if (!lighthouseFolder || lighthouseFolder.type !== "folder") {
+    if (lighthouseFolder?.type !== "folder") {
       throw new Error("Expected Lighthouse folder in pageTree");
     }
 
@@ -129,10 +131,12 @@ describe("documentation source loader", () => {
     expect(mdxFiles.length).toBe(source.getPages().length);
     for (const file of mdxFiles) {
       const raw = fs.readFileSync(file, "utf-8");
-      const iconMatch = raw.match(/^icon:\s*(.+)$/m);
+      const iconMatch = /^icon:\s*(.+)$/m.exec(raw);
       expect(iconMatch?.[1]).toBeDefined();
       const iconName = iconMatch?.[1]?.trim();
-      expect(iconName && iconName in icons).toBe(true);
+      expect(
+        iconName !== undefined && iconName.length > 0 && iconName in icons,
+      ).toBe(true);
     }
   });
 });

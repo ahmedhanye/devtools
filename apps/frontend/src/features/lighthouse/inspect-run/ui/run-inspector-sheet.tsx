@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback } from "react";
-import Link from "next/link";
 import { ExternalLink, Maximize2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback } from "react";
+
 import { buildRunDetailUrl, RunDetailBody } from "@/entities/lighthouse-run";
 import {
   Sheet,
@@ -11,6 +12,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/shared/ui";
+
 import { type InspectorTab, useRunInspector } from "../model/use-run-inspector";
 
 function InspectorHeaderLinks({

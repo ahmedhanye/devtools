@@ -1,5 +1,6 @@
 import { LighthouseFormFactorSchema } from "@devtools/lighthouse/schemas";
 import * as Schema from "effect/Schema";
+
 import {
   connectRequiredLighthouseStore,
   createLighthouseCliContext,
@@ -72,7 +73,7 @@ export async function runLighthouseListCommand(
     });
 
     ctx.log(
-      options.json
+      options.json === true
         ? formatJson(runs)
         : formatTerminalList(runs, {
             env: options.env,

@@ -1,7 +1,9 @@
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
-import preview from "#storybook/preview";
-import { RunDetailBody } from "./run-detail-tabs";
 import { expect, fn, userEvent, within } from "storybook/test";
+
+import preview from "#storybook/preview";
+
+import { RunDetailBody } from "./run-detail-tabs";
 
 const SAMPLE_RUN: LighthouseRunDetail = {
   id: "aaaaaaaa-1111-4111-8111-111111111111",

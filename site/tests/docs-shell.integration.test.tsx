@@ -1,4 +1,5 @@
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it, mock, spyOn } from "bun:test";
+
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -18,11 +19,18 @@ void mock.module("next/font/google", () => ({
 }));
 
 import { RootProvider } from "fumadocs-ui/provider/next";
-import RootDocsLayout from "../src/app/docs/layout";
+
 import DocsCatchAllPage, {
   generateMetadata,
   generateStaticParams,
 } from "../src/app/docs/[[...slug]]/page";
+import RootDocsLayout from "../src/app/docs/layout";
+import {
+  renderDocsStatusBadge,
+  resolveDocsIcon,
+  source,
+} from "../src/lib/source";
+import { findByRole } from "./helpers/accessible-queries";
 
 const { default: RootSiteLayout } = await import("../src/app/layout");
 
@@ -106,6 +114,59 @@ describe("documentation shell and catch-all route seam", () => {
     expect(html).toContain("devtools");
     expect(html).toContain("Copy Markdown");
     expect(html).toContain("View on GitHub");
+    expect(resolveDocsIcon(undefined)).toBeUndefined();
+    expect(resolveDocsIcon("")).toBeUndefined();
+    expect(resolveDocsIcon("NonExistentIconXyz")).toBeUndefined();
+    expect(resolveDocsIcon("Gauge")).toBeDefined();
+    expect(
+      (
+        renderDocsStatusBadge("new") as React.ReactElement<{
+          className?: string;
+        }>
+      ).props.className,
+    ).toContain("emerald");
+    expect(
+      (
+        renderDocsStatusBadge("custom") as React.ReactElement<{
+          className?: string;
+        }>
+      ).props.className,
+    ).toContain("bg-fd-muted");
+
+    // Exercise empty-description metadata fallback branch
+    const realPage = source.getPage([
+      "features",
+      "lighthouse",
+      "performance-budgets",
+    ]);
+    expect(realPage).toBeDefined();
+    if (realPage) {
+      const getPageSpy = spyOn(source, "getPage").mockImplementation(() => ({
+        ...realPage,
+        data: {
+          ...realPage.data,
+          description: "",
+          info: undefined,
+        } as unknown as typeof realPage.data,
+      }));
+      try {
+        const noDescElement = await DocsCatchAllPage({
+          params: Promise.resolve({
+            slug: ["features", "lighthouse", "performance-budgets"],
+          }),
+        });
+        const noDescHtml = renderToStaticMarkup(
+          React.createElement(
+            RootProvider,
+            null,
+            React.createElement(RootDocsLayout, null, noDescElement),
+          ),
+        );
+        expect(noDescHtml).toContain("<article");
+      } finally {
+        getPageSpy.mockRestore();
+      }
+    }
   });
 
   it("DocsPageActions copies page markdown and updates button state on click", async () => {
@@ -152,9 +213,9 @@ describe("documentation shell and catch-all route seam", () => {
         );
       });
 
-      const button = container.querySelector(
-        'button[aria-label="Copy page as Markdown"]',
-      ) as unknown as HTMLButtonElement | null;
+      const button = findByRole(container, "button", {
+        name: "Copy page as Markdown",
+      });
       expect(button).not.toBeNull();
       expect(button?.textContent).toContain("Copy Markdown");
 
@@ -185,9 +246,9 @@ describe("documentation shell and catch-all route seam", () => {
           }),
         );
       });
-      const button2 = container2.querySelector(
-        'button[aria-label="Copy page as Markdown"]',
-      ) as unknown as HTMLButtonElement | null;
+      const button2 = findByRole(container2, "button", {
+        name: "Copy page as Markdown",
+      });
       await act(async () => {
         button2?.click();
       });

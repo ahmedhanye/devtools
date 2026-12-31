@@ -1,6 +1,9 @@
-import { useState } from "react";
 import { Search } from "lucide-react";
+import { useState } from "react";
+import { expect, userEvent, within } from "storybook/test";
+
 import preview from "#storybook/preview";
+
 import {
   InputGroup,
   InputGroupAddon,
@@ -9,7 +12,6 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "./input-group";
-import { expect, userEvent, within } from "storybook/test";
 
 const meta = preview.meta({
   title: "Shared/Shadcn/InputGroup",
@@ -23,34 +25,42 @@ const meta = preview.meta({
   },
 });
 
+function InputGroupDefaultStory() {
+  const [value, setValue] = useState("https://example.com");
+  return (
+    <div className="flex max-w-sm flex-col gap-3">
+      <InputGroup>
+        <InputGroupAddon>
+          <Search />
+        </InputGroupAddon>
+        <InputGroupInput
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+          }}
+          placeholder="Search URL..."
+          aria-label="Search URL"
+        />
+        <InputGroupAddon align="inline-end">
+          <InputGroupText>ms</InputGroupText>
+          <InputGroupButton
+            onClick={() => {
+              setValue("");
+            }}
+          >
+            Clear
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+      <InputGroup>
+        <InputGroupTextarea placeholder="Notes..." aria-label="Notes" />
+      </InputGroup>
+    </div>
+  );
+}
+
 export const Default = meta.story({
-  render: () => {
-    const [value, setValue] = useState("https://example.com");
-    return (
-      <div className="flex max-w-sm flex-col gap-3">
-        <InputGroup>
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            placeholder="Search URL..."
-            aria-label="Search URL"
-          />
-          <InputGroupAddon align="inline-end">
-            <InputGroupText>ms</InputGroupText>
-            <InputGroupButton onClick={() => setValue("")}>
-              Clear
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
-        <InputGroup>
-          <InputGroupTextarea placeholder="Notes..." aria-label="Notes" />
-        </InputGroup>
-      </div>
-    );
-  },
+  render: () => <InputGroupDefaultStory />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("textbox", { name: "Search URL" });

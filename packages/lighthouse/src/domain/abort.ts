@@ -1,5 +1,10 @@
 import * as Effect from "effect/Effect";
-import { AuditCancelledError } from "../contracts";
+
+import {
+  AuditCancelledError,
+  type LighthouseDomainError,
+  toLighthouseDomainError,
+} from "../contracts";
 
 /**
  * Throws {@link AuditCancelledError} if the provided `AbortSignal` has already aborted.
@@ -11,9 +16,10 @@ export function throwIfAborted(
   signal?: AbortSignal,
   message = "Lighthouse audit was cancelled",
 ): void {
-  if (signal?.aborted) {
-    throw new AuditCancelledError(message, {
-      cause: signal.reason,
+  if (signal?.aborted === true) {
+    throw new AuditCancelledError({
+      message,
+      ...(signal.reason !== undefined ? { cause: signal.reason } : {}),
     });
   }
 }
@@ -29,10 +35,11 @@ export function failIfAborted(
   signal?: AbortSignal,
   message = "Lighthouse audit was cancelled",
 ): Effect.Effect<void, AuditCancelledError> {
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     return Effect.fail(
-      new AuditCancelledError(message, {
-        cause: signal.reason,
+      new AuditCancelledError({
+        message,
+        ...(signal.reason !== undefined ? { cause: signal.reason } : {}),
       }),
     );
   }
@@ -46,10 +53,10 @@ export function failIfAborted(
 export function runWithAbortCheck<A>(
   run: () => Promise<A>,
   signal?: AbortSignal,
-): Effect.Effect<A, unknown> {
+): Effect.Effect<A, LighthouseDomainError> {
   return Effect.tryPromise({
     try: run,
-    catch: (err) => err,
+    catch: toLighthouseDomainError,
   }).pipe(
     Effect.catch((err) =>
       failIfAborted(signal).pipe(Effect.andThen(Effect.fail(err))),

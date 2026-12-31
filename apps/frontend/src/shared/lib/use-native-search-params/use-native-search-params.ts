@@ -59,7 +59,11 @@ export function updateNativeSearchParams(
   updater: string | URLSearchParams | ((current: URLSearchParams) => void),
   options?: { replace?: boolean },
 ): void {
-  if (typeof window === "undefined" || !window.location || !window.history) {
+  if (
+    typeof window === "undefined" ||
+    !("location" in window) ||
+    !("history" in window)
+  ) {
     return;
   }
 
@@ -78,7 +82,7 @@ export function updateNativeSearchParams(
   }
 
   const nextState = sanitizeHistoryState(window.history.state);
-  if (options?.replace) {
+  if (options?.replace === true) {
     window.history.replaceState(nextState, "", url.toString());
   } else {
     window.history.pushState(nextState, "", url.toString());
@@ -93,7 +97,7 @@ export function updateNativeSearchParams(
  * @returns Cleanup function removing registered listeners.
  */
 export function subscribeToSearchParams(callback: () => void): () => void {
-  if (typeof window === "undefined" || !window.addEventListener) {
+  if (typeof window === "undefined" || !("addEventListener" in window)) {
     return () => {};
   }
   window.addEventListener("popstate", callback);
@@ -110,7 +114,7 @@ export function subscribeToSearchParams(callback: () => void): () => void {
  * @returns Raw search string from `window.location.search`, or `""` during SSR.
  */
 export function getSearchParamsSnapshot(): string {
-  if (typeof window === "undefined" || !window.location) {
+  if (typeof window === "undefined" || !("location" in window)) {
     return "";
   }
   return window.location.search;

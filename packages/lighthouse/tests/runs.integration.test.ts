@@ -10,8 +10,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { createManagedDatabase, sql, type ManagedDatabase } from "@devtools/db";
 import * as Effect from "effect/Effect";
+
 import type { LighthouseStore } from "../src/application";
 import {
   AmbiguousRunIdError,
@@ -20,8 +22,8 @@ import {
   type LighthouseBatchExecutionResult,
   type NewLighthouseRunRecord,
 } from "../src/contracts";
-import { createLighthouseStore } from "../src/wiring";
 import { MIN_PREFIX_LENGTH } from "../src/infra/persistence/sqlite-runs";
+import { createLighthouseStore } from "../src/wiring";
 
 const DEFAULT_SAMPLE_ROW: NewLighthouseRunRecord = {
   id: "run-1",
@@ -831,6 +833,28 @@ describe("LighthouseStore Persistence (createLighthouseStore)", () => {
 
       const persisted = await store.persistBatch(batch);
       expect(persisted.run.url).toBe(sample.url);
+    });
+
+    it("rethrows unexpected non-domain errors from synchronous db.read callbacks", async () => {
+      const boom = new Error("unexpected sqlite driver fault");
+      const failingDb: typeof managedDb.db = {
+        ...managedDb.db,
+        read: (fn) =>
+          Effect.sync(() =>
+            fn({
+              select: () => {
+                throw boom;
+              },
+            } as never),
+          ),
+      };
+      const failingStore = createLighthouseStore({
+        db: failingDb,
+        artifactsDir,
+      });
+      await expect(failingStore.getRun("any-id")).rejects.toThrow(
+        "unexpected sqlite driver fault",
+      );
     });
   });
 });

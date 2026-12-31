@@ -1,6 +1,8 @@
+import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
 import { useEffect, useState } from "react";
 import type * as React from "react";
-import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
 import { chromaticDisableSnapshot, responsiveModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 import {
@@ -8,8 +10,8 @@ import {
   StoryQueryProvider,
 } from "#storybook/utils/story-query-provider";
 import { updateNativeSearchParams } from "@/shared/lib";
+
 import { RunPage } from "./page";
-import { expect, userEvent, waitFor, within } from "storybook/test";
 
 type FetchHandler = StoryFetchHandler;
 
