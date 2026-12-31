@@ -83,7 +83,14 @@ def format_usage() -> str:
         "  -y, --yes       Delete all Safe to delete items without prompting\n"
         "  --dry-run       Print the grouped summary without deleting anything\n"
         "  --no-fetch      Skip git fetch --prune before auditing\n"
-        "  -h, --help      Show this help message"
+        "  -h, --help      Show this help message\n"
+        "\n"
+        "Behavior:\n"
+        "  Protects main, release-please--*, open PR/ticket branches, primary checkout, locked worktrees,\n"
+        "  and the active worktree (switch to primary checkout to clean a merged active worktree).\n"
+        "  Uses squash-merge PR-state checks (MERGED PR + merge-base against headRefOid) so unmerged\n"
+        "  local or origin commits stay in Needs review.\n"
+        "  Deletes remote refs with --force-with-lease and LEFTHOOK=0."
     )
 
 

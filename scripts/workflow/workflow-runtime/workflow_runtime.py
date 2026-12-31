@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,13 @@ from typing import Any, Protocol, TypeVar
 
 T = TypeVar("T")
 _POSITIVE_INT_RE = re.compile(r"^[0-9]+$")
+_TRANSIENT_HTTP_RE = re.compile(
+    r"\bHTTP\s+(?:502|503|504)\b|"
+    r"\b(?:502\s+Bad\s+Gateway|503\s+Service\s+Unavailable|504\s+Gateway\s+Timeout|"
+    r"Bad\s+Gateway|Service\s+Unavailable|Gateway\s+Timeout)\b",
+    re.IGNORECASE,
+)
+TRANSIENT_RETRY_DELAYS_MS: tuple[float, ...] = (1000.0, 2000.0, 4000.0)
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_NATIVE_STATUSES: dict[str, str] = {
     "Todo": "Todo",
@@ -590,3 +598,55 @@ def exec_or_throw(
         detail = res.stderr.strip() or res.stdout.strip()
         raise RuntimeError(f"{label} failed: {detail}")
     return res.stdout
+
+
+def is_transient_http_error(message: str) -> bool:
+    """Return True when error text indicates a transient GitHub HTTP 502/503/504 failure."""
+    return bool(_TRANSIENT_HTTP_RE.search(message))
+
+
+def exec_or_throw_with_retry(
+    runtime: ExecLike,
+    command: str,
+    args: list[str],
+    label: str,
+    options: WorkflowCommandOptions | None = None,
+    *,
+    sleep_fn: Callable[[float], object] | None = None,
+    now_fn: Callable[[], float] | None = None,
+    deadline_ms: float | None = None,
+    retry_delays_ms: tuple[float, ...] = TRANSIENT_RETRY_DELAYS_MS,
+    abort_check: Callable[[], bool] | None = None,
+) -> str:
+    """Execute a command with bounded backoff retries on transient HTTP 502/503/504 errors."""
+    clock = (lambda: time.time() * 1000.0) if now_fn is None else now_fn
+    sleeper = (lambda ms: time.sleep(max(0.0, ms / 1000.0))) if sleep_fn is None else sleep_fn
+    for attempt in range(len(retry_delays_ms) + 1):
+        if abort_check is not None and abort_check():
+            raise WorkflowCommandTimeoutError(f"{label} aborted")
+        call_opts = options
+        if deadline_ms is not None:
+            remaining_ms = deadline_ms - clock()
+            call_opts = WorkflowCommandOptions(
+                cwd=options.cwd if options is not None else None,
+                env=options.env if options is not None else None,
+                timeout_ms=remaining_ms,
+            )
+        try:
+            return exec_or_throw(runtime, command, args, label, call_opts)
+        except WorkflowCommandTimeoutError:
+            raise
+        except RuntimeError as exc:
+            if abort_check is not None and abort_check():
+                raise WorkflowCommandTimeoutError(
+                    f"{label} aborted while retrying transient HTTP error: {exc}"
+                ) from exc
+            if attempt >= len(retry_delays_ms) or not is_transient_http_error(str(exc)):
+                raise
+            delay_ms = retry_delays_ms[attempt]
+            if deadline_ms is not None and deadline_ms - clock() <= delay_ms:
+                raise WorkflowCommandTimeoutError(
+                    f"{label} timed out while retrying transient HTTP error: {exc}"
+                ) from exc
+            sleeper(delay_ms)
+    raise RuntimeError(f"{label} failed: retry loop exited unexpectedly")  # pragma: no cover

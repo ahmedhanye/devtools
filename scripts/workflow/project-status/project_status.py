@@ -717,7 +717,16 @@ def update_project_status(
 def format_usage() -> str:
     """Return short CLI usage summary."""
     status_names = "|".join(wr.DEFAULT_NATIVE_STATUSES.keys())
-    return f'usage: just project-status <issue-number> "<{status_names}>" [--with-parent] [--dry-run]'
+    return (
+        f'usage: just project-status <issue-number> "<{status_names}>" [--with-parent] [--dry-run]\n'
+        "\n"
+        "Behavior:\n"
+        "  Auto-discovers the open linked Project via repository.projectsV2; disambiguate multiple\n"
+        "  projects with project.title in workflow.config.json (also supports project.enabled and statusField).\n"
+        "  Gracefully skips Project updates when the active gh token lacks the project scope while still\n"
+        "  updating native issue status.\n"
+        '  Skips native "Done" status updates on open issues (close via PR merge or issue close).'
+    )
 
 
 def parse_args(argv: list[str]) -> dict[str, Any]:

@@ -48,6 +48,16 @@ def _make_runtime(
 class PrCommentsTests(unittest.TestCase):
     def test_parse_args_valid_and_invalid(self) -> None:
         self.assertTrue(pc.parse_args(["--help"])["help"])
+        usage = pc.format_usage()
+        for expected in (
+            "commentId",
+            "[outdated]",
+            "needs-reply",
+            "awaiting-reviewer",
+            "inline",
+            "top-level review summaries",
+        ):
+            self.assertIn(expected, usage)
         self.assertEqual(pc.parse_args(["list"]), {"command": "list", "pr_number": None, "help": False})
         self.assertEqual(pc.parse_args(["list", "42"])["pr_number"], 42)
         self.assertEqual(

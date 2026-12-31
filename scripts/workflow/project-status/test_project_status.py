@@ -52,6 +52,10 @@ class ProjectStatusTests(unittest.TestCase):
 
     def test_parse_args_and_dry_run(self) -> None:
         self.assertTrue(ps.parse_args(["--help"])["help"])
+        usage = ps.format_usage()
+        for expected in ("projectsV2", "project.title", "project", "Done"):
+            self.assertIn(expected, usage)
+        self.assertIn("open issues", usage)
         self.assertEqual(
             ps.parse_args(["12", "In Progress", "--with-parent", "--dry-run"]),
             {

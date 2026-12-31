@@ -333,6 +333,147 @@ class WorkflowRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "root must be an object"):
                 wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(list_json)})
 
+    def test_transient_http_retry_and_backoff(self) -> None:
+        self.assertTrue(wr.is_transient_http_error("gh: HTTP 502 (https://api.github.com/graphql)"))
+        self.assertTrue(wr.is_transient_http_error("503 Service Unavailable"))
+        self.assertTrue(wr.is_transient_http_error("504 Gateway Timeout"))
+        self.assertFalse(wr.is_transient_http_error("PR #502 not found"))
+        self.assertFalse(wr.is_transient_http_error("HTTP 404 Not Found"))
+
+        attempts = {"count": 0}
+        sleeps: list[float] = []
+        now = {"ms": 0.0}
+
+        def flaky_exec(
+            _c: str, _a: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            attempts["count"] += 1
+            if attempts["count"] < 3:
+                return wr.WorkflowCommandResult(1, "", f"gh: HTTP 50{attempts['count'] + 1} Bad Gateway")
+            return wr.WorkflowCommandResult(0, "ok", "")
+
+        def fake_sleep(ms: float) -> None:
+            sleeps.append(ms)
+            now["ms"] += ms
+
+        rt = wr.WorkflowIoRuntime(flaky_exec, lambda _m: None, lambda _m: None, "/tmp")
+        out = wr.exec_or_throw_with_retry(
+            rt,
+            "gh",
+            ["api", "graphql"],
+            "Query",
+            sleep_fn=fake_sleep,
+            now_fn=lambda: now["ms"],
+            deadline_ms=10_000.0,
+        )
+        self.assertEqual(out, "ok")
+        self.assertEqual(attempts["count"], 3)
+        self.assertEqual(sleeps, [1000.0, 2000.0])
+
+        # Non-transient error fails immediately without sleeping.
+        sleeps_nt: list[float] = []
+        rt_nt = wr.WorkflowIoRuntime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(1, "", "HTTP 404 Not Found"),
+            lambda _m: None,
+            lambda _m: None,
+            "/tmp",
+        )
+        with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
+            wr.exec_or_throw_with_retry(rt_nt, "gh", ["api"], "Query", sleep_fn=sleeps_nt.append)
+        self.assertEqual(sleeps_nt, [])
+
+        # Exhausting retries raises last error.
+        sleeps_ex: list[float] = []
+        rt_ex = wr.WorkflowIoRuntime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(1, "", "HTTP 504 Gateway Timeout"),
+            lambda _m: None,
+            lambda _m: None,
+            "/tmp",
+        )
+        with self.assertRaisesRegex(RuntimeError, "HTTP 504"):
+            wr.exec_or_throw_with_retry(
+                rt_ex,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleeps_ex.append,
+                retry_delays_ms=(100.0, 200.0),
+            )
+        self.assertEqual(sleeps_ex, [100.0, 200.0])
+
+        # Deadline shorter than next retry delay raises timeout immediately without sleeping.
+        sleeps_dl: list[float] = []
+        with self.assertRaises(wr.WorkflowCommandTimeoutError):
+            wr.exec_or_throw_with_retry(
+                rt_ex,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleeps_dl.append,
+                now_fn=lambda: 0.0,
+                deadline_ms=500.0,
+                retry_delays_ms=(1000.0,),
+            )
+        self.assertEqual(sleeps_dl, [])
+
+        # Timeout error is not retried.
+        rt_to = wr.WorkflowIoRuntime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(124, "", "deadline", timed_out=True),
+            lambda _m: None,
+            lambda _m: None,
+            "/tmp",
+        )
+        with self.assertRaises(wr.WorkflowCommandTimeoutError):
+            wr.exec_or_throw_with_retry(rt_to, "gh", ["api"], "Query", sleep_fn=sleeps_dl.append)
+        self.assertEqual(sleeps_dl, [])
+
+        # Abort fired during retry sleep stops immediately without issuing extra calls.
+        abort_calls = {"n": 0}
+        aborted = {"flag": False}
+
+        def fail_502(_c: str, _a: list[str], _o: wr.WorkflowCommandOptions | None = None) -> wr.WorkflowCommandResult:
+            abort_calls["n"] += 1
+            return wr.WorkflowCommandResult(1, "", "gh: HTTP 502 Bad Gateway")
+
+        def sleep_aborts(_ms: float) -> None:
+            aborted["flag"] = True
+
+        rt_ab = wr.WorkflowIoRuntime(fail_502, lambda _m: None, lambda _m: None, "/tmp")
+        with self.assertRaisesRegex(wr.WorkflowCommandTimeoutError, "aborted"):
+            wr.exec_or_throw_with_retry(
+                rt_ab,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleep_aborts,
+                retry_delays_ms=(1000.0, 2000.0),
+                abort_check=lambda: aborted["flag"],
+            )
+        self.assertEqual(abort_calls["n"], 1)
+
+        # Abort fired during the failing call itself stops before sleeping.
+        abort_before_sleep = {"flag": False}
+        sleeps_ab: list[float] = []
+
+        def fail_and_abort(
+            _c: str, _a: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            abort_before_sleep["flag"] = True
+            return wr.WorkflowCommandResult(1, "", "gh: HTTP 503 Service Unavailable")
+
+        rt_ab2 = wr.WorkflowIoRuntime(fail_and_abort, lambda _m: None, lambda _m: None, "/tmp")
+        with self.assertRaisesRegex(wr.WorkflowCommandTimeoutError, "aborted while retrying"):
+            wr.exec_or_throw_with_retry(
+                rt_ab2,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleeps_ab.append,
+                retry_delays_ms=(1000.0,),
+                abort_check=lambda: abort_before_sleep["flag"],
+            )
+        self.assertEqual(sleeps_ab, [])
+
 
 if __name__ == "__main__":
     unittest.main()

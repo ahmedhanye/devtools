@@ -78,7 +78,16 @@ def format_usage() -> str:
         "usage:\n"
         "  just pr-comments list [pr-number]\n"
         "  just pr-comments reply <pr-number> <comment-db-id> (--body <text> | --body-file <file>) [--allow-unpushed] [--dry-run]\n"
-        "  just pr-comments reply <pr-number> --batch <file.json|-> [--allow-unpushed] [--dry-run]"
+        "  just pr-comments reply <pr-number> --batch <file.json|-> [--allow-unpushed] [--dry-run]\n"
+        "\n"
+        "--batch JSON schema:\n"
+        '  Non-empty JSON array of { "commentId": <positive int>, "body": "<non-empty string>" }\n'
+        "\n"
+        "Behavior:\n"
+        "  list paginates unresolved inline review threads and prints top-level review summaries\n"
+        "  (omits top-level PR conversation comments), marks outdated threads with [outdated],\n"
+        "  and classifies threads whose last comment is by the PR author as awaiting-reviewer\n"
+        "  (otherwise needs-reply)."
     )
 
 

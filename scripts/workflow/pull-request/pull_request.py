@@ -111,13 +111,21 @@ def format_usage() -> str:
         "\n"
         "Subcommands:\n"
         "  create [--mode single|stack] [--base <ref>] [--title <t>] [--body-file <f>] [--labels <csv>]\n"
-        "         [--layer <branch>|<title>|<body-file>|<labels-csv>]... [--issue <n>]\n"
+        "         [--layer <branch>|<title>|<body-file>[|<labels-csv>]]... [--issue <n>]\n"
         "         [--no-project] [--no-atomic] [--dry-run]\n"
+        "         (--layer labels-csv is optional; --issue auto-detects from body closes/fixes/resolves/part of #N or <n>- branch prefix)\n"
         "  context [--base <ref>] [--issue <n>] [--json]\n"
+        "          (warns above CodeRabbit 100-selected-file limit and GitHub UI 300-file / 20,000-line limits)\n"
         "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]\n"
         "  stack-ready [pr-or-stack]\n"
         "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]\n"
-        "       Exits 0 (green), 1 (failed), or 3 (timed out); default timeout 1800s, settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.\n"
+        "       Exits 0 (green or awaiting-human), 1 (failed), 3 (timed out), or 143 (interrupted).\n"
+        "       Defaults: timeout 1800s, settle 10s, interval 15s, comment-wait 120s, 10s confirmation poll.\n"
+        "       Retries transient GitHub HTTP 502/503/504 errors with 1s/2s/4s backoff.\n"
+        "       When only human-gated pending checks remain after 2 stable polls, still runs comment-wait,\n"
+        "       emits Warnings: and Next action:, prints Awaiting human action: URLs, and exits 0.\n"
+        "       Confirms awaiting-reviewer threads on non-PR-author THUMBS_UP/ROCKET/HOORAY/HEART reactions\n"
+        "       (EYES and self-reactions do not confirm) and tags outdated threads with [outdated].\n"
         "\n"
         "Flags:\n"
         "  -h, --help   Show this help message"
@@ -132,7 +140,7 @@ def _parse_layer_spec(raw: str) -> dict[str, Any]:
     parts = raw.split("|")
     if len(parts) < 3 or len(parts) > 4:
         raise RuntimeError(
-            f'Invalid --layer "{raw}". Expected "<branch>|<title>|<body-file>|<labels-csv>".'
+            f'Invalid --layer "{raw}". Expected "<branch>|<title>|<body-file>[|<labels-csv>]".'
         )
     branch = parts[0].strip()
     title = parts[1].strip()
@@ -1058,8 +1066,13 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
         raise RuntimeError("No pull requests found in current stack.")
     stop_pr: int | None = None
     if target is not None:
-        stacks_raw = wr.exec_or_throw(
-            runtime, "gh", ["api", "--paginate", "repos/{owner}/{repo}/stacks"], "List repository stacks"
+        stacks_raw = wr.exec_or_throw_with_retry(
+            runtime,
+            "gh",
+            ["api", "--paginate", "repos/{owner}/{repo}/stacks"],
+            "List repository stacks",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
         stacks = [item for chunk in wr.parse_jsonl_chunks(stacks_raw) if isinstance(chunk, list) for item in chunk]
         current_stack = next(
@@ -1098,8 +1111,13 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
     ready = 0
     runtime.write_stdout("PR    | Review           | Unresolved | Checks       | Title")
     for pr in target_prs:
-        pr_raw = wr.exec_or_throw(
-            runtime, "gh", ["pr", "view", str(pr), "--json", "number,title,headRefOid,reviewDecision,state"], f"Inspect PR #{pr}"
+        pr_raw = wr.exec_or_throw_with_retry(
+            runtime,
+            "gh",
+            ["pr", "view", str(pr), "--json", "number,title,headRefOid,reviewDecision,state"],
+            f"Inspect PR #{pr}",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
         info = json.loads(pr_raw)
         if not wr.is_record(info) or info.get("state") == "MERGED":
@@ -1108,7 +1126,7 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
         decision = info["reviewDecision"] if isinstance(info.get("reviewDecision"), str) and info["reviewDecision"] else "NONE"
         pr_title = info["title"] if isinstance(info.get("title"), str) else ""
         state = info["state"] if isinstance(info.get("state"), str) else ""
-        unresolved_raw = wr.exec_or_throw(
+        unresolved_raw = wr.exec_or_throw_with_retry(
             runtime,
             "gh",
             [
@@ -1116,9 +1134,16 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
                 "-f", "query=query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }",
             ],
             f"Query review threads for PR #{pr}",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
-        checks_raw = wr.exec_or_throw(
-            runtime, "gh", ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100"], f"Query check-runs for PR #{pr}"
+        checks_raw = wr.exec_or_throw_with_retry(
+            runtime,
+            "gh",
+            ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100"],
+            f"Query check-runs for PR #{pr}",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
         unresolved = wr.count_unresolved_threads(unresolved_raw)
         checks_summary = _summarize_check_runs(checks_raw)

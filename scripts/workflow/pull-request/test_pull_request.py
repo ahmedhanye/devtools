@@ -72,6 +72,11 @@ class PullRequestTests(unittest.TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 pr.parse_args(bad)
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r'Expected "<branch>\|<title>\|<body-file>\[\|<labels-csv>\]"\.',
+        ):
+            pr.parse_args(["create", "--layer", "only-two|parts"])
 
         self.assertFalse(pr.are_all_paths_non_runtime([]))
         self.assertTrue(pr.are_all_paths_non_runtime(["docs/a.md", "README.md"]))
@@ -391,6 +396,43 @@ class PullRequestTests(unittest.TestCase):
             files={"b.md": "ok", "b2.md": "ok"},
         )
         self.assertEqual(pr.run_pull_request_cli(["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"], rt_svf), 3)
+
+    def test_stack_ready_retries_transient_502_and_usage_omits_exit_4(self) -> None:
+        usage = pr.format_usage()
+        self.assertNotIn("4 (awaiting-human)", usage)
+        self.assertIn("0 (green or awaiting-human)", usage)
+        self.assertIn("[|<labels-csv>]", usage)
+        self.assertIn("502/503/504", usage)
+        self.assertNotIn("chromatic.com", usage)
+        self.assertNotIn("UI Review", usage)
+        self.assertNotIn("UI Tests", usage)
+        self.assertIn("Warnings:", usage)
+        self.assertIn("Next action:", usage)
+        self.assertIn("Awaiting human action:", usage)
+        self.assertIn("THUMBS_UP", usage)
+        self.assertIn("100", usage)
+        gql_calls = {"n": 0}
+        sleeps: list[float] = []
+
+        def flaky_sr(_c: str, args: list[str], _o: object = None) -> wr.WorkflowCommandResult:
+            if args[:2] == ["stack", "view"]:
+                return wr.WorkflowCommandResult(0, '{"branches":[{"pr":{"number":11}}]}', "")
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, '{"number":11,"title":"L1","headRefOid":"abc","reviewDecision":"APPROVED","state":"OPEN"}', "")
+            if "graphql" in args:
+                gql_calls["n"] += 1
+                if gql_calls["n"] == 1:
+                    return wr.WorkflowCommandResult(1, "", "gh: HTTP 502 Bad Gateway")
+                return wr.WorkflowCommandResult(0, '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}', "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"check_runs":[{"status":"completed","conclusion":"success"}]}', "")
+            return wr.WorkflowCommandResult(0, "", "")
+
+        rt, _, _ = _make_runtime(flaky_sr)
+        rt.sleep_fn = sleeps.append
+        self.assertEqual(pr.run_pull_request_cli(["stack-ready"], rt), 0)
+        self.assertEqual(gql_calls["n"], 2)
+        self.assertEqual(sleeps, [1000.0])
 
 
 if __name__ == "__main__":
