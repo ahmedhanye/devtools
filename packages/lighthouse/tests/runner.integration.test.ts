@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   existsSync,
-  mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -102,11 +102,7 @@ describe("LighthouseStore.runAudit & Isolated Worker Orchestration", () => {
   let tempArtifactsDir: string;
 
   beforeEach(() => {
-    tempArtifactsDir = join(
-      tmpdir(),
-      `devtools-lh-runner-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    mkdirSync(tempArtifactsDir, { recursive: true });
+    tempArtifactsDir = mkdtempSync(join(tmpdir(), "devtools-lh-runner-test-"));
     managedDb = createManagedDatabase({ memory: true });
     store = createLighthouseStore({
       db: managedDb.db,

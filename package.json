@@ -37,7 +37,7 @@
     "test:integration:scripts": "bun test --isolate --no-orphans --only-failures scripts/install/install.integration.test.ts scripts/oxlint-plugins/devtools-hygiene.integration.test.ts scripts/verify-bin/verify-bin.integration.test.ts scripts/workflow/pr-title-validator/pr-title-validation.integration.test.ts --coverage --coverage-reporter=lcov --coverage-dir=coverage/scripts-integration",
     "test:workflow": "sh -c 'for f in scripts/workflow/*/test_*.py; do python3 \"$f\" || exit 1; done'",
     "test:coverage:scripts": "bun test --isolate --no-orphans --only-failures --path-ignore-patterns='**/*.integration.test.ts' scripts/ --coverage --coverage-reporter=lcov --coverage-dir=coverage/scripts",
-    "test:coverage": "turbo run test:coverage test:coverage:scripts && bun scripts/merge-coverage/merge-coverage.ts",
+    "test:coverage": "turbo run test:coverage test:coverage:scripts test:integration:scripts && bun scripts/merge-coverage/merge-coverage.ts",
     "build": "turbo run build",
     "build:bin": "turbo run build:bin --filter=@devtools/cli",
     "smoke:bin": "turbo run smoke:bin --filter=@devtools/cli",

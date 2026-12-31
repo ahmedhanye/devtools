@@ -4,9 +4,8 @@ import React from "react";
 
 import { STATUS_SECTIONS } from "../src/lib/landing/content";
 import {
-  findAllByAttribute,
+  findAllByRole,
   findAllByTag,
-  findByAttribute,
   findByClass,
   findById,
   findByRole,
@@ -138,7 +137,9 @@ describe("landing components integration (Slice A)", () => {
         )?.getAttribute("rel"),
       ).toBe("noreferrer noopener");
 
-      const searchBtn = findByAttribute(m.container, "data-action", "search");
+      const searchBtn = findByRole(m.container, "button", {
+        name: /Search documentation/,
+      });
       expect(searchBtn?.getAttribute("aria-label")).toBeNull();
       expect(
         searchBtn ? findByClass(searchBtn, "sr-only")?.textContent : undefined,
@@ -165,7 +166,9 @@ describe("landing components integration (Slice A)", () => {
       });
       expect(searchOpened).toBe(1);
 
-      const themeBtn = findById(m.container, "fd-theme-toggle");
+      const themeBtn = findByRole(m.container, "button", {
+        name: "Toggle color theme",
+      });
       await act(async () => {
         themeBtn?.click();
       });
@@ -179,11 +182,9 @@ describe("landing components integration (Slice A)", () => {
           React.createElement(LandingHeader),
         ),
       );
-      const defaultSearchBtn = findByAttribute(
-        mDefault.container,
-        "data-action",
-        "search",
-      );
+      const defaultSearchBtn = findByRole(mDefault.container, "button", {
+        name: /Search documentation/,
+      });
       await act(async () => {
         defaultSearchBtn?.click();
       });
@@ -209,7 +210,9 @@ describe("landing components integration (Slice A)", () => {
             React.createElement(LandingHeader),
           ),
         );
-        const vtThemeBtn = findById(mVt.container, "fd-theme-toggle");
+        const vtThemeBtn = findByRole(mVt.container, "button", {
+          name: "Toggle color theme",
+        });
         await act(async () => {
           vtThemeBtn?.click();
         });
@@ -688,6 +691,121 @@ describe("landing components integration (Slice A)", () => {
     });
   });
 
+  it("HeroMoonCanvas restarts animation loop when prefers-reduced-motion transitions from true to false and stops on false to true", async () => {
+    const { HeroMoonCanvas } =
+      await import("../src/components/landing/hero-moon-canvas");
+    const { ThemeProvider } = await import("next-themes");
+    const { act } = await import("react");
+
+    await withHappyDom(async ({ win, mount }) => {
+      let reducedMatches = true;
+      const listeners = new Set<() => void>();
+      win.matchMedia = ((query: string) => ({
+        matches: query.includes("prefers-reduced-motion")
+          ? reducedMatches
+          : false,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: (_event: string, cb: () => void) => {
+          if (query.includes("prefers-reduced-motion")) {
+            listeners.add(cb);
+          }
+        },
+        removeEventListener: (_event: string, cb: () => void) => {
+          listeners.delete(cb);
+        },
+        dispatchEvent: () => false,
+      })) as unknown as typeof win.matchMedia;
+
+      let clearRectCalls = 0;
+      const origGetContextDesc = Object.getOwnPropertyDescriptor(
+        win.HTMLCanvasElement.prototype,
+        "getContext",
+      );
+      win.HTMLCanvasElement.prototype.getContext = ((type: string) => {
+        const mockCtx = type === "2d" ? createCanvas2DMock() : null;
+        if (!mockCtx) return null;
+        const origClear = mockCtx.clearRect;
+        mockCtx.clearRect = () => {
+          clearRectCalls += 1;
+          origClear();
+        };
+        return mockCtx as unknown as CanvasRenderingContext2D;
+      }) as typeof win.HTMLCanvasElement.prototype.getContext;
+
+      let rafCalls = 0;
+      let cancelCalls = 0;
+      const origRaf = globalThis.requestAnimationFrame;
+      const origCancel = globalThis.cancelAnimationFrame;
+      const pendingCbs = new Map<number, FrameRequestCallback>();
+      let nextId = 1;
+      globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+        rafCalls += 1;
+        const id = nextId;
+        nextId += 1;
+        pendingCbs.set(id, cb);
+        return id;
+      };
+      globalThis.cancelAnimationFrame = (id: number) => {
+        cancelCalls += 1;
+        pendingCbs.delete(id);
+      };
+
+      try {
+        const m = await mount(
+          React.createElement(
+            ThemeProvider,
+            { attribute: "class", forcedTheme: "dark" },
+            React.createElement(HeroMoonCanvas),
+          ),
+        );
+
+        const initialClearCount = clearRectCalls;
+        expect(initialClearCount).toBe(1);
+        rafCalls = 0;
+        pendingCbs.clear();
+
+        await act(async () => {
+          reducedMatches = false;
+          for (const cb of listeners) {
+            cb();
+          }
+        });
+
+        expect(rafCalls).toBeGreaterThan(0);
+        const scheduled = Array.from(pendingCbs.entries());
+        pendingCbs.clear();
+        for (const [, cb] of scheduled) {
+          cb(performance.now() + 50);
+        }
+        expect(clearRectCalls).toBeGreaterThan(initialClearCount);
+        expect(pendingCbs.size).toBeGreaterThan(0);
+
+        await act(async () => {
+          reducedMatches = true;
+          for (const cb of listeners) {
+            cb();
+          }
+        });
+
+        expect(cancelCalls).toBeGreaterThan(0);
+        await m.unmount();
+      } finally {
+        globalThis.requestAnimationFrame = origRaf;
+        globalThis.cancelAnimationFrame = origCancel;
+        if (origGetContextDesc) {
+          Object.defineProperty(
+            win.HTMLCanvasElement.prototype,
+            "getContext",
+            origGetContextDesc,
+          );
+        }
+      }
+    });
+  });
+
   it("CliAuditSection switches tabs and replays typing animation cleanly", async () => {
     const { CliAuditSection } =
       await import("../src/components/landing/cli-audit-section");
@@ -697,7 +815,7 @@ describe("landing components integration (Slice A)", () => {
       const m = await mount(React.createElement(CliAuditSection));
       expect(findById(m.container, "fd-sec-audit")).not.toBeNull();
 
-      const agentTab = findByAttribute(m.container, "data-qa-tab", "agent");
+      const agentTab = findByRole(m.container, "button", { name: /agent/i });
       await act(async () => {
         agentTab?.click();
       });
@@ -715,7 +833,9 @@ describe("landing components integration (Slice A)", () => {
         dispatchEvent: () => false,
       })) as unknown as typeof win.matchMedia;
 
-      const replayBtn = findById(m.container, "qa-replay");
+      const replayBtn = findByRole(m.container, "button", {
+        name: "[ replay ]",
+      });
       await act(async () => {
         replayBtn?.click();
       });
@@ -740,7 +860,9 @@ describe("landing components integration (Slice A)", () => {
         dispatchEvent: () => false,
       })) as unknown as typeof win.matchMedia;
 
-      const fastReplayBtn = findById(mFast.container, "qa-replay");
+      const fastReplayBtn = findByRole(mFast.container, "button", {
+        name: "[ replay ]",
+      });
       await act(async () => {
         fastReplayBtn?.click();
       });
@@ -754,7 +876,7 @@ describe("landing components integration (Slice A)", () => {
         await new Promise((r) => setTimeout(r, 150));
       });
 
-      const jsonTab = findByAttribute(mFast.container, "data-qa-tab", "json");
+      const jsonTab = findByRole(mFast.container, "button", { name: /json/i });
       await act(async () => {
         jsonTab?.click();
       });
@@ -791,7 +913,9 @@ describe("landing components integration (Slice B)", () => {
 
           const grid = findById(m.container, "tb-grid");
           const previewWin = findById(m.container, "tb-preview-win");
-          const stepBtns = findAllByAttribute(m.container, "data-tb-idx");
+          const stepBtns = findAllByRole(m.container, "button").filter(
+            (el) => !el.textContent.trim().startsWith("auto:"),
+          );
           if (grid && previewWin) {
             grid.getBoundingClientRect = () =>
               ({
@@ -845,7 +969,7 @@ describe("landing components integration (Slice B)", () => {
             await new Promise((r) => setTimeout(r, 40));
           });
 
-          const step3 = findByAttribute(m.container, "data-tb-idx", "2");
+          const step3 = stepBtns[2];
           await act(async () => {
             step3?.click();
           });
@@ -867,7 +991,9 @@ describe("landing components integration (Slice B)", () => {
             triggerIntersect(false);
           });
 
-          const autoBtn = findById(m.container, "tb-auto-btn");
+          const autoBtn = findByRole(m.container, "button", {
+            name: /^auto:/,
+          });
           expect(autoBtn?.getAttribute("aria-pressed")).toBe("false");
           await act(async () => {
             autoBtn?.click();
@@ -983,11 +1109,9 @@ describe("landing components integration (Slice B)", () => {
         triggerIntersect(false);
       });
 
-      const playToggle = findByAttribute(
-        m.container,
-        "data-toggle-vid",
-        "qa-vid",
-      );
+      const playToggle = findByRole(m.container, "button", {
+        name: /^(Pause|Play)$/,
+      });
       await act(async () => {
         playToggle?.click();
       });
@@ -995,7 +1119,7 @@ describe("landing components integration (Slice B)", () => {
         playToggle?.click();
       });
 
-      const seoCard = findByAttribute(m.container, "data-mod", "seo");
+      const seoCard = findByRole(m.container, "button", { name: /SEO/i });
       await act(async () => {
         seoCard?.click();
       });
@@ -1005,7 +1129,9 @@ describe("landing components integration (Slice B)", () => {
       ).toBe(true);
       expect(findByClass(m.container, "soon-overlay")).not.toBeNull();
 
-      const backBtn = findByAttribute(m.container, "data-back-lh", "true");
+      const backBtn = findByRole(m.container, "button", {
+        name: /Back to Lighthouse/,
+      });
       await act(async () => {
         backBtn?.click();
       });
@@ -1014,7 +1140,9 @@ describe("landing components integration (Slice B)", () => {
       ).toBe(false);
       expect(findByClass(m.container, "soon-overlay")).toBeNull();
 
-      const expandBtn = findByAttribute(m.container, "data-expand-vid", "true");
+      const expandBtn = findByRole(m.container, "button", {
+        name: /Expand/,
+      });
       await act(async () => {
         expandBtn?.click();
       });
@@ -1109,7 +1237,7 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 30));
       });
-      const tabs = findAllByAttribute(m.container, "data-fd-jump");
+      const tabs = findAllByRole(m.container, "link");
       expect(tabs.length).toBe(STATUS_SECTIONS.length);
       expect(tabs[0]?.getAttribute("aria-current")).toBe("location");
 
@@ -1649,11 +1777,9 @@ describe("landing components integration (Slice B)", () => {
       win.document.body.appendChild(sibling);
 
       const m = await mount(React.createElement(WebUiSection));
-      const playToggle = findByAttribute(
-        m.container,
-        "data-toggle-vid",
-        "qa-vid",
-      );
+      const playToggle = findByRole(m.container, "button", {
+        name: /^(Pause|Play)$/,
+      });
       expect(playToggle?.textContent).toBe("Pause");
       await act(async () => {
         reducedMatches = true;
@@ -1661,14 +1787,16 @@ describe("landing components integration (Slice B)", () => {
       });
       expect(playToggle?.textContent).toBe("Play");
 
-      const expandBtn = findByAttribute(m.container, "data-expand-vid", "true");
+      const expandBtn = findByRole(m.container, "button", {
+        name: /Expand/,
+      });
       await act(async () => {
         expandBtn?.click();
       });
       expect(win.document.activeElement.id).toBe("lb-close");
       expect(sibling.inert).toBe(true);
 
-      const closeBtn = findById(m.container, "lb-close");
+      const closeBtn = findByRole(m.container, "button", { name: /Close/ });
       await act(async () => {
         closeBtn?.click();
       });
@@ -1753,11 +1881,9 @@ describe("landing components integration (Slice B)", () => {
       }) as typeof win.scrollTo;
 
       const m = await mount(React.createElement(LandingStatusBar));
-      const tab = findByAttribute(
-        m.container,
-        "data-fd-jump",
-        STATUS_SECTIONS[1]!.id,
-      );
+      const tab = findByRole(m.container, "link", {
+        name: new RegExp(STATUS_SECTIONS[1]!.label),
+      });
       await act(async () => {
         tab?.click();
       });
@@ -1765,11 +1891,9 @@ describe("landing components integration (Slice B)", () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 950));
       });
-      const tab0 = findByAttribute(
-        m.container,
-        "data-fd-jump",
-        STATUS_SECTIONS[0]!.id,
-      );
+      const tab0 = findByRole(m.container, "link", {
+        name: new RegExp(STATUS_SECTIONS[0]!.label),
+      });
       expect(tab0?.getAttribute("aria-current")).toBe("location");
       await m.unmount();
       secHero.remove();

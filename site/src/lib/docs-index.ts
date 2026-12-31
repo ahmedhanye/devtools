@@ -66,9 +66,6 @@ function readConfinedDocFile(
     ) {
       return null;
     }
-    if (!fs.statSync(canonicalTarget).isFile()) {
-      return null;
-    }
     // fallow-ignore-next-line security-sink -- canonical realpath is confined within canonical docsRoot
     return fs.readFileSync(canonicalTarget, "utf-8");
   } catch {

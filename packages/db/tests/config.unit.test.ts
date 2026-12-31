@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -65,19 +65,20 @@ describe("Database Configuration & Path Resolution", () => {
   });
 
   it("respects explicit custom path argument", async () => {
-    const tempPath = join(tmpdir(), `devtools-test-${Date.now()}`, "custom.db");
-    const tempDir = join(tempPath, "..");
+    const tempRoot = mkdtempSync(join(tmpdir(), "devtools-test-"));
+    const tempDir = join(tempRoot, "nested");
+    const tempPath = join(tempDir, "custom.db");
     try {
       const resolved = await runDbPath(tempPath);
       expect(resolved).toBe(tempPath);
       expect(existsSync(tempDir)).toBe(true);
     } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 
   it("respects DEVTOOLS_DB_PATH and DATABASE_URL overrides via env seam", async () => {
-    const tempDir = join(tmpdir(), `devtools-env-${Date.now()}`);
+    const tempDir = mkdtempSync(join(tmpdir(), "devtools-env-"));
     const envPath = join(tempDir, "env.db");
     const urlPath = join(tempDir, "url.db");
     try {
@@ -141,8 +142,7 @@ describe("Database Configuration & Path Resolution", () => {
   });
 
   it("falls back to cwd when outside a workspace in development", async () => {
-    const isolatedDir = join(tmpdir(), `devtools-db-isolated-${Date.now()}`);
-    mkdirSync(isolatedDir, { recursive: true });
+    const isolatedDir = mkdtempSync(join(tmpdir(), "devtools-db-isolated-"));
     writeFileSync(join(isolatedDir, "package.json"), "{ bad json");
     try {
       const resolved = await runDbPath({
@@ -175,37 +175,41 @@ describe("Database Configuration & Path Resolution", () => {
   });
 
   it("treats empty and whitespace-only DEVTOOLS_DB_PATH and DATABASE_URL as unset fallbacks", async () => {
-    const tempDir = join(tmpdir(), `devtools-empty-env-${Date.now()}`);
+    const tempDir = mkdtempSync(join(tmpdir(), "devtools-empty-env-"));
     const urlPath = join(tempDir, "url.db");
-    expect(
-      await runDbPath({
-        env: { DEVTOOLS_DB_PATH: "", DATABASE_URL: urlPath },
-        isStandalone: false,
-      }),
-    ).toBe(urlPath);
-    expect(
-      await runDbPath({
-        env: { DEVTOOLS_DB_PATH: "   ", DATABASE_URL: urlPath },
-        isStandalone: false,
-      }),
-    ).toBe(urlPath);
-    expect(
-      await runDbPath({
-        env: {
-          DEVTOOLS_DB_PATH: "",
-          DATABASE_URL: "   ",
-          NODE_ENV: "test",
-        },
-        isStandalone: false,
-      }),
-    ).toBe(":memory:");
-    expect(
-      await runDbPath({
-        customPath: "   ",
-        env: { NODE_ENV: "test" },
-        isStandalone: false,
-      }),
-    ).toBe(":memory:");
+    try {
+      expect(
+        await runDbPath({
+          env: { DEVTOOLS_DB_PATH: "", DATABASE_URL: urlPath },
+          isStandalone: false,
+        }),
+      ).toBe(urlPath);
+      expect(
+        await runDbPath({
+          env: { DEVTOOLS_DB_PATH: "   ", DATABASE_URL: urlPath },
+          isStandalone: false,
+        }),
+      ).toBe(urlPath);
+      expect(
+        await runDbPath({
+          env: {
+            DEVTOOLS_DB_PATH: "",
+            DATABASE_URL: "   ",
+            NODE_ENV: "test",
+          },
+          isStandalone: false,
+        }),
+      ).toBe(":memory:");
+      expect(
+        await runDbPath({
+          customPath: "   ",
+          env: { NODE_ENV: "test" },
+          isStandalone: false,
+        }),
+      ).toBe(":memory:");
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   it("ignores process.env implicitly and resolves test mode only via explicit env", async () => {

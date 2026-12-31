@@ -67,7 +67,7 @@ function HeaderBreadcrumbs({ pathname }: { pathname: string | null }) {
  * and the top-bar active Lighthouse Audit Job indicator.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() ?? "";
+  const pathname = usePathname();
 
   return (
     <SidebarProvider>

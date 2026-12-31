@@ -51,12 +51,18 @@ export function findByTag<T extends Element = HTMLElement>(
   return findAllByTag<T>(root, tag, predicate)[0] ?? null;
 }
 
+export const findAllByRole = (
+  root: QueryRoot,
+  role: string,
+  options?: { name?: string | RegExp },
+): HTMLElement[] =>
+  findAllByTag(root, "*", (el) => matchesRole(el, role, options?.name));
+
 export const findByRole = (
   root: QueryRoot,
   role: string,
   options?: { name?: string | RegExp },
-): HTMLElement | null =>
-  findByTag(root, "*", (el) => matchesRole(el, role, options?.name));
+): HTMLElement | null => findAllByRole(root, role, options)[0] ?? null;
 
 export const findById = (root: QueryRoot, id: string): HTMLElement | null =>
   findByTag(root, "*", (el) => el.id === id);
@@ -66,20 +72,3 @@ export const findByClass = (
   className: string,
 ): HTMLElement | null =>
   findByTag(root, "*", (el) => el.classList.contains(className));
-
-export const findAllByAttribute = (
-  root: QueryRoot,
-  attr: string,
-  value?: string,
-): HTMLElement[] =>
-  findAllByTag(root, "*", (el) =>
-    value === undefined
-      ? el.hasAttribute(attr)
-      : el.getAttribute(attr) === value,
-  );
-
-export const findByAttribute = (
-  root: QueryRoot,
-  attr: string,
-  value?: string,
-): HTMLElement | null => findAllByAttribute(root, attr, value)[0] ?? null;

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,13 +29,10 @@ import {
 } from "../src/waterfall";
 
 describe("Browser Resolution Waterfall", () => {
-  const testDir = join(
-    tmpdir(),
-    ".devtools-test-waterfall-" + Math.random().toString(36).slice(2),
-  );
+  let testDir: string;
 
   beforeEach(() => {
-    mkdirSync(testDir, { recursive: true });
+    testDir = mkdtempSync(join(tmpdir(), "devtools-test-waterfall-"));
   });
 
   afterEach(() => {

@@ -43,7 +43,13 @@ export const BREADCRUMB_BY_ROUTE: Record<string, BreadcrumbRouteSpec> = {
   },
 };
 
-export function isNavItemActive(pathname: string, href: string): boolean {
+export function isNavItemActive(
+  pathname: string | null,
+  href: string,
+): boolean {
+  if (pathname === null) {
+    return false;
+  }
   if (href === "/") {
     return pathname === "/";
   }

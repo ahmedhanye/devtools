@@ -150,9 +150,6 @@ function checkInstallerParity(
 
 function checkSearchIndex(outDir: string, errors: string[]): void {
   const searchFile = path.join(outDir, "api/search");
-  if (!existsSync(searchFile) || !statSync(searchFile).isFile()) {
-    return;
-  }
   try {
     const raw = readFileSync(searchFile, "utf8");
     const parsed: unknown = JSON.parse(raw);
@@ -170,6 +167,11 @@ function checkSearchIndex(outDir: string, errors: string[]): void {
       );
     }
   } catch (error) {
+    const code =
+      error instanceof Error && "code" in error ? error.code : undefined;
+    if (code === "ENOENT" || code === "EISDIR") {
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     errors.push(`Static search index api/search is invalid JSON: ${message}`);
   }

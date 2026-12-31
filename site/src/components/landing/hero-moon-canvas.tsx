@@ -476,11 +476,13 @@ export function HeroMoonCanvas({
     (resolvedTheme === undefined ? domLight : resolvedTheme === "light");
   const isLightRef = useRef(isLight);
   const drawFrameRef = useRef<(() => void) | null>(null);
+  const syncMotionRef = useRef<(() => void) | null>(null);
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
 
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
+    syncMotionRef.current?.();
   }, [reducedMotion]);
 
   useEffect(() => {
@@ -569,14 +571,22 @@ export function HeroMoonCanvas({
       rafId = requestAnimationFrame(tick);
     }
 
+    function syncMotion() {
+      if (!reducedMotionRef.current && isVisible && rafId === null) {
+        lastFrameMs = null;
+        rafId = requestAnimationFrame(tick);
+      } else if (reducedMotionRef.current && rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
     const observer =
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver(
             (entries) => {
               isVisible = entries.some((e) => e.isIntersecting);
-              if (isVisible && !reducedMotionRef.current && rafId === null) {
-                rafId = requestAnimationFrame(tick);
-              }
+              syncMotion();
             },
             { threshold: 0.02 },
           )
@@ -585,13 +595,13 @@ export function HeroMoonCanvas({
     observer?.observe(canvas);
 
     drawFrameRef.current = drawFrame;
+    syncMotionRef.current = syncMotion;
     drawFrame();
-    if (!reducedMotionRef.current) {
-      rafId = requestAnimationFrame(tick);
-    }
+    syncMotion();
 
     return () => {
       drawFrameRef.current = null;
+      syncMotionRef.current = null;
       observer?.disconnect();
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
