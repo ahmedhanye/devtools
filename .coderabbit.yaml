@@ -81,6 +81,19 @@ reviews:
         2. Avoid inline `style={{ ... }}` and hardcoded raw color literals (use
            Semantic Theme Tokens with Tailwind utilities).
 
+    - path: "apps/frontend/**/*.stories.{ts,tsx}"
+      instructions: >-
+        1. Separate visual baselines from interactive `play()` tests; flag
+           `userEvent`/`fireEvent` stories missing `chromaticDisableSnapshot`
+           or a justified `devtools/no-chromatic-snapshot-on-play` override with
+           active focus blur.
+        2. Prefer declarative `defaultOpen` props for open overlay baselines
+           and settle-only `play()` waits using accessible queries for async or
+           lazy views.
+        3. Flag render-phase global mutations (`window.location.search`,
+           `globalThis.EventSource`), raw timers, `Math.random`, or `Date.now`;
+           require setup and teardown in Storybook `beforeEach` hooks.
+
     - path: "packages/db/**"
       instructions: >-
         1. Use Drizzle query builders / parameterized queries; flag any raw unescaped SQL.
@@ -226,6 +239,7 @@ knowledge_base:
       - "CODING_STANDARDS.md"
       - "TESTING.md"
       - "ARCHITECTURE.md"
+      - "docs/testing/stories.md"
   learnings:
     scope: "local"
     approval_delay: 0

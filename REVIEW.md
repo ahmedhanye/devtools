@@ -5,6 +5,7 @@ Verification commands, Git hooks, failure rules, and debt-baseline triage for De
 ## Verification commands
 
 - **Iteration (narrow scope).** Run targeted tests or typechecks for the edited package or file (`bun --cwd <ws> test <file>` or `bunx turbo run typecheck test --filter=<pkg>`).
+- **Storybook flake check (when changing stories or `.storybook/`).** Run `CI=true bun --filter @devtools/frontend test:e2e --repeats=2` (or `CI=true bun --filter @devtools/frontend test:e2e <story-file> --repeats=2` for one story file).
 - **Full gate (always before pushing or finishing).** Run `bun run fix && bun run check`.
   - `bun run fix` runs safe `oxlint --fix` rules and always executes `bun fmt --write .` even when unfixable lint errors remain.
   - `bun run check` runs the Turbo batch (cached static, lint, workflow, boundary, `fallow:check`, and build tasks, plus uncached `lint:docs` and `verify:security-diff`), non-frontend workspace and script coverage (`concurrency=3`), frontend coverage and dark-mode accessibility (`concurrency=1`), then `bun run coverage:merge` and `bun run verify:diff-coverage` when both coverage batches pass.
