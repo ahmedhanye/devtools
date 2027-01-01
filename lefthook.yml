@@ -1,44 +1,11 @@
 # lefthook.yml
-# Fast staged pre-commit gate, conventional commit-msg check, post-merge/post-rewrite dependency sync, and cached full pre-push verification
+# Fast staged secret scan on pre-commit, conventional commit-msg check, post-merge dependency sync, and pre-push verification
 # https://lefthook.dev/configuration/
 
 pre-commit:
   jobs:
-    - name: auto-fix
-      group:
-        piped: true
-        jobs:
-          - name: oxlint-fix
-            glob: "*.{js,jsx,ts,tsx,mjs,cjs}"
-            run: bunx oxlint --deny-warnings --report-unused-disable-directives --fix --format=agent {staged_files}
-            stage_fixed: true
-          - name: effect-oxlint
-            glob: "{packages/core/src/node/**/*.{ts,tsx},packages/db/src/**/*.{ts,tsx},packages/browser/src/**/*.{ts,tsx},packages/lighthouse/src/**/*.{ts,tsx},apps/api/src/**/*.{ts,tsx},apps/cli/src/**/*.{ts,tsx}}"
-            run: bunx effect-tsgo oxlint --type-aware -c .oxlintrc.effect.json --deny-warnings --format=agent {staged_files}
-          - name: bun-fmt-fix
-            run: bun fmt --no-error-on-unmatched-pattern --write {staged_files}
-            stage_fixed: true
-    - name: staged-checks
-      group:
-        parallel: true
-        jobs:
-          - name: staged-secrets
-            run: sh -c 'command -v gitleaks >/dev/null 2>&1 || { echo "gitleaks is required on PATH for secret scanning. See CONTRIBUTING.md." >&2; exit 1; }; gitleaks git --staged --no-banner --redact'
-          - name: lint-docs
-            glob: "{*.md,docs/**/*.md,.agents/**/*.md,.agents/skills/*/agents/openai.yaml,site/README.md,site/content/docs/**}"
-            run: bun run lint:docs {staged_files}
-          - name: verify-db-migrations
-            glob: "packages/db/{src/schema/**,drizzle/**,drizzle.config.ts,src/migrator.ts}"
-            run: bun run verify:db-migrations --check-git-status
-          - name: verify-actions-lock
-            glob: ".github/{workflows,actions}/**"
-            run: bun run verify:actions-lock
-          - name: lint-workflows
-            glob: "{.github/**,**/*.sh}"
-            run: bun run lint:workflows
-          - name: verify-story-pairing
-            glob: "apps/frontend/src/**/*.tsx"
-            run: bun run verify:story-pairing
+    - name: staged-secrets
+      run: bun run verify:secrets:staged
 
 commit-msg:
   jobs:
@@ -51,17 +18,14 @@ pre-push:
       group:
         piped: true
         jobs:
-          - name: verify-push-secrets
-            run: bun run verify:push-secrets
-          - name: verify-full
-            run: bun run verify:check
+          - name: verify-secrets
+            run: bun run verify:secrets
+          - name: verify-db-migrations
+            run: bun run verify:db-migrations --check-git-status
+          - name: check
+            run: bun run check
 
 post-merge:
-  jobs:
-    - name: sync-deps
-      run: bun install --frozen-lockfile --prefer-offline --ignore-scripts
-
-post-rewrite:
   jobs:
     - name: sync-deps
       run: bun install --frozen-lockfile --prefer-offline --ignore-scripts

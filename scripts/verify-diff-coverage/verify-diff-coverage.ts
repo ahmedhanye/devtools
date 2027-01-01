@@ -405,7 +405,7 @@ export function verifyDiffCoverage(
 
   if (!fileExists(lcovPath)) {
     error(
-      `Error: LCOV coverage file not found at "${lcovPath}". Run "bun run test:coverage" first.`,
+      `Error: LCOV coverage file not found at "${lcovPath}". Run "bun run check" (or run coverage tasks and "bun run coverage:merge") first.`,
     );
     return 1;
   }

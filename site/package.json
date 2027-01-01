@@ -9,7 +9,7 @@
   "scripts": {
     "sync:install": "cp ../scripts/install/install.sh public/install.sh",
     "dev": "bun run sync:install && NEXT_TELEMETRY_DISABLED=1 next dev --port 3001",
-    "build": "bun run sync:install && CI=true NEXT_TELEMETRY_DISABLED=1 next build && bun run postbuild:export",
+    "build": "CI=true NEXT_TELEMETRY_DISABLED=1 next build && bun run postbuild:export",
     "postbuild:export": "bun -e 'const fs = require(\"node:fs\"); if (fs.existsSync(\"out/404/index.html\")) { fs.copyFileSync(\"out/404/index.html\", \"out/404.html\"); } if (!fs.existsSync(\"out/.nojekyll\")) { fs.writeFileSync(\"out/.nojekyll\", \"\"); }'",
     "typecheck": "CI=true NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
     "test": "bun test --isolate --no-orphans --only-failures",

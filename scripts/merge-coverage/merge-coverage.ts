@@ -30,11 +30,12 @@ const IGNORED_SCAN_DIRS = new Set([
 ]);
 const END_OF_RECORD_RE = /(?:^|\n)end_of_record(?:\n|$)/;
 const USAGE = [
-  "Usage: merge-coverage.ts [--allow-empty] [-h | --help]",
+  "Usage: merge-coverage.ts [--from-dir <dir>] [--allow-empty] [-h | --help]",
   "",
   "Options:",
-  "  --allow-empty   Exit 0 without failing when no LCOV files are found",
-  "  -h, --help      Show this help message",
+  "  --from-dir <dir>  Merge pre-normalized lcov-*/lcov.info artifacts under <dir>",
+  "  --allow-empty     Exit 0 without failing when no LCOV files are found",
+  "  -h, --help        Show this help message",
 ].join("\n");
 
 /** Normalizes all `SF:` paths in an {@link LcovEntry} to be repository-relative using forward slashes. */
@@ -194,11 +195,39 @@ export function computeLcovTotals(lcov: string): LcovCoverageTotals {
   };
 }
 
+/** Reads pre-normalized `lcov-<name>/lcov.info` files directly under `fromDir` in deterministic sorted order. */
+export function collectPreMergedLcovEntries(
+  fromDir: string,
+  repoRoot: string,
+): LcovEntry[] {
+  const resolvedFrom = path.resolve(fromDir);
+  const dirs = fs
+    .readdirSync(resolvedFrom, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith("lcov-"))
+    .map((entry) => entry.name)
+    .toSorted();
+
+  const entries: LcovEntry[] = [];
+  for (const dirName of dirs) {
+    const lcovPath = path.join(resolvedFrom, dirName, "lcov.info");
+    if (!fs.existsSync(lcovPath)) {
+      continue;
+    }
+    entries.push({
+      // fallow-ignore-next-line security-sink -- lcovPath is confined within resolvedFrom/lcov-*/lcov.info
+      content: fs.readFileSync(lcovPath, "utf8"),
+      baseDir: repoRoot,
+    });
+  }
+  return entries;
+}
+
 /** Discovers workspace LCOV files, enforces aggregate coverage thresholds, and writes `coverage/lcov.info`. */
 export function mergeCoverage(
   options: {
     repoRoot?: string;
     outputDir?: string;
+    fromDir?: string;
     allowEmpty?: boolean;
     minLines?: number;
     minFunctions?: number;
@@ -211,7 +240,10 @@ export function mergeCoverage(
   const minFunctions = options.minFunctions ?? DEFAULT_MIN_FUNCTION_COVERAGE;
 
   fs.mkdirSync(outputDir, { recursive: true });
-  const entries = discoverLcovEntries(repoRoot, outputPath);
+  const entries =
+    options.fromDir !== undefined
+      ? collectPreMergedLcovEntries(options.fromDir, repoRoot)
+      : discoverLcovEntries(repoRoot, outputPath);
   const unified = mergeLcovContents(entries, repoRoot);
   if (!unified) {
     if (options.allowEmpty === true) {
@@ -241,20 +273,40 @@ export function runMergeCoverageCli(
   options: { repoRoot?: string; outputDir?: string } = {},
 ): number {
   let allowEmpty = false;
-  for (const arg of argv) {
+  let fromDir: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       console.log(USAGE);
       return 0;
     }
     if (arg === "--allow-empty") {
       allowEmpty = true;
+    } else if (arg === "--from-dir") {
+      const nextArg = argv[i + 1];
+      if (
+        nextArg === undefined ||
+        nextArg.length === 0 ||
+        nextArg.startsWith("-")
+      ) {
+        console.error(
+          `[merge-coverage] Missing value for --from-dir\n${USAGE}`,
+        );
+        return 2;
+      }
+      fromDir = nextArg;
+      i++;
     } else {
       console.error(`[merge-coverage] Unknown argument: ${arg}\n${USAGE}`);
       return 2;
     }
   }
   try {
-    const result = mergeCoverage({ ...options, allowEmpty });
+    const result = mergeCoverage({
+      ...options,
+      ...(fromDir !== undefined ? { fromDir } : {}),
+      allowEmpty,
+    });
     if (result.mergedCount > 0) {
       console.log(
         `Merged ${result.mergedCount} LCOV files into ${result.outputPath}`,

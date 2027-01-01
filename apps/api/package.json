@@ -8,7 +8,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "start": "bun run src/app/server-cli.ts",
     "dev": "PORT=4000 bun --watch src/app/server-cli.ts",
     "test": "bun test --isolate --no-orphans --only-failures",
     "test:unit": "bun test --isolate --no-orphans --only-failures tests/*.unit.test.ts",

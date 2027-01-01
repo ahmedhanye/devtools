@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   DEFAULT_MIN_FUNCTION_COVERAGE,
   DEFAULT_MIN_LINE_COVERAGE,
+  collectPreMergedLcovEntries,
   computeLcovTotals,
   discoverLcovEntries,
   filterWorkspaceLcovRecords,
@@ -301,6 +302,56 @@ describe("merge-coverage", () => {
       );
       expect(errSpy.mock.calls.flat().join("\n")).toContain(
         "[merge-coverage] FAILED:",
+      );
+    } finally {
+      errSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
+
+  it("collects and merges pre-merged lcov-* directories via --from-dir", () => {
+    const repoRoot = makeTempRepo();
+    const tempDir = makeTempRepo();
+    fs.mkdirSync(path.join(tempDir, "lcov-workspace"), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, "lcov-frontend"), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, "lcov-empty"), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, "other-dir"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tempDir, "lcov-workspace/lcov.info"),
+      "TN:\nSF:packages/core/src/a.ts\nLF:10\nLH:10\nFNF:2\nFNH:2\nend_of_record\n",
+    );
+    fs.writeFileSync(
+      path.join(tempDir, "lcov-frontend/lcov.info"),
+      "TN:\nSF:apps/frontend/src/b.ts\nLF:10\nLH:8\nFNF:2\nFNH:2\nend_of_record\n",
+    );
+    fs.writeFileSync(
+      path.join(tempDir, "other-dir/lcov.info"),
+      "TN:\nSF:ignored.ts\nLF:1\nLH:1\nend_of_record\n",
+    );
+
+    const entries = collectPreMergedLcovEntries(tempDir, repoRoot);
+    expect(entries).toHaveLength(2);
+    expect(entries.every((e) => e.baseDir === repoRoot)).toBe(true);
+
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(runMergeCoverageCli(["--from-dir"], { repoRoot })).toBe(2);
+      expect(runMergeCoverageCli(["--from-dir", "--bogus"], { repoRoot })).toBe(
+        2,
+      );
+      expect(runMergeCoverageCli(["--from-dir", tempDir], { repoRoot })).toBe(
+        0,
+      );
+      const merged = fs.readFileSync(
+        path.join(repoRoot, "coverage/lcov.info"),
+        "utf8",
+      );
+      expect(merged).toContain("SF:packages/core/src/a.ts");
+      expect(merged).toContain("SF:apps/frontend/src/b.ts");
+      expect(merged).not.toContain("ignored.ts");
+      expect(logSpy.mock.calls.flat().join("\n")).toContain(
+        "Merged 2 LCOV files",
       );
     } finally {
       errSpy.mockRestore();
