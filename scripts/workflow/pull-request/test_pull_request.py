@@ -245,15 +245,25 @@ class PullRequestTests(unittest.TestCase):
         )
         self.assertIn("Opened stack PR #12", "\n".join(out_c))
 
-        # Verify step failure stops create.
-        rt_vf, _, err_vf = _make_runtime(
-            lambda c, a, o=None: wr.WorkflowCommandResult(2, "", "lint failed")
-            if c == "bun"
-            else create_handler(c, a, o),
-            files={"b.md": "ok"},
-        )
-        self.assertEqual(pr.run_pull_request_cli(["create", "--title", "feat(core): add x", "--body-file", "b.md"], rt_vf), 2)
-        self.assertIn("failed with exit code 2", err_vf[-1])
+        # Single create delegates verification to pre-push, passes BASE_REF, and preserves stdout+stderr on push failure.
+        single_calls: list[tuple[str, list[str], dict[str, str | None] | None]] = []
+
+        def push_fail_handler(
+            cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            single_calls.append((cmd, args, opts.env if opts is not None else None))
+            if cmd == "git" and args[:2] == ["push", "-u"]:
+                return wr.WorkflowCommandResult(1, "check stdout details", "pre-push stderr details")
+            return create_handler(cmd, args, opts)
+
+        rt_vf, _, err_vf = _make_runtime(push_fail_handler, files={"b.md": "ok"})
+        self.assertEqual(pr.run_pull_request_cli(["create", "--title", "feat(core): add x", "--body-file", "b.md"], rt_vf), 1)
+        self.assertFalse(any(cmd == "bun" for cmd, _, _ in single_calls))
+        push_envs = [env for cmd, args, env in single_calls if cmd == "git" and args[:2] == ["push", "-u"]]
+        self.assertEqual(push_envs, [{"BASE_REF": "origin/main"}])
+        self.assertFalse(any(cmd == "gh" and args[:2] == ["pr", "create"] for cmd, args, _ in single_calls))
+        self.assertIn("pre-push stderr details", err_vf[-1])
+        self.assertIn("check stdout details", err_vf[-1])
 
         # Update dry-run & live & errors.
         self.assertEqual(pr.run_pull_request_cli(["update", "7", "--title", "chore: clean", "--body-file", "b.md", "--labels", "a", "--assign-self", "--dry-run"], rt_c), 0)
@@ -388,14 +398,31 @@ class PullRequestTests(unittest.TestCase):
         rt_sc, _, _ = _make_runtime(create_handler, files={"b.md": "ok", "b2.md": "Closes #5"})
         self.assertEqual(pr.run_pull_request_cli(["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"], rt_sc), 0)
 
-        # Stack create stops when verify step fails.
-        rt_svf, _, _ = _make_runtime(
-            lambda c, a, o=None: wr.WorkflowCommandResult(3, "", "fail")
-            if c == "bun"
-            else create_handler(c, a, o),
-            files={"b.md": "ok", "b2.md": "ok"},
+        # Stack create delegates verification to pre-push, passes BASE_REF, and preserves stdout+stderr on submit failure.
+        stack_calls: list[tuple[str, list[str], dict[str, str | None] | None]] = []
+
+        def stack_fail_handler(
+            cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            stack_calls.append((cmd, args, opts.env if opts is not None else None))
+            if cmd == "gh" and args[:2] == ["stack", "submit"]:
+                return wr.WorkflowCommandResult(1, "stack stdout failure", "stack stderr failure")
+            return create_handler(cmd, args, opts)
+
+        rt_svf, _, err_svf = _make_runtime(stack_fail_handler, files={"b.md": "ok", "b2.md": "ok"})
+        self.assertEqual(
+            pr.run_pull_request_cli(
+                ["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"],
+                rt_svf,
+            ),
+            1,
         )
-        self.assertEqual(pr.run_pull_request_cli(["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"], rt_svf), 3)
+        self.assertFalse(any(cmd == "bun" for cmd, _, _ in stack_calls))
+        submit_envs = [env for cmd, args, env in stack_calls if cmd == "gh" and args[:2] == ["stack", "submit"]]
+        self.assertEqual(submit_envs, [{"BASE_REF": "origin/main"}])
+        self.assertFalse(any(cmd == "gh" and args[:2] == ["stack", "view"] for cmd, args, _ in stack_calls))
+        self.assertIn("stack stderr failure", err_svf[-1])
+        self.assertIn("stack stdout failure", err_svf[-1])
 
     def test_stack_ready_retries_transient_502_and_usage_omits_exit_4(self) -> None:
         usage = pr.format_usage()

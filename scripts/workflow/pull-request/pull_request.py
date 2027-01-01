@@ -847,32 +847,6 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     return 1 if issue_failed else 0
 
 
-def _run_verify(
-    runtime: PullRequestRuntime,
-    base: str,
-    *,
-    pr_config: wr.PullRequestConfig | None = None,
-) -> int:
-    cfg = wr.load_workflow_config().pull_request if pr_config is None else pr_config
-    if not cfg.verify_commands:
-        runtime.write_stdout("No verify commands configured; skipping verification.")
-        return 0
-    for cmd_parts in cfg.verify_commands:
-        label = " ".join(cmd_parts)
-        cmd, args = cmd_parts[0], list(cmd_parts[1:])
-        runtime.write_stdout(f"Running {label} (BASE_REF={base})...")
-        res = runtime.exec(cmd, args, wr.WorkflowCommandOptions(env={"BASE_REF": base}))
-        if res.stdout.strip():
-            runtime.write_stdout(res.stdout.strip())
-        if res.exit_code != 0:
-            if res.stderr.strip():
-                runtime.write_stderr(res.stderr.strip())
-            runtime.write_stderr(f"{label} failed with exit code {res.exit_code}.")
-            return res.exit_code
-    runtime.write_stdout("All unconditional CI-parity verification checks passed.")
-    return 0
-
-
 def _run_gh_api_or_dry_run(
     runtime: PullRequestRuntime, dry_run: bool, args: list[str], label: str, ok_msg: str
 ) -> None:
@@ -959,9 +933,6 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
             if resolved_issue is not None:
                 _sync_issue_project(runtime, resolved_issue, opts["no_project"], True)
             return 0
-        verify_code = _run_verify(runtime, base_ref)
-        if verify_code != 0:
-            return verify_code
         wr.exec_or_throw(
             runtime, "git", ["push", "-u", "origin", preflight["branch"]], "Push branch", wr.WorkflowCommandOptions(env={"BASE_REF": base_ref})
         )
@@ -1011,9 +982,6 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
             f'Stack creation must run from the top layer branch "{top["branch"]}" '
             f'(current branch: "{preflight["branch"] or "(detached)"}").'
         )
-    verify_code = _run_verify(runtime, base_ref)
-    if verify_code != 0:
-        return verify_code
     wr.exec_or_throw(runtime, "gh", ["stack", "init", "--base", base_branch, *branch_names], "Initialize gh stack")
     submit_base = ["stack", "submit", "--auto", *(["--no-atomic"] if opts["no_atomic"] else [])]
     env_opt = wr.WorkflowCommandOptions(env={"BASE_REF": base_ref})

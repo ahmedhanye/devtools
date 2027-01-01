@@ -60,9 +60,8 @@ class TicketStartConfig:
 
 @dataclass(frozen=True)
 class PullRequestConfig:
-    """Repository-specific pull-request verification and non-runtime path rules."""
+    """Repository-specific pull-request non-runtime path rules."""
 
-    verify_commands: tuple[tuple[str, ...], ...] = ()
     non_runtime_prefixes: tuple[str, ...] = DEFAULT_NON_RUNTIME_PREFIXES
     non_runtime_exact: frozenset[str] = DEFAULT_NON_RUNTIME_EXACT
 
@@ -131,18 +130,6 @@ def _parse_pull_request_config(raw: Any) -> PullRequestConfig:
         return PullRequestConfig()
     if not is_record(raw):
         raise RuntimeError("Invalid workflow config: pullRequest must be an object.")
-    verify_commands: tuple[tuple[str, ...], ...] = ()
-    if "verifyCommands" in raw and raw["verifyCommands"] is not None:
-        raw_cmds = raw["verifyCommands"]
-        if not isinstance(raw_cmds, list):
-            raise RuntimeError("Invalid workflow config: pullRequest.verifyCommands must be a list.")
-        parsed_cmds: list[tuple[str, ...]] = []
-        for idx, entry in enumerate(raw_cmds):
-            cmd = _parse_str_tuple(entry, f"pullRequest.verifyCommands[{idx}]")
-            if not cmd or any(not part.strip() for part in cmd):
-                raise RuntimeError(f"Invalid workflow config: pullRequest.verifyCommands[{idx}] must be non-empty.")
-            parsed_cmds.append(cmd)
-        verify_commands = tuple(parsed_cmds)
     prefixes = (
         _parse_str_tuple(raw["nonRuntimePrefixes"], "pullRequest.nonRuntimePrefixes")
         if "nonRuntimePrefixes" in raw and raw["nonRuntimePrefixes"] is not None
@@ -154,7 +141,6 @@ def _parse_pull_request_config(raw: Any) -> PullRequestConfig:
         else DEFAULT_NON_RUNTIME_EXACT
     )
     return PullRequestConfig(
-        verify_commands=verify_commands,
         non_runtime_prefixes=prefixes,
         non_runtime_exact=exact,
     )
@@ -582,6 +568,10 @@ def assert_body_or_body_file(
         raise RuntimeError("invalid --body: must be non-empty")
 
 
+def _format_failure_output(stdout: str, stderr: str) -> str:
+    return "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
+
+
 def exec_or_throw(
     runtime: ExecLike,
     command: str,
@@ -592,10 +582,10 @@ def exec_or_throw(
     """Execute a subprocess via runtime.exec and raise on timeout or non-zero exit."""
     res = runtime.exec(command, args, options)
     if res.timed_out:
-        detail = res.stderr.strip() or "deadline exceeded"
+        detail = _format_failure_output(res.stdout, res.stderr) or "deadline exceeded"
         raise WorkflowCommandTimeoutError(f"{label} timed out: {detail}")
     if res.exit_code != 0:
-        detail = res.stderr.strip() or res.stdout.strip()
+        detail = _format_failure_output(res.stdout, res.stderr)
         raise RuntimeError(f"{label} failed: {detail}")
     return res.stdout
 

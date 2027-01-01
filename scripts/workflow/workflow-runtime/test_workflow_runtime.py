@@ -77,6 +77,41 @@ class WorkflowRuntimeTests(unittest.TestCase):
                 "Bad step",
             )
 
+        with self.assertRaises(RuntimeError) as both_ctx:
+            wr.exec_or_throw(
+                runtime,
+                sys.executable,
+                [
+                    "-c",
+                    "import sys; sys.stdout.write('out-detail'); sys.stderr.write('err-detail'); raise SystemExit(1)",
+                ],
+                "Push branch",
+            )
+        self.assertIn("err-detail", str(both_ctx.exception))
+        self.assertIn("out-detail", str(both_ctx.exception))
+
+        with self.assertRaisesRegex(RuntimeError, "Stdout only failed: only-out"):
+            wr.exec_or_throw(
+                runtime,
+                sys.executable,
+                ["-c", "import sys; sys.stdout.write('only-out'); raise SystemExit(1)"],
+                "Stdout only",
+            )
+
+        class TimedOutWithBoth:
+            def exec(self, *_args: object, **_kw: object) -> wr.WorkflowCommandResult:
+                return wr.WorkflowCommandResult(
+                    exit_code=124,
+                    stdout="partial-out",
+                    stderr="partial-err",
+                    timed_out=True,
+                )
+
+        with self.assertRaises(wr.WorkflowCommandTimeoutError) as timeout_ctx:
+            wr.exec_or_throw(TimedOutWithBoth(), "git", ["push"], "Push timeout")
+        self.assertIn("partial-err", str(timeout_ctx.exception))
+        self.assertIn("partial-out", str(timeout_ctx.exception))
+
     def test_stdio_tty_seam_and_home_dir(self) -> None:
         buf_out = io.StringIO()
         buf_err = io.StringIO()
@@ -232,10 +267,7 @@ class WorkflowRuntimeTests(unittest.TestCase):
             ("bun", "install", "--frozen-lockfile", "--prefer-offline"),
         )
         self.assertEqual(repo_cfg.ticket_start.post_create_check_path, "node_modules")
-        self.assertEqual(
-            repo_cfg.pull_request.verify_commands,
-            (("bun", "run", "verify:check"), ("bun", "run", "lint:workflows")),
-        )
+        self.assertFalse(hasattr(repo_cfg.pull_request, "verify_commands"))
         self.assertIn("justfile", repo_cfg.pull_request.non_runtime_exact)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -244,7 +276,7 @@ class WorkflowRuntimeTests(unittest.TestCase):
             self.assertEqual(default_cfg.project, wr.WorkflowProjectConfig())
             self.assertEqual(default_cfg.ticket_start.post_create_cmd, ())
             self.assertIsNone(default_cfg.ticket_start.post_create_check_path)
-            self.assertEqual(default_cfg.pull_request.verify_commands, ())
+            self.assertFalse(hasattr(default_cfg.pull_request, "verify_commands"))
 
             # Missing explicit WORKFLOW_CONFIG raises RuntimeError.
             with self.assertRaisesRegex(RuntimeError, "WORKFLOW_CONFIG file not found"):
@@ -256,7 +288,7 @@ class WorkflowRuntimeTests(unittest.TestCase):
             custom_path = Path(tmp) / "custom.json"
             custom_path.write_text(
                 '{"ticketStart":{"postCreateCmd":["npm","ci"],"postCreateCheckPath":"node_modules"},'
-                '"pullRequest":{"verifyCommands":[["npm","test"]],"nonRuntimePrefixes":["docs/"],"nonRuntimeExact":["README.md"]}}',
+                '"pullRequest":{"nonRuntimePrefixes":["docs/"],"nonRuntimeExact":["README.md"]}}',
                 encoding="utf-8",
             )
             custom_cfg = wr.load_workflow_config(
@@ -265,7 +297,8 @@ class WorkflowRuntimeTests(unittest.TestCase):
             self.assertTrue(custom_cfg.project.enabled)
             self.assertIsNone(custom_cfg.project.title)
             self.assertEqual(custom_cfg.ticket_start.post_create_cmd, ("npm", "ci"))
-            self.assertEqual(custom_cfg.pull_request.verify_commands, (("npm", "test"),))
+            self.assertEqual(custom_cfg.pull_request.non_runtime_prefixes, ("docs/",))
+            self.assertEqual(custom_cfg.pull_request.non_runtime_exact, frozenset({"README.md"}))
 
             overridden = wr.load_workflow_config(
                 tmp,

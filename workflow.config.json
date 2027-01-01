@@ -9,10 +9,6 @@
     "postCreateCheckPath": "node_modules"
   },
   "pullRequest": {
-    "verifyCommands": [
-      ["bun", "run", "verify:check"],
-      ["bun", "run", "lint:workflows"]
-    ],
     "nonRuntimePrefixes": [
       ".agents/",
       ".github/",
