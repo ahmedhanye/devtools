@@ -20,17 +20,17 @@ Run the narrowest command matching the files you are editing before running the 
 ## Before pushing
 
 1. **Auto-fix formatting and safe lints.** Run `bun run fix`. It runs safe `oxlint --fix` rules and always executes `bun fmt --write .` even when unfixable lint errors remain.
-2. **Run the full read-only gate.** Run `bun run check`. It runs the cached Turbo batch (including `lint:workflows`, `verify:actions-lock`, `fallow:check`, `verify:security-diff`, builds, and script coverage), non-frontend workspace coverage (`concurrency=3`), frontend coverage and dark-mode a11y (`concurrency=1`), then `bun run coverage:merge` and `bun run verify:diff-coverage` when both workspace coverage batches succeed.
+2. **Run the full read-only gate.** Run `bun run check`. It runs the cached Turbo batch (including `lint:workflows`, `verify:actions-lock`, `fallow:check`, `verify:security-diff`, builds, and script coverage), non-frontend workspace coverage (`concurrency=3`), frontend coverage and dark-mode a11y (`concurrency=1`), then `bun run coverage:merge` and `bun run verify:diff-coverage` when both coverage batches succeed.
 3. **Push once clean.** [`lefthook.yml`](lefthook.yml) enforces:
    - `pre-commit`: `bun run verify:secrets:staged` only.
    - `commit-msg`: `commitlint` ([`commitlint.config.mjs`](commitlint.config.mjs)).
-   - `pre-push`: piped `bun run verify:secrets`, `bun run verify:db-migrations --check-git-status`, and `bun run check`. `just pr create` passes `BASE_REF` into `git push` or `gh stack submit` so `pre-push` is the single push-time gate. Prefix manual stacked pushes with `BASE_REF=<parent-branch>`.
+   - `pre-push`: piped `bun run verify:secrets`, `bun run verify:db-migrations --git-status-only`, and `bun run check` (which runs cached `verify:db-migrations`). `just pr create` passes `BASE_REF` into `git push`, or for `--mode stack` runs the native `pre-push` hook once with trunk `BASE_REF` before `gh stack init` and suppresses duplicate hooks during `gh stack submit`. Prefix manual stacked pushes with `BASE_REF=<parent-branch>`.
    - `post-merge`: `bun install --frozen-lockfile --prefer-offline --ignore-scripts`.
 
 ## Failure triage
 
 - **No flake retries.** Never re-run failing tests hoping for a passing seed. Reproduce with `--seed=<value>` and fix the leak or report blocked.
-- **Retry caps.** Escalate after `2` failed full local `bun run check` retries, and stop after at most `2` automated CI-fix attempts on the same failing check (report with logs).
+- **Retry caps.** Escalate after `2` failed full local `bun run check` or pre-push recovery retries. For CI-fix loops, cap at `3` total fix-and-push cycles per PR or layer and stop after at most `2` failed attempts on the exact same failing check (report with logs).
 - **Missing binaries.** Run `mise doctor` or `mise install` when `gitleaks`, `actionlint`, `zizmor`, `shellcheck`, or another pinned tool is missing from `PATH`.
 
 | Failing check          | Cause / condition                                                                                 | Recovery                                                                                                                                                                                                                                                                                                                                |
@@ -42,7 +42,7 @@ Run the narrowest command matching the files you are editing before running the 
 | `verify:security-diff` | Newly reachable security candidate reported by Fallow against `BASE_REF`                          | Remove the unsafe pattern, validate untrusted input at the boundary, or document why the finding is a false positive before updating config.                                                                                                                                                                                            |
 | `fallow:check`         | Complexity, duplication, dead-code, boundary, or stale-baseline failure                           | See [Handling `fallow:check` failures](#handling-fallowcheck-failures) below.                                                                                                                                                                                                                                                           |
 
-`verify:secrets` resolves its base ref in order: `BASE_REF` env var, upstream tracking branch (`@{u}`), then `origin/main`.
+`verify:secrets` resolves its base ref in order: `BASE_REF` env var, upstream tracking branch (`@{u}`), then `origin/main` (intentionally scanning unpushed commits only). `verify:security-diff` and `verify:diff-coverage` trim `BASE_REF` and fall back directly to `origin/main` via [`scripts/shared/resolve-base-ref.ts`](scripts/shared/resolve-base-ref.ts) so diff gates evaluate the branch against trunk.
 
 ## Handling `fallow:check` failures
 

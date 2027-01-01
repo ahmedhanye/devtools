@@ -26,7 +26,7 @@ disable-model-invocation: true
    - **Tracked file fixes:** Read and run [`implement`](../implement/SKILL.md) with step 2's findings and decision paths (skipping its summary, and skipping QA on narrow local fixes after QA already passed unless edits touch external contracts, new behavior, or multiple modules). If `implement` halts, proceed to step 5 without pushing or replying; otherwise run `push` (following [Push recovery](#push-recovery) if it fails).
    - **Metadata and direct replies:** After any required push succeeds, or directly on metadata-only or reply-only cycles, patch queued metadata via `just pr update` and post queued replies via `just pr-comments reply` per `references/pr-comments.md`.
 4. **Repeat or halt.**
-   - **Fix-and-push cycles:** Cap at 3 per PR or layer (pre-push recovery retries use the separate 2-attempt cap below). Return to step 2 after each completed push; after the 3rd push, run step 2 once more and proceed to step 5 if still not green.
+   - **Fix-and-push cycles:** Cap at 3 total per PR or layer, and stop after at most 2 failed attempts on the exact same failing check (pre-push recovery retries use the separate 2-attempt cap below). Return to step 2 after each completed push; after the 3rd push (or 2nd failed attempt on the same check), run step 2 once more and proceed to step 5 if still not green.
    - **Metadata-only or reply-only cycles:** Cap at 2 per PR or layer. Return to step 2 after each cycle, and proceed to step 5 if blockers remain.
 5. **Write the report.** Read [`references/report.md`](references/report.md) and follow it.
 

@@ -97,7 +97,7 @@ describe("verify-docs", () => {
       );
     });
 
-    it("flags leaked machine paths while allowing .scratch and /path/to/", () => {
+    it("flags leaked machine paths while allowing .scratch path segments and /path/to/", () => {
       expect(
         checkMachinePaths(
           "Output path is /home/agent/workspace/file.txt",
@@ -106,10 +106,19 @@ describe("verify-docs", () => {
       ).toBe("path-portability/no-absolute-machine-path");
       expect(
         checkMachinePaths(
-          "Saved to /home/agent/.scratch/file.md and `file:///path/to/file.md`",
+          "Saved to /home/agent/.scratch/file.md, /home/agent/.scratch, and `file:///path/to/file.md`",
           "test.md",
         ),
       ).toHaveLength(0);
+      expect(
+        checkMachinePaths(
+          "Leaked /home/alice/my.scratch-repo/secret.ts and /home/alice/.scratch-notes/secret.ts",
+          "test.md",
+        ).map((f) => f.rule),
+      ).toEqual([
+        "path-portability/no-absolute-machine-path",
+        "path-portability/no-absolute-machine-path",
+      ]);
       expect(
         checkMachinePaths("apps/frontend/src/pages/home/index.ts", "test.md"),
       ).toHaveLength(0);
@@ -453,6 +462,12 @@ describe("verify-docs", () => {
           "README.md",
         ).map((f) => f.rule),
       ).toEqual(["markdown/broken-link"]);
+      expect(
+        checkMarkdownLinks(
+          "For example, [first](first.md) and [second](second-broken.md).",
+          "README.md",
+        ).map((f) => f.rule),
+      ).toEqual(["markdown/broken-link"]);
 
       expect(
         checkSkillRepoPathLeakage(
@@ -461,6 +476,24 @@ describe("verify-docs", () => {
           "my-skill",
         ).map((f) => f.rule),
       ).toEqual(["skill/no-repo-path-leakage"]);
+      expect(
+        checkSkillRepoPathLeakage(
+          "For example, a.md and docs/secret.md and apps/cli/index.ts.",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ).map((f) => f.rule),
+      ).toEqual(["skill/no-repo-path-leakage", "skill/no-repo-path-leakage"]);
+      expect(
+        checkSkillRepoPathLeakage(
+          "Check [helper](../../../../scripts/workflow/pr-comments/pr_comments.py), ./docs/guide.md, and ./scripts/run.sh. Keep CONTRIBUTING.md, `just pr --help`, and `.agents/skills/teach/scripts/track.py` allowed.",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ).map((f) => f.rule),
+      ).toEqual([
+        "skill/no-repo-path-leakage",
+        "skill/no-repo-path-leakage",
+        "skill/no-repo-path-leakage",
+      ]);
     });
 
     it("validates Codex agents/openai.yaml manifests and invocation-mode parity", () => {

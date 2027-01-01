@@ -40,12 +40,18 @@ Run `just --list` for all recipes and pass `--help` to any recipe for full flags
 Keep the primary clone on `main` and work inside linked worktrees at `~/worktrees/<repo_name>/<branch_name>` (folder name matching the branch name). Git forbids checking out the same branch in two worktrees simultaneously.
 
 - **Ticket branches.** Start from a clean primary clone on `main` and run `just ticket-start <issue-number-or-url>` (accepts `183`, quoted `"#183"`, or an issue URL; see `just ticket-start --help` for `--dry-run` and `--no-project`).
-- **Stacked branches.** Name layers `<issue>-<topic>/<layer-number>-<layer-name>` (for example, `102-audit/01-schemas-and-core`) to avoid Git ref collisions with `<branch>`. Stay in the ticket's worktree folder and check out layers there.
+- **Stacked PRs.** Keep stacks rare (2 to 3 layers) and never stack unrelated changes. Name layers `<issue>-<topic>/<layer-number>-<layer-name>` (for example, `102-audit/01-schemas-and-core`) to avoid Git ref collisions with `<branch>`. Stay in the ticket's worktree folder and check out layers there. Submit with `just pr create --mode stack`, prefix manual layer pushes with `BASE_REF=<parent-branch>`, merge with `gh stack merge [<stack-or-pr>] --yes --squash` (never `gh pr merge`), and sync merged layers with `gh stack sync --prune`.
+
+### Milestones and review comments
+
+- **Milestones.** Attach GitHub Milestones (`Now`, `Next`, `Horizon`) to Spec issues only, never Tickets or Retros. Release Please ignores milestones and computes SemVer from merged commits on `main` (see [Releases and distribution](docs/architecture/releases.md)).
+- **Review comments.** Reply only; never resolve review threads manually (the reviewer resolves). Classify replies as **Valid defect** (fix, push, and cite `Addressed in <commit_sha>`), **False positive / declined** (cite technical evidence), or **Architectural trade-off** (state the chosen direction and rationale). `just pr-comments` refuses to reply when local `HEAD` differs from the remote PR head unless `--allow-unpushed` is passed.
 
 ### Cleaning up branches and worktrees
 
 Run `just branches-clean [--dry-run | --yes | --no-fetch]` (see `just branches-clean --help` for protection rules) to audit and delete stale local branches, remote branches, and linked worktrees.
 
+- **Linked-worktree merges.** `gh pr merge <pr> --squash --body "" --delete-branch` fails to switch branches inside a linked worktree. Omit `--delete-branch` when merging from a linked worktree, then switch to the primary clone on `main` before running `just branches-clean`.
 - Do not pipe `[gone]` branches directly into `git branch -D`; because `main` squash-merges, verify PR state and unpushed commits first (which `just branches-clean` does).
 - Do not pass `--force` to `git worktree remove` without inspecting dirty or untracked files first.
 - For merged stacked PR layers, run `gh stack sync --prune`.

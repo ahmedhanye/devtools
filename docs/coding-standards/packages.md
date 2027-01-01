@@ -66,4 +66,4 @@ When adding or upgrading any CLI, tool, or dependency:
 
 1. Check whether it collects telemetry, crash reports, or analytics.
 2. Disable telemetry in native config files where supported (such as Storybook `core.disableTelemetry`).
-3. Add kill-switch env vars to `.env.example` and `.github/workflows/*.yml`, alongside `DO_NOT_TRACK=1`.
+3. Add kill-switch env vars to `.env.example` and [`.github/actions/setup-bun/action.yml`](../../.github/actions/setup-bun/action.yml) (plus any standalone workflow that bypasses `setup-bun`), alongside `DO_NOT_TRACK=1`.

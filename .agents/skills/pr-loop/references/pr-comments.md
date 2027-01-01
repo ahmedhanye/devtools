@@ -17,7 +17,7 @@ Branch protection requires resolved threads before merge, but thread resolution 
 
 ## Actions
 
-Use `just pr-comments` (`just pr-comments --help` for flags, `--batch` JSON schema, and classification rules; backed by [`pr_comments.py`](../../../../scripts/workflow/pr-comments/pr_comments.py)). It refuses to reply when local `HEAD` differs from the remote PR head unless `--allow-unpushed` is passed.
+Use `just pr-comments` (`just pr-comments --help` for flags, `--batch` JSON schema, and classification rules). It refuses to reply when local `HEAD` differs from the remote PR head unless `--allow-unpushed` is passed.
 
 `just pr wait` already returns full details for `needs-reply` threads. Run `just pr-comments list` only when you need `awaiting-reviewer` thread bodies or top-level review summaries:
 

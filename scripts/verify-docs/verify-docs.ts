@@ -51,7 +51,9 @@ const HARNESS_TOOL_REGEX =
   /\b(?:invoke_subagent|write_file|edit_file|read_file|run_command|manage_task|manage_subagents|send_message|ArtifactMetadata|Call the Skill tool|Skill tool)\b/g;
 
 const REPO_PATH_LEAKAGE_REGEX =
-  /(?:^|[\s"'`([<])((?:\.\.\/)*(?:docs|apps|packages|site)\/[a-zA-Z0-9_.*-]+)/g;
+  /(?:^|[\s"'`([<])((?:\.\.\/|\.\/)*(?:docs|apps|packages|site|scripts)\/[a-zA-Z0-9_.*-]+)/g;
+
+const SCRATCH_SEGMENT_REGEX = /(?:^|\/)\.scratch(?:\/|$)/;
 
 const HARDCODED_AGENTS_LINK_REGEX =
   /\[[^\]]*\.agents\/skills\/[^\]]*\]\([^)]+\)/g;
@@ -231,7 +233,7 @@ export function checkMachinePaths(
     const matches = line.match(MACHINE_PATH_REGEX);
     if (!matches) return [];
     return matches
-      .filter((m) => !m.includes(".scratch") && !m.includes("/path/to/"))
+      .filter((m) => !SCRATCH_SEGMENT_REGEX.test(m) && !m.includes("/path/to/"))
       .map((match): Finding => ({
         file: filePath,
         line: idx + 1,
@@ -327,14 +329,7 @@ function isPrecededByExamplePhrase(
   line: string,
   matchIndexInLine: number,
 ): boolean {
-  const before = line.slice(0, matchIndexInLine);
-  const lastClauseBreak = Math.max(
-    before.lastIndexOf(". "),
-    before.lastIndexOf("; "),
-  );
-  const clause =
-    lastClauseBreak === -1 ? before : before.slice(lastClauseBreak + 2);
-  return /\bfor example,/i.test(clause);
+  return /\bfor example,[\s"'`([<]*$/i.test(line.slice(0, matchIndexInLine));
 }
 
 function isExampleOrCodeWrapped(
