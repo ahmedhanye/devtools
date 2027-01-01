@@ -1,5 +1,6 @@
 import { expect, userEvent, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import {
@@ -29,8 +30,8 @@ const meta = preview.meta({
   },
 });
 
-export const Default = meta.story({
-  render: () => (
+function renderCommand() {
+  return (
     <Command className="max-w-xs rounded-lg border shadow-md">
       <CommandInput placeholder="Filter URLs..." />
       <CommandList>
@@ -45,7 +46,18 @@ export const Default = meta.story({
         </CommandGroup>
       </CommandList>
     </Command>
-  ),
+  );
+}
+
+export const Default = meta.story({
+  render: renderCommand,
+});
+
+export const InteractiveFiltering = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: renderCommand,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByPlaceholderText("Filter URLs...");
@@ -58,8 +70,8 @@ export const Default = meta.story({
   },
 });
 
-export const InDialog = meta.story({
-  render: () => (
+function renderCommandDialog() {
+  return (
     <CommandDialog open>
       <Command>
         <CommandInput placeholder="Search..." />
@@ -71,7 +83,18 @@ export const InDialog = meta.story({
         </CommandList>
       </Command>
     </CommandDialog>
-  ),
+  );
+}
+
+export const InDialog = meta.story({
+  render: renderCommandDialog,
+});
+
+export const InteractiveDialogFiltering = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: renderCommandDialog,
   play: async ({ canvasElement, step }) => {
     const body = within(canvasElement.ownerDocument.body);
     await step("Filter inside command dialog", async () => {

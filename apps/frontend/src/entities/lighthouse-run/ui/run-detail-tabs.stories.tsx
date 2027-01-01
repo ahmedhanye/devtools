@@ -1,6 +1,7 @@
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import { RunDetailBody } from "./run-detail-tabs";
@@ -277,6 +278,16 @@ export const LoadingSkeleton = meta.story({
 });
 
 export const ErrorWithRetry = meta.story({
+  args: {
+    errorMessage: "Failed to load Audit Run",
+    run: undefined,
+  },
+});
+
+export const InteractiveErrorRetry = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   args: {
     errorMessage: "Failed to load Audit Run",
     run: undefined,

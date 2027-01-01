@@ -170,6 +170,23 @@ export const Default = meta.story({
       <HistoryPage />
     </HistoryProviders>
   ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Latest Audit")).toBeInTheDocument();
+    await expect(canvas.getByText("Audit History (2)")).toBeInTheDocument();
+  },
+});
+
+export const SelectAllAndClear = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <HistoryProviders handler={populatedHandler}>
+      <HistoryPage />
+    </HistoryProviders>
+  ),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await step("Select all runs, verify compare link, then clear", async () => {
@@ -217,6 +234,39 @@ export const EmptyFirstRun = meta.story({
 
 export const PaginationNextAndPrev = meta.story({
   parameters: {
+    docs: { story: { inline: false } },
+  },
+  render: () => {
+    const templateRun = SAMPLE_RUNS[0];
+    if (!templateRun) {
+      throw new Error("Expected template fixture run");
+    }
+    const largeRuns: LighthouseRunListItem[] = Array.from(
+      { length: 22 },
+      (_, idx) => ({
+        ...templateRun,
+        id: `run-page-${idx + 1}`,
+        createdAt: new Date(Date.UTC(2026, 10, 22 - idx, 10, 0)).toISOString(),
+      }),
+    );
+    const handler = createListFetchHandler(largeRuns);
+    return (
+      <HistoryProviders handler={handler}>
+        <HistoryPage />
+      </HistoryProviders>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Showing 1–20 of 22 runs"),
+    ).toBeInTheDocument();
+  },
+});
+
+export const InteractivePagination = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
   render: () => {

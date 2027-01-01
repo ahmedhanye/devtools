@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { expect, within } from "storybook/test";
 
 import preview from "#storybook/preview";
 
@@ -64,6 +65,12 @@ export const Default = meta.story({
       </AreaChart>
     </ChartContainer>
   ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("application", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  },
 });
 
 const TOOLTIP_PREVIEW_PAYLOAD = [

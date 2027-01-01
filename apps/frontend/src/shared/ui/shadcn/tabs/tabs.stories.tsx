@@ -1,6 +1,6 @@
 import { expect, userEvent, within } from "storybook/test";
 
-import { desktopModes } from "#storybook/modes";
+import { chromaticDisableSnapshot, desktopModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
@@ -11,8 +11,8 @@ const meta = preview.meta({
   subcomponents: { TabsContent, TabsList, TabsTrigger },
 });
 
-export const Default = meta.story({
-  render: () => (
+function renderHorizontalTabs() {
+  return (
     <Tabs defaultValue="summary" className="w-80">
       <TabsList>
         <TabsTrigger value="summary">Audit Summary</TabsTrigger>
@@ -21,7 +21,18 @@ export const Default = meta.story({
       <TabsContent value="summary">Summary metrics panel</TabsContent>
       <TabsContent value="report">Report viewer panel</TabsContent>
     </Tabs>
-  ),
+  );
+}
+
+export const Default = meta.story({
+  render: renderHorizontalTabs,
+});
+
+export const InteractiveTabSwitch = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: renderHorizontalTabs,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const reportTab = canvas.getByRole("tab", { name: "HTML Report" });
@@ -45,8 +56,8 @@ export const LineVariant = meta.story({
   ),
 });
 
-export const Vertical = meta.story({
-  render: () => (
+function renderVerticalTabs() {
+  return (
     <Tabs defaultValue="summary" orientation="vertical" className="w-80">
       <TabsList>
         <TabsTrigger value="summary">Audit Summary</TabsTrigger>
@@ -55,7 +66,18 @@ export const Vertical = meta.story({
       <TabsContent value="summary">Summary metrics panel</TabsContent>
       <TabsContent value="report">Report viewer panel</TabsContent>
     </Tabs>
-  ),
+  );
+}
+
+export const Vertical = meta.story({
+  render: renderVerticalTabs,
+});
+
+export const InteractiveVerticalKeyboard = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: renderVerticalTabs,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await step("Navigate vertical tabs with ArrowDown", async () => {

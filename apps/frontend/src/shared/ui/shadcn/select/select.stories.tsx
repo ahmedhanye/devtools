@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import { desktopModes } from "#storybook/modes";
+import { chromaticDisableSnapshot, desktopModes } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import {
@@ -20,9 +20,13 @@ const THROTTLING_ITEMS = {
   provided: "Provided (Unthrottled)",
 } as const;
 
-function renderThrottlingSelect() {
+function renderThrottlingSelect(defaultOpen = false) {
   return (
-    <Select defaultValue="simulate" items={THROTTLING_ITEMS}>
+    <Select
+      defaultOpen={defaultOpen}
+      defaultValue="simulate"
+      items={THROTTLING_ITEMS}
+    >
       <SelectTrigger className="w-48" aria-label="Throttling method">
         <SelectValue />
       </SelectTrigger>
@@ -54,7 +58,14 @@ const meta = preview.meta({
 });
 
 export const Default = meta.story({
-  render: renderThrottlingSelect,
+  render: () => renderThrottlingSelect(),
+});
+
+export const InteractiveSelection = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: () => renderThrottlingSelect(),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("combobox", {
@@ -83,19 +94,7 @@ export const Default = meta.story({
 });
 
 export const Open = meta.story({
-  render: renderThrottlingSelect,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("combobox", {
-      name: "Throttling method",
-    });
-    await userEvent.click(trigger);
-
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByRole("option", { name: "DevTools (CDP)" }),
-    ).toBeInTheDocument();
-  },
+  render: () => renderThrottlingSelect(true),
 });
 
 export const PseudoStates = meta.story({
@@ -106,5 +105,5 @@ export const PseudoStates = meta.story({
       focusVisible: '[role="combobox"]',
     },
   },
-  render: renderThrottlingSelect,
+  render: () => renderThrottlingSelect(),
 });

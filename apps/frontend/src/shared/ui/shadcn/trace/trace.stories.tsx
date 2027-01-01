@@ -1,6 +1,7 @@
 import { Circle, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { expect, userEvent, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import {
@@ -60,10 +61,10 @@ export const Default = meta.story({
   ),
 });
 
-export const NestedCollapsible = meta.story({
-  render: () => (
+function renderNestedTrace(defaultOpen = false) {
+  return (
     <Trace className="max-w-md">
-      <TraceCollapsible>
+      <TraceCollapsible defaultOpen={defaultOpen}>
         <TraceCollapsibleTrigger>
           <TraceLine>
             <TraceIcon>
@@ -91,7 +92,18 @@ export const NestedCollapsible = meta.story({
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
-  ),
+  );
+}
+
+export const NestedCollapsible = meta.story({
+  render: () => renderNestedTrace(true),
+});
+
+export const InteractiveNestedCollapsible = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: () => renderNestedTrace(false),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", { name: /Iteration 1 of 3/i });
