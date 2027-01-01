@@ -45,16 +45,16 @@ bun run check     # Run full read-only verification suite
 
 ## Engineering Docs
 
-| Document                                   | Read when                                                                     |
-| :----------------------------------------- | :---------------------------------------------------------------------------- |
-| [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).                  |
-| [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                    |
-| [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.               |
-| [REVIEW.md](REVIEW.md)                     | Fast edit-loop checks, pre-push verification, hooks, and failure triage.      |
-| [CONTRIBUTING.md](CONTRIBUTING.md)         | Local setup, branches, worktrees, contributing overview, and manual fallback. |
-| [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                             |
-| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting, supported release lines, and automated security.     |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                             |
+| Document                                   | Read when                                                                              |
+| :----------------------------------------- | :------------------------------------------------------------------------------------- |
+| [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).                           |
+| [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                             |
+| [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.                        |
+| [REVIEW.md](REVIEW.md)                     | Verification commands, Git hooks, failure rules, and baseline triage.                  |
+| [CONTRIBUTING.md](CONTRIBUTING.md)         | Local setup, contribution workflow, branches, worktrees, and AI-assisted contributing. |
+| [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                                      |
+| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting, supported release lines, and automated security.              |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                                      |
 
 ## License
 

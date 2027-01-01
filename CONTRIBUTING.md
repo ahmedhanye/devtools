@@ -1,69 +1,70 @@
 # Contributing to DevTools
 
-Human contributor guide covering local environment setup, branches and worktrees, the `just`-backed contribution flow, manual Git/GitHub fallback, and links to Engineering Docs.
+Guide for human contributors covering local setup, the contribution workflow, branches and worktrees, and contributing with AI agents.
 
 ## Local setup
 
-Requires [Mise](https://mise.jdx.dev/) (pinned tools in [`mise.toml`](mise.toml)), Python `3.10+` (`python3` for `scripts/workflow/` and `just test-workflow`), [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0+` with `gh-actions-lock` (optional `gh-stack` for stacks), Git `2.40.0+`, and Playwright Chromium.
+Requires [Mise](https://mise.jdx.dev/) (pinned tools in [`mise.toml`](mise.toml)), Python `3.10+`, [GitHub CLI (`gh`)](https://cli.github.com/) `2.46.0+`, and Git `2.40.0+`.
 
 ```bash
-git clone https://github.com/AhmedHanye/devtools.git
+git clone https://github.com/AhmedHanye/devtools.git # or your fork
 cd devtools
 mise install
 bun install
 just git-setup
+bun --cwd apps/frontend playwright install chromium --only-shell --with-deps
+gh extension install github/gh-actions-lock # optional: gh extension install github/gh-stack
 ```
 
-## Contribution workflow overview
+Run `bun run dev` for the dashboard and API, `bun run dev:site` for Product Docs, and `just --list` for maintainer workflow helpers.
+
+## Contribution workflow
 
 ```mermaid
 flowchart LR
-  Issue["Issue / Spec<br/>(just issue)"] --> Start["Branch & worktree<br/>(just ticket-start)"]
-  Start --> Edit["Code & verify<br/>(bun run fix && bun run check)"]
-  Edit --> Commit["Commit & push<br/>(commit / push)"]
-  Commit --> PR["Open PR & checks<br/>(just pr / pr-loop)"]
-  PR --> Merge["Squash merge & clean<br/>(just branches-clean)"]
+  Issue["Issue / Spec"] --> Branch["Branch & worktree"]
+  Branch --> Edit["Edit & verify"]
+  Edit --> Commit["Commit & push"]
+  Commit --> PR["Open PR & review"]
+  PR --> Merge["Squash merge & clean"]
 ```
 
-| Stage             | `just` helper / skill                                                   | Notes                                                                             |
-| :---------------- | :---------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| Plan & track      | `just issue --help` (`issues`, `issue-to-plan`)                         | Create, inspect, edit, or link Specs and Tickets (`--dry-run`).                   |
-| Start ticket      | `just ticket-start <issue-number-or-url>`                               | Creates linked branch and worktree, moves board to `In Progress`.                 |
-| Commit & push     | `commit`, `push` skills                                                 | Conventional Commits checked by [`commitlint.config.mjs`](commitlint.config.mjs). |
-| Open & iterate PR | `just pr --help`, `just pr-comments --help` (`pull-request`, `pr-loop`) | Validates title/limits, waits on checks, lists/replies to threads.                |
-| Clean up          | `just branches-clean --dry-run`                                         | Audits and removes merged local/remote branches and worktrees.                    |
+- **Issues.** Open bugs, feature requests, Specs, or Tickets via [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Blank issues are disabled, and maintainers may use `just issue --help`. Attach milestones to Specs only. Release Please ignores milestones and derives SemVer from merged commits on `main` ([Releases and distribution](docs/architecture/releases.md)).
+- **Commits and verification.** Write Conventional Commits matching [`commitlint.config.mjs`](commitlint.config.mjs), reserving `feat:`, `fix:`, `perf:`, and `revert:` for user-facing runtime changes. Run `bun run fix && bun run check` before pushing (see [REVIEW.md](REVIEW.md)).
+- **Pull requests and review.** Open a pull request from your branch or fork using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) with a Conventional Commit title leaving room for ` (#NNN)` on `main` (`just pr --help` for maintainers; pass explicit `--json` fields on `gh pr view` with `gh 2.46.0`). Reply to review comments (`just pr-comments --help`) and let reviewers resolve threads. Once checks and [`.github/CODEOWNERS`](.github/CODEOWNERS) approval pass, squash merge with an empty body (or `gh stack merge` for stacks).
+- **License and community.** Contributions fall under the repository [MIT License](LICENSE) and follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md).
 
-Run `just --list` for all recipes and pass `--help` to any recipe for full flags, schemas, and exit codes.
+### Branches and worktrees
 
-## Branches and worktrees
+Keep the primary clone on `main` and work in linked worktrees at `~/worktrees/<repo_name>/<branch_name>` (`just ticket-start <issue>` for maintainers, or `git worktree add ~/worktrees/devtools/<branch> -b <branch>` manually). Git forbids checking out the same branch in two worktrees.
 
-Keep the primary clone on `main` and work inside linked worktrees at `~/worktrees/<repo_name>/<branch_name>` (folder name matching the branch name). Git forbids checking out the same branch in two worktrees simultaneously.
-
-- **Ticket branches.** Start from a clean primary clone on `main` and run `just ticket-start <issue-number-or-url>` (accepts `183`, quoted `"#183"`, or an issue URL; see `just ticket-start --help` for `--dry-run` and `--no-project`).
-- **Stacked PRs.** Keep stacks rare (2 to 3 layers) and never stack unrelated changes. Name layers `<issue>-<topic>/<layer-number>-<layer-name>` (for example, `102-audit/01-schemas-and-core`) to avoid Git ref collisions with `<branch>`. Stay in the ticket's worktree folder and check out layers there. Submit with `just pr create --mode stack`, prefix manual layer pushes with `BASE_REF=<parent-branch>`, merge with `gh stack merge [<stack-or-pr>] --yes --squash` (never `gh pr merge`), and sync merged layers with `gh stack sync --prune`.
-
-### Milestones and review comments
-
-- **Milestones.** Attach GitHub Milestones (`Now`, `Next`, `Horizon`) to Spec issues only, never Tickets or Retros. Release Please ignores milestones and computes SemVer from merged commits on `main` (see [Releases and distribution](docs/architecture/releases.md)).
-- **Review comments.** Reply only; never resolve review threads manually (the reviewer resolves). Classify replies as **Valid defect** (fix, push, and cite `Addressed in <commit_sha>`), **False positive / declined** (cite technical evidence), or **Architectural trade-off** (state the chosen direction and rationale). `just pr-comments` refuses to reply when local `HEAD` differs from the remote PR head unless `--allow-unpushed` is passed.
+Prefer a single pull request targeting `main`. Keep stacked pull requests rare (2 to 3 dependent layers) and name layer branches `<issue>-<topic>/<layer-number>-<layer-name>` to avoid Git ref collisions.
 
 ### Cleaning up branches and worktrees
 
-Run `just branches-clean [--dry-run | --yes | --no-fetch]` (see `just branches-clean --help` for protection rules) to audit and delete stale local branches, remote branches, and linked worktrees.
+Run `just branches-clean --dry-run` (see `just branches-clean --help`) from the primary clone on `main` to remove merged branches and worktrees safely. Omit `--delete-branch` when merging via `gh pr merge` from a linked worktree, then clean up from the primary clone. Run `gh stack sync --prune` after stacked layers merge.
 
-- **Linked-worktree merges.** `gh pr merge <pr> --squash --body "" --delete-branch` fails to switch branches inside a linked worktree. Omit `--delete-branch` when merging from a linked worktree, then switch to the primary clone on `main` before running `just branches-clean`.
-- Do not pipe `[gone]` branches directly into `git branch -D`; because `main` squash-merges, verify PR state and unpushed commits first (which `just branches-clean` does).
-- Do not pass `--force` to `git worktree remove` without inspecting dirty or untracked files first.
-- For merged stacked PR layers, run `gh stack sync --prune`.
+## Contributing with AI agents
 
-## Manual fallback
+The repository provides instructions and reusable workflow skills for coding agents:
 
-When contributing without coding skills or `just` helpers:
+- [`AGENTS.md`](AGENTS.md) holds the always-loaded repository context, structural navigation commands, and execution boundaries read automatically by compatible coding agents.
+- [`.agents/skills/`](.agents/skills/) holds reusable workflow skills paired with the `just` helpers:
 
-1. Create a ticket branch and worktree from an up-to-date `main` (`git worktree add ~/worktrees/devtools/<branch> -b <branch>`).
-2. Stage logical changes together with matching tests and write Conventional Commits matching [`commitlint.config.mjs`](commitlint.config.mjs) (reserve `feat:`, `fix:`, `perf:`, and `revert:` for user-facing runtime changes).
-3. Run the matching verification commands from [REVIEW.md](REVIEW.md) before pushing (`bun run fix && bun run check` runs the full suite).
-4. Open a PR using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) with a Conventional Commit title short enough for ` (#NNN)` on `main`, pass explicit `--json` fields on `gh pr view` (`gh 2.46.0`), reply to review threads without resolving them manually, and squash merge with an empty body once required checks and approvals pass.
+| Stage                         | Skills                                                                                                                                                                                   |
+| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan and track issues         | [`issues`](.agents/skills/issues/SKILL.md), [`issue-to-plan`](.agents/skills/issue-to-plan/SKILL.md)                                                                                     |
+| Implement and verify          | [`implement`](.agents/skills/implement/SKILL.md), [`quality-assurance`](.agents/skills/quality-assurance/SKILL.md)                                                                       |
+| Commit, push, and iterate PRs | [`commit`](.agents/skills/commit/SKILL.md), [`push`](.agents/skills/push/SKILL.md), [`pull-request`](.agents/skills/pull-request/SKILL.md), [`pr-loop`](.agents/skills/pr-loop/SKILL.md) |
+
+Repository rules live in Engineering Docs as the single source of truth, and agent workflow automation stays inside `.agents/` (see [`writing-for-agents`](.agents/skills/writing-for-agents/SKILL.md)).
+
+When using AI tools to contribute:
+
+- **Accountability and review.** You own every line submitted. Review the full diff, verify behavior locally, and be able to explain every change and trade-off in your own words.
+- **Same verification bar.** AI-assisted changes must pass `bun run fix && bun run check` and the same code and test standards as hand-written code. Do not open unreviewed or speculative bulk pull requests.
+- **Licensing and third-party code.** Confirm your tool's terms are compatible with the [MIT License](LICENSE) and do not submit unattributed or incompatible third-party code.
+- **Disclosure.** Note material AI assistance in the pull request summary or commit footer when helpful for reviewers.
 
 ## Engineering Docs
 
@@ -72,7 +73,7 @@ When contributing without coding skills or `just` helpers:
 | [ARCHITECTURE.md](ARCHITECTURE.md)                         | System topology, subsystem internals, and ADRs (`docs/adr/`).             |
 | [CODING_STANDARDS.md](CODING_STANDARDS.md)                 | TypeScript, package, CLI, API, frontend, and comment rules.               |
 | [TESTING.md](TESTING.md)                                   | Unit, integration, E2E, Storybook tests, and coverage gates.              |
-| [REVIEW.md](REVIEW.md)                                     | Fast edit-loop checks, pre-push verification, hooks, and failure triage.  |
+| [REVIEW.md](REVIEW.md)                                     | Verification commands, Git hooks, failure rules, and baseline triage.     |
 | [Releases and distribution](docs/architecture/releases.md) | Release Please triggers, native binaries, and GitHub Pages deploys.       |
 | [GLOSSARY.md](GLOSSARY.md)                                 | Canonical domain vocabulary and avoided synonyms.                         |
 | [SECURITY.md](SECURITY.md)                                 | Vulnerability reporting, supported release lines, and automated security. |
