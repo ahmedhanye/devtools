@@ -33,14 +33,14 @@ Key exit codes: `0` (success or non-interactive `Sync aborted`), `2` (branch not
 
 Use `just pr` (`just pr --help` for full flags):
 
-| Command                                                                                                          | Behavior                                                                                                                                                                                                                                                                                                                  |
-| :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `just pr create --mode stack --layer "<branch>\|<title>\|<body-file>[\|<labels>]" ... [--issue <n>] [--dry-run]` | Validates every layer title against its own changed files, runs the native `pre-push` hook once with trunk `BASE_REF` before `gh stack init`, mutes duplicate hooks during `gh stack submit`, submits drafts, patches metadata, opens the stack, syncs upstream tracking refs, and updates project status to `In Review`. |
-| `just pr stack-ready [<pr-or-stack>]`                                                                            | Verifies approvals, unresolved threads (`isResolved == false`), check runs, and stack-number collisions before `gh stack merge`.                                                                                                                                                                                          |
+| Command                                                                                                          | Behavior                                                                                                                                                                               |
+| :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just pr create --mode stack --layer "<branch>\|<title>\|<body-file>[\|<labels>]" ... [--issue <n>] [--dry-run]` | Validates layer titles, runs pre-push verification once against trunk before initializing the stack, submits and opens PRs, syncs upstream refs, and sets board status to `In Review`. |
+| `just pr stack-ready [<pr-or-stack>]`                                                                            | Verifies approvals, unresolved threads (`isResolved == false`), check runs, and stack-number collisions before `gh stack merge`.                                                       |
 
 ## Creating, verifying, and submitting
 
-1. **Build forward.** Start Layer 1 from `main` and create Layer 2 on top (`gh stack add <b2>`). On initial stack creation, `just pr create --mode stack` runs the native `pre-push` hook once with trunk `BASE_REF` (default `origin/main`) before `gh stack init` and suppresses duplicate hooks during `gh stack submit` via `core.hooksPath=/dev/null` (manual layer pushes use per-parent `BASE_REF=<parent-branch>`).
+1. **Build forward.** Start Layer 1 from `main` and create Layer 2 on top (`gh stack add <b2>`).
 2. **Submit and open.** Run `just pr create --mode stack` with `--layer` specs (pass `--no-atomic` if multi-branch push hits ref-update limits). Pass `--dry-run` first to check layer titles and limits quickly.
 
 ## Updating, rebasing, and syncing

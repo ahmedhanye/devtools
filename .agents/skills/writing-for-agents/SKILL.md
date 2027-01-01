@@ -4,7 +4,7 @@ description: Write and maintain agent instructions, rules, and skills. Use when 
 ---
 
 - **Tier placement.**
-  - Put repository-specific policies in human repo docs (`CODING_STANDARDS.md`, `REVIEW.md`, `TESTING.md`, etc.) and link them instead of copying. Keep agent-specific git, PR, and issue workflows in portable skills that discover repo-specific rules from root docs, configs, and `just` workflow helpers at runtime.
+  - Put repository-specific policies in human repo docs (`CODING_STANDARDS.md`, `TESTING.md`, etc.) and link them instead of copying. Keep agent-specific git, PR, and issue workflows in portable skills that discover repo-specific rules from root docs, configs, and `just` workflow helpers at runtime.
   - **Tier 1 (always loaded):** Keep `AGENTS.md` to universal execution boundaries and high-signal pointers, and model-invoked skill `description` fields to concise routing triggers (60 to 100 tokens).
   - **Tier 2 (loaded on demand):** Put task-scoped workflows and single-skill lifecycle rules in `SKILL.md`, and keep optional `.agents/rules/*.md` to cross-cutting or path-scoped invariants. Match degrees of freedom to fragility: prose for judgment, compact templates for repeatable reports, deterministic scripts in `scripts/` for brittle checks.
   - **Tier 3 (deferred):** Move conditional branches, worker playbooks, and heavy schemas into `references/*.md`, and executable helpers into `scripts/`.
