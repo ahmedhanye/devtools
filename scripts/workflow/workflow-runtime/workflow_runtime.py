@@ -17,9 +17,8 @@ from typing import Any, Protocol, TypeVar
 T = TypeVar("T")
 _POSITIVE_INT_RE = re.compile(r"^[0-9]+$")
 _TRANSIENT_HTTP_RE = re.compile(
-    r"\bHTTP\s+(?:502|503|504)\b|"
-    r"\b(?:502\s+Bad\s+Gateway|503\s+Service\s+Unavailable|504\s+Gateway\s+Timeout|"
-    r"Bad\s+Gateway|Service\s+Unavailable|Gateway\s+Timeout)\b",
+    r"\bHTTP(?:/\d(?:\.\d)?)?\s+(?:502|503|504)\b|"
+    r"\b(?:502\s+Bad\s+Gateway|503\s+Service\s+Unavailable|504\s+Gateway\s+Timeout)\b",
     re.IGNORECASE,
 )
 TRANSIENT_RETRY_DELAYS_MS: tuple[float, ...] = (1000.0, 2000.0, 4000.0)

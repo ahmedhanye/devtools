@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pull_request as pr
@@ -80,6 +83,13 @@ class PullRequestTests(unittest.TestCase):
 
         self.assertFalse(pr.are_all_paths_non_runtime([]))
         self.assertTrue(pr.are_all_paths_non_runtime(["docs/a.md", "README.md"]))
+        self.assertTrue(
+            pr.are_all_paths_non_runtime(
+                ["turbo.json", ".fallowrc.json", "fallow-baselines/health-baseline.json"]
+            )
+        )
+        self.assertFalse(pr.are_all_paths_non_runtime(["package.json"]))
+        self.assertFalse(pr.are_all_paths_non_runtime(["bun.lock"]))
         self.assertFalse(pr.are_all_paths_non_runtime(["apps/cli/src/index.ts"]))
         self.assertEqual(pr.detect_issue_number(explicit_issue=9, body="Fixes #2", branch="3-x"), 9)
         self.assertEqual(pr.detect_issue_number(body="Fixes #2", branch="3-x"), 2)
@@ -173,6 +183,8 @@ class PullRequestTests(unittest.TestCase):
 
     def test_context_create_update_stack_ready_and_wait(self) -> None:
         # Context (human + json + dirty + warnings + issue).
+        ctx_pr_list_args: list[list[str]] = []
+
         def ctx_handler(cmd: str, args: list[str], _o: object = None) -> wr.WorkflowCommandResult:
             if cmd == "git" and args[:2] == ["status", "--short"]:
                 return wr.WorkflowCommandResult(0, "M a.ts\n", "")
@@ -186,7 +198,12 @@ class PullRequestTests(unittest.TestCase):
             if cmd == "gh" and args[:2] == ["stack", "view"]:
                 return wr.WorkflowCommandResult(0, '{"branches":[{"pr":{"number":42}}]}', "")
             if cmd == "gh" and args[:2] == ["pr", "list"]:
-                return wr.WorkflowCommandResult(0, '[{"number":42,"title":"T","state":"OPEN","url":"https://u"}]', "")
+                ctx_pr_list_args.append(args)
+                return wr.WorkflowCommandResult(
+                    0,
+                    '[{"number":42,"title":"T","state":"OPEN","url":"https://u","headRefOid":"abcdef1234567890"}]',
+                    "",
+                )
             if cmd == "gh" and args[:2] == ["issue", "view"]:
                 return wr.WorkflowCommandResult(0, '{"number":42,"title":"I","state":"OPEN","url":"https://i","comments":[]}', "")
             if cmd == "gh" and any("/parent" in a for a in args):
@@ -195,9 +212,20 @@ class PullRequestTests(unittest.TestCase):
 
         rt_ctx, out_ctx, _ = _make_runtime(ctx_handler, files={".coderabbit.yaml": "reviews:\n  path_filters: []\n"})
         self.assertEqual(pr.run_pull_request_cli(["context"], rt_ctx), 0)
-        self.assertEqual(pr.run_pull_request_cli(["context", "--json"], rt_ctx), 0)
+        out_ctx_json: list[str] = []
+        rt_ctx_j = pr.PullRequestRuntime(
+            base=wr.WorkflowIoRuntime(ctx_handler, out_ctx_json.append, lambda _m: None, "/tmp"),
+            file_exists=lambda p: p == ".coderabbit.yaml",
+            read_text=lambda _p: "reviews:\n  path_filters: []\n",
+            now_fn=lambda: 0.0,
+            sleep_fn=lambda _ms: None,
+        )
+        self.assertEqual(pr.run_pull_request_cli(["context", "--json"], rt_ctx_j), 0)
         self.assertIn("WARNING: CodeRabbit-selected files", "\n".join(out_ctx))
-        self.assertIn("Open PR: #42 [OPEN]", "\n".join(out_ctx))
+        self.assertIn("Open PR: #42 [OPEN] T (https://u) [head abcdef1]", "\n".join(out_ctx))
+        self.assertIn("headRefOid", ctx_pr_list_args[0][ctx_pr_list_args[0].index("--json") + 1].split(","))
+        ctx_payload = json.loads("\n".join(out_ctx_json))
+        self.assertEqual(ctx_payload["openPr"]["headRefOid"], "abcdef1234567890")
 
         # Single create dry-run & live + verify failure + dirty tree failure.
         def create_handler(cmd: str, args: list[str], _o: object = None) -> wr.WorkflowCommandResult:
@@ -398,28 +426,100 @@ class PullRequestTests(unittest.TestCase):
         rt_sc, _, _ = _make_runtime(create_handler, files={"b.md": "ok", "b2.md": "Closes #5"})
         self.assertEqual(pr.run_pull_request_cli(["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"], rt_sc), 0)
 
-        # Stack create delegates verification to pre-push, passes BASE_REF, and preserves stdout+stderr on submit failure.
+        # Stack create runs native pre-push once before gh stack init and suppresses hooks on submit (preserving GIT_CONFIG_COUNT).
+        stack_ok_calls: list[tuple[str, list[str], dict[str, str | None] | None]] = []
+
+        def stack_ok_handler(
+            cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            stack_ok_calls.append((cmd, args, opts.env if opts is not None else None))
+            return create_handler(cmd, args, opts)
+
+        rt_sok, out_sok, _ = _make_runtime(stack_ok_handler, files={"b.md": "ok", "b2.md": "ok"})
+        with patch.dict(
+            os.environ,
+            {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "a.b",
+                "GIT_CONFIG_VALUE_0": "1",
+                "GIT_CONFIG_KEY_1": "c.d",
+                "GIT_CONFIG_VALUE_1": "2",
+            },
+            clear=False,
+        ):
+            self.assertEqual(
+                pr.run_pull_request_cli(
+                    [
+                        "create",
+                        "--mode",
+                        "stack",
+                        "--base",
+                        "release",
+                        "--layer",
+                        "b1|feat(core): 1|b.md|a",
+                        "--layer",
+                        "b2|feat(core): 2|b2.md|b",
+                    ],
+                    rt_sok,
+                ),
+                0,
+            )
+        hook_idxs = [
+            i for i, (c, a, _) in enumerate(stack_ok_calls) if c == "git" and a == ["hook", "run", "--ignore-missing", "pre-push"]
+        ]
+        init_idxs = [i for i, (c, a, _) in enumerate(stack_ok_calls) if c == "gh" and a[:2] == ["stack", "init"]]
+        submit_calls = [(c, a, e) for c, a, e in stack_ok_calls if c == "gh" and a[:2] == ["stack", "submit"]]
+        self.assertEqual(len(hook_idxs), 1)
+        self.assertEqual(len(init_idxs), 1)
+        self.assertLess(hook_idxs[0], init_idxs[0])
+        self.assertEqual(stack_ok_calls[hook_idxs[0]][2], {"BASE_REF": "origin/release"})
+        expected_no_hooks = {
+            "BASE_REF": "origin/release",
+            "GIT_CONFIG_COUNT": "3",
+            "GIT_CONFIG_KEY_2": "core.hooksPath",
+            "GIT_CONFIG_VALUE_2": "/dev/null",
+        }
+        self.assertEqual([e for _, _, e in submit_calls], [expected_no_hooks, expected_no_hooks])
+        self.assertIn("--open", submit_calls[1][1])
+        self.assertIn("Opened stack PR #12", "\n".join(out_sok))
+
+        # Invalid GIT_CONFIG_COUNT fails loudly before gh stack submit.
+        rt_bad_cfg, _, err_bad_cfg = _make_runtime(create_handler, files={"b.md": "ok", "b2.md": "ok"})
+        with patch.dict(os.environ, {"GIT_CONFIG_COUNT": "abc"}, clear=False):
+            self.assertEqual(
+                pr.run_pull_request_cli(
+                    ["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"],
+                    rt_bad_cfg,
+                ),
+                1,
+            )
+        self.assertIn("GIT_CONFIG_COUNT", err_bad_cfg[-1])
+
+        # Stack create delegates verification to pre-push, passes BASE_REF, and halts before gh stack init on hook failure.
         stack_calls: list[tuple[str, list[str], dict[str, str | None] | None]] = []
 
         def stack_fail_handler(
             cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
         ) -> wr.WorkflowCommandResult:
             stack_calls.append((cmd, args, opts.env if opts is not None else None))
-            if cmd == "gh" and args[:2] == ["stack", "submit"]:
+            if cmd == "git" and args == ["hook", "run", "--ignore-missing", "pre-push"]:
                 return wr.WorkflowCommandResult(1, "stack stdout failure", "stack stderr failure")
             return create_handler(cmd, args, opts)
 
         rt_svf, _, err_svf = _make_runtime(stack_fail_handler, files={"b.md": "ok", "b2.md": "ok"})
-        self.assertEqual(
-            pr.run_pull_request_cli(
-                ["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"],
-                rt_svf,
-            ),
-            1,
-        )
+        with patch.dict(os.environ, {"GIT_CONFIG_COUNT": ""}, clear=False):
+            self.assertEqual(
+                pr.run_pull_request_cli(
+                    ["create", "--mode", "stack", "--layer", "b1|feat(core): 1|b.md|a", "--layer", "b2|feat(core): 2|b2.md|b"],
+                    rt_svf,
+                ),
+                1,
+            )
         self.assertFalse(any(cmd == "bun" for cmd, _, _ in stack_calls))
-        submit_envs = [env for cmd, args, env in stack_calls if cmd == "gh" and args[:2] == ["stack", "submit"]]
-        self.assertEqual(submit_envs, [{"BASE_REF": "origin/main"}])
+        hook_envs = [env for cmd, args, env in stack_calls if cmd == "git" and args[:2] == ["hook", "run"]]
+        self.assertEqual(hook_envs, [{"BASE_REF": "origin/main"}])
+        self.assertFalse(any(cmd == "gh" and args[:2] == ["stack", "init"] for cmd, args, _ in stack_calls))
+        self.assertFalse(any(cmd == "gh" and args[:2] == ["stack", "submit"] for cmd, args, _ in stack_calls))
         self.assertFalse(any(cmd == "gh" and args[:2] == ["stack", "view"] for cmd, args, _ in stack_calls))
         self.assertIn("stack stderr failure", err_svf[-1])
         self.assertIn("stack stdout failure", err_svf[-1])
@@ -434,6 +534,7 @@ class PullRequestTests(unittest.TestCase):
         self.assertNotIn("UI Review", usage)
         self.assertNotIn("UI Tests", usage)
         self.assertIn("Warnings:", usage)
+        self.assertIn("only if unconfirmed awaiting-reviewer threads time out", usage)
         self.assertIn("Next action:", usage)
         self.assertIn("Awaiting human action:", usage)
         self.assertIn("THUMBS_UP", usage)

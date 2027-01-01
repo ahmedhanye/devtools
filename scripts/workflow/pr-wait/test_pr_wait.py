@@ -1043,6 +1043,61 @@ class PrWaitTests(unittest.TestCase):
         self.assertEqual(len(restored_retry), 1)
         self.assertIn("wait result: interrupted (exit 143,", "\n".join(out_retry_sig))
 
+        # SIGTERM arriving during _fetch_failed_check_detail returns interrupted (143) and skips remaining checks.
+        checks_two_failed = json.dumps(
+            {
+                "check_runs": [
+                    {"id": 101, "name": "c1", "status": "completed", "conclusion": "failure", "html_url": "https://u/1"},
+                    {"id": 102, "name": "c2", "status": "completed", "conclusion": "failure", "html_url": "https://u/2"},
+                ]
+            }
+        )
+        registered_detail: dict[int, object] = {}
+        restored_detail: list[tuple[int, object]] = []
+        orig_detail_handler = object()
+        detail_calls: list[str] = []
+        out_detail_sig: list[str] = []
+
+        def fake_detail_signal(sig: int, handler: object) -> object:
+            if sig == signal.SIGTERM:
+                if handler is orig_detail_handler:
+                    restored_detail.append((sig, handler))
+                else:
+                    registered_detail[sig] = handler
+            return orig_detail_handler
+
+        def detail_sig_exec(
+            _c: str, args: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs/101" in a for a in args):
+                detail_calls.append(args[1])
+                h = registered_detail.get(signal.SIGTERM)
+                if callable(h):
+                    h(signal.SIGTERM, None)
+                return wr.WorkflowCommandResult(0, '{"output":{"title":"F","summary":"S"}}', "")
+            if any("check-runs/102" in a for a in args):
+                detail_calls.append(args[1])
+                return wr.WorkflowCommandResult(0, '{"output":{"title":"F2","summary":"S2"}}', "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_two_failed, "")
+            if any("/status" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"statuses":[]}', "")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        rt_detail_sig = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(detail_sig_exec, out_detail_sig.append, lambda _m: None, "/tmp"),
+            now_fn=FakeClock().now,
+            sleep_fn=FakeClock().sleep,
+        )
+        with patch.object(pw.signal, "signal", side_effect=fake_detail_signal):
+            code_detail_sig = pw.run_pr_wait(rt_detail_sig, pr_number=5, timeout_sec=60, interval_sec=10)
+        self.assertEqual(code_detail_sig, 143)
+        self.assertFalse(any("check-runs/102" in c for c in detail_calls))
+        self.assertEqual(len(restored_detail), 1)
+        self.assertIn("wait result: interrupted (exit 143,", "\n".join(out_detail_sig))
+
 
 if __name__ == "__main__":
     unittest.main()

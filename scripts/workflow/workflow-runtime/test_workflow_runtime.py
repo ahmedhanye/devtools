@@ -269,6 +269,26 @@ class WorkflowRuntimeTests(unittest.TestCase):
         self.assertEqual(repo_cfg.ticket_start.post_create_check_path, "node_modules")
         self.assertFalse(hasattr(repo_cfg.pull_request, "verify_commands"))
         self.assertIn("justfile", repo_cfg.pull_request.non_runtime_exact)
+        self.assertNotIn("package.json", repo_cfg.pull_request.non_runtime_exact)
+        self.assertNotIn("bun.lock", repo_cfg.pull_request.non_runtime_exact)
+
+        repo_root = Path(__file__).resolve().parents[3]
+        import json as _json
+
+        rp_excludes = _json.loads(
+            (repo_root / "release-please-config.json").read_text(encoding="utf-8")
+        )["packages"]["."]["exclude-paths"]
+        expected_prefixes = tuple(
+            f"{p}/" for p in rp_excludes if (repo_root / p).is_dir()
+        )
+        expected_exact = frozenset(
+            p for p in rp_excludes if not (repo_root / p).is_dir()
+        )
+        self.assertEqual(
+            frozenset(repo_cfg.pull_request.non_runtime_prefixes),
+            frozenset(expected_prefixes),
+        )
+        self.assertEqual(repo_cfg.pull_request.non_runtime_exact, expected_exact)
 
         with tempfile.TemporaryDirectory() as tmp:
             # Missing config returns generic defaults (project auto-discovery enabled).
@@ -368,10 +388,16 @@ class WorkflowRuntimeTests(unittest.TestCase):
 
     def test_transient_http_retry_and_backoff(self) -> None:
         self.assertTrue(wr.is_transient_http_error("gh: HTTP 502 (https://api.github.com/graphql)"))
+        self.assertTrue(wr.is_transient_http_error("gh: HTTP/1.1 503"))
+        self.assertTrue(wr.is_transient_http_error("502 Bad Gateway"))
         self.assertTrue(wr.is_transient_http_error("503 Service Unavailable"))
         self.assertTrue(wr.is_transient_http_error("504 Gateway Timeout"))
         self.assertFalse(wr.is_transient_http_error("PR #502 not found"))
         self.assertFalse(wr.is_transient_http_error("HTTP 404 Not Found"))
+        self.assertFalse(wr.is_transient_http_error("HTTP 500 Internal Server Error"))
+        self.assertFalse(wr.is_transient_http_error("Title: Fix Bad Gateway handling"))
+        self.assertFalse(wr.is_transient_http_error("error: Service Unavailable in user comment"))
+        self.assertFalse(wr.is_transient_http_error("PR body mentions Gateway Timeout"))
 
         attempts = {"count": 0}
         sleeps: list[float] = []

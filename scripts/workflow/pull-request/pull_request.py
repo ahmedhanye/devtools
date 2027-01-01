@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -122,8 +122,9 @@ def format_usage() -> str:
         "       Exits 0 (green or awaiting-human), 1 (failed), 3 (timed out), or 143 (interrupted).\n"
         "       Defaults: timeout 1800s, settle 10s, interval 15s, comment-wait 120s, 10s confirmation poll.\n"
         "       Retries transient GitHub HTTP 502/503/504 errors with 1s/2s/4s backoff.\n"
-        "       When only human-gated pending checks remain after 2 stable polls, still runs comment-wait,\n"
-        "       emits Warnings: and Next action:, prints Awaiting human action: URLs, and exits 0.\n"
+        "       When only human-gated pending checks remain after 2 stable polls, still runs comment-wait\n"
+        "       (emitting Warnings: only if unconfirmed awaiting-reviewer threads time out), prints\n"
+        "       Awaiting human action: URLs and Next action:, and exits 0.\n"
         "       Confirms awaiting-reviewer threads on non-PR-author THUMBS_UP/ROCKET/HOORAY/HEART reactions\n"
         "       (EYES and self-reactions do not confirm) and tags outdated threads with [outdated].\n"
         "\n"
@@ -751,6 +752,26 @@ def _parse_open_pr_list(raw_stdout: str) -> dict[str, Any] | None:
     return parsed[0] if wr.is_record(parsed[0]) else None
 
 
+def _build_no_hooks_env(
+    base_ref: str, base_env: Mapping[str, str | None] | None = None
+) -> dict[str, str | None]:
+    source = os.environ if base_env is None else base_env
+    raw_count = source.get("GIT_CONFIG_COUNT")
+    if raw_count is None or not raw_count.strip():
+        idx = 0
+    else:
+        trimmed = raw_count.strip()
+        if not _DIGITS_RE.match(trimmed):
+            raise RuntimeError(f'Invalid GIT_CONFIG_COUNT value: "{raw_count}".')
+        idx = int(trimmed)
+    return {
+        "BASE_REF": base_ref,
+        "GIT_CONFIG_COUNT": str(idx + 1),
+        f"GIT_CONFIG_KEY_{idx}": "core.hooksPath",
+        f"GIT_CONFIG_VALUE_{idx}": "/dev/null",
+    }
+
+
 def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     _, base_ref = _normalize_base_ref(opts["base"])
     summary = _collect_git_diff_summary(runtime, base_ref)
@@ -768,7 +789,7 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
                 "--state",
                 "open",
                 "--json",
-                "number,title,state,url,headRefName,baseRefName",
+                "number,title,state,url,headRefName,baseRefName,headRefOid",
             ],
         )
         if summary["branch"]
@@ -833,7 +854,9 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
         and isinstance(open_pr.get("title"), str)
     ):
         url = open_pr["url"] if isinstance(open_pr.get("url"), str) else ""
-        runtime.write_stdout(f"Open PR: #{open_pr['number']} [{open_pr['state']}] {open_pr['title']} ({url})")
+        head_oid = open_pr["headRefOid"] if isinstance(open_pr.get("headRefOid"), str) else ""
+        head_suffix = f" [head {head_oid[:7]}]" if head_oid else ""
+        runtime.write_stdout(f"Open PR: #{open_pr['number']} [{open_pr['state']}] {open_pr['title']} ({url}){head_suffix}")
     else:
         runtime.write_stdout("Open PR: none")
     runtime.write_stdout(
@@ -973,6 +996,7 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     )
     branch_names = [l["branch"] for l in layers]
     if opts["dry_run"]:
+        runtime.write_stdout("[dry-run] git hook run --ignore-missing pre-push")
         runtime.write_stdout(f"[dry-run] gh stack init --base {base_branch} {' '.join(branch_names)}")
         runtime.write_stdout("[dry-run] gh stack submit --auto -> patch layers -> gh stack submit --auto --open")
         return 0
@@ -982,9 +1006,16 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
             f'Stack creation must run from the top layer branch "{top["branch"]}" '
             f'(current branch: "{preflight["branch"] or "(detached)"}").'
         )
+    wr.exec_or_throw(
+        runtime,
+        "git",
+        ["hook", "run", "--ignore-missing", "pre-push"],
+        "Run pre-push hook",
+        wr.WorkflowCommandOptions(env={"BASE_REF": base_ref}),
+    )
     wr.exec_or_throw(runtime, "gh", ["stack", "init", "--base", base_branch, *branch_names], "Initialize gh stack")
     submit_base = ["stack", "submit", "--auto", *(["--no-atomic"] if opts["no_atomic"] else [])]
-    env_opt = wr.WorkflowCommandOptions(env={"BASE_REF": base_ref})
+    env_opt = wr.WorkflowCommandOptions(env=_build_no_hooks_env(base_ref))
     wr.exec_or_throw(runtime, "gh", submit_base, "Submit draft stack", env_opt)
     view_json = wr.exec_or_throw(runtime, "gh", ["stack", "view", "--json"], "Inspect submitted stack PRs")
     pr_numbers = extract_stack_pr_numbers(view_json)

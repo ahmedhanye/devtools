@@ -873,12 +873,17 @@ def run_pr_wait(
             if outcome["kind"] == "failed":
                 enriched = []
                 for check in evaluation["failedChecks"]:
+                    if stop_event.is_set():
+                        break
                     detail = (
                         _fetch_failed_check_detail(runtime, check["id"], deadline_ms)
                         if deadline_ms - runtime.now_ms() > 0
                         else None
                     )
                     enriched.append({**check, "detail": detail} if detail else check)
+                if stop_event.is_set():
+                    final_report = make_interrupted_report()
+                    break
                 final_report = _build_final_report(
                     pr_number=resolved_pr,
                     metadata=meta,
