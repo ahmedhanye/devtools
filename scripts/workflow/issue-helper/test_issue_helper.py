@@ -39,6 +39,15 @@ def _make_runtime(
 class IssueHelperTests(unittest.TestCase):
     def test_parse_args_all_subcommands_and_errors(self) -> None:
         self.assertTrue(ih.parse_args(["--help"])["help"])
+        usage = ih.format_usage()
+        for expected in (
+            "unrecognized",
+            "Feature",
+            "milestone",
+            '"none"',
+            "gh 2.46.0",
+        ):
+            self.assertIn(expected, usage)
         self.assertEqual(ih.parse_args(["inspect", "12"])["issue_number"], 12)
         self.assertEqual(ih.parse_args(["meta"]), {"command": "meta", "json": False, "help": False})
         self.assertEqual(ih.parse_args(["meta", "--json"])["json"], True)

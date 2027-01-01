@@ -76,7 +76,13 @@ def format_usage() -> str:
         "Options:\n"
         "  --dry-run              Preview preflight checks and planned actions without mutating anything\n"
         "  --no-project           Skip updating project board status to In Progress\n"
-        "  -h, --help             Show this help message"
+        "  -h, --help             Show this help message\n"
+        "\n"
+        "Behavior:\n"
+        "  Requires a clean primary clone on main (refuses linked worktrees, dirty state, or non-main HEAD).\n"
+        "  Creates/reuses ~/worktrees/<repo_name>/<branch_name> and runs workflow.config.json postCreateCmd\n"
+        "  (skipped on reuse when postCreateCheckPath already exists).\n"
+        "  Updates issue and parent Spec status to In Progress unless --no-project is set."
     )
 
 

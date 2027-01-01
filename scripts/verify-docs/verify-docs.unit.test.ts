@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   checkAgentHarnessLeakage,
   checkCodeFences,
+  checkDocumentedTsSignatures,
   checkMachinePaths,
   checkMarkdownLinks,
   checkOrphanEngineeringDocs,
@@ -96,7 +97,7 @@ describe("verify-docs", () => {
       );
     });
 
-    it("flags leaked machine paths while allowing .scratch and /path/to/", () => {
+    it("flags leaked machine paths while allowing .scratch path segments and /path/to/", () => {
       expect(
         checkMachinePaths(
           "Output path is /home/agent/workspace/file.txt",
@@ -105,10 +106,19 @@ describe("verify-docs", () => {
       ).toBe("path-portability/no-absolute-machine-path");
       expect(
         checkMachinePaths(
-          "Saved to /home/agent/.scratch/file.md and `file:///path/to/file.md`",
+          "Saved to /home/agent/.scratch/file.md, /home/agent/.scratch, and `file:///path/to/file.md`",
           "test.md",
         ),
       ).toHaveLength(0);
+      expect(
+        checkMachinePaths(
+          "Leaked /home/alice/my.scratch-repo/secret.ts and /home/alice/.scratch-notes/secret.ts",
+          "test.md",
+        ).map((f) => f.rule),
+      ).toEqual([
+        "path-portability/no-absolute-machine-path",
+        "path-portability/no-absolute-machine-path",
+      ]);
       expect(
         checkMachinePaths("apps/frontend/src/pages/home/index.ts", "test.md"),
       ).toHaveLength(0);
@@ -221,7 +231,7 @@ describe("verify-docs", () => {
         findings.filter((f) => f.rule === "docs/no-agent-harness-leakage"),
       ).toHaveLength(2);
       expect(
-        checkAgentHarnessLeakage("Run `bun run verify`.", "REVIEW.md"),
+        checkAgentHarnessLeakage("Run `bun run check`.", "REVIEW.md"),
       ).toHaveLength(0);
       expect(
         checkAgentHarnessLeakage(
@@ -380,6 +390,23 @@ describe("verify-docs", () => {
           "writing-docs",
         ),
       ).toHaveLength(0);
+      expect(
+        checkSkillRepoPathLeakage(
+          "See docs/architecture/releases.md.",
+          ".agents/skills/commit/SKILL.md",
+          "commit",
+        ).map((f) => f.rule),
+      ).toEqual(["skill/no-repo-path-leakage"]);
+      expect(
+        checkSkillRepoPathLeakage(
+          "See ../../../../docs/coding-standards/cli.md and [.agents/skills/commit/SKILL.md](../commit/SKILL.md).",
+          ".agents/skills/pull-request/references/description-format.md",
+          "pull-request",
+        ).map((f) => f.rule),
+      ).toEqual([
+        "skill/no-hardcoded-agents-dir-link",
+        "skill/no-repo-path-leakage",
+      ]);
 
       const vendorFindings = validateSkillFile(
         ".agents/skills/vendor/SKILL.md",
@@ -435,6 +462,12 @@ describe("verify-docs", () => {
           "README.md",
         ).map((f) => f.rule),
       ).toEqual(["markdown/broken-link"]);
+      expect(
+        checkMarkdownLinks(
+          "For example, [first](first.md) and [second](second-broken.md).",
+          "README.md",
+        ).map((f) => f.rule),
+      ).toEqual(["markdown/broken-link"]);
 
       expect(
         checkSkillRepoPathLeakage(
@@ -443,6 +476,24 @@ describe("verify-docs", () => {
           "my-skill",
         ).map((f) => f.rule),
       ).toEqual(["skill/no-repo-path-leakage"]);
+      expect(
+        checkSkillRepoPathLeakage(
+          "For example, a.md and docs/secret.md and apps/cli/index.ts.",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ).map((f) => f.rule),
+      ).toEqual(["skill/no-repo-path-leakage", "skill/no-repo-path-leakage"]);
+      expect(
+        checkSkillRepoPathLeakage(
+          "Check [helper](../../../../scripts/workflow/pr-comments/pr_comments.py), ./docs/guide.md, and ./scripts/run.sh. Keep CONTRIBUTING.md, `just pr --help`, and `.agents/skills/teach/scripts/track.py` allowed.",
+          ".agents/skills/my-skill/SKILL.md",
+          "my-skill",
+        ).map((f) => f.rule),
+      ).toEqual([
+        "skill/no-repo-path-leakage",
+        "skill/no-repo-path-leakage",
+        "skill/no-repo-path-leakage",
+      ]);
     });
 
     it("validates Codex agents/openai.yaml manifests and invocation-mode parity", () => {
@@ -885,6 +936,252 @@ describe("verify-docs", () => {
         expect(nonAnchored.findings).toHaveLength(0);
       } finally {
         rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("checkDocumentedTsSignatures", () => {
+    it("flags drifted return types for exported functions and arrow constants referencing an existing source file", () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "verify-docs-ts-sig-"));
+      try {
+        mkdirSync(join(tempDir, "apps/api/src"), { recursive: true });
+        mkdirSync(join(tempDir, "docs"), { recursive: true });
+        writeFileSync(
+          join(tempDir, "apps/api/src/app.ts"),
+          [
+            "export function createAppEffect(",
+            "  options: CreateAppOptions = {},",
+            "): Effect.Effect<ApiApp, RuntimeConfigError, Scope.Scope> {",
+            "  return make(options);",
+            "}",
+            "",
+            "export const runCliEffect = (",
+            "  args: ReadonlyArray<string>,",
+            "): Effect.Effect<number, never, CliRuntimeServices> => make(args);",
+            "",
+            "export function inferredHelper(x: number) {",
+            "  return x + 1;",
+            "}",
+            "",
+            'export const complexFn = (label = "a\\")b"): { ok: boolean; items: string[] } => ({ ok: true, items: [label] });',
+            "",
+            "export function overloaded(x: number): string;",
+          ].join("\n"),
+        );
+
+        const matchingDoc = [
+          "Defined in `apps/api/src/app.ts`:",
+          "",
+          "```ts",
+          "export function createAppEffect(",
+          "  options: CreateAppOptions = {},",
+          "): Effect.Effect<ApiApp, RuntimeConfigError, Scope.Scope> {",
+          "  // ok",
+          "}",
+          "export const runCliEffect = (",
+          "  args: ReadonlyArray<string>,",
+          "): Effect.Effect<number, never, CliRuntimeServices> => {};",
+          "```",
+        ].join("\n");
+        expect(
+          checkDocumentedTsSignatures(matchingDoc, "docs/api.md", tempDir),
+        ).toEqual([]);
+
+        const driftedDoc = [
+          "Defined in `apps/api/src/app.ts`:",
+          "",
+          "```ts",
+          "export function createAppEffect(",
+          "  options: CreateAppOptions = {},",
+          "): Effect.Effect<ApiApp, never, Scope.Scope> {",
+          "  // drifted error channel",
+          "}",
+          "```",
+          "",
+          "```typescript",
+          "// apps/api/src/app.ts",
+          "export const runCliEffect = (args: ReadonlyArray<string>): Promise<number> => {};",
+          "```",
+        ].join("\n");
+        const findings = checkDocumentedTsSignatures(
+          driftedDoc,
+          "docs/api.md",
+          tempDir,
+        );
+        expect(findings).toHaveLength(2);
+        expect(findings[0]?.rule).toBe("docs/ts-return-type-drift");
+        expect(findings[0]?.message).toContain("createAppEffect");
+        expect(findings[0]?.message).toContain("RuntimeConfigError");
+        expect(findings[1]?.rule).toBe("docs/ts-return-type-drift");
+        expect(findings[1]?.message).toContain("runCliEffect");
+        expect(findings[1]?.message).toContain("(Promise<number>)");
+
+        // Skips illustrative blocks without source file, inferred return types, ambiguous multi-file refs, and non-TS blocks
+        const skippedDoc = [
+          "Illustrative snippet:",
+          "",
+          "```ts",
+          "export function createAppEffect(): string {}",
+          "```",
+          "",
+          "Inferred source return type in `apps/api/src/app.ts`:",
+          "",
+          "```ts",
+          "export function inferredHelper(x: number): string {}",
+          "```",
+          "",
+          "Shell block referencing `apps/api/src/app.ts`:",
+          "",
+          "```bash",
+          "export function createAppEffect(): string {}",
+          "```",
+        ].join("\n");
+        expect(
+          checkDocumentedTsSignatures(skippedDoc, "docs/api.md", tempDir),
+        ).toEqual([]);
+
+        // Also covers quoted/escaped default args, nested object/array return types, overloads, unclosed parens, and unterminated annotations
+        const edgeDoc = [
+          "Edge cases in `apps/api/src/app.ts`:",
+          "",
+          "```ts",
+          'export const complexFn = (label = "a\\")b"): { ok: boolean; items: string[] } => ({ ok: true, items: [label] });',
+          "export function overloaded(x: number): string;",
+          "export function unclosed(x: number",
+          "```",
+          "",
+          "Unterminated annotation in `apps/api/src/app.ts`:",
+          "",
+          "```ts",
+          "export function unterminated(): Promise<string>",
+          "```",
+        ].join("\n");
+        expect(
+          checkDocumentedTsSignatures(edgeDoc, "docs/api.md", tempDir),
+        ).toEqual([]);
+
+        // Also wired into validateDocFile
+        expect(
+          validateDocFile("docs/api.md", driftedDoc, tempDir).some(
+            (f) => f.rule === "docs/ts-return-type-drift",
+          ),
+        ).toBe(true);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects path traversal and handles generic arrows, object-literal returns, trailing semicolons, and nested delimiters", () => {
+      const parentDir = mkdtempSync(join(tmpdir(), "verify-docs-ts-edge-"));
+      const tempDir = join(parentDir, "repo");
+      try {
+        mkdirSync(join(tempDir, "apps/api/src"), { recursive: true });
+        mkdirSync(join(tempDir, "docs"), { recursive: true });
+        writeFileSync(
+          join(parentDir, "outside.ts"),
+          "export function secret(): string { return 'x'; }\n",
+        );
+        writeFileSync(
+          join(tempDir, "apps/api/src/types.ts"),
+          [
+            "export const genericArrow = (): Effect.Effect<() => void, () => string> => make();",
+            "export function genericArrowFn(): Effect.Effect<() => void, () => string> { return make(); }",
+            "export function objReturn(): { a: string; b: number } { return { a: 'x', b: 1 }; }",
+            "export function unionObjReturn(): string | { a: string } { return 'x'; }",
+            "export function intersectObjReturn(): Base & { a: string } { return base; }",
+            "export function condObjReturn<T>(): T extends string ? { a: string } : { b: number } { return x; }",
+            "export function fnReturningObj(): () => { a: string } { return () => ({ a: 'x' }); }",
+            "export function mapObj(): Map<string, { a: number }> { return new Map(); }",
+            "export function nestedObj(): { a: { x: number } } { return { a: { x: 1 } }; }",
+            "export const cbReturn = (): ((a: { x: number; y: string }) => number) => () => 1;",
+            "export const tupleReturn = (): [() => number, { a: string; b: number }] => [() => 1, { a: 'x', b: 1 }];",
+            "export function spacedColon()",
+            "  : string {",
+            "  return 'ok';",
+            "}",
+            "export function eofNoColon()",
+          ].join("\n"),
+        );
+
+        // Path traversal via leading comment, absolute path, and prose ref must be rejected
+        const traversalDoc = [
+          "```ts",
+          "// ../outside.ts",
+          "export function secret(): number { return 1; }",
+          "```",
+          "",
+          "```ts",
+          `// ${join(parentDir, "outside.ts")}`,
+          "export function secret(): number { return 1; }",
+          "```",
+          "",
+          "Ref `apps/api/src/../../../outside.ts`:",
+          "",
+          "```ts",
+          "export function secret(): number { return 1; }",
+          "```",
+        ].join("\n");
+        expect(
+          checkDocumentedTsSignatures(traversalDoc, "docs/sec.md", tempDir),
+        ).toEqual([]);
+
+        // Trailing semicolon normalization (;}) and object-literal/whitespace matching must pass
+        const normalizedMatchDoc = [
+          "Defined in `apps/api/src/types.ts`:",
+          "",
+          "```ts",
+          "export function objReturn(): { a: string; b: number; } {}",
+          "export function nestedObj(): { a: { x: number; }; } {}",
+          "export function unionObjReturn(): string | { a: string; } {}",
+          "export function intersectObjReturn(): Base & { a: string; } {}",
+          "export function condObjReturn<T>(): T extends string ? { a: string; } : { b: number; } {}",
+          "export function fnReturningObj(): () => { a: string; } {}",
+          "export function mapObj(): Map<string, { a: number; }> {}",
+          "export function spacedColon()",
+          "  : string {}",
+          "export function eofNoColon()",
+          "```",
+        ].join("\n");
+        expect(
+          checkDocumentedTsSignatures(
+            normalizedMatchDoc,
+            "docs/types.md",
+            tempDir,
+          ),
+        ).toEqual([]);
+
+        // Drift inside generic arrow, object-literal function return, callback, tuple, and nested object must all be flagged
+        const driftDoc = [
+          "Defined in `apps/api/src/types.ts`:",
+          "",
+          "```ts",
+          "export const genericArrow = (): Effect.Effect<() => void, () => number> => {};",
+          "export function genericArrowFn(): Effect.Effect<() => void, () => number> {}",
+          "export function objReturn(): Promise<string> {}",
+          "export function mapObj(): Map<string, { a: string }> {}",
+          "export function nestedObj(): { a: { x: string } } {}",
+          "export const cbReturn = (): ((a: { x: number; y: string }) => string) => {};",
+          "export const tupleReturn = (): [() => string, { a: string; b: number }] => {};",
+          "export function spacedColon() : number {}",
+          "```",
+        ].join("\n");
+        const driftFindings = checkDocumentedTsSignatures(
+          driftDoc,
+          "docs/types.md",
+          tempDir,
+        );
+        expect(driftFindings.map((f) => f.message)).toEqual([
+          'Documented return type for "genericArrow" (Effect.Effect<() => void, () => number>) does not match "apps/api/src/types.ts" (Effect.Effect<() => void, () => string>).',
+          'Documented return type for "genericArrowFn" (Effect.Effect<() => void, () => number>) does not match "apps/api/src/types.ts" (Effect.Effect<() => void, () => string>).',
+          'Documented return type for "objReturn" (Promise<string>) does not match "apps/api/src/types.ts" ({ a: string; b: number }).',
+          'Documented return type for "mapObj" (Map<string, { a: string }>) does not match "apps/api/src/types.ts" (Map<string, { a: number }>).',
+          'Documented return type for "nestedObj" ({ a: { x: string } }) does not match "apps/api/src/types.ts" ({ a: { x: number } }).',
+          'Documented return type for "cbReturn" (((a: { x: number; y: string }) => string)) does not match "apps/api/src/types.ts" (((a: { x: number; y: string }) => number)).',
+          'Documented return type for "tupleReturn" ([() => string, { a: string; b: number }]) does not match "apps/api/src/types.ts" ([() => number, { a: string; b: number }]).',
+          'Documented return type for "spacedColon" (number) does not match "apps/api/src/types.ts" (string).',
+        ]);
+      } finally {
+        rmSync(parentDir, { recursive: true, force: true });
       }
     });
   });

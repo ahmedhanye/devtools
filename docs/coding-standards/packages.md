@@ -31,6 +31,14 @@ export interface ResolveConfigOptions {
 - **Host-OS and crypto boundaries.** Import host OS lookups from `@devtools/core/node` (`packages/core/src/node/host-env.ts`) instead of `node:os`, and use `effect/crypto` (`SecureRandom`, `Digest`) instead of `node:crypto` (enforced by [`fallow-rule-pack.json`](../../fallow-rule-pack.json) and [`.oxlintrc.effect.json`](../../.oxlintrc.effect.json)).
 - **Live examples.** `packages/core/src/node/config.ts`, `packages/db/src/config.ts`, `packages/browser/src/config.ts`, `packages/lighthouse/src/config/artifacts-config.ts`.
 
+## Effect interruption and teardown checklist
+
+- [ ] Propagate `AbortSignal` and Effect fiber interruption through async boundaries (browser launches, Lighthouse runs, HTTP calls, and child processes).
+- [ ] Acquire and release resources (`ManagedDatabase`, browser instances, temp directories, listeners) with `Effect.acquireRelease` or `Scope` finalizers so teardown runs on success, failure, and interruption.
+- [ ] Keep single resource ownership across module seams so handles close once and never leak on rejected promises or skipped callbacks.
+- [ ] Flush buffered state or snapshots in `Scope` finalizers or outside raw signal handlers (set a flag in `SIGINT`/`SIGTERM` handlers instead of calling async or stdout I/O directly inside the callback).
+- [ ] Cover mid-flight abort, signal shutdown, and scope-close cleanup with regression tests asserting resources close cleanly with zero post-cancel writes.
+
 ## Observability conventions
 
 Backend Effect runtimes stay silent by default so CLI `--json` and `--agent` stdout output and human stderr output stay clean:
@@ -58,4 +66,4 @@ When adding or upgrading any CLI, tool, or dependency:
 
 1. Check whether it collects telemetry, crash reports, or analytics.
 2. Disable telemetry in native config files where supported (such as Storybook `core.disableTelemetry`).
-3. Add kill-switch env vars to `.env.example` and `.github/workflows/*.yml`, alongside `DO_NOT_TRACK=1`.
+3. Add kill-switch env vars to `.env.example` and [`.github/actions/setup-bun/action.yml`](../../.github/actions/setup-bun/action.yml) (plus any standalone workflow that bypasses `setup-bun`), alongside `DO_NOT_TRACK=1`.

@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -111,13 +111,22 @@ def format_usage() -> str:
         "\n"
         "Subcommands:\n"
         "  create [--mode single|stack] [--base <ref>] [--title <t>] [--body-file <f>] [--labels <csv>]\n"
-        "         [--layer <branch>|<title>|<body-file>|<labels-csv>]... [--issue <n>]\n"
+        "         [--layer <branch>|<title>|<body-file>[|<labels-csv>]]... [--issue <n>]\n"
         "         [--no-project] [--no-atomic] [--dry-run]\n"
+        "         (--layer labels-csv is optional; --issue auto-detects from body closes/fixes/resolves/part of #N or <n>- branch prefix)\n"
         "  context [--base <ref>] [--issue <n>] [--json]\n"
+        "          (warns above CodeRabbit 100-selected-file limit and GitHub UI 300-file / 20,000-line limits)\n"
         "  update <pr-number> [--title <t>] [--body-file <f>] [--labels <csv>] [--assign-self] [--dry-run]\n"
         "  stack-ready [pr-or-stack]\n"
         "  wait [pr-number] [--timeout <sec>] [--interval <sec>] [--settle <sec>] [--comment-wait <sec>]\n"
-        "       Exits 0 (green), 1 (failed), or 3 (timed out); default timeout 1800s, settle 10s, interval 15s, comment-wait 120s, green-only 10s confirmation poll.\n"
+        "       Exits 0 (green or awaiting-human), 1 (failed), 3 (timed out), or 143 (interrupted).\n"
+        "       Defaults: timeout 1800s, settle 10s, interval 15s, comment-wait 120s, 10s confirmation poll.\n"
+        "       Retries transient GitHub HTTP 502/503/504 errors with 1s/2s/4s backoff.\n"
+        "       When only human-gated pending checks remain after 2 stable polls, still runs comment-wait\n"
+        "       (emitting Warnings: only if unconfirmed awaiting-reviewer threads time out), prints\n"
+        "       Awaiting human action: URLs and Next action:, and exits 0.\n"
+        "       Confirms awaiting-reviewer threads on non-PR-author THUMBS_UP/ROCKET/HOORAY/HEART reactions\n"
+        "       (EYES and self-reactions do not confirm) and tags outdated threads with [outdated].\n"
         "\n"
         "Flags:\n"
         "  -h, --help   Show this help message"
@@ -132,7 +141,7 @@ def _parse_layer_spec(raw: str) -> dict[str, Any]:
     parts = raw.split("|")
     if len(parts) < 3 or len(parts) > 4:
         raise RuntimeError(
-            f'Invalid --layer "{raw}". Expected "<branch>|<title>|<body-file>|<labels-csv>".'
+            f'Invalid --layer "{raw}". Expected "<branch>|<title>|<body-file>[|<labels-csv>]".'
         )
     branch = parts[0].strip()
     title = parts[1].strip()
@@ -743,6 +752,26 @@ def _parse_open_pr_list(raw_stdout: str) -> dict[str, Any] | None:
     return parsed[0] if wr.is_record(parsed[0]) else None
 
 
+def _build_no_hooks_env(
+    base_ref: str, base_env: Mapping[str, str | None] | None = None
+) -> dict[str, str | None]:
+    source = os.environ if base_env is None else base_env
+    raw_count = source.get("GIT_CONFIG_COUNT")
+    if raw_count is None or not raw_count.strip():
+        idx = 0
+    else:
+        trimmed = raw_count.strip()
+        if not _DIGITS_RE.match(trimmed):
+            raise RuntimeError(f'Invalid GIT_CONFIG_COUNT value: "{raw_count}".')
+        idx = int(trimmed)
+    return {
+        "BASE_REF": base_ref,
+        "GIT_CONFIG_COUNT": str(idx + 1),
+        f"GIT_CONFIG_KEY_{idx}": "core.hooksPath",
+        f"GIT_CONFIG_VALUE_{idx}": "/dev/null",
+    }
+
+
 def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     _, base_ref = _normalize_base_ref(opts["base"])
     summary = _collect_git_diff_summary(runtime, base_ref)
@@ -760,7 +789,7 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
                 "--state",
                 "open",
                 "--json",
-                "number,title,state,url,headRefName,baseRefName",
+                "number,title,state,url,headRefName,baseRefName,headRefOid",
             ],
         )
         if summary["branch"]
@@ -825,7 +854,9 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
         and isinstance(open_pr.get("title"), str)
     ):
         url = open_pr["url"] if isinstance(open_pr.get("url"), str) else ""
-        runtime.write_stdout(f"Open PR: #{open_pr['number']} [{open_pr['state']}] {open_pr['title']} ({url})")
+        head_oid = open_pr["headRefOid"] if isinstance(open_pr.get("headRefOid"), str) else ""
+        head_suffix = f" [head {head_oid[:7]}]" if head_oid else ""
+        runtime.write_stdout(f"Open PR: #{open_pr['number']} [{open_pr['state']}] {open_pr['title']} ({url}){head_suffix}")
     else:
         runtime.write_stdout("Open PR: none")
     runtime.write_stdout(
@@ -837,32 +868,6 @@ def _run_context(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     else:
         runtime.write_stdout("Linked issue: none")
     return 1 if issue_failed else 0
-
-
-def _run_verify(
-    runtime: PullRequestRuntime,
-    base: str,
-    *,
-    pr_config: wr.PullRequestConfig | None = None,
-) -> int:
-    cfg = wr.load_workflow_config().pull_request if pr_config is None else pr_config
-    if not cfg.verify_commands:
-        runtime.write_stdout("No verify commands configured; skipping verification.")
-        return 0
-    for cmd_parts in cfg.verify_commands:
-        label = " ".join(cmd_parts)
-        cmd, args = cmd_parts[0], list(cmd_parts[1:])
-        runtime.write_stdout(f"Running {label} (BASE_REF={base})...")
-        res = runtime.exec(cmd, args, wr.WorkflowCommandOptions(env={"BASE_REF": base}))
-        if res.stdout.strip():
-            runtime.write_stdout(res.stdout.strip())
-        if res.exit_code != 0:
-            if res.stderr.strip():
-                runtime.write_stderr(res.stderr.strip())
-            runtime.write_stderr(f"{label} failed with exit code {res.exit_code}.")
-            return res.exit_code
-    runtime.write_stdout("All unconditional CI-parity verification checks passed.")
-    return 0
 
 
 def _run_gh_api_or_dry_run(
@@ -951,9 +956,6 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
             if resolved_issue is not None:
                 _sync_issue_project(runtime, resolved_issue, opts["no_project"], True)
             return 0
-        verify_code = _run_verify(runtime, base_ref)
-        if verify_code != 0:
-            return verify_code
         wr.exec_or_throw(
             runtime, "git", ["push", "-u", "origin", preflight["branch"]], "Push branch", wr.WorkflowCommandOptions(env={"BASE_REF": base_ref})
         )
@@ -994,6 +996,7 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     )
     branch_names = [l["branch"] for l in layers]
     if opts["dry_run"]:
+        runtime.write_stdout("[dry-run] git hook run pre-push")
         runtime.write_stdout(f"[dry-run] gh stack init --base {base_branch} {' '.join(branch_names)}")
         runtime.write_stdout("[dry-run] gh stack submit --auto -> patch layers -> gh stack submit --auto --open")
         return 0
@@ -1003,12 +1006,16 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
             f'Stack creation must run from the top layer branch "{top["branch"]}" '
             f'(current branch: "{preflight["branch"] or "(detached)"}").'
         )
-    verify_code = _run_verify(runtime, base_ref)
-    if verify_code != 0:
-        return verify_code
+    wr.exec_or_throw(
+        runtime,
+        "git",
+        ["hook", "run", "pre-push"],
+        "Run pre-push hook",
+        wr.WorkflowCommandOptions(env={"BASE_REF": base_ref}),
+    )
     wr.exec_or_throw(runtime, "gh", ["stack", "init", "--base", base_branch, *branch_names], "Initialize gh stack")
     submit_base = ["stack", "submit", "--auto", *(["--no-atomic"] if opts["no_atomic"] else [])]
-    env_opt = wr.WorkflowCommandOptions(env={"BASE_REF": base_ref})
+    env_opt = wr.WorkflowCommandOptions(env=_build_no_hooks_env(base_ref))
     wr.exec_or_throw(runtime, "gh", submit_base, "Submit draft stack", env_opt)
     view_json = wr.exec_or_throw(runtime, "gh", ["stack", "view", "--json"], "Inspect submitted stack PRs")
     pr_numbers = extract_stack_pr_numbers(view_json)
@@ -1058,8 +1065,13 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
         raise RuntimeError("No pull requests found in current stack.")
     stop_pr: int | None = None
     if target is not None:
-        stacks_raw = wr.exec_or_throw(
-            runtime, "gh", ["api", "--paginate", "repos/{owner}/{repo}/stacks"], "List repository stacks"
+        stacks_raw = wr.exec_or_throw_with_retry(
+            runtime,
+            "gh",
+            ["api", "--paginate", "repos/{owner}/{repo}/stacks"],
+            "List repository stacks",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
         stacks = [item for chunk in wr.parse_jsonl_chunks(stacks_raw) if isinstance(chunk, list) for item in chunk]
         current_stack = next(
@@ -1098,8 +1110,13 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
     ready = 0
     runtime.write_stdout("PR    | Review           | Unresolved | Checks       | Title")
     for pr in target_prs:
-        pr_raw = wr.exec_or_throw(
-            runtime, "gh", ["pr", "view", str(pr), "--json", "number,title,headRefOid,reviewDecision,state"], f"Inspect PR #{pr}"
+        pr_raw = wr.exec_or_throw_with_retry(
+            runtime,
+            "gh",
+            ["pr", "view", str(pr), "--json", "number,title,headRefOid,reviewDecision,state"],
+            f"Inspect PR #{pr}",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
         info = json.loads(pr_raw)
         if not wr.is_record(info) or info.get("state") == "MERGED":
@@ -1108,7 +1125,7 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
         decision = info["reviewDecision"] if isinstance(info.get("reviewDecision"), str) and info["reviewDecision"] else "NONE"
         pr_title = info["title"] if isinstance(info.get("title"), str) else ""
         state = info["state"] if isinstance(info.get("state"), str) else ""
-        unresolved_raw = wr.exec_or_throw(
+        unresolved_raw = wr.exec_or_throw_with_retry(
             runtime,
             "gh",
             [
@@ -1116,9 +1133,16 @@ def _run_stack_ready(runtime: PullRequestRuntime, target: int | None) -> int:
                 "-f", "query=query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }",
             ],
             f"Query review threads for PR #{pr}",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
-        checks_raw = wr.exec_or_throw(
-            runtime, "gh", ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100"], f"Query check-runs for PR #{pr}"
+        checks_raw = wr.exec_or_throw_with_retry(
+            runtime,
+            "gh",
+            ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100"],
+            f"Query check-runs for PR #{pr}",
+            sleep_fn=runtime.sleep_fn,
+            now_fn=runtime.now_fn,
         )
         unresolved = wr.count_unresolved_threads(unresolved_raw)
         checks_summary = _summarize_check_runs(checks_raw)

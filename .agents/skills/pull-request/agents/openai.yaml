@@ -1,5 +1,5 @@
 interface:
   display_name: "Pull Request"
-  short_description: "Create or update single PRs directly and halt on problems, splits, or stacks"
+  short_description: "Create or update single PRs directly and halt on problems or stacks"
 policy:
   allow_implicit_invocation: false

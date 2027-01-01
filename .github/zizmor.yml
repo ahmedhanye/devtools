@@ -1,3 +1,1 @@
-rules:
-  self-repository:
-    disable: true
+rules: {}

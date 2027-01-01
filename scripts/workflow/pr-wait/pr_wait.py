@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import signal
 import sys
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 _RUNTIME_DIR = str(Path(__file__).resolve().parent.parent / "workflow-runtime")
 if _RUNTIME_DIR not in sys.path:  # pragma: no cover
@@ -23,6 +26,23 @@ POST_CHECK_WAIT_MS = 10_000
 DEFAULT_COMMENT_WAIT_SEC = 120
 MAX_ANNOTATIONS_PER_CHECK = 5
 POSITIVE_REACTION_CONTENTS = frozenset({"THUMBS_UP", "ROCKET", "HOORAY", "HEART"})
+HUMAN_GATE_CONTEXTS = ("ui review", "ui tests")
+HUMAN_GATE_ACTIVE_TERMS = (
+    "building",
+    "in progress",
+    "queued",
+    "uploading",
+    "capturing",
+    "running",
+)
+HUMAN_GATE_ACTION_TERMS = (
+    "review",
+    "unreviewed",
+    "changes",
+    "accept",
+    "approve",
+    "awaiting",
+)
 
 REVIEW_THREADS_QUERY = (
     "query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) "
@@ -160,9 +180,36 @@ def parse_commit_statuses(raw_out: str) -> list[dict[str, str]]:
                         "context": _as_str(item.get("context")),
                         "state": _as_str(item.get("state")),
                         "targetUrl": _as_str(item.get("target_url")),
+                        "description": _as_str(item.get("description")),
                     }
                 )
     return entries
+
+
+def _is_human_gate_status(status: dict[str, str]) -> bool:
+    """Return True for pending Chromatic UI Review/UI Tests awaiting human action."""
+    if status.get("state") != "pending":
+        return False
+    context = status.get("context", "").strip().lower()
+    if not any(term in context for term in HUMAN_GATE_CONTEXTS):
+        return False
+    target_url = status.get("targetUrl", "")
+    parsed = urlparse(target_url)
+    if parsed.scheme.lower() != "https":
+        return False
+    hostname = (parsed.hostname or "").lower()
+    if hostname != "chromatic.com" and not hostname.endswith(".chromatic.com"):
+        return False
+    description = status.get("description", "").strip().lower()
+    if not description:
+        return False
+    if any(term in description for term in HUMAN_GATE_ACTIVE_TERMS):
+        return False
+    return any(term in description for term in HUMAN_GATE_ACTION_TERMS)
+
+
+def _human_gate_key(gates: list[dict[str, str]]) -> tuple[tuple[str, str, str], ...]:
+    return tuple(sorted((g["context"], g["url"], g["description"]) for g in gates))
 
 
 def parse_pr_metadata(raw_out: str) -> dict[str, Any]:
@@ -279,6 +326,7 @@ def evaluate_wait_state(
     pending_checks: list[str] = []
     failed_checks: list[dict[str, Any]] = []
     failed_statuses: list[dict[str, str]] = []
+    human_gate_statuses: list[dict[str, str]] = []
     passed = 0
     skipped = 0
     for run in deduped:
@@ -300,13 +348,24 @@ def evaluate_wait_state(
             )
     for st in commit_statuses:
         if st["state"] == "pending":
-            pending_checks.append(st["context"] or "commit-status")
+            if _is_human_gate_status(st):
+                human_gate_statuses.append(
+                    {
+                        "context": st["context"] or "commit-status",
+                        "state": st["state"],
+                        "url": st["targetUrl"],
+                        "description": st.get("description", ""),
+                    }
+                )
+            else:
+                pending_checks.append(st["context"] or "commit-status")
         elif st["state"] in ("failure", "error"):
             failed_statuses.append(
                 {
                     "context": st["context"] or "commit-status",
                     "state": st["state"],
                     "url": st["targetUrl"],
+                    "description": st.get("description", ""),
                 }
             )
     pending_reasons = (
@@ -320,6 +379,7 @@ def evaluate_wait_state(
         "pendingChecks": pending_checks,
         "failedChecks": failed_checks,
         "failedStatuses": failed_statuses,
+        "humanGateStatuses": human_gate_statuses,
         "passedCount": passed,
         "skippedCount": skipped,
         "totalCheckCount": len(deduped),
@@ -327,9 +387,12 @@ def evaluate_wait_state(
 
 
 def _fetch_failed_check_detail(
-    runtime: PrWaitRuntime, check_id: int, deadline_ms: float
+    runtime: PrWaitRuntime,
+    check_id: int,
+    deadline_ms: float,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any] | None:
-    if check_id <= 0:
+    if check_id <= 0 or (cancel_event is not None and cancel_event.is_set()):
         return None
     try:
         run_remaining_ms = deadline_ms - runtime.now_ms()
@@ -340,13 +403,18 @@ def _fetch_failed_check_detail(
             "gh",
             ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}"],
             f"Fetch check run {check_id}",
-            wr.WorkflowCommandOptions(timeout_ms=run_remaining_ms),
+            wr.WorkflowCommandOptions(
+                timeout_ms=run_remaining_ms,
+                cancel_event=cancel_event,
+            ),
         )
         run_obj = json.loads(run_raw)
         output = run_obj.get("output") if wr.is_record(run_obj) and wr.is_record(run_obj.get("output")) else {}
         title = _as_str(output.get("title")).strip()
         summary = _as_str(output.get("summary")).strip()
         annotations: list[dict[str, Any]] = []
+        if cancel_event is not None and cancel_event.is_set():
+            return None
         ann_remaining_ms = deadline_ms - runtime.now_ms()
         if ann_remaining_ms > 0:
             ann_raw = wr.exec_or_throw(
@@ -354,7 +422,10 @@ def _fetch_failed_check_detail(
                 "gh",
                 ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}/annotations?per_page=10"],
                 f"Fetch annotations for check run {check_id}",
-                wr.WorkflowCommandOptions(timeout_ms=ann_remaining_ms),
+                wr.WorkflowCommandOptions(
+                    timeout_ms=ann_remaining_ms,
+                    cancel_event=cancel_event,
+                ),
             )
             ann_obj = json.loads(ann_raw)
             if isinstance(ann_obj, list):
@@ -419,20 +490,26 @@ def _build_final_report(
     evaluation: dict[str, Any],
     failed_checks: list[dict[str, Any]] | None = None,
     timed_out: bool,
+    interrupted: bool = False,
     comment_wait_timed_out: bool = False,
     comment_wait_sec: float = DEFAULT_COMMENT_WAIT_SEC,
 ) -> dict[str, Any]:
     resolved_failed = evaluation["failedChecks"] if failed_checks is None else failed_checks
     has_failures = bool(resolved_failed or evaluation["failedStatuses"])
-    if timed_out:
+    has_human_gates = bool(evaluation.get("humanGateStatuses"))
+    if interrupted:
+        status, exit_code = "interrupted", 143
+    elif timed_out:
         status, exit_code = "timed-out", 3
     elif has_failures:
         status, exit_code = "failed", 1
+    elif has_human_gates:
+        status, exit_code = "awaiting-human", 0
     else:
         status, exit_code = "green", 0
     warnings: list[str] = []
     unconfirmed = thread_counts["unconfirmedAwaitingDetails"]
-    if status == "green" and comment_wait_timed_out and unconfirmed:
+    if status in ("green", "awaiting-human") and comment_wait_timed_out and unconfirmed:
         locs = [f"{'[outdated] ' if t['isOutdated'] else ''}{t['location']}" for t in unconfirmed]
         warnings.append(
             f"{len(unconfirmed)} awaiting-reviewer thread(s) still unconfirmed after "
@@ -492,8 +569,15 @@ def _format_human_report(report: dict[str, Any]) -> str:
     if ev["failedStatuses"]:
         lines.append("Failed commit statuses:")
         for st in ev["failedStatuses"]:
+            desc = f" - {st['description']}" if st.get("description") else ""
             suffix = f": {st['url']}" if st["url"] else ""
-            lines.append(f"  - {st['context']} ({st['state']}){suffix}")
+            lines.append(f"  - {st['context']} ({st['state']}){desc}{suffix}")
+    if ev.get("humanGateStatuses"):
+        lines.append("Awaiting human action:")
+        for st in ev["humanGateStatuses"]:
+            desc = f" - {st['description']}" if st.get("description") else ""
+            suffix = f": {st['url']}" if st["url"] else ""
+            lines.append(f"  - {st['context']} ({st['state']}){desc}{suffix}")
     if ev["pendingReasons"]:
         lines.append("Still pending:")
         for reason in ev["pendingReasons"]:
@@ -511,6 +595,12 @@ def _format_human_report(report: dict[str, Any]) -> str:
             if thread["body"]:
                 for bl in thread["body"].split("\n"):
                     lines.append(f"    {bl}")
+    if report["status"] == "awaiting-human":
+        lines.append(
+            "Next action: Stop polling the awaiting-human check(s) above; triage any reported "
+            "review decision, conflicts, or needs-reply threads, and proceed to the final report "
+            "with those URLs if no fixable blockers remain."
+        )
     return "\n".join(lines)
 
 
@@ -524,6 +614,7 @@ def _evaluate_poll_outcome(
     now_ms: float,
     deadline_ms: float,
     interval_ms: float,
+    prev_human_gate_key: tuple[tuple[str, str, str], ...] = (),
 ) -> dict[str, Any]:
     remaining = deadline_ms - now_ms
     if evaluation["stillRunning"]:
@@ -534,18 +625,29 @@ def _evaluate_poll_outcome(
             "waitMs": min(interval_ms, remaining),
             "nextStablePolls": 0,
             "nextCommentWindowStartMs": None,
+            "nextHumanGateKey": (),
         }
     if evaluation["failedChecks"] or evaluation["failedStatuses"]:
         return {"kind": "failed"}
-    next_stable = stable_polls + 1
+    gate_key = _human_gate_key(evaluation.get("humanGateStatuses", []))
+    if gate_key and gate_key != prev_human_gate_key:
+        next_stable = 1
+    else:
+        next_stable = stable_polls + 1
     if next_stable < 2:
         if remaining <= 0:
-            return {"kind": "done", "commentWaitTimedOut": thread_counts["unconfirmedAwaitingThreads"] > 0}
+            if gate_key:
+                return {"kind": "timed-out"}
+            return {
+                "kind": "done",
+                "commentWaitTimedOut": thread_counts["unconfirmedAwaitingThreads"] > 0,
+            }
         return {
             "kind": "sleep",
             "waitMs": min(POST_CHECK_WAIT_MS, remaining),
             "nextStablePolls": next_stable,
             "nextCommentWindowStartMs": None,
+            "nextHumanGateKey": gate_key,
         }
     if thread_counts["needsReplyThreads"] > 0:
         return {"kind": "done", "commentWaitTimedOut": False}
@@ -560,6 +662,7 @@ def _evaluate_poll_outcome(
         "waitMs": min(interval_ms, sleep_budget),
         "nextStablePolls": next_stable,
         "nextCommentWindowStartMs": win_start,
+        "nextHumanGateKey": gate_key,
     }
 
 
@@ -577,8 +680,25 @@ def run_pr_wait(
     start_ms = runtime.now_ms()
     deadline_ms = start_ms + timeout_sec * 1000.0
     comment_wait_ms = max(0.0, comment_wait_sec * 1000.0)
-    if settle_sec > 0 and runtime.now_ms() < deadline_ms:
-        runtime.sleep_ms(min(settle_sec * 1000.0, deadline_ms - runtime.now_ms()))
+    stop_event = threading.Event()
+    interrupted = False
+
+    def sleep_interruptible(ms: float) -> None:
+        if runtime.sleep_fn is None:
+            stop_event.wait(max(0.0, ms / 1000.0))
+        else:
+            runtime.sleep_ms(ms)
+
+    prev_sigterm: Any = None
+    installed_sigterm = False
+    if threading.current_thread() is threading.main_thread():
+        def _handle_sigterm(_signum: int, _frame: Any) -> None:
+            nonlocal interrupted
+            interrupted = True
+            stop_event.set()
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+        installed_sigterm = True
 
     last_meta: dict[str, Any] = {
         "number": resolved_pr,
@@ -593,6 +713,7 @@ def run_pr_wait(
         "pendingChecks": [],
         "failedChecks": [],
         "failedStatuses": [],
+        "humanGateStatuses": [],
         "passedCount": 0,
         "skippedCount": 0,
         "totalCheckCount": 0,
@@ -607,15 +728,32 @@ def run_pr_wait(
         "unconfirmedAwaitingDetails": [],
     }
     stable_polls = 0
+    prev_gate_key: tuple[tuple[str, str, str], ...] = ()
     comment_win_start: float | None = None
     final_report: dict[str, Any] | None = None
 
+    def make_interrupted_report() -> dict[str, Any]:
+        return _build_final_report(
+            pr_number=resolved_pr,
+            metadata=last_meta,
+            elapsed_sec=max(0, round((runtime.now_ms() - start_ms) / 1000.0)),
+            thread_counts=last_threads,
+            evaluation=last_eval,
+            timed_out=False,
+            interrupted=True,
+        )
+
     def make_timeout_report() -> dict[str, Any]:
+        gate_key = _human_gate_key(last_eval.get("humanGateStatuses", []))
+        has_unconfirmed_gate = bool(gate_key) and (
+            stable_polls < 2 or gate_key != prev_gate_key
+        )
         checks_green = (
             stable_polls >= 1
             and not last_eval["stillRunning"]
             and not last_eval["failedChecks"]
             and not last_eval["failedStatuses"]
+            and not has_unconfirmed_gate
         )
         return _build_final_report(
             pr_number=resolved_pr,
@@ -628,126 +766,175 @@ def run_pr_wait(
             comment_wait_sec=comment_wait_sec,
         )
 
-    while final_report is None:
-        if deadline_ms - runtime.now_ms() <= 0:
-            final_report = make_timeout_report()
-            break
-        try:
-            meta_raw = wr.exec_or_throw(
-                runtime,
-                "gh",
-                ["pr", "view", str(resolved_pr), "--json", PR_VIEW_FIELDS],
-                f"Inspect PR #{resolved_pr}",
-                wr.WorkflowCommandOptions(timeout_ms=max(1.0, deadline_ms - runtime.now_ms())),
-            )
-            meta = parse_pr_metadata(meta_raw)
-            if last_meta["headRefOid"] and meta["headRefOid"] != last_meta["headRefOid"]:
-                stable_polls = 0
-                comment_win_start = None
-            last_meta = meta
-            api_rem = deadline_ms - runtime.now_ms()
-            if api_rem <= 0:
+    try:
+        if settle_sec > 0 and runtime.now_ms() < deadline_ms and not interrupted:
+            sleep_interruptible(min(settle_sec * 1000.0, deadline_ms - runtime.now_ms()))
+
+        while final_report is None:
+            if interrupted:
+                final_report = make_interrupted_report()
+                break
+            if deadline_ms - runtime.now_ms() <= 0:
                 final_report = make_timeout_report()
                 break
-            opts = wr.WorkflowCommandOptions(timeout_ms=api_rem)
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                f_checks = pool.submit(
-                    wr.exec_or_throw,
+            try:
+                meta_raw = wr.exec_or_throw_with_retry(
                     runtime,
                     "gh",
-                    ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{meta['headRefOid']}/check-runs?per_page=100"],
-                    f"Query check-runs for PR #{resolved_pr}",
-                    opts,
+                    ["pr", "view", str(resolved_pr), "--json", PR_VIEW_FIELDS],
+                    f"Inspect PR #{resolved_pr}",
+                    wr.WorkflowCommandOptions(
+                        timeout_ms=max(1.0, deadline_ms - runtime.now_ms()),
+                        cancel_event=stop_event,
+                    ),
+                    sleep_fn=sleep_interruptible,
+                    now_fn=runtime.now_ms,
+                    deadline_ms=deadline_ms,
+                    abort_check=stop_event.is_set,
+                    cancel_event=stop_event,
                 )
-                f_status = pool.submit(
-                    wr.exec_or_throw,
-                    runtime,
-                    "gh",
-                    ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{meta['headRefOid']}/status?per_page=100"],
-                    f"Query commit status for PR #{resolved_pr}",
-                    opts,
-                )
-                f_threads = pool.submit(
-                    wr.exec_or_throw,
-                    runtime,
-                    "gh",
-                    [
-                        "api",
-                        "graphql",
-                        "--paginate",
-                        "-F",
-                        "owner={owner}",
-                        "-F",
-                        "repo={repo}",
-                        "-F",
-                        f"pr={resolved_pr}",
-                        "-f",
-                        f"query={REVIEW_THREADS_QUERY}",
-                    ],
-                    f"Query review threads for PR #{resolved_pr}",
-                    opts,
-                )
-                checks_raw = f_checks.result()
-                status_raw = f_status.result()
-                threads_raw = f_threads.result()
-        except wr.WorkflowCommandTimeoutError:
-            final_report = make_timeout_report()
-            break
+                meta = parse_pr_metadata(meta_raw)
+                if last_meta["headRefOid"] and meta["headRefOid"] != last_meta["headRefOid"]:
+                    stable_polls = 0
+                    prev_gate_key = ()
+                    comment_win_start = None
+                last_meta = meta
+                api_rem = deadline_ms - runtime.now_ms()
+                if api_rem <= 0:
+                    final_report = make_timeout_report()
+                    break
+                opts = wr.WorkflowCommandOptions(timeout_ms=api_rem, cancel_event=stop_event)
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    f_checks = pool.submit(
+                        wr.exec_or_throw_with_retry,
+                        runtime,
+                        "gh",
+                        ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{meta['headRefOid']}/check-runs?per_page=100"],
+                        f"Query check-runs for PR #{resolved_pr}",
+                        opts,
+                        sleep_fn=sleep_interruptible,
+                        now_fn=runtime.now_ms,
+                        deadline_ms=deadline_ms,
+                        abort_check=stop_event.is_set,
+                        cancel_event=stop_event,
+                    )
+                    f_status = pool.submit(
+                        wr.exec_or_throw_with_retry,
+                        runtime,
+                        "gh",
+                        ["api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{meta['headRefOid']}/status?per_page=100"],
+                        f"Query commit status for PR #{resolved_pr}",
+                        opts,
+                        sleep_fn=sleep_interruptible,
+                        now_fn=runtime.now_ms,
+                        deadline_ms=deadline_ms,
+                        abort_check=stop_event.is_set,
+                        cancel_event=stop_event,
+                    )
+                    f_threads = pool.submit(
+                        wr.exec_or_throw_with_retry,
+                        runtime,
+                        "gh",
+                        [
+                            "api",
+                            "graphql",
+                            "--paginate",
+                            "-F",
+                            "owner={owner}",
+                            "-F",
+                            "repo={repo}",
+                            "-F",
+                            f"pr={resolved_pr}",
+                            "-f",
+                            f"query={REVIEW_THREADS_QUERY}",
+                        ],
+                        f"Query review threads for PR #{resolved_pr}",
+                        opts,
+                        sleep_fn=sleep_interruptible,
+                        now_fn=runtime.now_ms,
+                        deadline_ms=deadline_ms,
+                        abort_check=stop_event.is_set,
+                        cancel_event=stop_event,
+                    )
+                    checks_raw = f_checks.result()
+                    status_raw = f_status.result()
+                    threads_raw = f_threads.result()
+            except wr.WorkflowCommandTimeoutError:
+                final_report = make_interrupted_report() if interrupted else make_timeout_report()
+                break
 
-        evaluation = evaluate_wait_state(
-            parse_check_runs(checks_raw), parse_commit_statuses(status_raw)
-        )
-        thread_counts = classify_review_threads(threads_raw)
-        last_eval = evaluation
-        last_threads = thread_counts
-
-        outcome = _evaluate_poll_outcome(
-            evaluation=evaluation,
-            thread_counts=thread_counts,
-            stable_polls=stable_polls,
-            comment_window_start_ms=comment_win_start,
-            comment_wait_ms=comment_wait_ms,
-            now_ms=runtime.now_ms(),
-            deadline_ms=deadline_ms,
-            interval_ms=interval_sec * 1000.0,
-        )
-        if outcome["kind"] == "timed-out":
-            final_report = make_timeout_report()
-            break
-        if outcome["kind"] == "failed":
-            enriched = []
-            for check in evaluation["failedChecks"]:
-                detail = (
-                    _fetch_failed_check_detail(runtime, check["id"], deadline_ms)
-                    if deadline_ms - runtime.now_ms() > 0
-                    else None
-                )
-                enriched.append({**check, "detail": detail} if detail else check)
-            final_report = _build_final_report(
-                pr_number=resolved_pr,
-                metadata=meta,
-                elapsed_sec=max(0, round((runtime.now_ms() - start_ms) / 1000.0)),
-                thread_counts=thread_counts,
-                evaluation=evaluation,
-                failed_checks=enriched,
-                timed_out=False,
+            evaluation = evaluate_wait_state(
+                parse_check_runs(checks_raw), parse_commit_statuses(status_raw)
             )
-            break
-        if outcome["kind"] == "done":
-            final_report = _build_final_report(
-                pr_number=resolved_pr,
-                metadata=meta,
-                elapsed_sec=max(0, round((runtime.now_ms() - start_ms) / 1000.0)),
-                thread_counts=thread_counts,
-                evaluation=evaluation,
-                timed_out=False,
-                comment_wait_timed_out=outcome["commentWaitTimedOut"],
-                comment_wait_sec=comment_wait_sec,
-            )
-            break
-        stable_polls = outcome["nextStablePolls"]
-        comment_win_start = outcome["nextCommentWindowStartMs"]
-        runtime.sleep_ms(outcome["waitMs"])
+            thread_counts = classify_review_threads(threads_raw)
+            last_eval = evaluation
+            last_threads = thread_counts
 
+            if interrupted:
+                final_report = make_interrupted_report()
+                break
+
+            outcome = _evaluate_poll_outcome(
+                evaluation=evaluation,
+                thread_counts=thread_counts,
+                stable_polls=stable_polls,
+                comment_window_start_ms=comment_win_start,
+                comment_wait_ms=comment_wait_ms,
+                now_ms=runtime.now_ms(),
+                deadline_ms=deadline_ms,
+                interval_ms=interval_sec * 1000.0,
+                prev_human_gate_key=prev_gate_key,
+            )
+            if outcome["kind"] == "timed-out":
+                final_report = make_timeout_report()
+                break
+            if outcome["kind"] == "failed":
+                enriched = []
+                for check in evaluation["failedChecks"]:
+                    if stop_event.is_set():
+                        break
+                    detail = (
+                        _fetch_failed_check_detail(
+                            runtime, check["id"], deadline_ms, cancel_event=stop_event
+                        )
+                        if deadline_ms - runtime.now_ms() > 0
+                        else None
+                    )
+                    enriched.append({**check, "detail": detail} if detail else check)
+                if stop_event.is_set():
+                    final_report = make_interrupted_report()
+                    break
+                final_report = _build_final_report(
+                    pr_number=resolved_pr,
+                    metadata=meta,
+                    elapsed_sec=max(0, round((runtime.now_ms() - start_ms) / 1000.0)),
+                    thread_counts=thread_counts,
+                    evaluation=evaluation,
+                    failed_checks=enriched,
+                    timed_out=False,
+                )
+                break
+            if outcome["kind"] == "done":
+                final_report = _build_final_report(
+                    pr_number=resolved_pr,
+                    metadata=meta,
+                    elapsed_sec=max(0, round((runtime.now_ms() - start_ms) / 1000.0)),
+                    thread_counts=thread_counts,
+                    evaluation=evaluation,
+                    timed_out=False,
+                    comment_wait_timed_out=outcome["commentWaitTimedOut"],
+                    comment_wait_sec=comment_wait_sec,
+                )
+                break
+            stable_polls = outcome["nextStablePolls"]
+            prev_gate_key = outcome["nextHumanGateKey"]
+            comment_win_start = outcome["nextCommentWindowStartMs"]
+            sleep_interruptible(outcome["waitMs"])
+    finally:
+        if installed_sigterm:
+            signal.signal(signal.SIGTERM, prev_sigterm)
+
+    if final_report is None:  # pragma: no cover
+        final_report = make_interrupted_report()
     runtime.write_stdout(_format_human_report(final_report))
     return final_report["exitCode"]

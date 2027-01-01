@@ -17,10 +17,14 @@ import {
   createMemorySignalSource,
 } from "@devtools/core/node";
 import { BunDbPlatformLayer, initializeBaselineSchema } from "@devtools/db";
-import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import { ChildProcessSpawner } from "effect/process";
+import * as Stdio from "effect/Stdio";
+import * as Terminal from "effect/Terminal";
 import * as TestConsole from "effect/testing/TestConsole";
 
 import { executeCliMain, runCli, runCliEffect } from "../src/app";
@@ -927,6 +931,26 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           },
         };
       });
+      const noopCliPlatform = Layer.mergeAll(
+        FileSystem.layerNoop({}),
+        Path.layer,
+        Layer.succeed(
+          Terminal.Terminal,
+          Terminal.make({
+            columns: Effect.succeed(80),
+            rows: Effect.succeed(24),
+            size: Effect.die("unused"),
+            readInput: Effect.die("unused"),
+            readLine: Effect.die("unused"),
+            display: () => Effect.void,
+          }),
+        ),
+        Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.die("unused")),
+        ),
+        Stdio.layerTest({}),
+      );
       const tcResult = await Effect.runPromise(
         Effect.gen(function* () {
           const fiber = yield* Effect.forkChild(
@@ -942,7 +966,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           const errs = yield* TestConsole.errorLines;
           return { code, logs, errs };
         }).pipe(
-          Effect.provide(Layer.mergeAll(BunServices.layer, TestConsole.layer)),
+          Effect.provide(Layer.mergeAll(noopCliPlatform, TestConsole.layer)),
         ),
       );
       expect(tcResult.code).toBe(1);
@@ -1003,7 +1027,7 @@ describe("CLI Program Configuration & Seam Tests (Unit)", () => {
           env: { NO_COLOR: "1" },
           signals: interruptSignals,
           output: interruptOut,
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(noopCliPlatform)),
       );
       await interruptListening;
       // Wait one event-loop turn so runCliEffect enters waitForAbort after runEffectCliTree returns

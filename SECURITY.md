@@ -46,3 +46,15 @@ Release workflows publish `SHA256SUMS.txt` checksums, Sigstore SLSA build proven
 sha256sum -c SHA256SUMS.txt --ignore-missing
 gh attestation verify devtools-linux-x64.tar.gz --repo AhmedHanye/devtools
 ```
+
+## Automated security checks
+
+| Control                | Local command / config                                                                                                                         | CI workflow and artifact                                                                                                                                                                           |
+| :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Dependency audits**  | `bun run audit`; `bunfig.toml` `minimumReleaseAge` (7 days)                                                                                    | [`.github/workflows/security.yml`](.github/workflows/security.yml): `actions/dependency-review-action` (PRs, denies copyleft licenses), weekly scheduled `bun run audit`, and Dependabot on `main` |
+| **Secret detection**   | `bun run verify:secrets:staged` (`pre-commit`); `bun run verify:secrets` (`pre-push`)                                                          | [`.github/workflows/security.yml`](.github/workflows/security.yml): Gitleaks incremental PR/push scan and weekly full-history scan, uploaded as `gitleaks` SARIF                                   |
+| **SAST (CodeQL)**      | N/A (CI-only)                                                                                                                                  | [`.github/workflows/security.yml`](.github/workflows/security.yml): CodeQL (`security-extended`) for `javascript-typescript`, uploaded as SARIF                                                    |
+| **Security diff gate** | `bun run verify:security-diff`                                                                                                                 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `fallow security --gate newly-reachable` across `apps/`, `packages/`, `site/`, and `scripts/`, uploaded as `fallow-security` SARIF         |
+| **Workflow security**  | `bun run lint:workflows` (`actionlint`, `zizmor --offline --persona=pedantic`, `shellcheck`); `bun run verify:actions-lock` (`--verify-local`) | [`.github/workflows/workflow-linter.yml`](.github/workflows/workflow-linter.yml): `actionlint` + `shellcheck`, Zizmor pedantic SARIF, and online `gh actions-lock --verify`                        |
+
+Keep GitHub native **Push Protection**, non-provider pattern scanning, and token validity checks enabled in repository Code Security settings.

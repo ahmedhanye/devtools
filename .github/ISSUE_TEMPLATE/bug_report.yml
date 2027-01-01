@@ -1,0 +1,27 @@
+name: Bug report
+description: Report reproducible unexpected behavior or a defect
+type: Bug
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear, concise description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, command, or input that reproduces the issue.
+      placeholder: |
+        1. Run '...'
+        2. Observe '...'
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Optional version, OS, runtime, or browser details and relevant logs.

@@ -34,7 +34,7 @@ describe("verify-security-diff", () => {
     });
 
     it("ignores docs, agent skills, and root config files", () => {
-      expect(isSecurityScannedSourceFile("docs/contributing/branches.md")).toBe(
+      expect(isSecurityScannedSourceFile("docs/architecture/releases.md")).toBe(
         false,
       );
       expect(
@@ -100,7 +100,7 @@ describe("verify-security-diff", () => {
           if (args[0] === "diff") {
             return {
               status: 0,
-              stdout: "docs/contributing/branches.md\0turbo.json\0",
+              stdout: "docs/architecture/releases.md\0turbo.json\0",
               stderr: "",
             };
           }
@@ -280,6 +280,49 @@ describe("verify-security-diff", () => {
           log: () => {},
         }),
       ).toBe(0);
+    });
+
+    it("trims BASE_REF and falls back to origin/main when BASE_REF is whitespace-only", () => {
+      const prevBase = process.env.BASE_REF;
+      const seenBases: string[] = [];
+      const gitCommand = (args: string[]): GitCommandResult => {
+        if (args[0] === "merge-base") {
+          seenBases.push(args[1] ?? "");
+          return { status: 0, stdout: "abc123\n", stderr: "" };
+        }
+        if (args[0] === "diff") {
+          return {
+            status: 0,
+            stdout: "packages/core/src/index.ts\0",
+            stderr: "",
+          };
+        }
+        return { status: 0, stdout: "", stderr: "" };
+      };
+      const runFallow = (base: string) => {
+        seenBases.push(`fallow:${base}`);
+        return 0;
+      };
+      try {
+        process.env.BASE_REF = "   \t  ";
+        expect(runCli({ gitCommand, runFallow })).toBe(0);
+        process.env.BASE_REF = "  origin/trimmed  ";
+        expect(runCli({ gitCommand, runFallow })).toBe(0);
+        expect(
+          verifySecurityDiff({ baseRef: "   ", gitCommand, runFallow }),
+        ).toBe(0);
+        expect(seenBases).toEqual([
+          "origin/main",
+          "fallow:origin/main",
+          "origin/trimmed",
+          "fallow:origin/trimmed",
+          "origin/main",
+          "fallow:origin/main",
+        ]);
+      } finally {
+        if (prevBase === undefined) delete process.env.BASE_REF;
+        else process.env.BASE_REF = prevBase;
+      }
     });
 
     it("prints usage and exits 0 on --help or -h in runCli", () => {

@@ -12,8 +12,9 @@ description: Gather evidence from the codebase and external primary sources to v
    Write the report to .scratch/investigate/<topic>.md.
    ```
 
-2. **Deliver on direct user invocation.** Read each returned `.scratch/investigate/<topic>.md` file (starting from its top metadata and `Summary:` header) and reply concisely in chat with key facts, confirmed root causes, or refuted premises plus clickable links to the report file(s).
+2. **Deliver findings.** Read each returned `.scratch/investigate/<topic>.md` file (starting from its top metadata and `Summary:` header) and reply concisely in chat with key facts, confirmed root causes, or refuted premises plus clickable links to the report file(s).
 
 ## Notes
 
 - Report sourced facts, verified or refuted claims, and evidence-backed root causes only, without proposing fixes, workarounds, or recommendations.
+- Never edit tracked repository files in the coordinator; delegate all research to worker(s).

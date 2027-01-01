@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { resolveBaseRef } from "../shared/resolve-base-ref";
+
 export interface FileDiffCoverage {
   file: string;
   modifiedExecutable: number;
@@ -374,10 +376,7 @@ export interface VerifyDiffCoverageOptions {
 export function verifyDiffCoverage(
   options: VerifyDiffCoverageOptions = {},
 ): number {
-  const baseRef =
-    options.baseRef !== undefined && options.baseRef.length > 0
-      ? options.baseRef
-      : "origin/main";
+  const baseRef = resolveBaseRef(options.baseRef);
   const headRef =
     options.headRef !== undefined && options.headRef.length > 0
       ? options.headRef
@@ -405,7 +404,7 @@ export function verifyDiffCoverage(
 
   if (!fileExists(lcovPath)) {
     error(
-      `Error: LCOV coverage file not found at "${lcovPath}". Run "bun run test:coverage" first.`,
+      `Error: LCOV coverage file not found at "${lcovPath}". Run "bun run check" (or run coverage tasks and "bun run coverage:merge") first.`,
     );
     return 1;
   }
@@ -535,10 +534,7 @@ export async function runCli(
   > & { env?: Record<string, string | undefined> } = {},
 ): Promise<number> {
   const env = options.env ?? process.env;
-  let baseRef =
-    env.BASE_REF !== undefined && env.BASE_REF.length > 0
-      ? env.BASE_REF
-      : "origin/main";
+  let baseRef = resolveBaseRef(env.BASE_REF);
   let headRef = "HEAD";
   let lcovPath = "coverage/lcov.info";
   let threshold = 100;

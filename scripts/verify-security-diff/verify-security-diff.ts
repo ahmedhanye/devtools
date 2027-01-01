@@ -1,6 +1,8 @@
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import path from "node:path";
 
+import { resolveBaseRef } from "../shared/resolve-base-ref";
+
 const SECURITY_SOURCE_PATTERN =
   /^(apps|packages|site|scripts)\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/s;
 const USAGE = [
@@ -125,10 +127,7 @@ function collectUntrackedFiles(
 export function verifySecurityDiff(
   options: VerifySecurityDiffOptions = {},
 ): number {
-  const baseRef =
-    options.baseRef !== undefined && options.baseRef.length > 0
-      ? options.baseRef
-      : "origin/main";
+  const baseRef = resolveBaseRef(options.baseRef);
   const sarifFile = options.sarifFile;
   const spawn = options.spawn ?? spawnSync;
   const gitCommand =
@@ -212,10 +211,7 @@ export function runCli(
   return verifySecurityDiff({
     ...options,
     ...(sarifFile !== undefined ? { sarifFile } : {}),
-    baseRef:
-      process.env.BASE_REF !== undefined && process.env.BASE_REF.length > 0
-        ? process.env.BASE_REF
-        : "origin/main",
+    baseRef: resolveBaseRef(process.env.BASE_REF),
   });
 }
 

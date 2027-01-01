@@ -30,11 +30,12 @@ const IGNORED_SCAN_DIRS = new Set([
 ]);
 const END_OF_RECORD_RE = /(?:^|\n)end_of_record(?:\n|$)/;
 const USAGE = [
-  "Usage: merge-coverage.ts [--allow-empty] [-h | --help]",
+  "Usage: merge-coverage.ts [--from-dir <dir>] [--allow-empty] [-h | --help]",
   "",
   "Options:",
-  "  --allow-empty   Exit 0 without failing when no LCOV files are found",
-  "  -h, --help      Show this help message",
+  "  --from-dir <dir>  Merge pre-normalized lcov-*/lcov.info artifacts under <dir>",
+  "  --allow-empty     Exit 0 without failing when no LCOV files are found",
+  "  -h, --help        Show this help message",
 ].join("\n");
 
 /** Normalizes all `SF:` paths in an {@link LcovEntry} to be repository-relative using forward slashes. */
@@ -141,46 +142,95 @@ export function discoverLcovEntries(
   return entries;
 }
 
-/** Aggregates line and function hit totals across all records in an LCOV string. */
+function sumCoverageEntries(
+  hitsByKey: ReadonlyMap<unknown, number>,
+  fallbackFound: number,
+  fallbackHit: number,
+): { found: number; hit: number } {
+  if (hitsByKey.size === 0) {
+    return { found: fallbackFound, hit: fallbackHit };
+  }
+  let hit = 0;
+  for (const hits of hitsByKey.values()) {
+    if (hits > 0) hit += 1;
+  }
+  return { found: hitsByKey.size, hit };
+}
+
+/** Aggregates line and function hit totals across all records in an LCOV string, deduplicating overlapping `SF:` entries. */
 export function computeLcovTotals(lcov: string): LcovCoverageTotals {
+  const byFile = new Map<
+    string,
+    {
+      lines: Map<number, number>;
+      funcs: Map<string, number>;
+      lf: number;
+      lh: number;
+      fnf: number;
+      fnh: number;
+    }
+  >();
+
+  for (const rawRecord of lcov.split(END_OF_RECORD_RE)) {
+    const lines = rawRecord.split(/\r?\n/);
+    let fileKey: string | undefined;
+    for (const line of lines) {
+      if (line.startsWith("SF:")) {
+        fileKey = line.slice(3).trim().replace(/\\/g, "/").replace(/^\.\//, "");
+        break;
+      }
+    }
+    if (fileKey === undefined || fileKey.length === 0) {
+      continue;
+    }
+    let bucket = byFile.get(fileKey);
+    if (!bucket) {
+      bucket = {
+        lines: new Map(),
+        funcs: new Map(),
+        lf: 0,
+        lh: 0,
+        fnf: 0,
+        fnh: 0,
+      };
+      byFile.set(fileKey, bucket);
+    }
+
+    for (const line of lines) {
+      if (line.startsWith("LF:")) {
+        bucket.lf = Math.max(bucket.lf, Number(line.slice(3)));
+      } else if (line.startsWith("LH:")) {
+        bucket.lh = Math.max(bucket.lh, Number(line.slice(3)));
+      } else if (line.startsWith("FNF:")) {
+        bucket.fnf = Math.max(bucket.fnf, Number(line.slice(4)));
+      } else if (line.startsWith("FNH:")) {
+        bucket.fnh = Math.max(bucket.fnh, Number(line.slice(4)));
+      } else if (line.startsWith("DA:")) {
+        const commaIdx = line.indexOf(",");
+        const lineNum = Number(line.slice(3, commaIdx));
+        const hits = Number(line.slice(commaIdx + 1));
+        bucket.lines.set(lineNum, (bucket.lines.get(lineNum) ?? 0) + hits);
+      } else if (line.startsWith("FNDA:")) {
+        const commaIdx = line.indexOf(",");
+        const hits = Number(line.slice(5, commaIdx));
+        const fnName = line.slice(commaIdx + 1);
+        bucket.funcs.set(fnName, (bucket.funcs.get(fnName) ?? 0) + hits);
+      }
+    }
+  }
+
   let linesFound = 0;
   let linesHit = 0;
   let functionsFound = 0;
   let functionsHit = 0;
 
-  for (const rawRecord of lcov.split(END_OF_RECORD_RE)) {
-    const lines = rawRecord.split(/\r?\n/);
-    let recLf: number | undefined;
-    let recLh: number | undefined;
-    let recFnf: number | undefined;
-    let recFnh: number | undefined;
-    let daFound = 0;
-    let daHit = 0;
-    let fndaFound = 0;
-    let fndaHit = 0;
-
-    for (const line of lines) {
-      if (line.startsWith("LF:")) {
-        recLf = Number(line.slice(3));
-      } else if (line.startsWith("LH:")) {
-        recLh = Number(line.slice(3));
-      } else if (line.startsWith("FNF:")) {
-        recFnf = Number(line.slice(4));
-      } else if (line.startsWith("FNH:")) {
-        recFnh = Number(line.slice(4));
-      } else if (line.startsWith("DA:")) {
-        daFound += 1;
-        if (Number(line.slice(3).split(",")[1]) > 0) daHit += 1;
-      } else if (line.startsWith("FNDA:")) {
-        fndaFound += 1;
-        if (Number(line.slice(5).split(",")[0]) > 0) fndaHit += 1;
-      }
-    }
-
-    linesFound += recLf ?? daFound;
-    linesHit += recLh ?? daHit;
-    functionsFound += recFnf ?? fndaFound;
-    functionsHit += recFnh ?? fndaHit;
+  for (const bucket of byFile.values()) {
+    const lineTotals = sumCoverageEntries(bucket.lines, bucket.lf, bucket.lh);
+    linesFound += lineTotals.found;
+    linesHit += lineTotals.hit;
+    const funcTotals = sumCoverageEntries(bucket.funcs, bucket.fnf, bucket.fnh);
+    functionsFound += funcTotals.found;
+    functionsHit += funcTotals.hit;
   }
 
   return {
@@ -194,11 +244,63 @@ export function computeLcovTotals(lcov: string): LcovCoverageTotals {
   };
 }
 
+/** Reads pre-normalized `lcov-<name>/lcov.info` files directly under `fromDir` in deterministic sorted order. */
+export function collectPreMergedLcovEntries(
+  fromDir: string,
+  repoRoot: string,
+): LcovEntry[] {
+  const resolvedFrom = path.resolve(fromDir);
+  if (!fs.existsSync(resolvedFrom)) {
+    throw new Error(`LCOV source directory does not exist: ${resolvedFrom}`);
+  }
+  if (!fs.statSync(resolvedFrom).isDirectory()) {
+    throw new Error(`LCOV source path is not a directory: ${resolvedFrom}`);
+  }
+  const realFrom = fs.realpathSync(resolvedFrom);
+  const dirs = fs
+    .readdirSync(resolvedFrom, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith("lcov-"))
+    .map((entry) => entry.name)
+    .toSorted();
+
+  const entries: LcovEntry[] = [];
+  for (const dirName of dirs) {
+    const lcovPath = path.join(resolvedFrom, dirName, "lcov.info");
+    let lstat: fs.Stats;
+    try {
+      lstat = fs.lstatSync(lcovPath);
+    } catch {
+      continue;
+    }
+    if (lstat.isSymbolicLink() || !lstat.isFile()) {
+      continue;
+    }
+    const realLcov = fs.realpathSync(lcovPath);
+    if (!realLcov.startsWith(`${realFrom}${path.sep}`)) {
+      continue;
+    }
+    const filtered = filterWorkspaceLcovRecords(
+      // fallow-ignore-next-line security-sink -- realLcov is non-symlink and confined within realFrom
+      fs.readFileSync(realLcov, "utf8"),
+      false,
+    );
+    if (!filtered) {
+      continue;
+    }
+    entries.push({
+      content: filtered,
+      baseDir: repoRoot,
+    });
+  }
+  return entries;
+}
+
 /** Discovers workspace LCOV files, enforces aggregate coverage thresholds, and writes `coverage/lcov.info`. */
 export function mergeCoverage(
   options: {
     repoRoot?: string;
     outputDir?: string;
+    fromDir?: string;
     allowEmpty?: boolean;
     minLines?: number;
     minFunctions?: number;
@@ -210,8 +312,10 @@ export function mergeCoverage(
   const minLines = options.minLines ?? DEFAULT_MIN_LINE_COVERAGE;
   const minFunctions = options.minFunctions ?? DEFAULT_MIN_FUNCTION_COVERAGE;
 
-  fs.mkdirSync(outputDir, { recursive: true });
-  const entries = discoverLcovEntries(repoRoot, outputPath);
+  const entries =
+    options.fromDir !== undefined
+      ? collectPreMergedLcovEntries(options.fromDir, repoRoot)
+      : discoverLcovEntries(repoRoot, outputPath);
   const unified = mergeLcovContents(entries, repoRoot);
   if (!unified) {
     if (options.allowEmpty === true) {
@@ -231,6 +335,7 @@ export function mergeCoverage(
       `Coverage threshold failed: lines ${totals.linePercent.toFixed(2)}% (min ${minLines}%), functions ${totals.functionPercent.toFixed(2)}% (min ${minFunctions}%).`,
     );
   }
+  fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(outputPath, unified, "utf8");
   return { mergedCount: entries.length, outputPath, totals };
 }
@@ -241,20 +346,49 @@ export function runMergeCoverageCli(
   options: { repoRoot?: string; outputDir?: string } = {},
 ): number {
   let allowEmpty = false;
-  for (const arg of argv) {
+  let fromDir: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       console.log(USAGE);
       return 0;
     }
     if (arg === "--allow-empty") {
       allowEmpty = true;
+    } else if (arg === "--from-dir") {
+      const nextArg = argv[i + 1];
+      if (
+        nextArg === undefined ||
+        nextArg.length === 0 ||
+        nextArg.startsWith("-")
+      ) {
+        console.error(
+          `[merge-coverage] Missing value for --from-dir\n${USAGE}`,
+        );
+        return 2;
+      }
+      fromDir = nextArg;
+      i++;
+    } else if (arg?.startsWith("--from-dir=") === true) {
+      const value = arg.slice("--from-dir=".length);
+      if (value.length === 0) {
+        console.error(
+          `[merge-coverage] Missing value for --from-dir\n${USAGE}`,
+        );
+        return 2;
+      }
+      fromDir = value;
     } else {
       console.error(`[merge-coverage] Unknown argument: ${arg}\n${USAGE}`);
       return 2;
     }
   }
   try {
-    const result = mergeCoverage({ ...options, allowEmpty });
+    const result = mergeCoverage({
+      ...options,
+      ...(fromDir !== undefined ? { fromDir } : {}),
+      allowEmpty,
+    });
     if (result.mergedCount > 0) {
       console.log(
         `Merged ${result.mergedCount} LCOV files into ${result.outputPath}`,

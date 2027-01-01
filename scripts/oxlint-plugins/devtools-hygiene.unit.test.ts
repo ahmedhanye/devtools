@@ -129,6 +129,10 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       source: { value: "node:child_process" },
       specifiers: [
         {
+          type: "ImportDefaultSpecifier",
+          local: { name: "cpDefault" },
+        },
+        {
           type: "ImportSpecifier",
           imported: { name: "spawnSync" },
           local: { name: "runSync" },
@@ -161,6 +165,30 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       },
     });
     visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "cpDefault" },
+        property: { type: "Identifier", name: "spawnSync" },
+        computed: false,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "cpDefault" },
+        property: { type: "Literal", value: "execFileSync" },
+        computed: true,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "Bun" },
+        property: { type: "Literal", value: "serve" },
+        computed: true,
+      },
+    });
+    visitors.CallExpression?.({
       callee: { type: "Identifier", name: "makeServer" },
     });
     visitors.CallExpression?.({
@@ -174,9 +202,194 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       "Bun.serve",
       "Bun.spawn",
       "httpAlias.createServer",
+      "cpDefault.spawnSync",
+      "cpDefault.execFileSync",
+      "Bun.serve",
       "makeServer",
       "runSync",
       "createManagedDatabase",
+    ]);
+
+    for (const ext of ["mts", "cts", "mjs", "cjs"]) {
+      const extCtx = createFakeContext(`tests/sample.unit.test.${ext}`);
+      expect(Object.keys(rule.create(extCtx.context))).not.toEqual([]);
+    }
+  });
+
+  test("no-unit-test-runtime flags BunServices.layer and default real-FS/runtime layers in *.unit.test.*", () => {
+    const rule = getRule("no-unit-test-runtime");
+    const { context, reports } = createFakeContext("tests/leak.unit.test.ts");
+    const visitors = rule.create(context);
+
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunServices" },
+          local: { name: "BunRuntime" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunFileSystem" },
+          local: { name: "RealFs" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunPath" },
+          local: { name: "AllowedPath" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun" },
+      specifiers: [
+        {
+          type: "ImportNamespaceSpecifier",
+          local: { name: "BunPlatform" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-node/NodeFileSystem" },
+      specifiers: [
+        {
+          type: "ImportNamespaceSpecifier",
+          local: { name: "NodeFsNs" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun/BunFileSystem" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+        },
+        {
+          type: "ImportSpecifier",
+          importKind: "type",
+          imported: { name: "layer" },
+          local: { name: "typeOnlyLayer" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+          local: { name: "bunFsLayer" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+        },
+        {
+          type: "ImportSpecifier",
+          imported: { name: "typeId" },
+          local: { name: "bunFsId" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      importKind: "type",
+      source: { value: "@effect/platform-bun/BunHttpServer" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+          local: { name: "typeOnlyHttpLayer" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunHttpServer" },
+          local: { name: "BunHttpServer" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-node" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "NodeRuntime" },
+          local: { name: "NodeRuntime" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "other-pkg/Layer" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+          local: { name: "otherPkgLayer" },
+        },
+      ],
+    });
+
+    for (const [objName, propName] of [
+      ["BunServices", "layer"],
+      ["BunRuntime", "layer"],
+      ["RealFs", "layer"],
+      ["AllowedPath", "layer"],
+      ["NodeFsNs", "layer"],
+      ["bunFsId", "layer"],
+      ["NodeServices", "layer"],
+      ["BunChildProcessSpawner", "layer"],
+      ["NodeRuntime", "layer"],
+      ["BunServices", "otherProp"],
+    ] as const) {
+      visitors.MemberExpression?.({
+        type: "MemberExpression",
+        object: { type: "Identifier", name: objName },
+        property: { type: "Identifier", name: propName },
+        computed: false,
+      });
+    }
+
+    visitors.MemberExpression?.({
+      type: "MemberExpression",
+      object: { type: "Identifier", name: "BunHttpServer" },
+      property: { type: "Literal", value: "layer" },
+      computed: true,
+    });
+
+    // Chained namespace access: flag runtime exports, allow non-runtime exports
+    for (const [nsName, exportName, propName] of [
+      ["BunPlatform", "BunServices", "layer"],
+      ["BunPlatform", "BunFileSystem", "layer"],
+      ["BunPlatform", "BunPath", "layer"],
+      ["BunPlatform", "BunServices", "otherProp"],
+      ["OtherNs", "BunServices", "layer"],
+    ] as const) {
+      visitors.MemberExpression?.({
+        type: "MemberExpression",
+        object: {
+          type: "MemberExpression",
+          object: { type: "Identifier", name: nsName },
+          property: { type: "Identifier", name: exportName },
+          computed: false,
+        },
+        property: { type: "Identifier", name: propName },
+        computed: false,
+      });
+    }
+
+    expect(reports.map((r) => r.data?.name)).toEqual([
+      "bunFsLayer",
+      "layer",
+      "BunServices.layer",
+      "BunRuntime.layer",
+      "RealFs.layer",
+      "NodeFsNs.layer",
+      "NodeServices.layer",
+      "BunChildProcessSpawner.layer",
+      "NodeRuntime.layer",
+      "BunHttpServer.layer",
+      "BunPlatform.BunServices.layer",
+      "BunPlatform.BunFileSystem.layer",
     ]);
   });
 

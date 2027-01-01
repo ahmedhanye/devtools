@@ -9,34 +9,48 @@
     "postCreateCheckPath": "node_modules"
   },
   "pullRequest": {
-    "verifyCommands": [
-      ["bun", "run", "verify:check"],
-      ["bun", "run", "lint:workflows"]
-    ],
     "nonRuntimePrefixes": [
       ".agents/",
+      ".claude/",
+      ".fallow/",
       ".github/",
+      ".greptile/",
       "docs/",
+      "fallow-baselines/",
       "scripts/",
       "site/"
     ],
     "nonRuntimeExact": [
-      "README.md",
+      ".coderabbit.yaml",
+      ".env.example",
+      ".fallowrc.json",
+      ".gitignore",
+      ".gitleaks.toml",
+      ".oxfmtrc.json",
+      ".oxlintrc.effect.json",
+      ".oxlintrc.json",
+      "AGENTS.md",
       "ARCHITECTURE.md",
+      "CHANGELOG.md",
+      "CODE_OF_CONDUCT.md",
       "CODING_STANDARDS.md",
       "CONTRIBUTING.md",
       "GLOSSARY.md",
+      "README.md",
       "REVIEW.md",
       "SECURITY.md",
       "TESTING.md",
-      "CODE_OF_CONDUCT.md",
-      "package.json",
-      "bun.lock",
       "bunfig.toml",
-      "mise.toml",
+      "commitlint.config.mjs",
+      "fallow-rule-pack.json",
       "justfile",
-      "workflow.config.json",
-      ".gitleaks.toml"
+      "lefthook.yml",
+      "mise.toml",
+      "release-please-config.json",
+      "skills-lock.json",
+      "tsconfig.base.json",
+      "turbo.json",
+      "workflow.config.json"
     ]
   }
 }

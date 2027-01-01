@@ -139,35 +139,28 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
-    "//#test:unit:scripts": {
-      "description": "Run unit tests for repository scripts",
-      "inputs": [
-        "scripts/**/*.ts",
-        "scripts/**/*.mjs",
-        "scripts/**/*.sh",
-        "scripts/workflow/**/*.py",
-        "scripts/tsconfig.json",
-        "packages/db/src/schema/**",
-        "packages/db/src/migrator.ts",
-        "packages/db/drizzle/**",
-        "commitlint.config.mjs",
-        ".github/**",
-        "*.md",
-        "docs/**",
-        "site/content/docs/**",
-        ".agents/**",
-        "bunfig.toml",
-        "bun.lock"
-      ],
-      "outputLogs": "errors-only",
-      "outputs": []
-    },
     "//#test:integration:scripts": {
       "description": "Run integration tests for repository scripts",
       "inputs": [
         "scripts/**/*.ts",
         "scripts/**/*.mjs",
         "scripts/**/*.sh",
+        "scripts/workflow/**/*.py",
+        "scripts/tsconfig.json",
+        ".oxlintrc.json",
+        "bunfig.toml",
+        "bun.lock"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": []
+    },
+    "//#test:coverage:scripts:integration": {
+      "description": "Run integration tests for repository scripts with LCOV coverage output",
+      "inputs": [
+        "scripts/**/*.ts",
+        "scripts/**/*.mjs",
+        "scripts/**/*.sh",
+        "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
         ".oxlintrc.json",
         "bunfig.toml",
@@ -181,6 +174,7 @@
       "inputs": [
         "scripts/workflow/**/*.py",
         "workflow.config.json",
+        "release-please-config.json",
         "justfile",
         "mise.toml"
       ],
@@ -193,7 +187,6 @@
         "scripts/**/*.ts",
         "scripts/**/*.mjs",
         "scripts/**/*.sh",
-        "scripts/workflow/**/*.py",
         "scripts/tsconfig.json",
         "packages/db/src/schema/**",
         "packages/db/src/migrator.ts",
@@ -352,6 +345,23 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
+    "//#lint:workflows": {
+      "description": "Lint GitHub Actions workflows, composite actions, and shell scripts",
+      "inputs": [
+        ".github/**",
+        "**/*.sh",
+        "scripts/verify-workflows/**",
+        "!**/node_modules/**",
+        "!**/.git/**",
+        "!**/.turbo/**",
+        "!**/dist/**",
+        "!**/coverage/**",
+        "!**/.next/**",
+        "!**/out/**"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": []
+    },
     "//#verify:db-migrations": {
       "description": "Verify Drizzle schema matches generated SQLite migrations",
       "inputs": [
@@ -359,6 +369,8 @@
         "packages/db/drizzle/**",
         "packages/db/drizzle.config.ts",
         "packages/db/src/migrator.ts",
+        "packages/db/package.json",
+        "bun.lock",
         "scripts/verify-db-migrations/**"
       ],
       "outputLogs": "errors-only",

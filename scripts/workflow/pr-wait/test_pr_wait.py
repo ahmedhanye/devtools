@@ -561,6 +561,600 @@ class PrWaitTests(unittest.TestCase):
         )
         self.assertFalse(ann_called["yes"])
 
+    def test_commit_status_description_and_chromatic_human_gate(self) -> None:
+        raw_statuses = json.dumps(
+            {
+                "statuses": [
+                    {
+                        "context": "UI Review",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/review?appId=1&number=256",
+                        "description": "Waiting for changes to be reviewed",
+                    },
+                    {
+                        "context": "UI Tests",
+                        "state": "pending",
+                        "target_url": "https://chromatic.com/build?appId=1&number=99",
+                        "description": "Building Storybook",
+                    },
+                    {
+                        "context": "UI Review",
+                        "state": "pending",
+                        "target_url": "https://evil-chromatic.com/review",
+                        "description": "Waiting for review",
+                    },
+                    {
+                        "context": "UI Tests",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/build?appId=1&number=100",
+                        "description": "",
+                    },
+                    {
+                        "context": "UI Tests",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/build?appId=1&number=101",
+                        "description": "12 changes accepted as baselines",
+                    },
+                    {
+                        "context": "Storybook Publish",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/build?appId=1&number=102",
+                        "description": "Ready for review",
+                    },
+                ]
+            }
+        )
+        parsed = pw.parse_commit_statuses(raw_statuses)
+        self.assertEqual(parsed[0]["description"], "Waiting for changes to be reviewed")
+        self.assertTrue(pw._is_human_gate_status(parsed[0]))
+        self.assertFalse(pw._is_human_gate_status(parsed[1]))  # active: building
+        self.assertFalse(pw._is_human_gate_status(parsed[2]))  # spoofed host
+        self.assertFalse(pw._is_human_gate_status(parsed[3]))  # empty description
+        self.assertTrue(pw._is_human_gate_status(parsed[4]))   # changes accepted
+        self.assertFalse(pw._is_human_gate_status(parsed[5]))  # non UI Review/Tests context
+        self.assertFalse(
+            pw._is_human_gate_status(
+                {
+                    "context": "UI Review",
+                    "state": "pending",
+                    "targetUrl": "javascript://www.chromatic.com/%0aalert(1)",
+                    "description": "Waiting for changes to be reviewed",
+                }
+            )
+        )
+        self.assertFalse(
+            pw._is_human_gate_status(
+                {
+                    "context": "UI Review",
+                    "state": "pending",
+                    "targetUrl": "http://www.chromatic.com/review?appId=1",
+                    "description": "Waiting for changes to be reviewed",
+                }
+            )
+        )
+
+        for active_desc in ("In progress", "Queued for build", "Uploading assets", "Capturing snapshots", "Running tests"):
+            self.assertFalse(
+                pw._is_human_gate_status(
+                    {
+                        "context": "UI Tests",
+                        "state": "pending",
+                        "targetUrl": "https://www.chromatic.com/build?appId=1",
+                        "description": active_desc,
+                    }
+                )
+            )
+
+        # Full run_pr_wait waits 2 stable polls after non-gated checks finish, then exits 0 as awaiting-human.
+        meta_ok = '{"number":256,"headRefOid":"abc123456789","reviewDecision":"APPROVED","mergeStateStatus":"BLOCKED","mergeable":"MERGEABLE"}'
+        checks_ok = json.dumps({"check_runs": [{"id": 1, "name": "ci", "status": "completed", "conclusion": "success"}]})
+        empty_threads = '{"data":{"repository":{"pullRequest":{"author":{"login":"dev"},"reviewThreads":{"nodes":[]}}}}}'
+        status_active = json.dumps(
+            {
+                "statuses": [
+                    {
+                        "context": "UI Tests",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/build?appId=1&number=99",
+                        "description": "Capturing snapshots",
+                    }
+                ]
+            }
+        )
+        status_gate = json.dumps(
+            {
+                "statuses": [
+                    {
+                        "context": "UI Review",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/review?appId=1&number=256",
+                        "description": "26 changes awaiting review",
+                    }
+                ]
+            }
+        )
+        status_gate_changed = json.dumps(
+            {
+                "statuses": [
+                    {
+                        "context": "UI Review",
+                        "state": "pending",
+                        "target_url": "https://www.chromatic.com/review?appId=1&number=256",
+                        "description": "27 unreviewed changes",
+                    }
+                ]
+            }
+        )
+        poll_seq = [status_active, status_gate, status_gate_changed, status_gate_changed]
+        poll_idx = {"i": 0}
+
+        def gate_handler(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                val = poll_seq[min(poll_idx["i"], len(poll_seq) - 1)]
+                poll_idx["i"] += 1
+                return wr.WorkflowCommandResult(0, val, "")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        clock = FakeClock()
+        rt, out, _ = _make_runtime(gate_handler, clock)
+        code = pw.run_pr_wait(rt, pr_number=256, timeout_sec=120, interval_sec=10)
+        self.assertEqual(code, 0)
+        self.assertEqual(poll_idx["i"], 4)  # active + gate v1 + gate v2 (reset) + gate v2 (confirmed)
+        joined = "\n".join(out)
+        self.assertIn("wait result: awaiting-human (exit 0,", joined)
+        self.assertIn("Awaiting human action:", joined)
+        self.assertIn("27 unreviewed changes", joined)
+        self.assertIn("https://www.chromatic.com/review?appId=1&number=256", joined)
+        self.assertIn("Next action:", joined)
+        self.assertIn("Stop polling", joined)
+
+        # Human-gate-only with unconfirmed awaiting-reviewer thread runs comment-wait, emits Warnings:, and exits 0.
+        unconfirmed_threads = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "author": {"login": "dev"},
+                            "reviewThreads": {
+                                "nodes": [
+                                    {
+                                        "isResolved": False,
+                                        "isOutdated": False,
+                                        "path": "ui.tsx",
+                                        "line": 12,
+                                        "comments": {"nodes": [{"databaseId": 77, "author": {"login": "dev"}, "body": "addressed"}]},
+                                    }
+                                ]
+                            },
+                        }
+                    }
+                }
+            }
+        )
+        clock_cw = FakeClock()
+        rt_cw, out_cw, _ = _make_runtime(
+            lambda _c, args: wr.WorkflowCommandResult(
+                0,
+                meta_ok
+                if args[:2] == ["pr", "view"]
+                else (checks_ok if any("check-runs" in a for a in args) else (status_gate if any("/status" in a for a in args) else unconfirmed_threads)),
+                "",
+            ),
+            clock_cw,
+        )
+        code_cw = pw.run_pr_wait(rt_cw, pr_number=256, timeout_sec=120, interval_sec=10, comment_wait_sec=15)
+        self.assertEqual(code_cw, 0)
+        joined_cw = "\n".join(out_cw)
+        self.assertIn("wait result: awaiting-human (exit 0,", joined_cw)
+        self.assertIn("Warnings:", joined_cw)
+        self.assertIn("1 awaiting-reviewer thread(s) still unconfirmed after 15s comment wait: ui.tsx:12", joined_cw)
+        self.assertIn("Awaiting human action:", joined_cw)
+        self.assertIn("Next action:", joined_cw)
+        self.assertGreaterEqual(clock_cw.current_ms, 25_000.0)  # 10s confirm + 15s comment wait
+
+        # Overall timeout expiring during comment wait after 2 stable human-gate polls still emits Warnings: and exits 0.
+        clock_cw_to = FakeClock()
+        rt_cw_to, out_cw_to, _ = _make_runtime(
+            lambda _c, args: wr.WorkflowCommandResult(
+                0,
+                meta_ok
+                if args[:2] == ["pr", "view"]
+                else (checks_ok if any("check-runs" in a for a in args) else (status_gate if any("/status" in a for a in args) else unconfirmed_threads)),
+                "",
+            ),
+            clock_cw_to,
+        )
+        code_cw_to = pw.run_pr_wait(rt_cw_to, pr_number=256, timeout_sec=20, interval_sec=10, comment_wait_sec=120)
+        self.assertEqual(code_cw_to, 0)
+        joined_cw_to = "\n".join(out_cw_to)
+        self.assertIn("wait result: awaiting-human (exit 0,", joined_cw_to)
+        self.assertIn("Warnings:", joined_cw_to)
+        self.assertIn("still unconfirmed after 120s comment wait: ui.tsx:12", joined_cw_to)
+        self.assertIn("Next action:", joined_cw_to)
+
+        # Human-gate-only with needs-reply thread exits 0 immediately after 2 stable polls without comment-wait sleep.
+        needs_reply_threads = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "author": {"login": "dev"},
+                            "reviewThreads": {
+                                "nodes": [
+                                    {
+                                        "isResolved": False,
+                                        "isOutdated": False,
+                                        "path": "ui.tsx",
+                                        "line": 20,
+                                        "comments": {"nodes": [{"databaseId": 88, "author": {"login": "rev"}, "body": "check contrast"}]},
+                                    }
+                                ]
+                            },
+                        }
+                    }
+                }
+            }
+        )
+        clock_nr = FakeClock()
+        rt_nr, out_nr, _ = _make_runtime(
+            lambda _c, args: wr.WorkflowCommandResult(
+                0,
+                meta_ok
+                if args[:2] == ["pr", "view"]
+                else (checks_ok if any("check-runs" in a for a in args) else (status_gate if any("/status" in a for a in args) else needs_reply_threads)),
+                "",
+            ),
+            clock_nr,
+        )
+        code_nr = pw.run_pr_wait(rt_nr, pr_number=256, timeout_sec=120, interval_sec=10, comment_wait_sec=60)
+        self.assertEqual(code_nr, 0)
+        self.assertEqual(clock_nr.current_ms, 10_000.0)  # only the 10s confirmation poll
+        joined_nr = "\n".join(out_nr)
+        self.assertIn("wait result: awaiting-human (exit 0,", joined_nr)
+        self.assertIn("Needs-reply threads:", joined_nr)
+        self.assertIn("Next action:", joined_nr)
+
+        # Failed commit status prints description too.
+        status_fail = json.dumps(
+            {
+                "statuses": [
+                    {
+                        "context": "UI Tests",
+                        "state": "failure",
+                        "target_url": "https://www.chromatic.com/build?appId=1&number=7",
+                        "description": "Build failed",
+                    }
+                ]
+            }
+        )
+        rt_f, out_f, _ = _make_runtime(
+            lambda _c, args: wr.WorkflowCommandResult(
+                0,
+                meta_ok
+                if args[:2] == ["pr", "view"]
+                else (checks_ok if any("check-runs" in a for a in args) else (status_fail if any("/status" in a for a in args) else empty_threads)),
+                "",
+            ),
+            FakeClock(),
+        )
+        self.assertEqual(pw.run_pr_wait(rt_f, pr_number=256, timeout_sec=60, interval_sec=10), 1)
+        self.assertIn("Build failed", "\n".join(out_f))
+
+        # Timeout after only 1 human-gate poll returns timed-out (exit 3), not awaiting-human (exit 0).
+        clock_1p = FakeClock()
+
+        def gate_timeout_handler(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                return wr.WorkflowCommandResult(0, status_gate, "")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        rt_1p, out_1p, _ = _make_runtime(gate_timeout_handler, clock_1p)
+        code_1p = pw.run_pr_wait(rt_1p, pr_number=256, timeout_sec=1, interval_sec=10)
+        self.assertEqual(code_1p, 3)
+        self.assertIn("wait result: timed-out (exit 3,", "\n".join(out_1p))
+
+        # Deadline expiring right on poll 1 with a human gate also returns timed-out (exit 3).
+        clock_p1_exp = FakeClock()
+
+        def gate_exp_on_poll1(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                clock_p1_exp.sleep(5000.0)
+                return wr.WorkflowCommandResult(0, status_gate, "")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        rt_p1_exp, out_p1_exp, _ = _make_runtime(gate_exp_on_poll1, clock_p1_exp)
+        code_p1_exp = pw.run_pr_wait(rt_p1_exp, pr_number=256, timeout_sec=2, interval_sec=10)
+        self.assertEqual(code_p1_exp, 3)
+        self.assertIn("wait result: timed-out (exit 3,", "\n".join(out_p1_exp))
+
+        # Brand-new human gate appearing after an empty poll resets stability and waits for confirmation.
+        status_empty = '{"statuses":[]}'
+        empty_then_gate = [status_empty, status_gate, status_gate]
+        etg_idx = {"i": 0}
+
+        def empty_then_gate_handler(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                val = empty_then_gate[min(etg_idx["i"], len(empty_then_gate) - 1)]
+                etg_idx["i"] += 1
+                return wr.WorkflowCommandResult(0, val, "")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        clock_etg = FakeClock()
+        rt_etg, out_etg, _ = _make_runtime(empty_then_gate_handler, clock_etg)
+        code_etg = pw.run_pr_wait(rt_etg, pr_number=256, timeout_sec=120, interval_sec=10)
+        self.assertEqual(code_etg, 0)
+        self.assertEqual(etg_idx["i"], 3)  # empty + gateA (reset) + gateA (confirmed)
+        self.assertIn("wait result: awaiting-human (exit 0,", "\n".join(out_etg))
+
+        # Changed gateB observed as deadline expires after gateA was confirmed returns timed-out (exit 3).
+        gate_change_seq = [status_gate, status_gate, status_gate_changed]
+        gc_idx = {"i": 0}
+        clock_gc = FakeClock()
+
+        def gate_change_timeout_handler(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                idx = gc_idx["i"]
+                gc_idx["i"] += 1
+                if idx == 2:
+                    clock_gc.sleep(10_000.0)  # advance past timeout_sec=25 during poll 3
+                return wr.WorkflowCommandResult(0, gate_change_seq[min(idx, len(gate_change_seq) - 1)], "")
+            return wr.WorkflowCommandResult(0, unconfirmed_threads, "")
+
+        rt_gc, out_gc, _ = _make_runtime(gate_change_timeout_handler, clock_gc)
+        code_gc = pw.run_pr_wait(rt_gc, pr_number=256, timeout_sec=25, interval_sec=10, comment_wait_sec=120)
+        self.assertEqual(code_gc, 3)
+        self.assertEqual(gc_idx["i"], 3)
+        self.assertIn("wait result: timed-out (exit 3,", "\n".join(out_gc))
+
+    def test_pr_wait_retries_transient_5xx_and_flushes_on_sigterm(self) -> None:
+        import signal
+        from unittest.mock import patch
+
+        meta_ok = '{"number":5,"headRefOid":"abcdef123456","reviewDecision":"APPROVED","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE"}'
+        checks_ok = json.dumps({"check_runs": [{"id": 1, "name": "ci", "status": "completed", "conclusion": "success"}]})
+        empty_threads = '{"data":{"repository":{"pullRequest":{"author":{"login":"dev"},"reviewThreads":{"nodes":[]}}}}}'
+        calls = {"threads": 0}
+
+        def retry_handler(_c: str, args: list[str]) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"statuses":[]}', "")
+            calls["threads"] += 1
+            if calls["threads"] == 1:
+                return wr.WorkflowCommandResult(1, "", "gh: HTTP 502 Bad Gateway")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        clock = FakeClock()
+        rt, out, _ = _make_runtime(retry_handler, clock)
+        self.assertEqual(pw.run_pr_wait(rt, pr_number=5, timeout_sec=60, interval_sec=10, comment_wait_sec=0), 0)
+        self.assertEqual(calls["threads"], 3)  # 1 failed + 1 retry on poll 1, 1 on poll 2
+        self.assertIn("wait result: green", "\n".join(out))
+
+        # SIGTERM during sleep flushes latest snapshot and exits 143, restoring handler.
+        registered: dict[int, object] = {}
+        restored: list[tuple[int, object]] = []
+        orig_handler = object()
+
+        def fake_signal(sig: int, handler: object) -> object:
+            if sig == signal.SIGTERM:
+                if handler is orig_handler:
+                    restored.append((sig, handler))
+                else:
+                    registered[sig] = handler
+            return orig_handler
+
+        checks_pending = json.dumps({"check_runs": [{"id": 1, "name": "build", "status": "in_progress"}]})
+        clock_sig = FakeClock()
+
+        def sleep_triggers_sigterm(ms: float) -> None:
+            clock_sig.sleep(ms)
+            h = registered.get(signal.SIGTERM)
+            if callable(h):
+                h(signal.SIGTERM, None)
+
+        base_sig = wr.WorkflowIoRuntime(
+            lambda _c, args, _o=None: wr.WorkflowCommandResult(
+                0,
+                meta_ok
+                if args[:2] == ["pr", "view"]
+                else (checks_pending if any("check-runs" in a for a in args) else ('{"statuses":[]}' if any("/status" in a for a in args) else empty_threads)),
+                "",
+            ),
+            lambda m: out_sig.append(m),
+            lambda _m: None,
+            "/tmp",
+        )
+        out_sig: list[str] = []
+        rt_sig = pw.PrWaitRuntime(base=base_sig, now_fn=clock_sig.now, sleep_fn=sleep_triggers_sigterm)
+        with patch.object(pw.signal, "signal", side_effect=fake_signal):
+            code_sig = pw.run_pr_wait(rt_sig, pr_number=5, timeout_sec=120, interval_sec=10)
+        self.assertEqual(code_sig, 143)
+        self.assertEqual(len(restored), 1)
+        joined_sig = "\n".join(out_sig)
+        self.assertIn("wait result: interrupted (exit 143,", joined_sig)
+        self.assertIn("Still pending:", joined_sig)
+
+        # SIGTERM during transient 502 retry sleep immediately aborts with exit 143 and no extra gh calls.
+        retry_sig_calls = {"threads": 0}
+        registered_retry: dict[int, object] = {}
+        restored_retry: list[tuple[int, object]] = []
+        orig_retry_handler = object()
+
+        def fake_retry_signal(sig: int, handler: object) -> object:
+            if sig == signal.SIGTERM:
+                if handler is orig_retry_handler:
+                    restored_retry.append((sig, handler))
+                else:
+                    registered_retry[sig] = handler
+            return orig_retry_handler
+
+        clock_retry_sig = FakeClock()
+        out_retry_sig: list[str] = []
+
+        def sleep_sigterm_during_retry(ms: float) -> None:
+            clock_retry_sig.sleep(ms)
+            h = registered_retry.get(signal.SIGTERM)
+            if callable(h):
+                h(signal.SIGTERM, None)
+
+        def retry_sig_exec(
+            _c: str, args: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_ok, "")
+            if any("/status" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"statuses":[]}', "")
+            retry_sig_calls["threads"] += 1
+            return wr.WorkflowCommandResult(1, "", "gh: HTTP 502 Bad Gateway")
+
+        base_retry_sig = wr.WorkflowIoRuntime(retry_sig_exec, out_retry_sig.append, lambda _m: None, "/tmp")
+        rt_retry_sig = pw.PrWaitRuntime(
+            base=base_retry_sig, now_fn=clock_retry_sig.now, sleep_fn=sleep_sigterm_during_retry
+        )
+        with patch.object(pw.signal, "signal", side_effect=fake_retry_signal):
+            code_retry_sig = pw.run_pr_wait(rt_retry_sig, pr_number=5, timeout_sec=120, interval_sec=10)
+        self.assertEqual(code_retry_sig, 143)
+        self.assertEqual(retry_sig_calls["threads"], 1)
+        self.assertEqual(len(restored_retry), 1)
+        self.assertIn("wait result: interrupted (exit 143,", "\n".join(out_retry_sig))
+
+        # SIGTERM arriving during _fetch_failed_check_detail returns interrupted (143) and skips remaining checks.
+        checks_two_failed = json.dumps(
+            {
+                "check_runs": [
+                    {"id": 101, "name": "c1", "status": "completed", "conclusion": "failure", "html_url": "https://u/1"},
+                    {"id": 102, "name": "c2", "status": "completed", "conclusion": "failure", "html_url": "https://u/2"},
+                ]
+            }
+        )
+        registered_detail: dict[int, object] = {}
+        restored_detail: list[tuple[int, object]] = []
+        orig_detail_handler = object()
+        detail_calls: list[str] = []
+        out_detail_sig: list[str] = []
+
+        def fake_detail_signal(sig: int, handler: object) -> object:
+            if sig == signal.SIGTERM:
+                if handler is orig_detail_handler:
+                    restored_detail.append((sig, handler))
+                else:
+                    registered_detail[sig] = handler
+            return orig_detail_handler
+
+        def detail_sig_exec(
+            _c: str, args: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if args[:2] == ["pr", "view"]:
+                return wr.WorkflowCommandResult(0, meta_ok, "")
+            if any("check-runs/101" in a for a in args):
+                detail_calls.append(args[1])
+                h = registered_detail.get(signal.SIGTERM)
+                if callable(h):
+                    h(signal.SIGTERM, None)
+                return wr.WorkflowCommandResult(0, '{"output":{"title":"F","summary":"S"}}', "")
+            if any("check-runs/102" in a for a in args):
+                detail_calls.append(args[1])
+                return wr.WorkflowCommandResult(0, '{"output":{"title":"F2","summary":"S2"}}', "")
+            if any("check-runs" in a for a in args):
+                return wr.WorkflowCommandResult(0, checks_two_failed, "")
+            if any("/status" in a for a in args):
+                return wr.WorkflowCommandResult(0, '{"statuses":[]}', "")
+            return wr.WorkflowCommandResult(0, empty_threads, "")
+
+        rt_detail_sig = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(detail_sig_exec, out_detail_sig.append, lambda _m: None, "/tmp"),
+            now_fn=FakeClock().now,
+            sleep_fn=FakeClock().sleep,
+        )
+        with patch.object(pw.signal, "signal", side_effect=fake_detail_signal):
+            code_detail_sig = pw.run_pr_wait(rt_detail_sig, pr_number=5, timeout_sec=60, interval_sec=10)
+        self.assertEqual(code_detail_sig, 143)
+        self.assertFalse(any("check-runs/102" in c for c in detail_calls))
+        self.assertEqual(len(restored_detail), 1)
+        self.assertIn("wait result: interrupted (exit 143,", "\n".join(out_detail_sig))
+
+    def test_pr_wait_sigterm_cancels_active_subprocess_promptly(self) -> None:
+        import os
+        import signal
+        import sys
+        import threading
+        import time
+
+        base_real = wr.create_base_workflow_runtime()
+        out: list[str] = []
+
+        def sleeping_exec(
+            cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if cmd == "gh" and args[:2] == ["pr", "view"]:
+                return base_real.exec(
+                    sys.executable, ["-c", "import time; time.sleep(10)"], opts
+                )
+            return wr.WorkflowCommandResult(0, "", "")
+
+        rt = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(sleeping_exec, out.append, lambda _m: None, "/tmp")
+        )
+        prev_handler = signal.getsignal(signal.SIGTERM)
+        timer = threading.Timer(0.15, lambda: os.kill(os.getpid(), signal.SIGTERM))
+        started = time.monotonic()
+        timer.start()
+        try:
+            code = pw.run_pr_wait(rt, pr_number=5, timeout_sec=10, interval_sec=1)
+        finally:
+            timer.cancel()
+        elapsed = time.monotonic() - started
+        self.assertEqual(code, 143)
+        self.assertLess(elapsed, 2.0)
+        self.assertIn("wait result: interrupted (exit 143,", "\n".join(out))
+        self.assertIs(signal.getsignal(signal.SIGTERM), prev_handler)
+
+        # _fetch_failed_check_detail respects pre-set cancel_event without spawning commands.
+        detail_calls: list[list[str]] = []
+
+        def spy_exec(
+            _cmd: str, args: list[str], _opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            detail_calls.append(args)
+            return wr.WorkflowCommandResult(0, '{"output":{"title":"T","summary":"S"}}', "")
+
+        rt_spy = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(spy_exec, lambda _m: None, lambda _m: None, "/tmp"),
+            now_fn=FakeClock().now,
+            sleep_fn=FakeClock().sleep,
+        )
+        cancelled = threading.Event()
+        cancelled.set()
+        self.assertIsNone(
+            pw._fetch_failed_check_detail(rt_spy, 101, 1000.0, cancel_event=cancelled)
+        )
+        self.assertEqual(detail_calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

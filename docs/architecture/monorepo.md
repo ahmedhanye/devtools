@@ -30,7 +30,7 @@ All packages and apps also depend on `packages/core` (browser-safe schemas and e
 
 ## Dependency boundaries
 
-Workspace imports are enforced by `bun run boundaries` (`turbo boundaries`) and `linker = "isolated"` in [`bunfig.toml`](../../bunfig.toml). Intra-package zones are enforced by `bun run fallow:arch` via [`.fallowrc.json`](../../.fallowrc.json):
+Workspace imports are enforced by `bun run boundaries` (`turbo boundaries`) and `linker = "isolated"` in [`bunfig.toml`](../../bunfig.toml). Intra-package zones are enforced by `bunx fallow architecture` via [`.fallowrc.json`](../../.fallowrc.json):
 
 1. **Unidirectional package hierarchy.** `packages/*` never import from `apps/*` or `site/`.
 2. **Browser-safe vs. Node/Bun subpaths.** `@devtools/core` (`.`) and `@devtools/lighthouse/schemas` avoid Node/Bun APIs so `apps/frontend` imports only pure Effect v4 schemas. Oxlint (`.oxlintrc.json`, `apps/frontend/.oxlintrc.json`) and Fallow (`bannedDependencies` in `.fallowrc.json`) restrict both `apps/frontend` and `@devtools/core` root (`packages/core/src/**` excluding `src/node/**`) to the 8 stable schema subpaths, blocking runtime subpaths and `@effect/*` transitively.

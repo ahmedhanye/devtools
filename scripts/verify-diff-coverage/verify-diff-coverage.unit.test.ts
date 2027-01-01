@@ -618,5 +618,47 @@ diff --git a/counter.ts b/counter.ts
       expect(envCode).toBe(0);
       expect(seenBase).toBe("origin/custom-base");
     });
+
+    it("trims BASE_REF and falls back to origin/main when BASE_REF is whitespace-only", async () => {
+      const seenBases: string[] = [];
+      const gitCommand = (args: string[]) => {
+        if (args[0] === "merge-base") {
+          seenBases.push(args[1] ?? "");
+        }
+        return { status: 0, stdout: "" };
+      };
+      expect(
+        await runCli([], {
+          env: { BASE_REF: "   \t  " },
+          fileExists: () => true,
+          error: () => {},
+          gitCommand,
+          log: () => {},
+        }),
+      ).toBe(0);
+      expect(
+        await runCli([], {
+          env: { BASE_REF: "  origin/trimmed  " },
+          fileExists: () => true,
+          error: () => {},
+          gitCommand,
+          log: () => {},
+        }),
+      ).toBe(0);
+      expect(
+        verifyDiffCoverage({
+          baseRef: "   ",
+          fileExists: () => true,
+          error: () => {},
+          gitCommand,
+          log: () => {},
+        }),
+      ).toBe(0);
+      expect(seenBases).toEqual([
+        "origin/main",
+        "origin/trimmed",
+        "origin/main",
+      ]);
+    });
   });
 });

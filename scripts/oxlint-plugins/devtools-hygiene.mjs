@@ -9,6 +9,7 @@
 /**
  * @typedef {{
  *   type: string;
+ *   importKind?: string;
  *   loc?: AstLoc;
  *   computed?: boolean;
  *   name?: string;
@@ -61,7 +62,7 @@ const BOUNDARY_PATH_PATTERNS = [
   /(?:^|\/)packages\/lighthouse\/src\/(?:application|config|contracts|domain)\/index\.ts$/,
 ];
 
-const UNIT_TEST_FILE_RE = /\.unit\.test\.[jt]sx?$/;
+const UNIT_TEST_FILE_RE = /\.unit\.test\.(?:[cm]?[jt]s|[jt]sx)$/;
 const SELECTOR_TARGET_RE =
   /\.unit\.test\.[jt]sx?$|\.stories\.[jt]sx?$|\/site\/tests\/|^site\/tests\//;
 const TEST_ID_QUERY_RE = /^(?:get|find|query)(?:All)?ByTestId$/;
@@ -74,6 +75,66 @@ const ATTR_METHOD_NAMES = new Set([
 ]);
 const HTTP_MODULES = new Set(["node:http", "http", "node:https", "https"]);
 const CHILD_PROCESS_MODULES = new Set(["node:child_process", "child_process"]);
+const CHILD_PROCESS_METHODS = new Set([
+  "spawn",
+  "spawnSync",
+  "exec",
+  "execSync",
+  "execFile",
+  "execFileSync",
+  "fork",
+]);
+const PLATFORM_RUNTIME_MODULES = new Set([
+  "@effect/platform-bun",
+  "@effect/platform-node",
+]);
+const PLATFORM_RUNTIME_EXPORTS = new Set([
+  "BunServices",
+  "BunFileSystem",
+  "BunChildProcessSpawner",
+  "BunRuntime",
+  "BunHttpServer",
+  "BunHttpClient",
+  "BunHttpPlatform",
+  "BunSocket",
+  "BunSocketServer",
+  "BunDatagramSocket",
+  "BunTerminal",
+  "BunStdio",
+  "BunWorker",
+  "BunWorkerRunner",
+  "BunRedis",
+  "BunDns",
+  "BunAddressResolver",
+  "BunClusterHttp",
+  "BunClusterSocket",
+  "NodeServices",
+  "NodeFileSystem",
+  "NodeChildProcessSpawner",
+  "NodeChildProcessProxy",
+  "NodeRuntime",
+  "NodeHttpServer",
+  "NodeHttpClient",
+  "NodeHttpPlatform",
+  "NodeSocket",
+  "NodeSocketServer",
+  "NodeDatagramSocket",
+  "NodeTerminal",
+  "NodeStdio",
+  "NodeWorker",
+  "NodeWorkerRunner",
+  "NodeDns",
+  "NodeAddressResolver",
+  "NodeClusterHttp",
+  "NodeClusterSocket",
+]);
+const PLATFORM_RUNTIME_SUBPATHS = new Set(
+  [...PLATFORM_RUNTIME_EXPORTS].map((name) =>
+    name.startsWith("Bun")
+      ? `@effect/platform-bun/${name}`
+      : `@effect/platform-node/${name}`,
+  ),
+);
 
 /** @param {string} filename - File path to normalize to POSIX separators. */
 function normalizeFilename(filename) {
@@ -110,11 +171,17 @@ function getAllComments(context) {
 
 /**
  * @param {AstNode | null | undefined} node - MemberExpression AST node.
- * @returns {string | null} Static identifier property name if uncomputed.
+ * @returns {string | null} Static identifier or string-literal property name.
  */
 function getPropertyName(node) {
-  if (node == null || node.computed === true) {
+  if (node == null) {
     return null;
+  }
+  if (node.computed === true) {
+    return node.property?.type === "Literal" &&
+      typeof node.property.value === "string"
+      ? node.property.value
+      : null;
   }
   return node.property?.type === "Identifier" &&
     typeof node.property.name === "string"
@@ -226,12 +293,93 @@ const noInternalBarrelReexportRule = {
   },
 };
 
+/** @param {AstNode} spec - Import specifier AST node. */
+function isNamespaceOrDefault(spec) {
+  return (
+    (spec.type === "ImportDefaultSpecifier" ||
+      spec.type === "ImportNamespaceSpecifier") &&
+    typeof spec.local?.name === "string"
+  );
+}
+
+/**
+ * @param {AstNode} spec - Import specifier AST node.
+ * @param {string | Set<string>} expected - Allowed imported identifier name(s).
+ * @returns {boolean} True when `spec` is a named import matching `expected`.
+ */
+function matchesNamedImport(spec, expected) {
+  if (
+    spec.type !== "ImportSpecifier" ||
+    typeof spec.imported?.name !== "string"
+  ) {
+    return false;
+  }
+  return typeof expected === "string"
+    ? spec.imported.name === expected
+    : expected.has(spec.imported.name);
+}
+
+/**
+ * @param {string} source - Module specifier string.
+ * @param {AstNode} spec - Import specifier AST node.
+ * @param {{ httpDefaultNames: Set<string>; createServerNames: Set<string>; childProcessDefaultNames: Set<string>; spawnSyncNames: Set<string>; runtimeLayerNames: Set<string>; runtimeNamespaceNames: Set<string> }} tracked - Tracked local identifiers.
+ * @param {RuleContext} context - Oxlint rule context.
+ */
+function recordUnitTestImportSpecifier(source, spec, tracked, context) {
+  if (spec.importKind === "type") {
+    return;
+  }
+  const localName =
+    typeof spec.local?.name === "string" ? spec.local.name : null;
+  if (HTTP_MODULES.has(source)) {
+    if (isNamespaceOrDefault(spec) && localName !== null) {
+      tracked.httpDefaultNames.add(localName);
+    } else if (matchesNamedImport(spec, "createServer") && localName !== null) {
+      tracked.createServerNames.add(localName);
+    }
+    return;
+  }
+  if (CHILD_PROCESS_MODULES.has(source)) {
+    if (isNamespaceOrDefault(spec) && localName !== null) {
+      tracked.childProcessDefaultNames.add(localName);
+    } else if (
+      matchesNamedImport(spec, CHILD_PROCESS_METHODS) &&
+      localName !== null
+    ) {
+      tracked.spawnSyncNames.add(localName);
+    }
+    return;
+  }
+  if (PLATFORM_RUNTIME_MODULES.has(source)) {
+    if (isNamespaceOrDefault(spec) && localName !== null) {
+      tracked.runtimeNamespaceNames.add(localName);
+    } else if (
+      matchesNamedImport(spec, PLATFORM_RUNTIME_EXPORTS) &&
+      localName !== null
+    ) {
+      tracked.runtimeLayerNames.add(localName);
+    }
+    return;
+  }
+  if (PLATFORM_RUNTIME_SUBPATHS.has(source)) {
+    if (isNamespaceOrDefault(spec) && localName !== null) {
+      tracked.runtimeLayerNames.add(localName);
+    } else if (matchesNamedImport(spec, "layer")) {
+      context.report({
+        node: spec,
+        messageId: "forbiddenRuntime",
+        data: { name: localName ?? "layer" },
+      });
+    }
+  }
+}
+
 const noUnitTestRuntimeRule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Ban live servers, subprocess spawns, and managed SQLite databases inside *.unit.test.* files.",
+        "Ban live servers, subprocess spawns, managed SQLite databases, and real platform runtime/FS layers inside *.unit.test.* files.",
     },
     messages: {
       forbiddenRuntime:
@@ -250,11 +398,29 @@ const noUnitTestRuntimeRule = {
     /** @type {Set<string>} */
     const createServerNames = new Set();
     /** @type {Set<string>} */
+    const childProcessDefaultNames = new Set();
+    /** @type {Set<string>} */
     const spawnSyncNames = new Set();
+    /** @type {Set<string>} */
+    const runtimeLayerNames = new Set(PLATFORM_RUNTIME_EXPORTS);
+    /** @type {Set<string>} */
+    const runtimeNamespaceNames = new Set();
+
+    const tracked = {
+      httpDefaultNames,
+      createServerNames,
+      childProcessDefaultNames,
+      spawnSyncNames,
+      runtimeLayerNames,
+      runtimeNamespaceNames,
+    };
 
     return {
       /** @param {AstNode} node - ImportDeclaration AST node. */
       ImportDeclaration(node) {
+        if (node.importKind === "type") {
+          return;
+        }
         const source =
           node.source != null && typeof node.source.value === "string"
             ? node.source.value
@@ -263,28 +429,39 @@ const noUnitTestRuntimeRule = {
           return;
         }
         for (const spec of node.specifiers) {
-          if (HTTP_MODULES.has(source)) {
-            if (
-              (spec.type === "ImportDefaultSpecifier" ||
-                spec.type === "ImportNamespaceSpecifier") &&
-              typeof spec.local?.name === "string"
-            ) {
-              httpDefaultNames.add(spec.local.name);
-            } else if (
-              spec.type === "ImportSpecifier" &&
-              spec.imported?.name === "createServer" &&
-              typeof spec.local?.name === "string"
-            ) {
-              createServerNames.add(spec.local.name);
-            }
-          } else if (CHILD_PROCESS_MODULES.has(source)) {
-            if (
-              spec.type === "ImportSpecifier" &&
-              spec.imported?.name === "spawnSync" &&
-              typeof spec.local?.name === "string"
-            ) {
-              spawnSyncNames.add(spec.local.name);
-            }
+          recordUnitTestImportSpecifier(source, spec, tracked, context);
+        }
+      },
+      /** @param {AstNode} node - MemberExpression AST node. */
+      MemberExpression(node) {
+        if (getPropertyName(node) !== "layer") {
+          return;
+        }
+        if (
+          node.object?.type === "Identifier" &&
+          typeof node.object.name === "string" &&
+          runtimeLayerNames.has(node.object.name)
+        ) {
+          context.report({
+            node,
+            messageId: "forbiddenRuntime",
+            data: { name: `${node.object.name}.layer` },
+          });
+          return;
+        }
+        if (
+          node.object?.type === "MemberExpression" &&
+          node.object.object?.type === "Identifier" &&
+          typeof node.object.object.name === "string" &&
+          runtimeNamespaceNames.has(node.object.object.name)
+        ) {
+          const exportName = getPropertyName(node.object);
+          if (exportName !== null && PLATFORM_RUNTIME_EXPORTS.has(exportName)) {
+            context.report({
+              node,
+              messageId: "forbiddenRuntime",
+              data: { name: `${node.object.object.name}.${exportName}.layer` },
+            });
           }
         }
       },
@@ -324,6 +501,18 @@ const noUnitTestRuntimeRule = {
               node,
               messageId: "forbiddenRuntime",
               data: { name: `${objName}.createServer` },
+            });
+            return;
+          }
+          if (
+            childProcessDefaultNames.has(objName) &&
+            propName !== null &&
+            CHILD_PROCESS_METHODS.has(propName)
+          ) {
+            context.report({
+              node,
+              messageId: "forbiddenRuntime",
+              data: { name: `${objName}.${propName}` },
             });
           }
           return;

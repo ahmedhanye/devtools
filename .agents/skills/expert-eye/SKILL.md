@@ -7,7 +7,7 @@ disable-model-invocation: true
 ## Workflow
 
 1. **Gate scope.** Require an explicit topic, problem, files, or subsystem; if missing, stop and ask before proceeding.
-2. **Delegate missing evidence.** For any unverified claim or unknown not already covered by reports passed into or produced in this run, read and run [investigate](../investigate/SKILL.md).
+2. **Delegate missing evidence.** For any unverified claim or unknown not already covered by reports passed into or produced in this run, read and run [investigate](../investigate/SKILL.md), skipping step 2's chat reply.
 3. **Synthesize domain-expert advice.** Read the returned `.scratch/` reports, weigh trade-offs, challenge weak assumptions, discard cosmetic nits, and prioritize high-impact advice.
 
 ## Notes

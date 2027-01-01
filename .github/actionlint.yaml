@@ -1,5 +1,5 @@
 paths:
   .github/workflows/*.{yml,yaml}:
     ignore:
-      - 'unexpected key "queue" for "concurrency" section'
       - 'specifying action "\$/.+" in invalid format because ref is missing'
+      - 'reusable workflow call "\$/.+" at "uses" is not following the format'

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { YAML } from "bun";
 
@@ -51,7 +51,9 @@ const HARNESS_TOOL_REGEX =
   /\b(?:invoke_subagent|write_file|edit_file|read_file|run_command|manage_task|manage_subagents|send_message|ArtifactMetadata|Call the Skill tool|Skill tool)\b/g;
 
 const REPO_PATH_LEAKAGE_REGEX =
-  /(?:^|[\s"'`([<])((?:docs|apps|packages|site)\/[a-zA-Z0-9_.*-]+)/g;
+  /(?:^|[\s"'`([<])((?:\.\.\/|\.\/)*(?:docs|apps|packages|site|scripts)\/[a-zA-Z0-9_.*-]+)/g;
+
+const SCRATCH_SEGMENT_REGEX = /(?:^|\/)\.scratch(?:\/|$)/;
 
 const HARDCODED_AGENTS_LINK_REGEX =
   /\[[^\]]*\.agents\/skills\/[^\]]*\]\([^)]+\)/g;
@@ -231,7 +233,7 @@ export function checkMachinePaths(
     const matches = line.match(MACHINE_PATH_REGEX);
     if (!matches) return [];
     return matches
-      .filter((m) => !m.includes(".scratch") && !m.includes("/path/to/"))
+      .filter((m) => !SCRATCH_SEGMENT_REGEX.test(m) && !m.includes("/path/to/"))
       .map((match): Finding => ({
         file: filePath,
         line: idx + 1,
@@ -327,14 +329,7 @@ function isPrecededByExamplePhrase(
   line: string,
   matchIndexInLine: number,
 ): boolean {
-  const before = line.slice(0, matchIndexInLine);
-  const lastClauseBreak = Math.max(
-    before.lastIndexOf(". "),
-    before.lastIndexOf("; "),
-  );
-  const clause =
-    lastClauseBreak === -1 ? before : before.slice(lastClauseBreak + 2);
-  return /\bfor example,/i.test(clause);
+  return /\bfor example,[\s"'`([<]*$/i.test(line.slice(0, matchIndexInLine));
 }
 
 function isExampleOrCodeWrapped(
@@ -1146,6 +1141,310 @@ export function validateSkillOpenAiManifest(
   return findings;
 }
 
+const TS_SOURCE_PATH_REGEX =
+  /(?:^|[\s"'`(])((?:apps|packages|site|scripts)\/[a-zA-Z0-9_./-]+\.(?:[mc]?ts|tsx))/g;
+const TS_FENCE_OPEN_REGEX = /^(\s*)(`{3,}|~{3,})\s*(ts|typescript)\b/i;
+const FENCE_ANY_OPEN_REGEX = /^(\s*)(`{3,}|~{3,})/;
+const EXPORTED_DECL_REGEX =
+  /export\s+(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^>]*>)?\s*\(|export\s+const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s+)?(?:<[^>]*>)?\s*\(/g;
+
+function findMatchingParen(source: string, openIndex: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIndex; i < source.length; i++) {
+    const ch = source[i] ?? "";
+    if (quote !== null) {
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+    } else if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function isTypeLiteralBrace(source: string, braceIndex: number): boolean {
+  let prev = braceIndex - 1;
+  while (prev >= 0 && /\s/.test(source[prev] ?? "")) prev--;
+  const prevCh = source[prev] ?? "";
+  if (prevCh === ":" || prevCh === "|" || prevCh === "&" || prevCh === "?") {
+    return true;
+  }
+  return prevCh === ">" && source[prev - 1] === "=";
+}
+
+function readReturnTypeAnnotation(
+  source: string,
+  afterCloseParen: number,
+  isArrow: boolean,
+): string | null {
+  let idx = afterCloseParen;
+  while (idx < source.length && /\s/.test(source[idx] ?? "")) idx++;
+  if (source[idx] !== ":") return null;
+  idx++;
+
+  let angle = 0;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  const start = idx;
+
+  while (idx < source.length) {
+    const ch = source[idx] ?? "";
+    const next = source[idx + 1] ?? "";
+    if (ch === "<") angle++;
+    else if (ch === ">" && source[idx - 1] !== "=")
+      angle = Math.max(0, angle - 1);
+    else if (ch === "(") paren++;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "[") bracket++;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "{") {
+      if (
+        !isArrow &&
+        angle === 0 &&
+        paren === 0 &&
+        bracket === 0 &&
+        brace === 0 &&
+        !isTypeLiteralBrace(source, idx)
+      ) {
+        return source.slice(start, idx).trim();
+      }
+      brace++;
+    } else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (
+      isArrow &&
+      ch === "=" &&
+      next === ">" &&
+      angle === 0 &&
+      paren === 0 &&
+      bracket === 0 &&
+      brace === 0
+    ) {
+      return source.slice(start, idx).trim();
+    } else if (
+      !isArrow &&
+      ch === ";" &&
+      angle === 0 &&
+      paren === 0 &&
+      bracket === 0 &&
+      brace === 0
+    ) {
+      return source.slice(start, idx).trim();
+    }
+    idx++;
+  }
+  return null;
+}
+
+function normalizeTsType(raw: string): string {
+  return raw
+    .replace(/\s+/g, " ")
+    .replace(/\s*([<>(),:|&;{}])\s*/g, "$1")
+    .replace(/;}/g, "}")
+    .trim();
+}
+
+function extractExportedReturnTypes(
+  source: string,
+): Map<string, { returnType: string; lineOffset: number }> {
+  const result = new Map<string, { returnType: string; lineOffset: number }>();
+  for (const match of source.matchAll(EXPORTED_DECL_REGEX)) {
+    const fnName = match[1];
+    const constName = match[2];
+    const name = fnName ?? constName;
+    if (name === undefined || name.length === 0) continue;
+
+    const openParen = match.index + match[0].length - 1;
+    const closeParen = findMatchingParen(source, openParen);
+    if (closeParen === -1) continue;
+
+    const returnType = readReturnTypeAnnotation(
+      source,
+      closeParen + 1,
+      constName !== undefined,
+    );
+    if (returnType === null || returnType.length === 0) continue;
+
+    let lineOffset = 0;
+    for (let i = 0; i < match.index; i++) {
+      if (source[i] === "\n") lineOffset++;
+    }
+    if (!result.has(name)) {
+      result.set(name, { returnType, lineOffset });
+    }
+  }
+  return result;
+}
+
+function isPathWithinRepo(candidatePath: string, repoRoot: string): boolean {
+  if (isAbsolute(candidatePath)) return false;
+  const resolvedRoot = resolve(repoRoot);
+  const resolvedTarget = resolve(resolvedRoot, candidatePath);
+  const rel = relative(resolvedRoot, resolvedTarget);
+  return (
+    rel.length > 0 &&
+    rel !== ".." &&
+    !rel.startsWith(`..${sep}`) &&
+    !isAbsolute(rel)
+  );
+}
+
+function resolveDocBlockSourceFile(
+  lines: string[],
+  openLineIndex: number,
+  blockLines: string[],
+  repoRoot: string,
+): string | null {
+  const firstNonEmpty = blockLines.find((line) => line.trim().length > 0);
+  if (firstNonEmpty !== undefined) {
+    const headerMatch = /^\s*\/\/\s*([a-zA-Z0-9_./-]+\.(?:[mc]?ts|tsx))\b/.exec(
+      firstNonEmpty,
+    );
+    const headerPath = headerMatch?.[1];
+    if (
+      headerPath !== undefined &&
+      isPathWithinRepo(headerPath, repoRoot) &&
+      existsSync(resolve(repoRoot, headerPath))
+    ) {
+      return headerPath;
+    }
+  }
+
+  const candidates = new Set<string>();
+  const minLine = Math.max(0, openLineIndex - 6);
+  for (let i = openLineIndex - 1; i >= minLine; i--) {
+    const line = lines[i] ?? "";
+    if (/^#{1,6}\s/.test(line) || FENCE_ANY_OPEN_REGEX.test(line)) break;
+    for (const match of line.matchAll(TS_SOURCE_PATH_REGEX)) {
+      const rel = match[1];
+      if (
+        rel !== undefined &&
+        isPathWithinRepo(rel, repoRoot) &&
+        existsSync(resolve(repoRoot, rel))
+      ) {
+        candidates.add(rel);
+      }
+    }
+  }
+  if (candidates.size !== 1) return null;
+  return candidates.values().next().value ?? null;
+}
+
+/**
+ * Verifies explicitly annotated exported TS function and arrow-const return types in
+ * fenced `ts`/`typescript` blocks against their referenced live source file.
+ *
+ * Skips blocks without a single unambiguous existing repo-relative source file reference
+ * (leading `// path` comment or prose within 6 lines above) and skips declarations
+ * without an explicit return type annotation in source.
+ *
+ * @param content - Raw Markdown content to scan.
+ * @param filePath - Repository-relative path of the Markdown file being checked.
+ * @param repoRoot - Repository root directory. Defaults to `process.cwd()`.
+ * @returns Array of return-type drift findings.
+ */
+export function checkDocumentedTsSignatures(
+  content: string,
+  filePath: string,
+  repoRoot: string = process.cwd(),
+): Finding[] {
+  const lines = content.split("\n");
+  const findings: Finding[] = [];
+  const sourceCache = new Map<
+    string,
+    Map<string, { returnType: string; lineOffset: number }>
+  >();
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const tsMatch = TS_FENCE_OPEN_REGEX.exec(line);
+    if (tsMatch?.[2] === undefined || tsMatch[2].length === 0) {
+      const anyMatch = FENCE_ANY_OPEN_REGEX.exec(line);
+      if (anyMatch?.[2] !== undefined && anyMatch[2].length > 0) {
+        const marker = anyMatch[2];
+        i++;
+        while (i < lines.length) {
+          const inner = (lines[i] ?? "").trimStart();
+          i++;
+          if (inner.startsWith(marker)) {
+            break;
+          }
+        }
+        continue;
+      }
+      i++;
+      continue;
+    }
+
+    const marker = tsMatch[2];
+    const openIndex = i;
+    i++;
+    const blockLines: string[] = [];
+    while (i < lines.length) {
+      const current = lines[i] ?? "";
+      const closeMatch = FENCE_ANY_OPEN_REGEX.exec(current);
+      if (
+        closeMatch?.[2] !== undefined &&
+        closeMatch[2].length >= marker.length &&
+        closeMatch[2].startsWith(marker.slice(0, 1))
+      ) {
+        i++;
+        break;
+      }
+      blockLines.push(current);
+      i++;
+    }
+
+    const sourceRel = resolveDocBlockSourceFile(
+      lines,
+      openIndex,
+      blockLines,
+      repoRoot,
+    );
+    if (sourceRel === null) continue;
+
+    let liveExports = sourceCache.get(sourceRel);
+    if (!liveExports) {
+      liveExports = extractExportedReturnTypes(
+        readFileSync(resolve(repoRoot, sourceRel), "utf8"),
+      );
+      sourceCache.set(sourceRel, liveExports);
+    }
+
+    const docExports = extractExportedReturnTypes(blockLines.join("\n"));
+    for (const [symbol, docInfo] of docExports) {
+      const liveInfo = liveExports.get(symbol);
+      if (!liveInfo) continue;
+      if (
+        normalizeTsType(docInfo.returnType) !==
+        normalizeTsType(liveInfo.returnType)
+      ) {
+        findings.push({
+          file: filePath,
+          line: openIndex + 2 + docInfo.lineOffset,
+          rule: "docs/ts-return-type-drift",
+          message: `Documented return type for "${symbol}" (${docInfo.returnType}) does not match "${sourceRel}" (${liveInfo.returnType}).`,
+          severity: "error",
+        });
+      }
+    }
+  }
+
+  return findings;
+}
+
 /**
  * Validates an Engineering Doc file (root `*.md` or `docs/**\/*.md`).
  *
@@ -1162,6 +1461,7 @@ export function validateDocFile(
   return [
     ...runLocalMarkdownChecks(content, content, filePath, repoRoot),
     ...checkAgentHarnessLeakage(content, filePath),
+    ...checkDocumentedTsSignatures(content, filePath, repoRoot),
   ];
 }
 

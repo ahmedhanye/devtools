@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { BunPath, BunServices } from "@effect/platform-bun";
+import { BunPath } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -153,6 +153,14 @@ describe("@devtools/browser exports", () => {
     }
 
     // Direct Effect-native abort handling (bypassing Promise adapter fast path)
+    const noopPlatform = Layer.mergeAll(
+      FileSystem.layerNoop({}),
+      BunPath.layer,
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.die("unused")),
+      ),
+    );
     const preAborted = new AbortController();
     preAborted.abort("stop");
     const abortEffects = await Effect.runPromise(
@@ -168,7 +176,7 @@ describe("@devtools/browser exports", () => {
             browser.launchBrowserSessionEffect({ signal: preAborted.signal }),
           ),
         ),
-      ]).pipe(Effect.provide(BunServices.layer)),
+      ]).pipe(Effect.provide(noopPlatform)),
     );
     expect(
       abortEffects.every((e) => e instanceof browser.BrowserAbortedError),

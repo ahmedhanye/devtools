@@ -9,9 +9,6 @@
   },
   "scripts": {
     "db:generate": "bunx --bun drizzle-kit generate",
-    "db:push": "bunx --bun drizzle-kit push",
-    "db:studio": "bunx --bun drizzle-kit studio",
-    "db:check": "bunx --bun drizzle-kit check",
     "typecheck": "tsc --noEmit",
     "test": "bun test --isolate --no-orphans --only-failures",
     "test:unit": "bun test --isolate --no-orphans --only-failures tests/*.unit.test.ts",

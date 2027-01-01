@@ -43,6 +43,9 @@ class BranchCleanupTests(unittest.TestCase):
             bc.parse_args(["-y", "--dry-run", "--no-fetch", "--help"]),
             {"yes": True, "dry_run": True, "no_fetch": True, "help": True},
         )
+        usage = bc.format_usage()
+        for expected in ("LEFTHOOK=0", "squash-merge", "headRefOid", "active worktree"):
+            self.assertIn(expected, usage)
         with self.assertRaisesRegex(RuntimeError, "Unknown argument"):
             bc.parse_args(["--bogus"])
         self.assertEqual(bc.extract_github_nwo("https://github.com/o/r.git"), "o/r")

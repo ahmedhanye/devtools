@@ -74,7 +74,13 @@ def format_usage() -> str:
         "apply manifest JSON schema:\n"
         '  { "issues": [ { key?, type, title, labels, body | bodyFile, parent?, blockedBy?, milestone? } ] }\n'
         "  required per entry: type (Feature|Task|Bug), title, labels (non-empty string[]), exactly one of body or bodyFile\n"
-        "  optional per entry: key (string), parent (number|key), blockedBy ((number|key)[]), milestone (string)"
+        '  optional per entry: key (string), parent (number|key), blockedBy ((number|key)[]), milestone (string, or "none")\n'
+        "\n"
+        "Behavior:\n"
+        "  apply rejects unrecognized keys and creates Feature entries before children; milestone \"none\"\n"
+        '  leaves new issues unmilestoned (edit --milestone none clears an existing milestone).\n'
+        "  create runs gh issue create then patches native type (Feature|Task|Bug) via REST; edit, comment,\n"
+        "  close, and link-* use gh api REST endpoints for gh 2.46.0 compatibility."
     )
 
 

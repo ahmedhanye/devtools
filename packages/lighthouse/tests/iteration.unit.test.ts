@@ -6,9 +6,12 @@ import type {
   ResolveBrowserOptions,
 } from "@devtools/browser";
 import { RuntimeConfigError } from "@devtools/core";
-import { BunServices } from "@effect/platform-bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import { ChildProcessSpawner } from "effect/process";
 
 import {
   executeBatchWithPorts,
@@ -696,7 +699,18 @@ describe("executeBatchWithPorts & executeIteration option/abort seams", () => {
         yield* Fiber.interrupt(fiber);
         expect(killCount).toBe(1);
         expect(emitter.listenerCount("status")).toBe(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            FileSystem.layerNoop({}),
+            Path.layer,
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => Effect.die("unused")),
+            ),
+          ),
+        ),
+      ),
     );
 
     releaseRunner();

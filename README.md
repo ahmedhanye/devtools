@@ -39,21 +39,22 @@ Requires [Bun](https://bun.sh) (see `packageManager` in [`package.json`](package
 bun install       # Install workspace dependencies and Git hooks
 bun run dev       # Start web dashboard (:3000) and API server (:4000)
 bun run dev:site  # Start Product Docs site (:3001)
-bun run verify    # Format and run full verification suite
+bun run fix       # Auto-fix safe lint rules and format files
+bun run check     # Run full read-only verification suite
 ```
 
 ## Engineering Docs
 
-| Document                                   | Read when                                                                 |
-| :----------------------------------------- | :------------------------------------------------------------------------ |
-| [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).              |
-| [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                |
-| [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.           |
-| [REVIEW.md](REVIEW.md)                     | Path-scoped verification commands, hooks, or Fallow baseline checks.      |
-| [CONTRIBUTING.md](CONTRIBUTING.md)         | Issues, milestones, branches, commits, PRs, stacks, reviews, or releases. |
-| [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                         |
-| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting or supported release lines.                       |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                         |
+| Document                                   | Read when                                                                              |
+| :----------------------------------------- | :------------------------------------------------------------------------------------- |
+| [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).                           |
+| [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                             |
+| [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.                        |
+| [REVIEW.md](REVIEW.md)                     | Verification commands, Git hooks, failure rules, and baseline triage.                  |
+| [CONTRIBUTING.md](CONTRIBUTING.md)         | Local setup, contribution workflow, branches, worktrees, and AI-assisted contributing. |
+| [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                                      |
+| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting, supported release lines, and automated security.              |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                                      |
 
 ## License
 

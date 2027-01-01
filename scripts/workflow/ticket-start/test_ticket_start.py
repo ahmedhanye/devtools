@@ -113,6 +113,16 @@ class TicketStartTests(unittest.TestCase):
                 ts.parse_issue_reference(bad)
 
         self.assertTrue(ts.parse_args(["--help"])["help"])
+        usage = ts.format_usage()
+        for expected in (
+            "primary clone on main",
+            "~/worktrees/<repo_name>/<branch_name>",
+            "workflow.config.json",
+            "postCreateCmd",
+            "parent Spec status",
+        ):
+            self.assertIn(expected, usage)
+        self.assertNotIn("--with-parent", usage)
         self.assertEqual(
             ts.parse_args(["42", "--dry-run", "--no-project"]),
             {"issue_input": "42", "dry_run": True, "no_project": True, "help": False},

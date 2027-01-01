@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "minimumVersion": "3.55.0",
   "entry": ["apps/frontend/steiger.config.js"],
+  "ignoreBinaries": ["gitleaks"],
   "ignoreUnresolvedImports": [
     "./.next/**",
     "**/.next/**",
@@ -24,6 +25,11 @@
   },
   "effect": {
     "schemaExportsAsTypes": true
+  },
+  "mutation": {
+    "concurrency": 2,
+    "mutantsPerLine": 2,
+    "mutantTimeCap": "60s"
   },
   "rulePacks": ["fallow-rule-pack.json"],
   "usedClassMembers": [

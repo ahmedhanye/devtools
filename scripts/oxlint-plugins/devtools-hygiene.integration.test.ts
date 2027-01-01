@@ -95,4 +95,65 @@ describe("devtools-hygiene oxlint plugin (Integration)", () => {
       "devtools(oxlint-disable-format)",
     ]);
   });
+
+  test("flags BunServices.layer and BunFileSystem.layer leaks in real oxlint", async () => {
+    const diagnostics = await runPluginOnFiles(
+      {
+        "devtools/no-unit-test-runtime": "error",
+      },
+      {
+        "tests/runtime-leak.unit.test.ts": [
+          'import { BunServices } from "@effect/platform-bun";',
+          'import * as BunFs from "@effect/platform-bun/BunFileSystem";',
+          'import { layer as nodeFsLayer } from "@effect/platform-node/NodeFileSystem";',
+          "export const layers = [BunServices.layer, BunFs.layer, nodeFsLayer];",
+        ].join("\n"),
+        "tests/runtime-ok.integration.test.ts": [
+          'import { BunServices } from "@effect/platform-bun";',
+          "export const layer = BunServices.layer;",
+        ].join("\n"),
+      },
+    );
+    expect(diagnostics.map((d) => d.code)).toEqual([
+      "devtools(no-unit-test-runtime)",
+      "devtools(no-unit-test-runtime)",
+      "devtools(no-unit-test-runtime)",
+    ]);
+    const messages = diagnostics.map((d) => d.message);
+    expect(messages[0]).toContain("nodeFsLayer");
+    expect(messages[1]).toContain("BunServices.layer");
+    expect(messages[2]).toContain("BunFs.layer");
+  });
+
+  test("ignores type-only imports and catches cp namespace, computed access, .mts files, and BunHttpServer", async () => {
+    const diagnostics = await runPluginOnFiles(
+      {
+        "devtools/no-unit-test-runtime": "error",
+      },
+      {
+        "tests/type-only.unit.test.ts": [
+          'import type { layer } from "@effect/platform-bun/BunFileSystem";',
+          'import { type BunServices } from "@effect/platform-bun";',
+          "export type T = typeof layer | typeof BunServices;",
+        ].join("\n"),
+        "tests/new-cases.unit.test.mts": [
+          'import * as cp from "node:child_process";',
+          'import { BunHttpServer } from "@effect/platform-bun";',
+          'const out = cp.spawnSync("echo", ["hi"]);',
+          'const srv = Bun["serve"]({ fetch: () => new Response("ok") });',
+          'const layer = BunHttpServer["layer"];',
+          "export { out, srv, layer };",
+        ].join("\n"),
+      },
+    );
+    expect(diagnostics.map((d) => d.code)).toEqual([
+      "devtools(no-unit-test-runtime)",
+      "devtools(no-unit-test-runtime)",
+      "devtools(no-unit-test-runtime)",
+    ]);
+    const messages = diagnostics.map((d) => d.message);
+    expect(messages[0]).toContain("cp.spawnSync");
+    expect(messages[1]).toContain("Bun.serve");
+    expect(messages[2]).toContain("BunHttpServer.layer");
+  });
 });

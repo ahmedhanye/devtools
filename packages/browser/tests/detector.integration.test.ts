@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { BunFileSystem, BunPath } from "@effect/platform-bun";
+import { BunFileSystem, BunPath, BunServices } from "@effect/platform-bun";
 import { Browser } from "@puppeteer/browsers";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -17,7 +17,11 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
-import { launchBrowserSession } from "../src";
+import {
+  BrowserAbortedError,
+  launchBrowserSession,
+  resolveBrowserPathEffect,
+} from "../src";
 import {
   buildVersionCommand,
   getManagedCacheDir,
@@ -787,6 +791,35 @@ describe("Browser Detector & Executable Verification", () => {
         midCacheController.signal,
       ),
     ).toBeNull();
+  });
+
+  test("resolveBrowserPathEffect aborts an active ChildProcess probe and cleans up the signal listener", async () => {
+    const slowBin = join(testDir, "slow-version.sh");
+    writeFileSync(slowBin, '#!/bin/sh\nsleep 2\necho "136.0.0"\n');
+    chmodSync(slowBin, 0o755);
+
+    const controller = new AbortController();
+    const removeSpy = spyOn(controller.signal, "removeEventListener");
+    const startedAt = Date.now();
+    setTimeout(() => {
+      controller.abort("cancel-probe");
+    }, 40);
+
+    const err = await Effect.runPromise(
+      Effect.flip(
+        resolveBrowserPathEffect({
+          chromePath: slowBin,
+          timeoutMs: 3000,
+          signal: controller.signal,
+        }),
+      ).pipe(Effect.provide(BunServices.layer)),
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(err).toBeInstanceOf(BrowserAbortedError);
+    expect(elapsedMs).toBeLessThan(1000);
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    removeSpy.mockRestore();
   });
 
   test("exercises real resolveBrowserPath and resolveChromeSandboxDisabled via launchBrowserSession", async () => {

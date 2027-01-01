@@ -1308,18 +1308,24 @@ describe("Lighthouse HTTP API Routes (/api/lighthouse)", () => {
         ).toBe(true);
 
         deferredA.resolve(makeBatchResult("https://a.example/", 97));
-        await new Promise((r) => setTimeout(r, 20));
-
-        const afterDoneActiveARes = await executeApiRequest(
-          appA.httpEffect,
-          "/api/lighthouse/audits/active",
-        );
-        expect(
-          Schema.decodeUnknownSync(
+        const deadline = Date.now() + 5_000;
+        let isStillActive = true;
+        while (Date.now() < deadline) {
+          const pollRes = await executeApiRequest(
+            appA.httpEffect,
+            "/api/lighthouse/audits/active",
+          );
+          const pollBody = Schema.decodeUnknownSync(
             ActiveAuditJobResponseSchema,
             STRICT_DECODE_OPTIONS,
-          )(await afterDoneActiveARes.json()).active,
-        ).toBe(false);
+          )(await pollRes.json());
+          if (!pollBody.active) {
+            isStillActive = false;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        expect(isStillActive).toBe(false);
 
         const listAAfterRes = await executeApiRequest(
           appA.httpEffect,

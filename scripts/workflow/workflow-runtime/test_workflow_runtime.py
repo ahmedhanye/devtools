@@ -77,6 +77,41 @@ class WorkflowRuntimeTests(unittest.TestCase):
                 "Bad step",
             )
 
+        with self.assertRaises(RuntimeError) as both_ctx:
+            wr.exec_or_throw(
+                runtime,
+                sys.executable,
+                [
+                    "-c",
+                    "import sys; sys.stdout.write('out-detail'); sys.stderr.write('err-detail'); raise SystemExit(1)",
+                ],
+                "Push branch",
+            )
+        self.assertIn("err-detail", str(both_ctx.exception))
+        self.assertIn("out-detail", str(both_ctx.exception))
+
+        with self.assertRaisesRegex(RuntimeError, "Stdout only failed: only-out"):
+            wr.exec_or_throw(
+                runtime,
+                sys.executable,
+                ["-c", "import sys; sys.stdout.write('only-out'); raise SystemExit(1)"],
+                "Stdout only",
+            )
+
+        class TimedOutWithBoth:
+            def exec(self, *_args: object, **_kw: object) -> wr.WorkflowCommandResult:
+                return wr.WorkflowCommandResult(
+                    exit_code=124,
+                    stdout="partial-out",
+                    stderr="partial-err",
+                    timed_out=True,
+                )
+
+        with self.assertRaises(wr.WorkflowCommandTimeoutError) as timeout_ctx:
+            wr.exec_or_throw(TimedOutWithBoth(), "git", ["push"], "Push timeout")
+        self.assertIn("partial-err", str(timeout_ctx.exception))
+        self.assertIn("partial-out", str(timeout_ctx.exception))
+
     def test_stdio_tty_seam_and_home_dir(self) -> None:
         buf_out = io.StringIO()
         buf_err = io.StringIO()
@@ -232,11 +267,28 @@ class WorkflowRuntimeTests(unittest.TestCase):
             ("bun", "install", "--frozen-lockfile", "--prefer-offline"),
         )
         self.assertEqual(repo_cfg.ticket_start.post_create_check_path, "node_modules")
-        self.assertEqual(
-            repo_cfg.pull_request.verify_commands,
-            (("bun", "run", "verify:check"), ("bun", "run", "lint:workflows")),
-        )
+        self.assertFalse(hasattr(repo_cfg.pull_request, "verify_commands"))
         self.assertIn("justfile", repo_cfg.pull_request.non_runtime_exact)
+        self.assertNotIn("package.json", repo_cfg.pull_request.non_runtime_exact)
+        self.assertNotIn("bun.lock", repo_cfg.pull_request.non_runtime_exact)
+
+        repo_root = Path(__file__).resolve().parents[3]
+        import json as _json
+
+        rp_excludes = _json.loads(
+            (repo_root / "release-please-config.json").read_text(encoding="utf-8")
+        )["packages"]["."]["exclude-paths"]
+        expected_prefixes = tuple(
+            f"{p}/" for p in rp_excludes if (repo_root / p).is_dir()
+        )
+        expected_exact = frozenset(
+            p for p in rp_excludes if not (repo_root / p).is_dir()
+        )
+        self.assertEqual(
+            frozenset(repo_cfg.pull_request.non_runtime_prefixes),
+            frozenset(expected_prefixes),
+        )
+        self.assertEqual(repo_cfg.pull_request.non_runtime_exact, expected_exact)
 
         with tempfile.TemporaryDirectory() as tmp:
             # Missing config returns generic defaults (project auto-discovery enabled).
@@ -244,7 +296,7 @@ class WorkflowRuntimeTests(unittest.TestCase):
             self.assertEqual(default_cfg.project, wr.WorkflowProjectConfig())
             self.assertEqual(default_cfg.ticket_start.post_create_cmd, ())
             self.assertIsNone(default_cfg.ticket_start.post_create_check_path)
-            self.assertEqual(default_cfg.pull_request.verify_commands, ())
+            self.assertFalse(hasattr(default_cfg.pull_request, "verify_commands"))
 
             # Missing explicit WORKFLOW_CONFIG raises RuntimeError.
             with self.assertRaisesRegex(RuntimeError, "WORKFLOW_CONFIG file not found"):
@@ -256,7 +308,7 @@ class WorkflowRuntimeTests(unittest.TestCase):
             custom_path = Path(tmp) / "custom.json"
             custom_path.write_text(
                 '{"ticketStart":{"postCreateCmd":["npm","ci"],"postCreateCheckPath":"node_modules"},'
-                '"pullRequest":{"verifyCommands":[["npm","test"]],"nonRuntimePrefixes":["docs/"],"nonRuntimeExact":["README.md"]}}',
+                '"pullRequest":{"nonRuntimePrefixes":["docs/"],"nonRuntimeExact":["README.md"]}}',
                 encoding="utf-8",
             )
             custom_cfg = wr.load_workflow_config(
@@ -265,7 +317,8 @@ class WorkflowRuntimeTests(unittest.TestCase):
             self.assertTrue(custom_cfg.project.enabled)
             self.assertIsNone(custom_cfg.project.title)
             self.assertEqual(custom_cfg.ticket_start.post_create_cmd, ("npm", "ci"))
-            self.assertEqual(custom_cfg.pull_request.verify_commands, (("npm", "test"),))
+            self.assertEqual(custom_cfg.pull_request.non_runtime_prefixes, ("docs/",))
+            self.assertEqual(custom_cfg.pull_request.non_runtime_exact, frozenset({"README.md"}))
 
             overridden = wr.load_workflow_config(
                 tmp,
@@ -332,6 +385,218 @@ class WorkflowRuntimeTests(unittest.TestCase):
             list_json.write_text("[]", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "root must be an object"):
                 wr.load_workflow_config(tmp, env={"WORKFLOW_CONFIG": str(list_json)})
+
+    def test_transient_http_retry_and_backoff(self) -> None:
+        self.assertTrue(wr.is_transient_http_error("gh: HTTP 502 (https://api.github.com/graphql)"))
+        self.assertTrue(wr.is_transient_http_error("gh: HTTP/1.1 503"))
+        self.assertTrue(wr.is_transient_http_error("502 Bad Gateway"))
+        self.assertTrue(wr.is_transient_http_error("503 Service Unavailable"))
+        self.assertTrue(wr.is_transient_http_error("504 Gateway Timeout"))
+        self.assertFalse(wr.is_transient_http_error("PR #502 not found"))
+        self.assertFalse(wr.is_transient_http_error("HTTP 404 Not Found"))
+        self.assertFalse(wr.is_transient_http_error("HTTP 500 Internal Server Error"))
+        self.assertFalse(wr.is_transient_http_error("Title: Fix Bad Gateway handling"))
+        self.assertFalse(wr.is_transient_http_error("error: Service Unavailable in user comment"))
+        self.assertFalse(wr.is_transient_http_error("PR body mentions Gateway Timeout"))
+
+        attempts = {"count": 0}
+        sleeps: list[float] = []
+        now = {"ms": 0.0}
+
+        def flaky_exec(
+            _c: str, _a: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            attempts["count"] += 1
+            if attempts["count"] < 3:
+                return wr.WorkflowCommandResult(1, "", f"gh: HTTP 50{attempts['count'] + 1} Bad Gateway")
+            return wr.WorkflowCommandResult(0, "ok", "")
+
+        def fake_sleep(ms: float) -> None:
+            sleeps.append(ms)
+            now["ms"] += ms
+
+        rt = wr.WorkflowIoRuntime(flaky_exec, lambda _m: None, lambda _m: None, "/tmp")
+        out = wr.exec_or_throw_with_retry(
+            rt,
+            "gh",
+            ["api", "graphql"],
+            "Query",
+            sleep_fn=fake_sleep,
+            now_fn=lambda: now["ms"],
+            deadline_ms=10_000.0,
+        )
+        self.assertEqual(out, "ok")
+        self.assertEqual(attempts["count"], 3)
+        self.assertEqual(sleeps, [1000.0, 2000.0])
+
+        # Non-transient error fails immediately without sleeping.
+        sleeps_nt: list[float] = []
+        rt_nt = wr.WorkflowIoRuntime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(1, "", "HTTP 404 Not Found"),
+            lambda _m: None,
+            lambda _m: None,
+            "/tmp",
+        )
+        with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
+            wr.exec_or_throw_with_retry(rt_nt, "gh", ["api"], "Query", sleep_fn=sleeps_nt.append)
+        self.assertEqual(sleeps_nt, [])
+
+        # Exhausting retries raises last error.
+        sleeps_ex: list[float] = []
+        rt_ex = wr.WorkflowIoRuntime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(1, "", "HTTP 504 Gateway Timeout"),
+            lambda _m: None,
+            lambda _m: None,
+            "/tmp",
+        )
+        with self.assertRaisesRegex(RuntimeError, "HTTP 504"):
+            wr.exec_or_throw_with_retry(
+                rt_ex,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleeps_ex.append,
+                retry_delays_ms=(100.0, 200.0),
+            )
+        self.assertEqual(sleeps_ex, [100.0, 200.0])
+
+        # Deadline shorter than next retry delay raises timeout immediately without sleeping.
+        sleeps_dl: list[float] = []
+        with self.assertRaises(wr.WorkflowCommandTimeoutError):
+            wr.exec_or_throw_with_retry(
+                rt_ex,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleeps_dl.append,
+                now_fn=lambda: 0.0,
+                deadline_ms=500.0,
+                retry_delays_ms=(1000.0,),
+            )
+        self.assertEqual(sleeps_dl, [])
+
+        # Timeout error is not retried.
+        rt_to = wr.WorkflowIoRuntime(
+            lambda _c, _a, _o=None: wr.WorkflowCommandResult(124, "", "deadline", timed_out=True),
+            lambda _m: None,
+            lambda _m: None,
+            "/tmp",
+        )
+        with self.assertRaises(wr.WorkflowCommandTimeoutError):
+            wr.exec_or_throw_with_retry(rt_to, "gh", ["api"], "Query", sleep_fn=sleeps_dl.append)
+        self.assertEqual(sleeps_dl, [])
+
+        # Abort fired during retry sleep stops immediately without issuing extra calls.
+        abort_calls = {"n": 0}
+        aborted = {"flag": False}
+
+        def fail_502(_c: str, _a: list[str], _o: wr.WorkflowCommandOptions | None = None) -> wr.WorkflowCommandResult:
+            abort_calls["n"] += 1
+            return wr.WorkflowCommandResult(1, "", "gh: HTTP 502 Bad Gateway")
+
+        def sleep_aborts(_ms: float) -> None:
+            aborted["flag"] = True
+
+        rt_ab = wr.WorkflowIoRuntime(fail_502, lambda _m: None, lambda _m: None, "/tmp")
+        with self.assertRaisesRegex(wr.WorkflowCommandTimeoutError, "aborted"):
+            wr.exec_or_throw_with_retry(
+                rt_ab,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleep_aborts,
+                retry_delays_ms=(1000.0, 2000.0),
+                abort_check=lambda: aborted["flag"],
+            )
+        self.assertEqual(abort_calls["n"], 1)
+
+        # Abort fired during the failing call itself stops before sleeping.
+        abort_before_sleep = {"flag": False}
+        sleeps_ab: list[float] = []
+
+        def fail_and_abort(
+            _c: str, _a: list[str], _o: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            abort_before_sleep["flag"] = True
+            return wr.WorkflowCommandResult(1, "", "gh: HTTP 503 Service Unavailable")
+
+        rt_ab2 = wr.WorkflowIoRuntime(fail_and_abort, lambda _m: None, lambda _m: None, "/tmp")
+        with self.assertRaisesRegex(wr.WorkflowCommandTimeoutError, "aborted while retrying"):
+            wr.exec_or_throw_with_retry(
+                rt_ab2,
+                "gh",
+                ["api"],
+                "Query",
+                sleep_fn=sleeps_ab.append,
+                retry_delays_ms=(1000.0,),
+                abort_check=lambda: abort_before_sleep["flag"],
+            )
+        self.assertEqual(sleeps_ab, [])
+
+    def test_cancel_event_aborts_sleeping_subprocess_and_threads_into_retry(self) -> None:
+        import threading
+        import time
+
+        runtime = wr.create_base_workflow_runtime()
+
+        # Pre-set cancel_event returns immediately without running the command.
+        pre_cancelled = threading.Event()
+        pre_cancelled.set()
+        pre_res = runtime.exec(
+            sys.executable,
+            ["-c", "print('should-not-run')"],
+            wr.WorkflowCommandOptions(cancel_event=pre_cancelled),
+        )
+        self.assertTrue(pre_res.timed_out)
+        self.assertEqual(pre_res.exit_code, 124)
+        self.assertEqual(pre_res.stdout, "")
+
+        # Setting cancel_event while a subprocess sleeps terminates it promptly.
+        cancel_ev = threading.Event()
+        timer = threading.Timer(0.15, cancel_ev.set)
+        started = time.monotonic()
+        timer.start()
+        try:
+            res = runtime.exec(
+                sys.executable,
+                ["-c", "import time; time.sleep(10)"],
+                wr.WorkflowCommandOptions(timeout_ms=10_000, cancel_event=cancel_ev),
+            )
+        finally:
+            timer.cancel()
+        elapsed = time.monotonic() - started
+        self.assertTrue(res.timed_out)
+        self.assertEqual(res.exit_code, 124)
+        self.assertIn("aborted", res.stderr.lower())
+        self.assertLess(elapsed, 2.0)
+
+        # Timeout with cancel_event set (never triggered) still enforces timeout_ms.
+        never_cancel = threading.Event()
+        timeout_res = runtime.exec(
+            sys.executable,
+            ["-c", "import time; time.sleep(10)"],
+            wr.WorkflowCommandOptions(timeout_ms=100, cancel_event=never_cancel),
+        )
+        self.assertTrue(timeout_res.timed_out)
+        self.assertEqual(timeout_res.exit_code, 124)
+        self.assertIn("timed out", timeout_res.stderr.lower())
+
+        # exec_or_throw_with_retry threads cancel_event into WorkflowCommandOptions.
+        seen_events: list[threading.Event | None] = []
+        ev = threading.Event()
+
+        def spy_exec(
+            _c: str, _a: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            seen_events.append(opts.cancel_event if opts is not None else None)
+            return wr.WorkflowCommandResult(0, "ok", "")
+
+        spy_rt = wr.WorkflowIoRuntime(spy_exec, lambda _m: None, lambda _m: None, "/tmp")
+        self.assertEqual(
+            wr.exec_or_throw_with_retry(spy_rt, "gh", ["api"], "Query", cancel_event=ev),
+            "ok",
+        )
+        self.assertEqual(seen_events, [ev])
 
 
 if __name__ == "__main__":

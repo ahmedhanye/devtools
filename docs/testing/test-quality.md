@@ -21,7 +21,7 @@ Prohibited test anti-patterns, false-positive guards, plan-first mutation testin
 - **CLI `--help` output.** Asserting command descriptions and flags in `apps/cli/tests/cli.e2e.test.ts` checks a public CLI contract, not Anti-pattern #1.
 - **Interactive vs. static stories.** Interactive behavior (pointer, keyboard, focus, and async flows) needs `play()` regardless of state ownership; static presentation needs render-only stories ([`stories.md`](stories.md)).
 - **Barrel checks and self-checks.** Check full files and sibling suites before flagging `index.unit.test.ts` barrel checks or `scripts/**/*.unit.test.ts` self-checks.
-- **Duplication triage.** Ignore idiomatic boilerplate in `fallow:dupes` per [`REVIEW.md`](../../REVIEW.md#handling-fallowcheck-failures).
+- **Duplication triage.** Ignore idiomatic boilerplate in `bunx fallow dupes` per [`REVIEW.md`](../../REVIEW.md#handling-fallowcheck-failures).
 
 ## Overmocked unit suites
 
@@ -35,22 +35,31 @@ Plan first to inspect mutant scope and test mapping before executing mutants:
 bunx fallow mutation <target-src> --allow-dirty --plan
 ```
 
-Run bounded mutations against unit-covered and integration-covered files using the same positional paths and `--allow-dirty` (add `--max-mutants <N>` or `--mutants-per-line <N>` on large diffs). In `apps/frontend`, [`apps/frontend/.fallowrc.json`](../../apps/frontend/.fallowrc.json) scopes mutation testing to `runnerProjects: ["unit"]`.
+Run bounded mutations serially (one `fallow mutation` process at a time; never run parallel invocations) against unit-covered and integration-covered files using the same positional paths and `--allow-dirty`:
 
-| Mutation outcome      | Action                                                                                         |
-| :-------------------- | :--------------------------------------------------------------------------------------------- |
-| **Test gap**          | Add or strengthen an assertion with a concrete distinguishing input                            |
-| **Equivalent mutant** | Leave untested when the mutation is semantically identical to the original code                |
-| **Dead code**         | Delete the unreachable branch or symbol via `bun run fallow:dead-code` instead of adding tests |
-| **Production defect** | Fix the production bug and add a regression test at the public seam                            |
+```bash
+bunx fallow mutation <target-src> --allow-dirty --time-budget 90s --max-mutants 30 --retry-scope covering
+```
+
+- **Root caps.** [`.fallowrc.json`](../../.fallowrc.json) caps `mutation` at `concurrency: 2`, `mutantsPerLine: 2`, and `mutantTimeCap: "60s"`.
+- **Valid flags.** Pass `--time-budget <DURATION>` (exits `0` with partial JSON when the budget expires), `--max-mutants <N>`, and `--retry-scope <file|covering>` (`covering` is faster for spot-checks; `file` is the stronger default). There is no `--no-retry` flag.
+- **Output paths.** Keep `-o` / `--output-file <PATH>` inside the repository root (for example, `coverage/mutation-before.json`), since external paths are rejected outside the project root, work tree, CI workspace, or temp directory.
+- **Frontend scoping.** In `apps/frontend`, [`apps/frontend/.fallowrc.json`](../../apps/frontend/.fallowrc.json) scopes mutation testing to `runnerProjects: ["unit"]`.
+
+| Mutation outcome      | Action                                                                                                   |
+| :-------------------- | :------------------------------------------------------------------------------------------------------- |
+| **Test gap**          | Add or strengthen an assertion with a concrete distinguishing input                                      |
+| **Equivalent mutant** | Leave untested when the mutation is semantically identical to the original code                          |
+| **Dead code**         | Delete the unreachable branch or symbol via `bunx fallow dead-code --type-aware` instead of adding tests |
+| **Production defect** | Fix the production bug and add a regression test at the public seam                                      |
 
 ## Safe test refactoring workflow
 
 1. **Triage.** Read production public seams before judging tests; apply the tables above.
-2. **Capture a baseline.** Save a `fallow mutation` JSON baseline before editing (use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests):
+2. **Capture a baseline.** Save a `fallow mutation` JSON baseline to a repo-local path before editing (use `--kill-matrix` or `--kill-matrix-for <test-file-or-id>` before deleting tests):
    ```bash
-   MUTATION_BASELINE="$(mktemp "${TMPDIR:-/tmp}/mutation-before.XXXXXX.json")"
-   bunx fallow mutation <target-src> --allow-dirty --format json --quiet -o "$MUTATION_BASELINE"
+   MUTATION_BASELINE="coverage/mutation-before.json"
+   bunx fallow mutation <target-src> --allow-dirty --time-budget 90s --max-mutants 30 --format json --quiet -o "$MUTATION_BASELINE"
    ```
 3. **Remediate.** Delete redundant change-detector tests, promote overmocked unit tests, replace weak assertions with known-good literals, and isolate shared fixtures.
 4. **Verify no regression.** Run scoped tests, `bun run verify:diff-coverage`, and compare without `--recheck` (since `--recheck` skips previously killed mutants):

@@ -1,4 +1,6 @@
 // Keep header rules in sync with scripts/workflow/pr-title-validator/pr-title-validator.mjs
+// Preferred scopes: api, cli, frontend, browser, core, db, lighthouse, site, deps, scripts, agents.
+// Avoid ui, web, lh; omit scope for cross-cutting or root work.
 const CLEAN_SCOPE_PATTERN = /^[a-z0-9-]+$/;
 
 export default {
