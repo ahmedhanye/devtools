@@ -1,6 +1,6 @@
 {
   "name": "@devtools/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shared domain models, configuration schemas, and utilities",
   "private": true,
   "type": "module",
