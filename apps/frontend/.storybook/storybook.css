@@ -18,11 +18,17 @@
   color: var(--foreground);
 }
 
-/* Pause continuous keyframe animations in Chromatic snapshots and reduced-motion runs. */
-.isChromatic .animate-spin,
-.isChromatic .animate-pulse {
-  animation-play-state: paused !important;
+/* Freeze transitions, animations, and text carets in Chromatic snapshots only. */
+.isChromatic,
+.isChromatic *,
+.isChromatic *::before,
+.isChromatic *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  animation-duration: 0s !important;
   animation-delay: 0s !important;
+  animation-play-state: paused !important;
+  caret-color: transparent !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
