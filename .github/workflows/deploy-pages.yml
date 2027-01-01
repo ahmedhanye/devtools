@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: main
+      cache:
+        description: Enable mise and Bun install cache restore/save
+        required: false
+        type: boolean
+        default: true
 
 permissions: {}
 

@@ -198,12 +198,16 @@ jobs:
         if: github.event_name == 'push'
         env:
           BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
           SARIF_FILE: fallow-security.sarif
         run: |
-          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$AFTER" 2>/dev/null; then
             BASE_REF="$BEFORE"
-          else
+          elif git rev-parse --verify --quiet HEAD~1 >/dev/null; then
             BASE_REF="HEAD~1"
+          else
+            echo "Security gate: SKIPPED (no ancestor or parent commit available for baseline diff)."
+            exit 0
           fi
           BASE_REF="$BASE_REF" bun run verify:security-diff
 
@@ -240,11 +244,15 @@ jobs:
 
       - name: Run script typecheck (scripts-only change)
         if: needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
-        run: bunx turbo run typecheck:scripts
+        env:
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
+        run: bunx turbo run typecheck:scripts ${TURBO_SUMMARIZE_ARG:+"$TURBO_SUMMARIZE_ARG"}
 
       - name: Run typecheck across all workspaces
         if: needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true'
-        run: bun run typecheck
+        env:
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
+        run: bun run typecheck ${TURBO_SUMMARIZE_ARG:+-- "$TURBO_SUMMARIZE_ARG"}
 
       - name: Save Turborepo cache (main only)
         uses: $/.github/actions/cache-save
@@ -326,7 +334,9 @@ jobs:
 
       - name: Build documentation site production bundle
         if: needs.prepare-binary.result != 'failure'
-        run: bun run build:site
+        env:
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
+        run: bun run build:site ${TURBO_SUMMARIZE_ARG:+-- "$TURBO_SUMMARIZE_ARG"}
 
       - name: Save Turborepo cache (main only)
         if: needs.prepare-binary.result != 'failure'
@@ -398,7 +408,9 @@ jobs:
           path: .turbo
 
       - name: Build Storybook static production bundle
-        run: bun run build:storybook
+        env:
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
+        run: bun run build:storybook ${TURBO_SUMMARIZE_ARG:+-- "$TURBO_SUMMARIZE_ARG"}
 
       - name: Save Turborepo cache (main only)
         uses: $/.github/actions/cache-save
@@ -465,8 +477,10 @@ jobs:
       - name: Execute script unit and integration tests with coverage (scripts-only change)
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
         timeout-minutes: 5
+        env:
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
         run: |
-          bunx turbo run test:coverage:scripts test:coverage:scripts:integration test:workflow --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage:scripts test:coverage:scripts:integration test:workflow --output-logs=new-only --log-order=stream ${TURBO_SUMMARIZE_ARG:+"$TURBO_SUMMARIZE_ARG"}
           bun run coverage:merge
 
       - name: Execute workspace and script test suites with coverage
@@ -474,8 +488,9 @@ jobs:
         timeout-minutes: 5
         env:
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
         run: |
-          bunx turbo run test:coverage test:coverage:scripts test:coverage:scripts:integration test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage test:coverage:scripts test:coverage:scripts:integration test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream ${TURBO_SUMMARIZE_ARG:+"$TURBO_SUMMARIZE_ARG"}
           if [ "$CODE_CHANGED" = "true" ]; then
             chmod +x dist/devtools
             bun run --cwd apps/cli test:coverage
@@ -528,8 +543,10 @@ jobs:
 
       - name: Execute frontend coverage and dark-mode accessibility checks
         timeout-minutes: 5
+        env:
+          TURBO_SUMMARIZE_ARG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--summarize=true' || '' }}
         run: |
-          bunx turbo run test:coverage test:a11y:dark --filter=@devtools/frontend --concurrency=1 --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage test:a11y:dark --filter=@devtools/frontend --concurrency=1 --output-logs=new-only --log-order=stream ${TURBO_SUMMARIZE_ARG:+"$TURBO_SUMMARIZE_ARG"}
           bun run coverage:merge
 
       - name: Save Turborepo cache (main only)

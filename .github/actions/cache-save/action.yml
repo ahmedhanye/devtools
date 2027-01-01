@@ -16,6 +16,36 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Prune Turborepo cache to active run hashes (main only)
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.cache-hit != 'true' && inputs.key != '' && inputs.path == '.turbo'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ -d .turbo/runs ] && [ -d .turbo/cache ]; then
+          keep_file="$(mktemp)"
+          trap 'rm -f "$keep_file"' EXIT
+          shopt -s nullglob
+          summaries=(.turbo/runs/*.json)
+          if [ "${#summaries[@]}" -gt 0 ]; then
+            if jq -er '.tasks[]?.hash // empty' "${summaries[@]}" | sort -u > "$keep_file" && [ -s "$keep_file" ]; then
+              removed=0
+              for entry in .turbo/cache/*; do
+                [ -e "$entry" ] || continue
+                base="$(basename "$entry")"
+                hash="${base%%[-.]*}"
+                if ! grep -Fxq -- "$hash" "$keep_file"; then
+                  rm -rf -- "$entry"
+                  removed=$((removed + 1))
+                fi
+              done
+              echo "Pruned $removed stale entries from .turbo/cache (kept $(wc -l < "$keep_file") active task hashes)."
+            else
+              echo "No active task hashes found in .turbo/runs/*.json; skipping .turbo/cache prune."
+            fi
+          fi
+        fi
+        rm -rf .turbo/runs
+
     - name: Save cache (main only)
       if: github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.cache-hit != 'true' && inputs.key != ''
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -35,6 +35,11 @@ if ! $run_actionlint && ! $run_zizmor && ! $run_shellcheck; then
   run_shellcheck=true
 fi
 
+if $online && ! $run_zizmor; then
+  echo "--online requires --zizmor (or no selective check flags)" >&2
+  exit 2
+fi
+
 required=()
 $run_actionlint && required+=(actionlint)
 $run_zizmor && required+=(zizmor)
@@ -68,7 +73,11 @@ if $run_zizmor; then
 fi
 
 if $run_shellcheck; then
-  mapfile -t raw_scripts < <(git ls-files -co --exclude-standard ':(glob)**/*.sh')
+  git_scripts_output="$(git ls-files -co --exclude-standard ':(glob)**/*.sh')"
+  raw_scripts=()
+  if [[ -n "$git_scripts_output" ]]; then
+    mapfile -t raw_scripts <<< "$git_scripts_output"
+  fi
   scripts=()
   for script in "${raw_scripts[@]}"; do
     [[ -f "$script" ]] && scripts+=("$script")
