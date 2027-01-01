@@ -801,6 +801,127 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
             ],
           },
         },
+        // CSF object export wrapped in TSSatisfiesExpression -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "SatisfiesObjStory" },
+                init: {
+                  type: "TSSatisfiesExpression",
+                  expression: objExpr(
+                    playProp("play", {
+                      type: "ArrowFunctionExpression",
+                      body: memberCall("userEvent", "click"),
+                    }),
+                  ),
+                },
+              },
+            ],
+          },
+        },
+        // meta.story({ ... } as const) -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "AsConstStory" },
+                init: {
+                  type: "CallExpression",
+                  callee: {
+                    type: "MemberExpression",
+                    object: { type: "Identifier", name: "meta" },
+                    property: { type: "Identifier", name: "story" },
+                    computed: false,
+                  },
+                  arguments: [
+                    {
+                      type: "TSAsExpression",
+                      expression: objExpr(
+                        playProp("play", {
+                          type: "ArrowFunctionExpression",
+                          body: memberCall("userEvent", "click"),
+                        }),
+                      ),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        // meta.story(<StoryObj>{ ... }) -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "TypeAssertionStory" },
+                init: {
+                  type: "CallExpression",
+                  callee: {
+                    type: "MemberExpression",
+                    object: { type: "Identifier", name: "meta" },
+                    property: { type: "Identifier", name: "story" },
+                    computed: false,
+                  },
+                  arguments: [
+                    {
+                      type: "TSTypeAssertion",
+                      expression: objExpr(
+                        playProp("play", {
+                          type: "ArrowFunctionExpression",
+                          body: memberCall("userEvent", "click"),
+                        }),
+                      ),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        // meta.story(({ ... })) -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "ParenStory" },
+                init: {
+                  type: "CallExpression",
+                  callee: {
+                    type: "MemberExpression",
+                    object: { type: "Identifier", name: "meta" },
+                    property: { type: "Identifier", name: "story" },
+                    computed: false,
+                  },
+                  arguments: [
+                    {
+                      type: "ParenthesizedExpression",
+                      expression: objExpr(
+                        playProp("play", {
+                          type: "ArrowFunctionExpression",
+                          body: memberCall("userEvent", "click"),
+                        }),
+                      ),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
       ],
     });
     expect(reports.map((r) => r.messageId)).toEqual([
@@ -811,7 +932,65 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       "snapshotOnPlay",
       "snapshotOnPlay",
       "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
     ]);
+
+    // Meta-level disable wrapped in nested TypeScript/paren wrappers still suppresses stories
+    const wrappedMetaDisabled = createFakeContext(
+      "apps/frontend/src/wrapped-meta-off.stories.tsx",
+    );
+    rule.create(wrappedMetaDisabled.context).Program?.({
+      type: "Program",
+      body: [
+        {
+          type: "VariableDeclaration",
+          declarations: [
+            {
+              type: "VariableDeclarator",
+              id: { type: "Identifier", name: "meta" },
+              init: {
+                type: "CallExpression",
+                callee: {
+                  type: "MemberExpression",
+                  object: { type: "Identifier", name: "preview" },
+                  property: { type: "Identifier", name: "meta" },
+                  computed: false,
+                },
+                arguments: [
+                  {
+                    type: "ParenthesizedExpression",
+                    expression: {
+                      type: "TSAsExpression",
+                      expression: objExpr(
+                        playProp(
+                          "parameters",
+                          objExpr(
+                            playProp("chromatic", {
+                              type: "Identifier",
+                              name: "chromaticDisableSnapshot",
+                            }),
+                          ),
+                        ),
+                      ),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+      ],
+    });
+    expect(wrappedMetaDisabled.reports).toEqual([]);
 
     // Meta-level disable suppresses stories without override, but respects disableSnapshot: false
     const metaDisabled = createFakeContext(

@@ -22,6 +22,7 @@
  *   imported?: AstNode | null;
  *   id?: AstNode | null;
  *   init?: AstNode | null;
+ *   expression?: AstNode | null;
  *   body?: AstNode | AstNode[] | null;
  *   declaration?: AstNode | null;
  *   declarations?: AstNode[];
@@ -74,6 +75,12 @@ const STORY_FILE_RE = /\.stories\.[jt]sx?$/;
 const SELECTOR_TARGET_RE =
   /\.unit\.test\.[jt]sx?$|\.stories\.[jt]sx?$|\/site\/tests\/|^site\/tests\//;
 const INTERACTION_OBJECTS = new Set(["userEvent", "fireEvent"]);
+const EXPRESSION_WRAPPERS = new Set([
+  "TSSatisfiesExpression",
+  "TSAsExpression",
+  "TSTypeAssertion",
+  "ParenthesizedExpression",
+]);
 const SKIP_AST_KEYS = new Set(["parent", "loc", "range", "tokens", "comments"]);
 const TEST_ID_QUERY_RE = /^(?:get|find|query)(?:All)?ByTestId$/;
 const DATA_TEST_ID_SELECTOR_RE = /\[data-testid\b/;
@@ -717,6 +724,22 @@ function walkAst(root, visit) {
 }
 
 /**
+ * @param {AstNode | null | undefined} node - Candidate AST node.
+ * @returns {AstNode | null} Inner node after stripping TypeScript and paren wrappers.
+ */
+function unwrapExpression(node) {
+  let current = node ?? null;
+  while (
+    current !== null &&
+    EXPRESSION_WRAPPERS.has(current.type) &&
+    current.expression != null
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/**
  * @param {AstNode | null | undefined} objNode - ObjectExpression AST node.
  * @param {string} keyName - Non-computed property key to locate.
  * @returns {AstNode | null} Matching Property AST node or null.
@@ -891,6 +914,7 @@ const noChromaticSnapshotOnPlayRule = createFileScopedRule(
             Array.isArray(stmt.declarations)
           ) {
             for (const decl of stmt.declarations) {
+              const init = unwrapExpression(decl.init);
               if (
                 typeof decl.id?.name === "string" &&
                 (decl.init?.type === "ArrowFunctionExpression" ||
@@ -900,10 +924,10 @@ const noChromaticSnapshotOnPlayRule = createFileScopedRule(
                 helpers.set(decl.id.name, decl.init.body);
               } else if (
                 rawStmt.type === "ExportNamedDeclaration" &&
-                decl.init?.type === "ObjectExpression" &&
-                findObjectProperty(decl.init, "play") !== null
+                init?.type === "ObjectExpression" &&
+                findObjectProperty(init, "play") !== null
               ) {
-                storyConfigs.push(decl.init);
+                storyConfigs.push(init);
               }
             }
           }
@@ -917,7 +941,7 @@ const noChromaticSnapshotOnPlayRule = createFileScopedRule(
             return;
           }
           const propName = getPropertyName(node.callee);
-          const firstArg = node.arguments?.[0];
+          const firstArg = unwrapExpression(node.arguments?.[0]);
           if (firstArg?.type !== "ObjectExpression") {
             return;
           }
