@@ -214,6 +214,7 @@ export const Open = meta.story({
   render: () => (
     <ComboboxHarness initialSelected={["https://shop.example.com/"]} />
   ),
+  // oxlint-disable-next-line devtools/no-chromatic-snapshot-on-play -- MultiSelectCombobox owns internal Popover open state
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -226,6 +227,9 @@ export const Open = meta.story({
       },
       { timeout: 3000 },
     );
+    if (canvasElement.ownerDocument.activeElement instanceof HTMLElement) {
+      canvasElement.ownerDocument.activeElement.blur();
+    }
   },
 });
 
@@ -241,6 +245,7 @@ export const OnlyActionHover = meta.story({
   render: () => (
     <ComboboxHarness initialSelected={["https://shop.example.com/"]} />
   ),
+  // oxlint-disable-next-line devtools/no-chromatic-snapshot-on-play -- MultiSelectCombobox owns internal Popover open state
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -253,6 +258,9 @@ export const OnlyActionHover = meta.story({
       },
       { timeout: 3000 },
     );
+    if (canvasElement.ownerDocument.activeElement instanceof HTMLElement) {
+      canvasElement.ownerDocument.activeElement.blur();
+    }
   },
 });
 
@@ -312,7 +320,31 @@ export const EmptyAndMinimalFooter = meta.story({
   },
 });
 
+export const LongListOpen = meta.story({
+  render: () => <ComboboxHarness initialSelected={[]} options={LONG_OPTIONS} />,
+  // oxlint-disable-next-line devtools/no-chromatic-snapshot-on-play -- MultiSelectCombobox owns internal Popover open state
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("combobox", { name: "Filter items" }),
+    );
+    await waitFor(
+      async () => {
+        await expect(body.getByRole("list", { name: "Options" })).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
+    if (canvasElement.ownerDocument.activeElement instanceof HTMLElement) {
+      canvasElement.ownerDocument.activeElement.blur();
+    }
+  },
+});
+
 export const LongListScrolling = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => <ComboboxHarness initialSelected={[]} options={LONG_OPTIONS} />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);

@@ -17,9 +17,15 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
-function ActionMenu({ onSelect }: { onSelect: (action: string) => void }) {
+function ActionMenu({
+  onSelect,
+  defaultOpen = false,
+}: {
+  onSelect: (action: string) => void;
+  defaultOpen?: boolean;
+}) {
   return (
-    <DropdownMenu>
+    <DropdownMenu defaultOpen={defaultOpen}>
       <DropdownMenuTrigger
         render={<Button variant="outline">Open Menu</Button>}
       />
@@ -114,22 +120,7 @@ export const Default = meta.story({
 });
 
 export const Open = meta.story({
-  render: () => <ActionMenu onSelect={fn()} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const trigger = canvas.getByRole("button", { name: "Open Menu" });
-    await userEvent.click(trigger);
-
-    const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(
-          body.getByRole("menuitem", { name: "Refresh" }),
-        ).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-  },
+  render: () => <ActionMenu onSelect={fn()} defaultOpen />,
 });
 
 function RadioGroupSelectionStory() {

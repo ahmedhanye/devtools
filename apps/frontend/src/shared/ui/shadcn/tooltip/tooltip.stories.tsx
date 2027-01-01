@@ -63,7 +63,7 @@ export const Default = meta.story({
 
 export const Bottom = meta.story({
   render: () => (
-    <Tooltip>
+    <Tooltip defaultOpen>
       <TooltipTrigger
         render={<Button variant="outline">Bottom Tooltip</Button>}
       />
@@ -72,15 +72,6 @@ export const Bottom = meta.story({
       </TooltipContent>
     </Tooltip>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-    await hoverToOpenTooltip(
-      canvas.getByRole("button", { name: "Bottom Tooltip" }),
-      body,
-      "Positioned below the trigger",
-    );
-  },
 });
 
 export const InteractiveHover = meta.story({
@@ -157,7 +148,7 @@ export const InteractiveKeyboardFocus = meta.story({
 
 export const Open = meta.story({
   render: () => (
-    <Tooltip>
+    <Tooltip defaultOpen>
       <TooltipTrigger
         render={<Button variant="outline">Interactive Hover Target</Button>}
       />
@@ -166,13 +157,4 @@ export const Open = meta.story({
       </TooltipContent>
     </Tooltip>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-    await hoverToOpenTooltip(
-      canvas.getByRole("button", { name: "Interactive Hover Target" }),
-      body,
-      "Interactive Tooltip Content",
-    );
-  },
 });

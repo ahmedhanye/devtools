@@ -14,6 +14,12 @@ const isStorybookUi =
   vitestStorybook !== "0" &&
   vitestStorybook.toUpperCase() !== "FALSE";
 
+const storybookContextOptions = {
+  timezoneId: "UTC",
+  locale: "en-US",
+  reducedMotion: "reduce",
+} as const;
+
 export default defineConfig({
   test: {
     maxWorkers: 2,
@@ -74,7 +80,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            provider: playwright({ contextOptions: storybookContextOptions }),
             instances: [{ browser: "chromium" }],
           },
         },
@@ -96,7 +102,9 @@ export default defineConfig({
                 browser: {
                   enabled: true,
                   headless: true,
-                  provider: playwright(),
+                  provider: playwright({
+                    contextOptions: storybookContextOptions,
+                  }),
                   instances: [{ browser: "chromium" as const }],
                 },
               },

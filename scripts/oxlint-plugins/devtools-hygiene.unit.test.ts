@@ -40,8 +40,9 @@ function getRule(name: string) {
 }
 
 describe("devtools-hygiene oxlint plugin (Unit)", () => {
-  test("exports all four hygiene rules", () => {
+  test("exports all five hygiene rules", () => {
     expect(Object.keys(plugin.rules).toSorted()).toEqual([
+      "no-chromatic-snapshot-on-play",
       "no-internal-barrel-reexport",
       "no-prohibited-test-selector",
       "no-unit-test-runtime",
@@ -534,6 +535,595 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
     expect(runtimeReports.map((r) => r.data?.name)).toEqual([
       "Bun.spawnSync",
       "http.createServer",
+    ]);
+  });
+
+  test("no-chromatic-snapshot-on-play ignores non-story files and allows settle-only or disabled stories", () => {
+    const rule = getRule("no-chromatic-snapshot-on-play");
+
+    const prod = createFakeContext("apps/frontend/src/comp.tsx");
+    expect(Object.keys(rule.create(prod.context))).toEqual([]);
+
+    const playProp = (name: string, body: unknown) => ({
+      type: "Property",
+      key: { type: "Identifier", name },
+      computed: false,
+      value: body,
+    });
+    const memberCall = (obj: string, prop: string) => ({
+      type: "CallExpression",
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: obj },
+        property: { type: "Identifier", name: prop },
+        computed: false,
+      },
+      arguments: [],
+    });
+    const objExpr = (...properties: unknown[]) => ({
+      type: "ObjectExpression",
+      properties,
+    });
+    const storyCall = (...properties: unknown[]) => ({
+      type: "ExportNamedDeclaration",
+      declaration: {
+        type: "VariableDeclaration",
+        declarations: [
+          {
+            type: "VariableDeclarator",
+            id: { type: "Identifier", name: "S" },
+            init: {
+              type: "CallExpression",
+              callee: {
+                type: "MemberExpression",
+                object: { type: "Identifier", name: "meta" },
+                property: { type: "Identifier", name: "story" },
+                computed: false,
+              },
+              arguments: [objExpr(...properties)],
+            },
+          },
+        ],
+      },
+    });
+
+    const { context, reports } = createFakeContext(
+      "apps/frontend/src/comp.stories.tsx",
+    );
+    const visitors = rule.create(context);
+    visitors.Program?.({
+      type: "Program",
+      body: [
+        // Helper chain: outerHelper -> innerHelper -> userEvent.click
+        {
+          type: "FunctionDeclaration",
+          id: { type: "Identifier", name: "innerHelper" },
+          body: {
+            type: "BlockStatement",
+            body: [
+              {
+                type: "ExpressionStatement",
+                expression: memberCall("userEvent", "click"),
+              },
+            ],
+          },
+        },
+        {
+          type: "VariableDeclaration",
+          declarations: [
+            {
+              type: "VariableDeclarator",
+              id: { type: "Identifier", name: "outerHelper" },
+              init: {
+                type: "ArrowFunctionExpression",
+                body: {
+                  type: "CallExpression",
+                  callee: { type: "Identifier", name: "innerHelper" },
+                  arguments: [],
+                },
+              },
+            },
+            {
+              type: "VariableDeclarator",
+              id: { type: "Identifier", name: "fnExprHelper" },
+              init: {
+                type: "FunctionExpression",
+                body: {
+                  type: "BlockStatement",
+                  body: [
+                    {
+                      type: "ExpressionStatement",
+                      expression: memberCall("userEvent", "click"),
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              type: "VariableDeclarator",
+              id: { type: "Identifier", name: "nonFnWithBody" },
+              init: {
+                type: "LabeledStatement",
+                body: memberCall("userEvent", "click"),
+              },
+            },
+          ],
+        },
+        // Variable-declared FunctionExpression helper without disable -> report
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: {
+              type: "CallExpression",
+              callee: { type: "Identifier", name: "fnExprHelper" },
+              arguments: [],
+            },
+          }),
+        ),
+        // Non-function const with body property is not treated as a helper -> allow
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: {
+              type: "CallExpression",
+              callee: { type: "Identifier", name: "nonFnWithBody" },
+              arguments: [],
+            },
+          }),
+        ),
+        // Direct fireEvent(el, ...) call without disable -> report
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: {
+              type: "CallExpression",
+              callee: { type: "Identifier", name: "fireEvent" },
+              arguments: [],
+            },
+          }),
+        ),
+        // Identifier play reference to an interactive helper -> report
+        storyCall(
+          playProp("play", { type: "Identifier", name: "outerHelper" }),
+        ),
+        // Identifier play reference to an interactive helper when disabled -> allow
+        storyCall(
+          playProp(
+            "parameters",
+            objExpr(
+              playProp("chromatic", {
+                type: "Identifier",
+                name: "chromaticDisableSnapshot",
+              }),
+            ),
+          ),
+          playProp("play", { type: "Identifier", name: "outerHelper" }),
+        ),
+        // Direct userEvent without disable -> report
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "hover"),
+          }),
+        ),
+        // Transitive helper call without disable -> report
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: {
+              type: "CallExpression",
+              callee: { type: "Identifier", name: "outerHelper" },
+              arguments: [],
+            },
+          }),
+        ),
+        // Direct fireEvent with disableSnapshot: false -> report
+        storyCall(
+          playProp(
+            "parameters",
+            objExpr(
+              playProp(
+                "chromatic",
+                objExpr(
+                  playProp("disableSnapshot", {
+                    type: "Literal",
+                    value: false,
+                  }),
+                ),
+              ),
+            ),
+          ),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("fireEvent", "change"),
+          }),
+        ),
+        // Disabled via chromaticDisableSnapshot -> allow
+        storyCall(
+          playProp(
+            "parameters",
+            objExpr(
+              playProp("chromatic", {
+                type: "Identifier",
+                name: "chromaticDisableSnapshot",
+              }),
+            ),
+          ),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+        // Disabled via { disableSnapshot: true } -> allow
+        storyCall(
+          playProp(
+            "parameters",
+            objExpr(
+              playProp(
+                "chromatic",
+                objExpr(
+                  playProp("disableSnapshot", {
+                    type: "Literal",
+                    value: true,
+                  }),
+                ),
+              ),
+            ),
+          ),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+        // Pure async-settle play() -> allow
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("expect", "toBeVisible"),
+          }),
+        ),
+        // CSF object export with userEvent -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "ObjStory" },
+                init: objExpr(
+                  playProp("play", {
+                    type: "FunctionExpression",
+                    body: memberCall("userEvent", "type"),
+                  }),
+                ),
+              },
+            ],
+          },
+        },
+        // CSF object export wrapped in TSSatisfiesExpression -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "SatisfiesObjStory" },
+                init: {
+                  type: "TSSatisfiesExpression",
+                  expression: objExpr(
+                    playProp("play", {
+                      type: "ArrowFunctionExpression",
+                      body: memberCall("userEvent", "click"),
+                    }),
+                  ),
+                },
+              },
+            ],
+          },
+        },
+        // meta.story({ ... } as const) -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "AsConstStory" },
+                init: {
+                  type: "CallExpression",
+                  callee: {
+                    type: "MemberExpression",
+                    object: { type: "Identifier", name: "meta" },
+                    property: { type: "Identifier", name: "story" },
+                    computed: false,
+                  },
+                  arguments: [
+                    {
+                      type: "TSAsExpression",
+                      expression: objExpr(
+                        playProp("play", {
+                          type: "ArrowFunctionExpression",
+                          body: memberCall("userEvent", "click"),
+                        }),
+                      ),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        // meta.story(<StoryObj>{ ... }) -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "TypeAssertionStory" },
+                init: {
+                  type: "CallExpression",
+                  callee: {
+                    type: "MemberExpression",
+                    object: { type: "Identifier", name: "meta" },
+                    property: { type: "Identifier", name: "story" },
+                    computed: false,
+                  },
+                  arguments: [
+                    {
+                      type: "TSTypeAssertion",
+                      expression: objExpr(
+                        playProp("play", {
+                          type: "ArrowFunctionExpression",
+                          body: memberCall("userEvent", "click"),
+                        }),
+                      ),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        // meta.story(({ ... })) -> report
+        {
+          type: "ExportNamedDeclaration",
+          declaration: {
+            type: "VariableDeclaration",
+            declarations: [
+              {
+                type: "VariableDeclarator",
+                id: { type: "Identifier", name: "ParenStory" },
+                init: {
+                  type: "CallExpression",
+                  callee: {
+                    type: "MemberExpression",
+                    object: { type: "Identifier", name: "meta" },
+                    property: { type: "Identifier", name: "story" },
+                    computed: false,
+                  },
+                  arguments: [
+                    {
+                      type: "ParenthesizedExpression",
+                      expression: objExpr(
+                        playProp("play", {
+                          type: "ArrowFunctionExpression",
+                          body: memberCall("userEvent", "click"),
+                        }),
+                      ),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(reports.map((r) => r.messageId)).toEqual([
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+      "snapshotOnPlay",
+    ]);
+
+    // Meta-level disable wrapped in nested TypeScript/paren wrappers still suppresses stories
+    const wrappedMetaDisabled = createFakeContext(
+      "apps/frontend/src/wrapped-meta-off.stories.tsx",
+    );
+    rule.create(wrappedMetaDisabled.context).Program?.({
+      type: "Program",
+      body: [
+        {
+          type: "VariableDeclaration",
+          declarations: [
+            {
+              type: "VariableDeclarator",
+              id: { type: "Identifier", name: "meta" },
+              init: {
+                type: "CallExpression",
+                callee: {
+                  type: "MemberExpression",
+                  object: { type: "Identifier", name: "preview" },
+                  property: { type: "Identifier", name: "meta" },
+                  computed: false,
+                },
+                arguments: [
+                  {
+                    type: "ParenthesizedExpression",
+                    expression: {
+                      type: "TSAsExpression",
+                      expression: objExpr(
+                        playProp(
+                          "parameters",
+                          objExpr(
+                            playProp("chromatic", {
+                              type: "Identifier",
+                              name: "chromaticDisableSnapshot",
+                            }),
+                          ),
+                        ),
+                      ),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+      ],
+    });
+    expect(wrappedMetaDisabled.reports).toEqual([]);
+
+    // Meta-level disable suppresses stories without override, but respects disableSnapshot: false
+    const metaDisabled = createFakeContext(
+      "apps/frontend/src/meta-off.stories.tsx",
+    );
+    rule.create(metaDisabled.context).Program?.({
+      type: "Program",
+      body: [
+        {
+          type: "VariableDeclaration",
+          declarations: [
+            {
+              type: "VariableDeclarator",
+              id: { type: "Identifier", name: "meta" },
+              init: {
+                type: "CallExpression",
+                callee: {
+                  type: "MemberExpression",
+                  object: { type: "Identifier", name: "preview" },
+                  property: { type: "Identifier", name: "meta" },
+                  computed: false,
+                },
+                arguments: [
+                  objExpr(
+                    playProp(
+                      "parameters",
+                      objExpr(
+                        playProp("chromatic", {
+                          type: "Identifier",
+                          name: "chromaticDisableSnapshot",
+                        }),
+                      ),
+                    ),
+                  ),
+                ],
+              },
+            },
+          ],
+        },
+        storyCall(
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+        storyCall(
+          playProp(
+            "parameters",
+            objExpr(
+              playProp(
+                "chromatic",
+                objExpr(
+                  playProp("disableSnapshot", {
+                    type: "Literal",
+                    value: false,
+                  }),
+                ),
+              ),
+            ),
+          ),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+      ],
+    });
+    expect(metaDisabled.reports.map((r) => r.messageId)).toEqual([
+      "snapshotOnPlay",
+    ]);
+
+    // Malformed AST shapes, computed keys, non-object chromatic, and unresolved identifier play references
+    const edgeCases = createFakeContext(
+      "apps/frontend/src/edge-cases.stories.tsx",
+    );
+    const edgeVisitor = rule.create(edgeCases.context);
+    edgeVisitor.Program?.({ type: "Program", body: null });
+    edgeVisitor.Program?.({
+      type: "Program",
+      body: [
+        storyCall({
+          type: "Property",
+          key: { type: "Identifier", name: "args" },
+          value: { foo: "bar" },
+          computed: false,
+        }),
+        storyCall(
+          playProp("play", { type: "Identifier", name: "sharedPlayFn" }),
+        ),
+        storyCall(playProp("play", { type: "Literal", value: null })),
+        storyCall(
+          playProp("parameters", { type: "Identifier", name: "sharedParams" }),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+        storyCall(
+          {
+            type: "Property",
+            key: { type: "Identifier", name: "dynamic" },
+            value: { type: "Literal", value: 1 },
+            computed: true,
+          },
+          playProp(
+            "parameters",
+            objExpr(playProp("chromatic", { type: "Literal", value: null })),
+          ),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: null,
+          }),
+        ),
+        storyCall(
+          playProp(
+            "parameters",
+            objExpr({
+              type: "Property",
+              key: { type: "Literal", value: "chromatic" },
+              value: null,
+              computed: false,
+            }),
+          ),
+          playProp("play", {
+            type: "ArrowFunctionExpression",
+            body: memberCall("userEvent", "click"),
+          }),
+        ),
+      ],
+    });
+    expect(edgeCases.reports.map((r) => r.messageId)).toEqual([
+      "snapshotOnPlay",
+      "snapshotOnPlay",
     ]);
   });
 });

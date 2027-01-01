@@ -328,6 +328,21 @@
             ]
           }
         ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "setTimeout",
+            "message": "Avoid raw setTimeout in stories; await accessible DOM state with findBy* or waitFor()."
+          },
+          {
+            "name": "setInterval",
+            "message": "Avoid raw setInterval in stories; use deterministic fixtures or disable Chromatic snapshots on live-polling stories."
+          },
+          {
+            "name": "requestAnimationFrame",
+            "message": "Avoid raw requestAnimationFrame in stories; await visible DOM state with findBy* or waitFor()."
+          }
+        ],
         "no-restricted-properties": [
           "error",
           {
@@ -353,9 +368,28 @@
           {
             "property": "queryAllByTestId",
             "message": "Prefer accessible queries (queryAllByRole, queryAllByLabelText, queryAllByText) over queryAllByTestId."
+          },
+          {
+            "object": "Math",
+            "property": "random",
+            "message": "Use deterministic fixture values instead of Math.random() in stories."
+          },
+          {
+            "object": "Date",
+            "property": "now",
+            "message": "Use fixed timestamps/fixtures instead of Date.now() in stories."
+          },
+          {
+            "object": "performance",
+            "property": "now",
+            "message": "Avoid performance.now() in stories; use deterministic fixtures or settle assertions."
           }
         ],
+        "devtools/no-chromatic-snapshot-on-play": "error",
         "vitest/valid-expect": "error",
+        "vitest/require-awaited-expect-poll": "error",
+        "vitest/valid-expect-in-promise": "error",
+        "vitest/no-focused-tests": "error",
         "storybook/await-interactions": "error",
         "storybook/context-in-play-function": "error",
         "storybook/csf-component": "error",
@@ -363,18 +397,28 @@
         "storybook/hierarchy-separator": "warn",
         "storybook/no-redundant-story-name": "error",
         "storybook/no-renderer-packages": "error",
+        "storybook/no-stories-of": "error",
         "storybook/prefer-pascal-case": "error",
         "storybook/static-csf-properties": "error",
         "storybook/story-exports": "error",
         "storybook/use-storybook-expect": "error",
         "storybook/use-storybook-testing-library": "error",
+        "testing-library/await-async-events": "error",
         "testing-library/await-async-queries": "error",
+        "testing-library/await-async-utils": "error",
+        "testing-library/no-await-sync-events": "error",
+        "testing-library/no-await-sync-queries": "error",
         "testing-library/no-debugging-utils": "error",
+        "testing-library/no-global-regexp-flag-in-query": "error",
+        "testing-library/no-manual-cleanup": "error",
         "testing-library/no-node-access": "warn",
         "testing-library/no-wait-for-multiple-assertions": "warn",
         "testing-library/no-wait-for-side-effects": "error",
+        "testing-library/no-wait-for-snapshot": "error",
         "testing-library/prefer-find-by": "error",
-        "testing-library/prefer-presence-queries": "error"
+        "testing-library/prefer-presence-queries": "error",
+        "testing-library/prefer-query-by-disappearance": "error",
+        "testing-library/prefer-user-event": "error"
       }
     },
     {

@@ -1,5 +1,4 @@
 import type { LighthouseRunDetail } from "@devtools/lighthouse/schemas";
-import { useEffect, useState } from "react";
 import type * as React from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -48,42 +47,23 @@ class MockEventSource {
   }
 }
 
+function withSearchParams(initialSearch: string) {
+  return () => {
+    const previousSearch = window.location.search;
+    updateNativeSearchParams(initialSearch, { replace: true });
+    return () => {
+      updateNativeSearchParams(previousSearch, { replace: true });
+    };
+  };
+}
+
 function RunProviders({
   handler,
-  initialSearch,
   children,
 }: {
   handler: FetchHandler;
-  initialSearch: string;
   children: React.ReactNode;
 }) {
-  const [state] = useState(() => {
-    MockEventSource.instances = [];
-    const previousEventSource = globalThis.EventSource;
-    const previousSearch = window.location.search;
-    updateNativeSearchParams(initialSearch, { replace: true });
-    Object.defineProperty(globalThis, "EventSource", {
-      value: MockEventSource,
-      writable: true,
-      configurable: true,
-    });
-    return {
-      previousEventSource,
-      previousSearch,
-    };
-  });
-
-  useEffect(() => {
-    return () => {
-      Object.defineProperty(globalThis, "EventSource", {
-        value: state.previousEventSource,
-        writable: true,
-        configurable: true,
-      });
-      updateNativeSearchParams(state.previousSearch, { replace: true });
-    };
-  }, [state]);
-
   return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
@@ -193,11 +173,58 @@ const meta = preview.meta({
       modes: responsiveModes,
     },
   },
+  beforeEach() {
+    MockEventSource.instances = [];
+    const previousEventSource = globalThis.EventSource;
+    Object.defineProperty(globalThis, "EventSource", {
+      value: MockEventSource,
+      writable: true,
+      configurable: true,
+    });
+    return () => {
+      if (Object.is(globalThis.EventSource, MockEventSource)) {
+        Object.defineProperty(globalThis, "EventSource", {
+          value: previousEventSource,
+          writable: true,
+          configurable: true,
+        });
+      }
+      MockEventSource.instances = [];
+    };
+  },
 });
 
 export const Default = meta.story({
+  beforeEach: withSearchParams("?id=run-detail-1"),
   render: () => (
-    <RunProviders handler={detailHandler} initialSearch="?id=run-detail-1">
+    <RunProviders handler={detailHandler}>
+      <RunPage />
+    </RunProviders>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("https://shop.example.com/"),
+    ).toBeInTheDocument();
+
+    const compareLink = canvas.getByRole("link", { name: "Compare Run" });
+    await waitFor(async () => {
+      await expect(compareLink).toHaveAttribute(
+        "href",
+        "/lighthouse/compare?runs=run-prev-0%2Crun-detail-1&baseline=run-prev-0",
+      );
+    });
+  },
+});
+
+export const TabQueryParamSync = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  beforeEach: withSearchParams("?id=run-detail-1"),
+  render: () => (
+    <RunProviders handler={detailHandler}>
       <RunPage />
     </RunProviders>
   ),
@@ -233,11 +260,9 @@ export const LiveJobStreamsToCompleteDetail = meta.story({
     chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?job=job-stream-1"),
   render: () => (
-    <RunProviders
-      handler={activeStreamHandler}
-      initialSearch="?job=job-stream-1"
-    >
+    <RunProviders handler={activeStreamHandler}>
       <RunPage />
     </RunProviders>
   ),
@@ -360,13 +385,12 @@ async function exhaustStreamRetries(retryIndex = 0): Promise<void> {
 
 export const MountWithPolledProgressAndStreamDisconnect = meta.story({
   parameters: {
+    chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?job=job-polled-1"),
   render: () => (
-    <RunProviders
-      handler={polledDisconnectHandler}
-      initialSearch="?job=job-polled-1"
-    >
+    <RunProviders handler={polledDisconnectHandler}>
       <RunPage />
     </RunProviders>
   ),
@@ -418,8 +442,9 @@ export const LiveJobSseError = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?job=job-fail-1"),
   render: () => (
-    <RunProviders handler={activeStreamHandler} initialSearch="?job=job-fail-1">
+    <RunProviders handler={activeStreamHandler}>
       <RunPage />
     </RunProviders>
   ),
@@ -455,8 +480,9 @@ export const ExpiredJobFallback = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?job=job-gone-1"),
   render: () => (
-    <RunProviders handler={expiredJobHandler} initialSearch="?job=job-gone-1">
+    <RunProviders handler={expiredJobHandler}>
       <RunPage />
     </RunProviders>
   ),
@@ -479,8 +505,9 @@ export const MissingQueryParams = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams(""),
   render: () => (
-    <RunProviders handler={noopHandler} initialSearch="">
+    <RunProviders handler={noopHandler}>
       <RunPage />
     </RunProviders>
   ),
@@ -513,6 +540,7 @@ export const RunDetailWithHtmlReportTab = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?id=run-report-1&tab=report"),
   render: () => {
     const detailWithReport: LighthouseRunDetail = {
       ...SAMPLE_DETAIL,
@@ -520,10 +548,7 @@ export const RunDetailWithHtmlReportTab = meta.story({
       hasHtmlReport: true,
     };
     return (
-      <RunProviders
-        handler={makeDetailHandler(detailWithReport)}
-        initialSearch="?id=run-report-1&tab=report"
-      >
+      <RunProviders handler={makeDetailHandler(detailWithReport)}>
         <RunPage reportSrcDoc={MOCK_REPORT_SRC_DOC} />
       </RunProviders>
     );
@@ -554,6 +579,7 @@ export const TransientSseDropRecoversAndCompletes = meta.story({
     chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?job=job-recover-1"),
   render: () => {
     let jobActive = true;
     const handler: FetchHandler = async (rawUrl) => {
@@ -596,7 +622,7 @@ export const TransientSseDropRecoversAndCompletes = meta.story({
       return response;
     };
     return (
-      <RunProviders handler={wrappedHandler} initialSearch="?job=job-recover-1">
+      <RunProviders handler={wrappedHandler}>
         <RunPage />
       </RunProviders>
     );
@@ -657,6 +683,7 @@ export const RunErrorRetryAndRerun = meta.story({
       navigation: { pathname: "/lighthouse/run" },
     },
   },
+  beforeEach: withSearchParams("?id=run-detail-1"),
   render: () => {
     let attempts = 0;
     let rerunTriggered = false;
@@ -726,7 +753,7 @@ export const RunErrorRetryAndRerun = meta.story({
       return detailHandler(rawUrl);
     };
     return (
-      <RunProviders handler={handler} initialSearch="?id=run-detail-1">
+      <RunProviders handler={handler}>
         <RunPage />
       </RunProviders>
     );
@@ -795,8 +822,9 @@ export const SwitchJobResetsPreviousError = meta.story({
     chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?job=job-fail-1"),
   render: () => (
-    <RunProviders handler={switchJobHandler} initialSearch="?job=job-fail-1">
+    <RunProviders handler={switchJobHandler}>
       <RunPage />
     </RunProviders>
   ),

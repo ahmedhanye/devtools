@@ -15,9 +15,9 @@ import {
   SheetTrigger,
 } from "./sheet";
 
-function renderInteractiveSheet() {
+function renderInteractiveSheet(defaultOpen = false) {
   return (
-    <Sheet>
+    <Sheet defaultOpen={defaultOpen}>
       <SheetTrigger
         render={<Button variant="outline">Open Sheet Interactive</Button>}
       />
@@ -82,7 +82,7 @@ export const Default = meta.story({
 
 export const LeftSide = meta.story({
   render: () => (
-    <Sheet>
+    <Sheet defaultOpen>
       <SheetTrigger
         render={<Button variant="outline">Open Left Sheet</Button>}
       />
@@ -99,26 +99,11 @@ export const LeftSide = meta.story({
       </SheetContent>
     </Sheet>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Open Left Sheet" }),
-    );
-    const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(
-          body.getByRole("heading", { name: "Navigation Menu" }),
-        ).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-  },
 });
 
 export const Bottom = meta.story({
   render: () => (
-    <Sheet>
+    <Sheet defaultOpen>
       <SheetTrigger
         render={<Button variant="outline">Open Bottom Sheet</Button>}
       />
@@ -135,28 +120,13 @@ export const Bottom = meta.story({
       </SheetContent>
     </Sheet>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Open Bottom Sheet" }),
-    );
-    const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(
-          body.getByRole("heading", { name: "Bottom Sheet" }),
-        ).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-  },
 });
 
 export const InteractiveOpenAndClose = meta.story({
   parameters: {
     chromatic: chromaticDisableSnapshot,
   },
-  render: renderInteractiveSheet,
+  render: () => renderInteractiveSheet(),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -203,15 +173,5 @@ export const InteractiveOpenAndClose = meta.story({
 });
 
 export const Open = meta.story({
-  render: renderInteractiveSheet,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Open Sheet Interactive" }),
-    );
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByRole("heading", { name: "Interactive Sheet" }),
-    ).toBeInTheDocument();
-  },
+  render: () => renderInteractiveSheet(true),
 });

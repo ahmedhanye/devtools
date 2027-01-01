@@ -20,6 +20,14 @@
  *   callee?: AstNode | null;
  *   local?: AstNode | null;
  *   imported?: AstNode | null;
+ *   id?: AstNode | null;
+ *   init?: AstNode | null;
+ *   expression?: AstNode | null;
+ *   body?: AstNode | AstNode[] | null;
+ *   declaration?: AstNode | null;
+ *   declarations?: AstNode[];
+ *   properties?: AstNode[];
+ *   key?: AstNode | null;
  *   specifiers?: AstNode[];
  *   arguments?: AstNode[];
  * }} AstNode
@@ -63,8 +71,17 @@ const BOUNDARY_PATH_PATTERNS = [
 ];
 
 const UNIT_TEST_FILE_RE = /\.unit\.test\.(?:[cm]?[jt]s|[jt]sx)$/;
+const STORY_FILE_RE = /\.stories\.[jt]sx?$/;
 const SELECTOR_TARGET_RE =
   /\.unit\.test\.[jt]sx?$|\.stories\.[jt]sx?$|\/site\/tests\/|^site\/tests\//;
+const INTERACTION_OBJECTS = new Set(["userEvent", "fireEvent"]);
+const EXPRESSION_WRAPPERS = new Set([
+  "TSSatisfiesExpression",
+  "TSAsExpression",
+  "TSTypeAssertion",
+  "ParenthesizedExpression",
+]);
+const SKIP_AST_KEYS = new Set(["parent", "loc", "range", "tokens", "comments"]);
 const TEST_ID_QUERY_RE = /^(?:get|find|query)(?:All)?ByTestId$/;
 const DATA_TEST_ID_SELECTOR_RE = /\[data-testid\b/;
 const ATTR_METHOD_NAMES = new Set([
@@ -374,25 +391,43 @@ function recordUnitTestImportSpecifier(source, spec, tracked, context) {
   }
 }
 
-const noUnitTestRuntimeRule = {
-  meta: {
-    type: "problem",
-    docs: {
-      description:
-        "Ban live servers, subprocess spawns, managed SQLite databases, and real platform runtime/FS layers inside *.unit.test.* files.",
+/**
+ * @param {string} description - Rule summary for Oxlint metadata.
+ * @param {Record<string, string>} messages - Rule diagnostic message templates.
+ * @param {RegExp} filePattern - Filename regex to activate the rule on.
+ * @param {(context: RuleContext) => Record<string, (node: AstNode) => void>} createVisitors - Visitor factory.
+ */
+function createFileScopedRule(
+  description,
+  messages,
+  filePattern,
+  createVisitors,
+) {
+  return {
+    meta: {
+      type: "problem",
+      docs: { description },
+      messages,
     },
-    messages: {
-      forbiddenRuntime:
-        "Avoid `{{name}}` in `*.unit.test.*`; move runtime I/O tests to `*.integration.test.*` or `*.e2e.test.*`.",
+    /** @param {RuleContext} context - Oxlint rule context. */
+    create(context) {
+      const filename = getFilename(context);
+      if (!filePattern.test(filename)) {
+        return {};
+      }
+      return createVisitors(context);
     },
-  },
-  /** @param {RuleContext} context - Oxlint rule context. */
-  create(context) {
-    const filename = getFilename(context);
-    if (!UNIT_TEST_FILE_RE.test(filename)) {
-      return {};
-    }
+  };
+}
 
+const noUnitTestRuntimeRule = createFileScopedRule(
+  "Ban live servers, subprocess spawns, managed SQLite databases, and real platform runtime/FS layers inside *.unit.test.* files.",
+  {
+    forbiddenRuntime:
+      "Avoid `{{name}}` in `*.unit.test.*`; move runtime I/O tests to `*.integration.test.*` or `*.e2e.test.*`.",
+  },
+  UNIT_TEST_FILE_RE,
+  (context) => {
     /** @type {Set<string>} */
     const httpDefaultNames = new Set();
     /** @type {Set<string>} */
@@ -541,7 +576,7 @@ const noUnitTestRuntimeRule = {
       },
     };
   },
-};
+);
 
 const noProhibitedTestSelectorRule = {
   meta: {
@@ -658,6 +693,321 @@ const noProhibitedTestSelectorRule = {
   },
 };
 
+/**
+ * @param {AstNode} root - Starting AST node.
+ * @param {(node: AstNode) => void} visit - Callback invoked for each AST node.
+ */
+function walkAst(root, visit) {
+  /** @param {unknown} current - Candidate child value. */
+  const step = (current) => {
+    if (current === null || typeof current !== "object") {
+      return;
+    }
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        step(item);
+      }
+      return;
+    }
+    const candidate = /** @type {Record<string, unknown>} */ (current);
+    if (typeof candidate.type !== "string") {
+      return;
+    }
+    visit(/** @type {AstNode} */ (candidate));
+    for (const [key, value] of Object.entries(candidate)) {
+      if (!SKIP_AST_KEYS.has(key)) {
+        step(value);
+      }
+    }
+  };
+  step(root);
+}
+
+/**
+ * @param {AstNode | null | undefined} node - Candidate AST node.
+ * @returns {AstNode | null} Inner node after stripping TypeScript and paren wrappers.
+ */
+function unwrapExpression(node) {
+  let current = node ?? null;
+  while (
+    current !== null &&
+    EXPRESSION_WRAPPERS.has(current.type) &&
+    current.expression != null
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/**
+ * @param {AstNode | null | undefined} objNode - ObjectExpression AST node.
+ * @param {string} keyName - Non-computed property key to locate.
+ * @returns {AstNode | null} Matching Property AST node or null.
+ */
+function findObjectProperty(objNode, keyName) {
+  if (
+    objNode?.type !== "ObjectExpression" ||
+    !Array.isArray(objNode.properties)
+  ) {
+    return null;
+  }
+  for (const prop of objNode.properties) {
+    if (prop.type !== "Property" || prop.computed === true) {
+      continue;
+    }
+    const matchesIdentifier =
+      prop.key?.type === "Identifier" && prop.key.name === keyName;
+    const matchesLiteral =
+      prop.key?.type === "Literal" && prop.key.value === keyName;
+    if (matchesIdentifier || matchesLiteral) {
+      return prop;
+    }
+  }
+  return null;
+}
+
+/**
+ * @param {AstNode} configObj - Story or meta config ObjectExpression.
+ * @returns {boolean | null} True when disabled, false when explicitly enabled, or null when unspecified.
+ */
+function getChromaticSnapshotDisabled(configObj) {
+  const paramsNode = findObjectProperty(configObj, "parameters")?.value;
+  if (paramsNode == null || typeof paramsNode !== "object") {
+    return null;
+  }
+  const chromaticNode = findObjectProperty(
+    /** @type {AstNode} */ (paramsNode),
+    "chromatic",
+  )?.value;
+  if (chromaticNode == null || typeof chromaticNode !== "object") {
+    return null;
+  }
+  const chromatic = /** @type {AstNode} */ (chromaticNode);
+  if (
+    chromatic.type === "Identifier" &&
+    chromatic.name === "chromaticDisableSnapshot"
+  ) {
+    return true;
+  }
+  if (chromatic.type === "ObjectExpression") {
+    const disableNode = findObjectProperty(chromatic, "disableSnapshot")?.value;
+    if (disableNode != null && typeof disableNode === "object") {
+      const disable = /** @type {AstNode} */ (disableNode);
+      if (disable.type === "Literal" && typeof disable.value === "boolean") {
+        return disable.value;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * @param {AstNode | AstNode[] | null | undefined} body - Function or play body node.
+ * @returns {{ hasDirect: boolean; calls: Set<string> }} Interaction call summary.
+ */
+function collectInteractionsAndCalls(body) {
+  let hasDirect = false;
+  /** @type {Set<string>} */
+  const calls = new Set();
+  if (body == null || Array.isArray(body)) {
+    return { hasDirect, calls };
+  }
+  walkAst(body, (node) => {
+    if (node.type !== "CallExpression" || node.callee == null) {
+      return;
+    }
+    if (
+      node.callee.type === "MemberExpression" &&
+      node.callee.object?.type === "Identifier" &&
+      typeof node.callee.object.name === "string" &&
+      INTERACTION_OBJECTS.has(node.callee.object.name)
+    ) {
+      hasDirect = true;
+    } else if (
+      node.callee.type === "Identifier" &&
+      typeof node.callee.name === "string"
+    ) {
+      if (node.callee.name === "fireEvent") {
+        hasDirect = true;
+      } else {
+        calls.add(node.callee.name);
+      }
+    }
+  });
+  return { hasDirect, calls };
+}
+
+/**
+ * Computes transitive closure of file-local helpers that call `userEvent.*` or `fireEvent.*`.
+ * @param {Map<string, AstNode | AstNode[]>} helpers - Map of helper name to body node.
+ * @returns {Set<string>} Names of interactive helpers.
+ */
+function computeInteractiveHelpers(helpers) {
+  /** @type {Map<string, { hasDirect: boolean; calls: Set<string> }>} */
+  const infoByName = new Map();
+  /** @type {Set<string>} */
+  const interactive = new Set();
+
+  for (const [name, body] of helpers) {
+    const info = collectInteractionsAndCalls(body);
+    infoByName.set(name, info);
+    if (info.hasDirect) {
+      interactive.add(name);
+    }
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name, info] of infoByName) {
+      if (interactive.has(name)) {
+        continue;
+      }
+      for (const callee of info.calls) {
+        if (interactive.has(callee)) {
+          interactive.add(name);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+
+  return interactive;
+}
+
+const noChromaticSnapshotOnPlayRule = createFileScopedRule(
+  "Require interactive play() stories calling userEvent or fireEvent to disable Chromatic snapshots or use a documented override.",
+  {
+    snapshotOnPlay:
+      "Interactive `play()` stories that invoke `userEvent` or `fireEvent` must set `parameters: { chromatic: chromaticDisableSnapshot }` (`#storybook/modes`), use declarative render-only baselines, or add `// oxlint-disable-next-line devtools/no-chromatic-snapshot-on-play -- <reason>` after blurring focus for prop-unreachable states.",
+  },
+  STORY_FILE_RE,
+  (context) => {
+    return {
+      /** @param {AstNode} programNode - Program AST node. */
+      Program(programNode) {
+        if (!Array.isArray(programNode.body)) {
+          return;
+        }
+        /** @type {Map<string, AstNode | AstNode[]>} */
+        const helpers = new Map();
+        /** @type {AstNode[]} */
+        const metaConfigs = [];
+        /** @type {AstNode[]} */
+        const storyConfigs = [];
+
+        for (const rawStmt of programNode.body) {
+          const stmt =
+            rawStmt.type === "ExportNamedDeclaration" &&
+            rawStmt.declaration != null
+              ? rawStmt.declaration
+              : rawStmt;
+          if (
+            stmt.type === "FunctionDeclaration" &&
+            typeof stmt.id?.name === "string" &&
+            stmt.body != null
+          ) {
+            helpers.set(stmt.id.name, stmt.body);
+          } else if (
+            stmt.type === "VariableDeclaration" &&
+            Array.isArray(stmt.declarations)
+          ) {
+            for (const decl of stmt.declarations) {
+              const init = unwrapExpression(decl.init);
+              if (
+                typeof decl.id?.name === "string" &&
+                (decl.init?.type === "ArrowFunctionExpression" ||
+                  decl.init?.type === "FunctionExpression") &&
+                decl.init.body != null
+              ) {
+                helpers.set(decl.id.name, decl.init.body);
+              } else if (
+                rawStmt.type === "ExportNamedDeclaration" &&
+                init?.type === "ObjectExpression" &&
+                findObjectProperty(init, "play") !== null
+              ) {
+                storyConfigs.push(init);
+              }
+            }
+          }
+        }
+
+        walkAst(programNode, (node) => {
+          if (
+            node.type !== "CallExpression" ||
+            node.callee?.type !== "MemberExpression"
+          ) {
+            return;
+          }
+          const propName = getPropertyName(node.callee);
+          const firstArg = unwrapExpression(node.arguments?.[0]);
+          if (firstArg?.type !== "ObjectExpression") {
+            return;
+          }
+          if (propName === "meta") {
+            metaConfigs.push(firstArg);
+          } else if (propName === "story") {
+            storyConfigs.push(firstArg);
+          }
+        });
+
+        const metaDisablesSnapshots = metaConfigs.some(
+          (config) => getChromaticSnapshotDisabled(config) === true,
+        );
+        const interactiveHelpers = computeInteractiveHelpers(helpers);
+        for (const configObj of storyConfigs) {
+          const playProp = findObjectProperty(configObj, "play");
+          const playValue = playProp?.value;
+          if (
+            playProp === null ||
+            playValue == null ||
+            typeof playValue !== "object"
+          ) {
+            continue;
+          }
+          const storyDisabled = getChromaticSnapshotDisabled(configObj);
+          if (
+            storyDisabled === true ||
+            (storyDisabled === null && metaDisablesSnapshots)
+          ) {
+            continue;
+          }
+          const playFn = /** @type {AstNode} */ (playValue);
+          if (playFn.type === "Identifier") {
+            if (
+              typeof playFn.name === "string" &&
+              interactiveHelpers.has(playFn.name)
+            ) {
+              context.report({
+                node: playProp,
+                messageId: "snapshotOnPlay",
+              });
+            }
+            continue;
+          }
+          if (
+            playFn.type !== "ArrowFunctionExpression" &&
+            playFn.type !== "FunctionExpression"
+          ) {
+            continue;
+          }
+          const { hasDirect, calls } = collectInteractionsAndCalls(playFn.body);
+          const callsInteractiveHelper = [...calls].some((name) =>
+            interactiveHelpers.has(name),
+          );
+          if (hasDirect || callsInteractiveHelper) {
+            context.report({
+              node: playProp,
+              messageId: "snapshotOnPlay",
+            });
+          }
+        }
+      },
+    };
+  },
+);
+
 export default {
   meta: {
     name: "devtools",
@@ -667,5 +1017,6 @@ export default {
     "no-internal-barrel-reexport": noInternalBarrelReexportRule,
     "no-unit-test-runtime": noUnitTestRuntimeRule,
     "no-prohibited-test-selector": noProhibitedTestSelectorRule,
+    "no-chromatic-snapshot-on-play": noChromaticSnapshotOnPlayRule,
   },
 };

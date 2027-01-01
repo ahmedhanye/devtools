@@ -74,6 +74,9 @@ const meta = preview.meta({
 });
 
 export const Default = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: (args) => (
     <InspectorProviders handler={summaryHandler}>
       <RunInspectorSheet runId={args.runId} onOpenChange={args.onOpenChange} />

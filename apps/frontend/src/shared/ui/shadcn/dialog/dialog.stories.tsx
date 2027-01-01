@@ -15,9 +15,9 @@ import {
   DialogTrigger,
 } from "./dialog";
 
-function renderDialog() {
+function renderDialog(defaultOpen = false) {
   return (
-    <Dialog>
+    <Dialog defaultOpen={defaultOpen}>
       <DialogTrigger render={<Button variant="outline">Open Dialog</Button>} />
       <DialogContent>
         <DialogHeader>
@@ -52,7 +52,7 @@ export const Default = meta.story({
   parameters: {
     chromatic: chromaticDisableSnapshot,
   },
-  render: renderDialog,
+  render: () => renderDialog(),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -92,19 +92,5 @@ export const Default = meta.story({
 });
 
 export const Open = meta.story({
-  render: renderDialog,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Open Dialog" }));
-
-    const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(
-          body.getByRole("heading", { name: "Confirm Action" }),
-        ).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-  },
+  render: () => renderDialog(true),
 });

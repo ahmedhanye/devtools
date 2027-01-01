@@ -47,6 +47,7 @@ export default definePreview({
     chromatic: {
       diffThreshold: 0.063,
       pauseAnimationAtEnd: true,
+      prefersReducedMotion: "reduce",
       modes: themeModes,
     },
     nextjs: {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import { OptionSelect } from "./option-select";
@@ -50,6 +51,18 @@ const meta = preview.meta({
 });
 
 export const Default = meta.story({
+  render: () => (
+    <div className="flex flex-col gap-4">
+      <OptionSelectHarness withLabel />
+      <OptionSelectHarness withLabel={false} />
+    </div>
+  ),
+});
+
+export const InteractiveSelection = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   render: () => (
     <div className="flex flex-col gap-4">
       <OptionSelectHarness withLabel />

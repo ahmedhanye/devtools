@@ -91,22 +91,11 @@ export const Open = meta.story({
 
 export const FlushPadding = meta.story({
   render: () => (
-    <Popover>
+    <Popover defaultOpen>
       <PopoverTrigger render={<Button variant="outline">Flush</Button>} />
       <PopoverContent padding="none">
         <div className="p-2">Flush content</div>
       </PopoverContent>
     </Popover>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Flush" }));
-    const body = within(canvasElement.ownerDocument.body);
-    await waitFor(
-      async () => {
-        await expect(body.getByText("Flush content")).toBeVisible();
-      },
-      { timeout: 3000 },
-    );
-  },
 });

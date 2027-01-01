@@ -2,6 +2,7 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 
 import {
@@ -61,6 +62,13 @@ function InputGroupDefaultStory() {
 
 export const Default = meta.story({
   render: () => <InputGroupDefaultStory />,
+});
+
+export const InteractiveClear = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: () => <InputGroupDefaultStory />,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("textbox", { name: "Search URL" });
@@ -72,8 +80,8 @@ export const Default = meta.story({
   },
 });
 
-export const TextareaWithAddon = meta.story({
-  render: () => (
+function renderTextareaWithAddon() {
+  return (
     <div className="flex max-w-sm flex-col gap-3">
       <InputGroup>
         <InputGroupAddon align="block-start">
@@ -89,7 +97,18 @@ export const TextareaWithAddon = meta.story({
         </InputGroupAddon>
       </InputGroup>
     </div>
-  ),
+  );
+}
+
+export const TextareaWithAddon = meta.story({
+  render: renderTextareaWithAddon,
+});
+
+export const InteractiveLabelFocus = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
+  render: renderTextareaWithAddon,
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const textarea = canvas.getByRole("textbox", { name: "Audit notes" });

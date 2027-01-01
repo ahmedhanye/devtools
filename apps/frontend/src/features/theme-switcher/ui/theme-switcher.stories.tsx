@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 import { setThemeMode, THEME_STORAGE_KEY } from "@/shared/lib";
 
@@ -45,7 +46,12 @@ const meta = preview.meta({
   ],
 });
 
-export const Default = meta.story({
+export const Default = meta.story();
+
+export const InteractiveThemeSwitching = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   play: async ({ canvasElement, globals, step }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -123,6 +129,7 @@ export const Default = meta.story({
 });
 
 export const Open = meta.story({
+  // oxlint-disable-next-line devtools/no-chromatic-snapshot-on-play -- ThemeSwitcher owns internal DropdownMenu open state
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -136,5 +143,8 @@ export const Open = meta.story({
       },
       { timeout: 3000 },
     );
+    if (canvasElement.ownerDocument.activeElement instanceof HTMLElement) {
+      canvasElement.ownerDocument.activeElement.blur();
+    }
   },
 });

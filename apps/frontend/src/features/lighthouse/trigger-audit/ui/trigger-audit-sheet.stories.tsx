@@ -120,6 +120,9 @@ const meta = preview.meta({
 });
 
 export const Default = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   args: {
     onJobStarted: fn(),
   },
@@ -336,6 +339,7 @@ export const Conflict409OnSubmit = meta.story({
       </StoryProviders>
     );
   },
+  // oxlint-disable-next-line devtools/no-chromatic-snapshot-on-play -- conflict banner requires submitting the audit form
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const submitButton = await body.findByRole("button", {
@@ -353,11 +357,35 @@ export const Conflict409OnSubmit = meta.story({
     await expect(
       body.getByRole("button", { name: "Audit Job Active..." }),
     ).toBeDisabled();
+    if (canvasElement.ownerDocument.activeElement instanceof HTMLElement) {
+      canvasElement.ownerDocument.activeElement.blur();
+    }
   },
 });
 
 export const ActiveJobAlreadyRunning = meta.story({
   parameters: {
+    docs: { story: { inline: false } },
+  },
+  render: (args) => (
+    <StoryProviders handler={activeJobHandler}>
+      <TriggerAuditSheet open={args.open} onOpenChange={args.onOpenChange} />
+    </StoryProviders>
+  ),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByText("Audit Job already in progress"),
+    ).toBeInTheDocument();
+    await expect(
+      body.getByRole("button", { name: "Audit Job Active..." }),
+    ).toBeDisabled();
+  },
+});
+
+export const ActiveJobCancelAction = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
   render: (args) => (

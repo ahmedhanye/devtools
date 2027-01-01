@@ -1,6 +1,7 @@
 import { AlertCircle } from "lucide-react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 import { Button } from "@/shared/ui";
 
@@ -21,6 +22,21 @@ const meta = preview.meta({
 export const Default = meta.story();
 
 export const WithRetryAction = meta.story({
+  args: {
+    title: "Unable to load Audit Run",
+    description: "Network error",
+    action: (
+      <Button type="button" variant="outline" onClick={retrySpy}>
+        Retry
+      </Button>
+    ),
+  },
+});
+
+export const InteractiveRetryAction = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   args: {
     title: "Unable to load Audit Run",
     description: "Network error",

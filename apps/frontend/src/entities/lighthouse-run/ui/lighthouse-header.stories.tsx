@@ -2,6 +2,7 @@ import { useLayoutEffect } from "react";
 import type * as React from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { chromaticDisableSnapshot } from "#storybook/modes";
 import preview from "#storybook/preview";
 import { updateNativeSearchParams } from "@/shared/lib";
 
@@ -16,7 +17,12 @@ const meta = preview.meta({
   },
 });
 
-export const Default = meta.story({
+export const Default = meta.story();
+
+export const InteractiveNavigation = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+  },
   play: async ({ args, canvasElement, step }) => {
     const canvas = within(canvasElement);
     await step("Verify navigation links and New Audit callback", async () => {
@@ -47,6 +53,21 @@ function CompareActiveStory(
 
 export const CompareActive = meta.story({
   parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: "/lighthouse/compare" },
+    },
+  },
+  args: {
+    activeView: "compare",
+    onNewAudit: fn(),
+  },
+  render: (args) => <CompareActiveStory {...args} />,
+});
+
+export const InteractiveCompareClearParams = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
     nextjs: {
       appDirectory: true,
       navigation: { pathname: "/lighthouse/compare" },

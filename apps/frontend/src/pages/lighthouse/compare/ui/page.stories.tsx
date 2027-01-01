@@ -3,7 +3,6 @@ import type {
   LighthouseRunDetail,
   LighthouseRunListItem,
 } from "@devtools/lighthouse/schemas";
-import { useEffect, useState } from "react";
 import type * as React from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -20,27 +19,23 @@ import { ComparePage } from "./page";
 
 type FetchHandler = StoryFetchHandler;
 
-function CompareProviders({
-  handler,
-  initialSearch = "",
-  children,
-}: {
-  handler: FetchHandler;
-  initialSearch?: string;
-  children: React.ReactNode;
-}) {
-  const [previousSearch] = useState(() => {
-    const prev = window.location.search;
+function withSearchParams(initialSearch = "") {
+  return () => {
+    const previousSearch = window.location.search;
     updateNativeSearchParams(initialSearch, { replace: true });
-    return prev;
-  });
-
-  useEffect(() => {
     return () => {
       updateNativeSearchParams(previousSearch, { replace: true });
     };
-  }, [previousSearch]);
+  };
+}
 
+function CompareProviders({
+  handler,
+  children,
+}: {
+  handler: FetchHandler;
+  children: React.ReactNode;
+}) {
   return <StoryQueryProvider handler={handler}>{children}</StoryQueryProvider>;
 }
 
@@ -224,9 +219,34 @@ const meta = preview.meta({
       modes: responsiveModes,
     },
   },
+  beforeEach: withSearchParams(""),
 });
 
 export const Default = meta.story({
+  render: () => (
+    <CompareProviders handler={populatedCompareHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+    await expect(
+      await canvas.findByText("Optimize LCP discovery"),
+    ).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("application", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  },
+});
+
+export const NewAuditSheetDismiss = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
   render: () => (
     <CompareProviders handler={populatedCompareHandler}>
       <ComparePage />
@@ -411,6 +431,27 @@ export const MultiRunTrendOverlay = meta.story({
       <ComparePage />
     </CompareProviders>
   ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Trend Across Selected Runs (6)"),
+    ).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("application", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  },
+});
+
+export const MultiRunTrendModeSwitching = meta.story({
+  parameters: {
+    chromatic: chromaticDisableSnapshot,
+    docs: { story: { inline: false } },
+  },
+  render: () => (
+    <CompareProviders handler={multiRunTrendHandler}>
+      <ComparePage />
+    </CompareProviders>
+  ),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await step("Cycle chart modes across 6 runs", async () => {
@@ -521,6 +562,9 @@ export const MixedDiffVerdictWithInsightDetails = meta.story({
     await expect(
       await canvas.findByText("Preload LCP image with fetchpriority."),
     ).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("application", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
   },
 });
 
@@ -553,11 +597,11 @@ export const PartialMissingRunAndTruncatedHistoryNotice = meta.story({
   parameters: {
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams(
+    "?runs=cmp-run-1,cmp-run-3,missing-404&baseline=cmp-run-1",
+  ),
   render: () => (
-    <CompareProviders
-      handler={partialMissingAndTruncatedHandler}
-      initialSearch="?runs=cmp-run-1,cmp-run-3,missing-404&baseline=cmp-run-1"
-    >
+    <CompareProviders handler={partialMissingAndTruncatedHandler}>
       <ComparePage />
     </CompareProviders>
   ),
@@ -571,6 +615,9 @@ export const PartialMissingRunAndTruncatedHistoryNotice = meta.story({
     ).toBeInTheDocument();
     await expect(
       canvas.getByText("Comparison Matrix (2 Runs)"),
+    ).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("application", {}, { timeout: 5000 }),
     ).toBeInTheDocument();
   },
 });
@@ -606,6 +653,9 @@ export const RegressionDiffVerdict = meta.story({
     const canvas = within(canvasElement);
     await expect(
       await canvas.findByText("Regression detected (Performance -8 pts)"),
+    ).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("application", {}, { timeout: 5000 }),
     ).toBeInTheDocument();
   },
 });
@@ -743,11 +793,11 @@ export const MatrixSortAndRemoveFocusedDiff = meta.story({
     chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams(
+    "?runs=cmp-run-1,cmp-run-2,cmp-run-3&baseline=cmp-run-1",
+  ),
   render: () => (
-    <CompareProviders
-      handler={populatedCompareHandler}
-      initialSearch="?runs=cmp-run-1,cmp-run-2,cmp-run-3&baseline=cmp-run-1"
-    >
+    <CompareProviders handler={populatedCompareHandler}>
       <ComparePage />
     </CompareProviders>
   ),
@@ -836,11 +886,9 @@ export const PresetsAndMissingExplicitRun = meta.story({
     chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams("?runs=cmp-run-3,extra-missing-run"),
   render: () => (
-    <CompareProviders
-      handler={populatedCompareHandler}
-      initialSearch="?runs=cmp-run-3,extra-missing-run"
-    >
+    <CompareProviders handler={populatedCompareHandler}>
       <ComparePage />
     </CompareProviders>
   ),
@@ -1151,11 +1199,11 @@ export const PartialMissingRunRetryAndRemove = meta.story({
     chromatic: chromaticDisableSnapshot,
     docs: { story: { inline: false } },
   },
+  beforeEach: withSearchParams(
+    "?runs=cmp-run-1,cmp-run-3,missing-404&baseline=cmp-run-1",
+  ),
   render: () => (
-    <CompareProviders
-      handler={partialMissingAndTruncatedHandler}
-      initialSearch="?runs=cmp-run-1,cmp-run-3,missing-404&baseline=cmp-run-1"
-    >
+    <CompareProviders handler={partialMissingAndTruncatedHandler}>
       <ComparePage />
     </CompareProviders>
   ),

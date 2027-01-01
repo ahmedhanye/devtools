@@ -4,13 +4,13 @@ Test philosophy, isolation invariants, and level routing across the DevTools mon
 
 ## Testing guides
 
-| Guide                                                        | Read when                                                                               |
-| :----------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
-| [Unit testing](docs/testing/unit-tests.md)                   | Writing `*.unit.test.ts` for schemas, errors, seam-pair branches, invariants, or hooks. |
-| [Integration testing](docs/testing/integration-tests.md)     | Writing `*.integration.test.ts` for HTTP routes, Daemons, `:memory:` SQLite, or stores. |
-| [End-to-end testing](docs/testing/e2e-tests.md)              | Writing `*.e2e.test.ts` for `Bun.spawn` CLI binaries, streams, or signal teardown.      |
-| [Storybook component testing](docs/testing/stories.md)       | Writing CSF Factories `*.stories.tsx`, `play()` tests, a11y checks, or `.storybook/`.   |
-| [Test quality and refactoring](docs/testing/test-quality.md) | Checking anti-patterns, false-positive guards, overmocked units, or mutation testing.   |
+| Guide                                                        | Read when                                                                                                                   |
+| :----------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| [Unit testing](docs/testing/unit-tests.md)                   | Writing `*.unit.test.ts` for schemas, errors, seam-pair branches, invariants, or hooks.                                     |
+| [Integration testing](docs/testing/integration-tests.md)     | Writing `*.integration.test.ts` for HTTP routes, Daemons, `:memory:` SQLite, or stores.                                     |
+| [End-to-end testing](docs/testing/e2e-tests.md)              | Writing `*.e2e.test.ts` for `Bun.spawn` CLI binaries, streams, or signal teardown.                                          |
+| [Storybook component testing](docs/testing/stories.md)       | Writing CSF Factories `*.stories.tsx`, `play()` tests, anti-flakiness and determinism rules, a11y checks, or `.storybook/`. |
+| [Test quality and refactoring](docs/testing/test-quality.md) | Checking anti-patterns, false-positive guards, overmocked units, or mutation testing.                                       |
 
 ## Test level separation and file naming
 
