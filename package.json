@@ -61,11 +61,11 @@
     "drizzle-orm": "^0.45.4",
     "fallow": "3.55.0",
     "fallow-type-aware": "3.55.0",
-    "lefthook": "^2.3.2",
-    "oxlint": "^1.97.0",
+    "lefthook": "^2.3.3",
+    "oxlint": "^1.99.0",
     "oxlint-plugin-react-doctor": "^0.9.23",
     "oxlint-tsgolint": "^7.1.2000",
-    "turbo": "^2.11.14",
+    "turbo": "^2.11.17",
     "typescript": "^7.1.2"
   },
   "overrides": {
