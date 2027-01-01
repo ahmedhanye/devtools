@@ -5,7 +5,6 @@
 - **Vocabulary and ADRs.** Open `GLOSSARY.md` only when naming or updating domain terms, and open only the `docs/adr/` files covering the active area (indexed in `ARCHITECTURE.md`).
 - **Effect v4 docs.** Read installed package docs under `packages/core/node_modules/effect/` (`AGENTS.md`, `ai-docs/`, `src/`).
 - **Commit and PR conventions.** Read `commitlint.config.mjs` before writing commits, and check `docs/architecture/releases.md` before choosing release-triggering PR title types.
-- **Verify premises.** Treat unverified claims and proposed approaches as hypotheses. Check them against live code and docs (or delegate checks when using workers), flag flawed premises or simpler alternatives directly, and proceed when reasoning holds.
 
 ## Execution boundaries
 
