@@ -19,7 +19,7 @@ just git-setup
 ```mermaid
 flowchart LR
   Issue["Issue / Spec<br/>(just issue)"] --> Start["Branch & worktree<br/>(just ticket-start)"]
-  Start --> Edit["Code & verify<br/>(bun run verify)"]
+  Start --> Edit["Code & verify<br/>(bun run fix && bun run check)"]
   Edit --> Commit["Commit & push<br/>(commit / push)"]
   Commit --> PR["Open PR & checks<br/>(just pr / pr-loop)"]
   PR --> Merge["Squash merge & clean<br/>(just branches-clean)"]
@@ -56,18 +56,18 @@ When contributing without coding skills or `just` helpers:
 
 1. Create a ticket branch and worktree from an up-to-date `main` (`git worktree add ~/worktrees/devtools/<branch> -b <branch>`).
 2. Stage logical changes together with matching tests and write Conventional Commits matching [`commitlint.config.mjs`](commitlint.config.mjs) (reserve `feat:`, `fix:`, `perf:`, and `revert:` for user-facing runtime changes).
-3. Run the matching verification commands from [REVIEW.md](REVIEW.md) before pushing (`bun run verify` covers the full suite).
+3. Run the matching verification commands from [REVIEW.md](REVIEW.md) before pushing (`bun run fix && bun run check` runs the full suite).
 4. Open a PR using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) with a Conventional Commit title short enough for ` (#NNN)` on `main`, pass explicit `--json` fields on `gh pr view` (`gh 2.46.0`), reply to review threads without resolving them manually, and squash merge with an empty body once required checks and approvals pass.
 
 ## Engineering Docs
 
-| Document                                                   | Covers                                                              |
-| :--------------------------------------------------------- | :------------------------------------------------------------------ |
-| [ARCHITECTURE.md](ARCHITECTURE.md)                         | System topology, subsystem internals, and ADRs (`docs/adr/`).       |
-| [CODING_STANDARDS.md](CODING_STANDARDS.md)                 | TypeScript, package, CLI, API, frontend, and comment rules.         |
-| [TESTING.md](TESTING.md)                                   | Unit, integration, E2E, Storybook tests, and coverage gates.        |
-| [REVIEW.md](REVIEW.md)                                     | Path-scoped verification commands, hooks, and baseline checks.      |
-| [Releases and distribution](docs/architecture/releases.md) | Release Please triggers, native binaries, and GitHub Pages deploys. |
-| [GLOSSARY.md](GLOSSARY.md)                                 | Canonical domain vocabulary and avoided synonyms.                   |
-| [SECURITY.md](SECURITY.md)                                 | Vulnerability reporting and supported release lines.                |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)                   | Community participation and conduct expectations.                   |
+| Document                                                   | Covers                                                                    |
+| :--------------------------------------------------------- | :------------------------------------------------------------------------ |
+| [ARCHITECTURE.md](ARCHITECTURE.md)                         | System topology, subsystem internals, and ADRs (`docs/adr/`).             |
+| [CODING_STANDARDS.md](CODING_STANDARDS.md)                 | TypeScript, package, CLI, API, frontend, and comment rules.               |
+| [TESTING.md](TESTING.md)                                   | Unit, integration, E2E, Storybook tests, and coverage gates.              |
+| [REVIEW.md](REVIEW.md)                                     | Fast edit-loop checks, pre-push verification, hooks, and failure triage.  |
+| [Releases and distribution](docs/architecture/releases.md) | Release Please triggers, native binaries, and GitHub Pages deploys.       |
+| [GLOSSARY.md](GLOSSARY.md)                                 | Canonical domain vocabulary and avoided synonyms.                         |
+| [SECURITY.md](SECURITY.md)                                 | Vulnerability reporting, supported release lines, and automated security. |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)                   | Community participation and conduct expectations.                         |

@@ -21,7 +21,7 @@ Prohibited test anti-patterns, false-positive guards, plan-first mutation testin
 - **CLI `--help` output.** Asserting command descriptions and flags in `apps/cli/tests/cli.e2e.test.ts` checks a public CLI contract, not Anti-pattern #1.
 - **Interactive vs. static stories.** Interactive behavior (pointer, keyboard, focus, and async flows) needs `play()` regardless of state ownership; static presentation needs render-only stories ([`stories.md`](stories.md)).
 - **Barrel checks and self-checks.** Check full files and sibling suites before flagging `index.unit.test.ts` barrel checks or `scripts/**/*.unit.test.ts` self-checks.
-- **Duplication triage.** Ignore idiomatic boilerplate in `fallow:dupes` per [`REVIEW.md`](../../REVIEW.md#handling-fallowcheck-failures).
+- **Duplication triage.** Ignore idiomatic boilerplate in `bunx fallow dupes` per [`REVIEW.md`](../../REVIEW.md#handling-fallowcheck-failures).
 
 ## Overmocked unit suites
 
@@ -46,12 +46,12 @@ bunx fallow mutation <target-src> --allow-dirty --time-budget 90s --max-mutants 
 - **Output paths.** Keep `-o` / `--output-file <PATH>` inside the repository root (for example, `coverage/mutation-before.json`), since external paths are rejected outside the project root, work tree, CI workspace, or temp directory.
 - **Frontend scoping.** In `apps/frontend`, [`apps/frontend/.fallowrc.json`](../../apps/frontend/.fallowrc.json) scopes mutation testing to `runnerProjects: ["unit"]`.
 
-| Mutation outcome      | Action                                                                                         |
-| :-------------------- | :--------------------------------------------------------------------------------------------- |
-| **Test gap**          | Add or strengthen an assertion with a concrete distinguishing input                            |
-| **Equivalent mutant** | Leave untested when the mutation is semantically identical to the original code                |
-| **Dead code**         | Delete the unreachable branch or symbol via `bun run fallow:dead-code` instead of adding tests |
-| **Production defect** | Fix the production bug and add a regression test at the public seam                            |
+| Mutation outcome      | Action                                                                                                   |
+| :-------------------- | :------------------------------------------------------------------------------------------------------- |
+| **Test gap**          | Add or strengthen an assertion with a concrete distinguishing input                                      |
+| **Equivalent mutant** | Leave untested when the mutation is semantically identical to the original code                          |
+| **Dead code**         | Delete the unreachable branch or symbol via `bunx fallow dead-code --type-aware` instead of adding tests |
+| **Production defect** | Fix the production bug and add a regression test at the public seam                                      |
 
 ## Safe test refactoring workflow
 

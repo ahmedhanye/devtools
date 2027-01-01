@@ -1,5 +1,5 @@
 interface:
   display_name: "Implement"
-  short_description: "Implement tasks via workers, QA, confirmation, and commit"
+  short_description: "Implement tasks via workers, QA, commit, and summary"
 policy:
   allow_implicit_invocation: false

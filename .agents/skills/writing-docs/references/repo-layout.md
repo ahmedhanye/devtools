@@ -12,7 +12,7 @@ Create root hubs only for areas that exist in the repository:
 | `ARCHITECTURE.md`     | System topology, subsystem boundaries, component lifecycles, and ADR index.                        |
 | `CODING_STANDARDS.md` | Language rules, package boundaries, API/CLI/UI conventions, and comment standards.                 |
 | `TESTING.md`          | Test levels, test seams, fixtures, coverage gates, and test anti-patterns.                         |
-| `REVIEW.md`           | Path-scoped verification commands, pre-commit/pre-push hooks, and docs sync rules.                 |
+| `REVIEW.md`           | Fast edit-loop checks, pre-push verification, hooks, and failure triage.                           |
 | `CONTRIBUTING.md`     | Human contributor guide: local setup, branches, worktrees, workflow overview, and manual fallback. |
 | `GLOSSARY.md`         | Canonical domain terms, avoided synonyms, and flagged ambiguities.                                 |
 | `SECURITY.md`         | Vulnerability reporting policy and supported release lines.                                        |

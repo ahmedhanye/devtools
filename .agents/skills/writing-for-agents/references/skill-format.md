@@ -55,15 +55,13 @@ Place deterministic validation, lookup, or transformation logic in `.agents/skil
 
 Treat skills listed in `skills-lock.json` as read-only until the user asks to modify them or confirms detaching them by removing their entry from `skills-lock.json` first.
 
-## Skill tiers
+## Portability boundary
 
-Excluding read-only vendor skills in `skills-lock.json`, place each repository skill in one of two tiers:
+Excluding read-only vendor skills in `skills-lock.json` and doc-authoring skills (`writing-docs`, `writing-for-agents`), keep every repository skill portable across repositories using standard root hub docs, `.github/` templates, configs, `just` workflow helpers, and `.scratch/`.
 
-- **Portable skills (18 skills in this repository).** Methodology, research, planning, review, and generic orchestration skills written to work unchanged in any repository using standard root hub docs, `.github/` templates, and `.scratch/`. Keep project-specific paths, workspace names, and toolchain commands in root docs, `AGENTS.md`, or optional scoped rules.
-  - **Skill boundary.** Keep human-first repository docs as the single source of truth for architecture, standards, testing, and review policies. Author portable skills for reusable agent orchestration and general engineering craft.
-  - **Allowed direct references.** Link only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/`, portable core skills under `.agents/skills/`, skill-local `references/` and `scripts/`, and `.scratch/`.
-    - Keep repo-specific toolchain and vendor skill links out of portable workflow skills; document repo-specific tools in root docs instead.
-    - Leave nested `docs/` subpaths exclusively to `writing-docs` and `writing-for-agents`.
-  - **Just-in-time doc reads.** Never bulk-read multiple root hubs upfront. Route via the relevant root hub's routing table inside the step, conditional branch, or worker playbook that needs it, opening only the matching topic guide(s) or sections.
-  - **Runtime discovery over hardcoded layout.** Discover directory layouts, internal package names, concrete artifact filenames, and task script names from root docs, project manifests, and `git` at runtime. Use illustrative prose examples only when every operational step adapts to the active repository.
-- **Repo-workflow skills (6 skills in this repository: `commit`, `push`, `pull-request`, `pr-loop`, `issues`, `issue-to-plan`).** Repository-specific git, GitHub, pull request, issue, and planning workflows. Keep concise daily rules and live CLI commands in `SKILL.md`, and place heavy or conditional tables in `references/`. Do not duplicate agent workflow rules into human `CONTRIBUTING.md`.
+- **Skill boundary.** Keep human-first repository docs as the single source of truth for architecture, standards, testing, release triggers, and review policies. Do not duplicate agent workflow rules into human `CONTRIBUTING.md`.
+- **Allowed direct references.** Link only standard root hub docs (`README.md`, `ARCHITECTURE.md`, `CODING_STANDARDS.md`, `GLOSSARY.md`, `REVIEW.md`, `TESTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), `.github/`, sibling skills under `.agents/skills/`, skill-local `references/` and `scripts/`, and `.scratch/`.
+  - Keep repo-specific toolchain and vendor skill links out of skills; document repo-specific tools in root docs instead.
+  - Leave nested `docs/` subpaths exclusively to `writing-docs` and `writing-for-agents`.
+- **Just-in-time doc reads.** Never bulk-read multiple root hubs upfront. Route via the relevant root hub's routing table inside the step, conditional branch, or worker playbook that needs it, opening only the matching topic guide(s) or sections.
+- **Runtime discovery over hardcoded layout.** Discover directory layouts, internal package names, commit conventions, area labels, concrete artifact filenames, and task script names from root docs, project manifests, configs, `just` workflow helpers, and `git` at runtime. Use illustrative prose examples only when every operational step adapts to the active repository.

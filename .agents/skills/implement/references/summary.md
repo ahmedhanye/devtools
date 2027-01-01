@@ -1,6 +1,6 @@
 # Implement summary layout
 
-Write `implement_<slug>.md` following [human-report](../../human-report/SKILL.md) with these sections in order (omit empty optional sections and add no extra sections). Describe only the net end result, never intermediate edits or reverted attempts, and keep confirmation prompts in chat rather than inside the artifact.
+Write `implement_<slug>.md` following [human-report](../../human-report/SKILL.md) with these sections in order (omit empty optional sections and add no extra sections). Describe only the net end result, never intermediate edits or reverted attempts.
 
 1. **Summary and metrics strip (under `# <Short title>`).**
    - Open directly with a plain 1 to 2 sentence summary explaining what changed and what works now, the net file footprint (`+added`, `-deleted`, `~modified`), and any manual checks, blockers, or caveats needing review (do not wrap the summary in an alert box).

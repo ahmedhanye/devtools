@@ -17,18 +17,15 @@ Example `## Summary`:
 ````markdown
 ## Summary
 
-Migrate the workflow helper scripts from TypeScript to zero-dependency Python 3 behind `justfile` and `workflow.config.json`, remove redundant script wrappers in favor of CI step timeouts, and streamline contributor docs.
+Extract the shared config loader into a dedicated helper module so both the HTTP server and CLI reuse one validation path and drop duplicated parsing code.
 
 ```diff
-- package.json (workflow script entrypoints)
-+ justfile (pinned via mise.toml)
-+ workflow.config.json (repo-specific setup and PR rules)
-  scripts/workflow/
--   {issue-helper,pull-request}/*.ts
-+   {issue-helper,pull-request}/*.py
+- src/server/config.ts (inline env parsing)
+- src/cli/config.ts (duplicate env parsing)
++ src/shared/load-config.ts (shared loader and schema check)
 ```
 
-Closes #233
+Closes #123
 ````
 
 ## Evidence
@@ -42,8 +39,8 @@ Keep `## Evidence` strictly to **Before** and **After** bullets with no extra su
 - **After:** <matching observable behavior or outcome after this change>
 ```
 
-- **Behavioral deltas only.** Omit routine CI checks (`lint`, `format`, `typecheck`, `test:coverage`, `verify:diff-coverage`, and `Dependency Audit & Review`).
-- **CLI runtime checks when relevant.** When changing CLI commands or formatters, include cold-start timing (`< 100ms` per [CLI tool standards](../../../../docs/coding-standards/cli.md#performance-and-programmatic-cli-seams)), `NO_COLOR=1`, and non-TTY `stdout`/`stderr` separation proof.
+- **Behavioral deltas only.** Omit routine CI checks (linting, formatting, typechecking, diff coverage, and dependency audits).
+- **CLI runtime checks when relevant.** When changing CLI commands or formatters, verify cold-start latency against repository runtime or CLI standards, plus `NO_COLOR=1` and non-TTY `stdout`/`stderr` separation.
 
 ## Merge danger
 

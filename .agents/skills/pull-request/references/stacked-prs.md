@@ -1,6 +1,6 @@
 # Stacked pull requests
 
-Workflow for rare 2 to 3 layer dependent pull request stacks using `gh-stack`. Read [`pull-request`](../SKILL.md) first to confirm a stack is required rather than a single pull request or independent pull requests.
+Workflow for rare 2 to 3 layer dependent pull request stacks using `gh-stack`. Read [`pull-request`](../SKILL.md) first to confirm a stack is required rather than a single pull request.
 
 > [!WARNING]
 > Never merge stacks with `gh pr merge`. Use `gh stack merge` exclusively.
@@ -33,14 +33,14 @@ Key exit codes: `0` (success or non-interactive `Sync aborted`), `2` (branch not
 
 Use `just pr` (`just pr --help` for full flags; backed by [`pull_request.py`](../../../../scripts/workflow/pull-request/pull_request.py)):
 
-| Command                                                                                                          | Behavior                                                                                                                                                                                                                                                                                 |
-| :--------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just pr create --mode stack --layer "<branch>\|<title>\|<body-file>[\|<labels>]" ... [--issue <n>] [--dry-run]` | Validates every layer title against its own changed files, runs one top-branch read-only verification (`bun run verify:check` and `bun run lint:workflows`), submits drafts, patches metadata, opens the stack, syncs upstream tracking refs, and updates project status to `In Review`. |
-| `just pr stack-ready [<pr-or-stack>]`                                                                            | Verifies approvals, unresolved threads (`isResolved == false`), check runs, and stack-number collisions before `gh stack merge`.                                                                                                                                                         |
+| Command                                                                                                          | Behavior                                                                                                                                                                                                                                                              |
+| :--------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just pr create --mode stack --layer "<branch>\|<title>\|<body-file>[\|<labels>]" ... [--issue <n>] [--dry-run]` | Validates every layer title against its own changed files, passes `BASE_REF` into `gh stack submit` so `pre-push` runs verification once, submits drafts, patches metadata, opens the stack, syncs upstream tracking refs, and updates project status to `In Review`. |
+| `just pr stack-ready [<pr-or-stack>]`                                                                            | Verifies approvals, unresolved threads (`isResolved == false`), check runs, and stack-number collisions before `gh stack merge`.                                                                                                                                      |
 
 ## Creating, verifying, and submitting
 
-1. **Build forward.** Start Layer 1 from `main` and verify with `BASE_REF=origin/main bun run verify:check && bun run lint:workflows`. Create Layer 2 on top (`gh stack add <b2>`) and verify with `BASE_REF=<b1> bun run verify:check && bun run lint:workflows`.
+1. **Build forward.** Start Layer 1 from `main` and create Layer 2 on top (`gh stack add <b2>`). Pre-push hooks run the repository verification gate with `BASE_REF=origin/main` on Layer 1 and `BASE_REF=<b1>` on Layer 2.
 2. **Submit and open.** Run `just pr create --mode stack` with `--layer` specs (pass `--no-atomic` if multi-branch push hits ref-update limits). Pass `--dry-run` first to check layer titles and limits quickly.
 
 ## Updating, rebasing, and syncing
@@ -48,9 +48,9 @@ Use `just pr` (`just pr --help` for full flags; backed by [`pull_request.py`](..
 When changing a lower layer:
 
 1. Check `git diff <layer>..<upper-layer>` before editing shared files.
-2. Switch via `gh stack checkout <branch>`, commit fixes, and verify with `BASE_REF=<parent-branch> bun run verify:check && bun run lint:workflows`.
+2. Switch via `gh stack checkout <branch>`, commit fixes, and ensure the repository verification gate passes with `BASE_REF=<parent-branch>`.
 3. Cascade-rebase upper branches with `gh stack rebase --upstack --no-trunk` (resolve conflicts with `git add` and `gh stack rebase --continue`).
-4. Run `git fetch origin && BASE_REF=<parent-branch> gh stack push`, then reply to comments per [pr-comments.md](../../pr-loop/references/pr-comments.md). Multi-branch pushes fire two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run.
+4. Run `git fetch origin && BASE_REF=<parent-branch> gh stack push`. Multi-branch pushes fire two `synchronize` webhooks (`github/gh-stack#628`); workflow concurrency cancels the first run.
 
 After lower layers squash-merge, run `gh stack sync --prune` and check `git branch --show-current` before editing further.
 

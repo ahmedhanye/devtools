@@ -4,7 +4,7 @@ Repository mapping for Spec, Ticket, and Retro issues used with [`issues`](../SK
 
 ## Internal issue templates
 
-Three internal templates live in [`.github/ISSUE_TEMPLATE/`](../../../../.github/ISSUE_TEMPLATE/) alongside public `bug_report.md` and `feature_request.md`:
+Three internal templates live in [`.github/ISSUE_TEMPLATE/`](../../../../.github/ISSUE_TEMPLATE/):
 
 | Kind       | Template                                                      | Native type                                | Labels                                                          | Milestone                                | Role                                                                                 |
 | :--------- | :------------------------------------------------------------ | :----------------------------------------- | :-------------------------------------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------------- |
@@ -14,15 +14,7 @@ Three internal templates live in [`.github/ISSUE_TEMPLATE/`](../../../../.github
 
 ## Area labels
 
-Check live labels and open milestones with `just issue meta [--json]`.
-
-| Label           | Covers                                       |
-| :-------------- | :------------------------------------------- |
-| `area:backend`  | `api`, `core`, `db`, `browser`, `lighthouse` |
-| `area:cli`      | `cli`                                        |
-| `area:frontend` | `frontend`                                   |
-| `area:docs`     | `docs`, `site`                               |
-| `area:tooling`  | `.github`, `scripts`, `.agents`              |
+Discover live labels (including `area:*` and `type:*`) and open milestones with `just issue meta [--json]`.
 
 ## Section headings and fallback structure
 

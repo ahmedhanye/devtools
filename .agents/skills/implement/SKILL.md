@@ -1,12 +1,12 @@
 ---
 name: implement
-description: Implement a task in workers with blocker decision rounds, QA, review confirmation, and commit.
+description: Implement a task in workers with blocker decision rounds, QA, commit, and summary.
 disable-model-invocation: true
 ---
 
 ## Workflow
 
-1. **Implement until completed.** Dispatch a worker with this prompt and read its handoff for exit status and details. For large plans spanning multiple packages, layers, or milestones, split work into bounded sequential slices (one cohesive layer or module boundary per worker, avoiding oversized diffs) and pass only the scoped doc/context paths for that slice plus the prior slice handoff before proceeding to step 2:
+1. **Guard the branch and implement until completed.** Check the current branch and working tree state. If checked out on the default branch or detached `HEAD`, stop and confirm creating or switching to a task branch before editing. Otherwise dispatch a worker with this prompt and read its handoff for exit status and details. For large plans spanning multiple packages, layers, or milestones, split work into bounded sequential slices (one cohesive layer or module boundary per worker, avoiding oversized diffs) and pass only the scoped doc/context paths for that slice plus the prior slice handoff before proceeding to step 2:
 
    ```text
    Read .agents/skills/implement/references/playbook.md and implement <task>.
@@ -17,11 +17,11 @@ disable-model-invocation: true
 
 2. **Run QA.** Read and run [`quality-assurance`](../quality-assurance/SKILL.md) on the changed files. Keep step 3's lens report reading and deduplication (including any `Proven issues`), skipping `references/direct-report.md`, chat delivery, and the QA-skip chat notice.
 3. **Resolve QA findings.** When QA reports `Proven issues`, read and run `decide` across all of them. If fixes remain, run step 1 for those fixes and proceed directly to step 4.
-4. **Write the summary and confirm.** Read [`references/summary.md`](references/summary.md) and follow it, then pause for user confirmation or feedback. If the user requests changes or raises issues, read and run `decide`, then return to step 1. Once confirmed, proceed to step 5.
-5. **Commit verified changes.** When uncommitted changes exist, read and run [`commit`](../commit/SKILL.md).
+4. **Commit verified changes.** Read and run [`commit`](../commit/SKILL.md).
+5. **Write the summary.** Read [`references/summary.md`](references/summary.md) and follow it.
 
 ## Notes
 
 - Stay a thin coordinator regardless of diff size: leave implementation source files unread, delegate all tracked file edits and verification to workers, and run the full workflow.
 - Pass relevant context paths, including specs, tickets, QA reports, `grilling_summary_<topic>.md`, and prior handoffs, into every `decide` run and worker dispatch.
-- Commit only in the final step.
+- Commit only in step 4.

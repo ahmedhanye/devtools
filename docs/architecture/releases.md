@@ -15,8 +15,21 @@ flowchart LR
 
 Configured in [`release-please-config.json`](../../release-please-config.json):
 
-- `fix:`, `perf:`, and `revert:` bump patch (`v0.0.X`); `feat:` bumps minor (`v0.X.0`); `!:` bumps minor while `< 1.0.0` (via `"bump-minor-pre-major": true`) and major (`vX.0.0`) from `1.0.0` onward. With no prior release, Release Please uses `initial-version`.
-- Other types (`chore:`, `ci:`, `docs:`, `style:`, `refactor:`, `test:`, `build:`) stay hidden unless paired with `!:`. Release Please skips commits when every touched path matches `exclude-paths` in [`release-please-config.json`](../../release-please-config.json); header syntax, scopes, and length caps are enforced by [`commitlint.config.mjs`](../../commitlint.config.mjs).
+| Type             | Release bump    | Use for                                                                         |
+| :--------------- | :-------------- | :------------------------------------------------------------------------------ |
+| `feat`           | Minor (`0.X.0`) | New user-facing runtime capability (not internal scaffolding).                  |
+| `fix`            | Patch (`0.0.X`) | User-facing runtime bug fix or security patch (`fix(deps)`).                    |
+| `perf`, `revert` | Patch (`0.0.X`) | Runtime performance improvement or revert of a previous runtime commit.         |
+| `ci`             | No              | Workflows, composite actions, Dependabot, `.coderabbit.yaml` (not `chore(ci)`). |
+| `chore`, `build` | No              | Maintenance, routine `chore(deps)` bumps, scripts, config, or build changes.    |
+| `docs`, `style`  | No              | Docs, ADRs, glossaries, `.agents/`, formatting, or cosmetic edits.              |
+| `refactor`       | No              | Internal restructuring with no bug fix or new feature.                          |
+| `test`           | No              | Standalone test work only (missing coverage, flaky fixes, test helper cleanup). |
+
+- **Version bumps.** `fix:`, `perf:`, and `revert:` bump patch (`v0.0.X`); `feat:` bumps minor (`v0.X.0`); `!:` bumps minor while `< 1.0.0` (via `"bump-minor-pre-major": true`) and major (`vX.0.0`) from `1.0.0` onward. With no prior release, Release Please uses `initial-version`.
+- **Runtime vs internal judgment.** Release Please skips commits only when every touched path matches `exclude-paths` in [`release-please-config.json`](../../release-please-config.json). Reserve `feat:`, `fix:`, `perf:`, and `revert:` strictly for user-facing runtime changes, especially when touching `package.json` or `bun.lock`. Non-release types stay hidden unless paired with `!:`.
+- **Breaking changes and headers.** Put `!:` in the squash-merged PR title or commit header (for example, `feat(cli)!: remove legacy --output flag`), not only in body footers. Header syntax, scopes, and length caps are enforced by [`commitlint.config.mjs`](../../commitlint.config.mjs) and [`pr-title-validator.mjs`](../../scripts/workflow/pr-title-validator/pr-title-validator.mjs) (leaving room for ` (#NNN)` on `main`, with `dependabot[bot]` exempt from length only).
+- **Milestones vs Release Please.** GitHub Milestones are forward-looking planning commitments; Release Please ignores milestones and computes SemVer tags from merged `feat:`, `fix:`, `perf:`, and `revert:` commits on `main`. Patch commits open a patch Release PR only before the first `feat:` for the next minor merges. Graduating to `v1.0.0` without a breaking change is the sole exception to an empty squash-merge body: squash-merge a PR touching at least one non-excluded path with `--body "Release-As: 1.0.0"`.
 - Generated `CHANGELOG.md` and GitHub Release bodies use default section headings (`Features`, `Bug Fixes`, `Performance`, `Reverts`) with no inline `(@author)` handles or extra boilerplate.
 - `CHANGELOG.md` is ignored in [`.oxfmtrc.json`](../../.oxfmtrc.json) and excluded from `lint:docs` ([`verify-docs.ts`](../../scripts/verify-docs/verify-docs.ts)) so Release Please PRs pass formatting and docs checks.
 

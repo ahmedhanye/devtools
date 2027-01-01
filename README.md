@@ -39,7 +39,8 @@ Requires [Bun](https://bun.sh) (see `packageManager` in [`package.json`](package
 bun install       # Install workspace dependencies and Git hooks
 bun run dev       # Start web dashboard (:3000) and API server (:4000)
 bun run dev:site  # Start Product Docs site (:3001)
-bun run verify    # Format and run full verification suite
+bun run fix       # Auto-fix safe lint rules and format files
+bun run check     # Run full read-only verification suite
 ```
 
 ## Engineering Docs
@@ -49,10 +50,10 @@ bun run verify    # Format and run full verification suite
 | [ARCHITECTURE.md](ARCHITECTURE.md)         | System topology, subsystem internals, or ADRs (`docs/adr/`).                  |
 | [CODING_STANDARDS.md](CODING_STANDARDS.md) | TypeScript, package, CLI, API, frontend, or comment rules.                    |
 | [TESTING.md](TESTING.md)                   | Unit, integration, E2E, Storybook tests, or test quality rules.               |
-| [REVIEW.md](REVIEW.md)                     | Path-scoped verification commands, hooks, or Fallow baseline checks.          |
+| [REVIEW.md](REVIEW.md)                     | Fast edit-loop checks, pre-push verification, hooks, and failure triage.      |
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | Local setup, branches, worktrees, contributing overview, and manual fallback. |
 | [GLOSSARY.md](GLOSSARY.md)                 | Canonical domain vocabulary and avoided synonyms.                             |
-| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting or supported release lines.                           |
+| [SECURITY.md](SECURITY.md)                 | Vulnerability reporting, supported release lines, and automated security.     |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | Community participation and conduct expectations.                             |
 
 ## License

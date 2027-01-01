@@ -222,7 +222,7 @@ describe("verify-docs", () => {
         findings.filter((f) => f.rule === "docs/no-agent-harness-leakage"),
       ).toHaveLength(2);
       expect(
-        checkAgentHarnessLeakage("Run `bun run verify`.", "REVIEW.md"),
+        checkAgentHarnessLeakage("Run `bun run check`.", "REVIEW.md"),
       ).toHaveLength(0);
       expect(
         checkAgentHarnessLeakage(
@@ -386,15 +386,18 @@ describe("verify-docs", () => {
           "See docs/architecture/releases.md.",
           ".agents/skills/commit/SKILL.md",
           "commit",
-        ),
-      ).toHaveLength(0);
+        ).map((f) => f.rule),
+      ).toEqual(["skill/no-repo-path-leakage"]);
       expect(
         checkSkillRepoPathLeakage(
-          "See docs/coding-standards/cli.md and [.agents/skills/commit/SKILL.md](../commit/SKILL.md).",
+          "See ../../../../docs/coding-standards/cli.md and [.agents/skills/commit/SKILL.md](../commit/SKILL.md).",
           ".agents/skills/pull-request/references/description-format.md",
           "pull-request",
         ).map((f) => f.rule),
-      ).toEqual(["skill/no-hardcoded-agents-dir-link"]);
+      ).toEqual([
+        "skill/no-hardcoded-agents-dir-link",
+        "skill/no-repo-path-leakage",
+      ]);
 
       const vendorFindings = validateSkillFile(
         ".agents/skills/vendor/SKILL.md",

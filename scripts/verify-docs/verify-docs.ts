@@ -51,19 +51,10 @@ const HARNESS_TOOL_REGEX =
   /\b(?:invoke_subagent|write_file|edit_file|read_file|run_command|manage_task|manage_subagents|send_message|ArtifactMetadata|Call the Skill tool|Skill tool)\b/g;
 
 const REPO_PATH_LEAKAGE_REGEX =
-  /(?:^|[\s"'`([<])((?:docs|apps|packages|site)\/[a-zA-Z0-9_.*-]+)/g;
+  /(?:^|[\s"'`([<])((?:\.\.\/)*(?:docs|apps|packages|site)\/[a-zA-Z0-9_.*-]+)/g;
 
 const HARDCODED_AGENTS_LINK_REGEX =
   /\[[^\]]*\.agents\/skills\/[^\]]*\]\([^)]+\)/g;
-
-const REPO_WORKFLOW_SKILLS = new Set([
-  "commit",
-  "push",
-  "pull-request",
-  "pr-loop",
-  "issues",
-  "issue-to-plan",
-]);
 
 const DOCS_HARNESS_RULES = [
   {
@@ -664,10 +655,6 @@ export function checkSkillRepoPathLeakage(
         `Found hardcoded ".agents/skills/" in link display text "${match[0]}". Use relative sibling links without ".agents/skills/" in the label.`,
     },
   ]);
-
-  if (skillDirName !== undefined && REPO_WORKFLOW_SKILLS.has(skillDirName)) {
-    return findings;
-  }
 
   forEachNonFencedLine(content, (line, lineNumber) => {
     for (const match of line.matchAll(REPO_PATH_LEAKAGE_REGEX)) {
