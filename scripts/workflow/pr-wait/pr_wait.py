@@ -387,9 +387,12 @@ def evaluate_wait_state(
 
 
 def _fetch_failed_check_detail(
-    runtime: PrWaitRuntime, check_id: int, deadline_ms: float
+    runtime: PrWaitRuntime,
+    check_id: int,
+    deadline_ms: float,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any] | None:
-    if check_id <= 0:
+    if check_id <= 0 or (cancel_event is not None and cancel_event.is_set()):
         return None
     try:
         run_remaining_ms = deadline_ms - runtime.now_ms()
@@ -400,13 +403,18 @@ def _fetch_failed_check_detail(
             "gh",
             ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}"],
             f"Fetch check run {check_id}",
-            wr.WorkflowCommandOptions(timeout_ms=run_remaining_ms),
+            wr.WorkflowCommandOptions(
+                timeout_ms=run_remaining_ms,
+                cancel_event=cancel_event,
+            ),
         )
         run_obj = json.loads(run_raw)
         output = run_obj.get("output") if wr.is_record(run_obj) and wr.is_record(run_obj.get("output")) else {}
         title = _as_str(output.get("title")).strip()
         summary = _as_str(output.get("summary")).strip()
         annotations: list[dict[str, Any]] = []
+        if cancel_event is not None and cancel_event.is_set():
+            return None
         ann_remaining_ms = deadline_ms - runtime.now_ms()
         if ann_remaining_ms > 0:
             ann_raw = wr.exec_or_throw(
@@ -414,7 +422,10 @@ def _fetch_failed_check_detail(
                 "gh",
                 ["api", f"repos/{{owner}}/{{repo}}/check-runs/{check_id}/annotations?per_page=10"],
                 f"Fetch annotations for check run {check_id}",
-                wr.WorkflowCommandOptions(timeout_ms=ann_remaining_ms),
+                wr.WorkflowCommandOptions(
+                    timeout_ms=ann_remaining_ms,
+                    cancel_event=cancel_event,
+                ),
             )
             ann_obj = json.loads(ann_raw)
             if isinstance(ann_obj, list):
@@ -772,11 +783,15 @@ def run_pr_wait(
                     "gh",
                     ["pr", "view", str(resolved_pr), "--json", PR_VIEW_FIELDS],
                     f"Inspect PR #{resolved_pr}",
-                    wr.WorkflowCommandOptions(timeout_ms=max(1.0, deadline_ms - runtime.now_ms())),
+                    wr.WorkflowCommandOptions(
+                        timeout_ms=max(1.0, deadline_ms - runtime.now_ms()),
+                        cancel_event=stop_event,
+                    ),
                     sleep_fn=sleep_interruptible,
                     now_fn=runtime.now_ms,
                     deadline_ms=deadline_ms,
                     abort_check=stop_event.is_set,
+                    cancel_event=stop_event,
                 )
                 meta = parse_pr_metadata(meta_raw)
                 if last_meta["headRefOid"] and meta["headRefOid"] != last_meta["headRefOid"]:
@@ -788,7 +803,7 @@ def run_pr_wait(
                 if api_rem <= 0:
                     final_report = make_timeout_report()
                     break
-                opts = wr.WorkflowCommandOptions(timeout_ms=api_rem)
+                opts = wr.WorkflowCommandOptions(timeout_ms=api_rem, cancel_event=stop_event)
                 with ThreadPoolExecutor(max_workers=3) as pool:
                     f_checks = pool.submit(
                         wr.exec_or_throw_with_retry,
@@ -801,6 +816,7 @@ def run_pr_wait(
                         now_fn=runtime.now_ms,
                         deadline_ms=deadline_ms,
                         abort_check=stop_event.is_set,
+                        cancel_event=stop_event,
                     )
                     f_status = pool.submit(
                         wr.exec_or_throw_with_retry,
@@ -813,6 +829,7 @@ def run_pr_wait(
                         now_fn=runtime.now_ms,
                         deadline_ms=deadline_ms,
                         abort_check=stop_event.is_set,
+                        cancel_event=stop_event,
                     )
                     f_threads = pool.submit(
                         wr.exec_or_throw_with_retry,
@@ -837,6 +854,7 @@ def run_pr_wait(
                         now_fn=runtime.now_ms,
                         deadline_ms=deadline_ms,
                         abort_check=stop_event.is_set,
+                        cancel_event=stop_event,
                     )
                     checks_raw = f_checks.result()
                     status_raw = f_status.result()
@@ -876,7 +894,9 @@ def run_pr_wait(
                     if stop_event.is_set():
                         break
                     detail = (
-                        _fetch_failed_check_detail(runtime, check["id"], deadline_ms)
+                        _fetch_failed_check_detail(
+                            runtime, check["id"], deadline_ms, cancel_event=stop_event
+                        )
                         if deadline_ms - runtime.now_ms() > 0
                         else None
                     )

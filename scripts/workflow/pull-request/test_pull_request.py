@@ -465,7 +465,7 @@ class PullRequestTests(unittest.TestCase):
                 0,
             )
         hook_idxs = [
-            i for i, (c, a, _) in enumerate(stack_ok_calls) if c == "git" and a == ["hook", "run", "--ignore-missing", "pre-push"]
+            i for i, (c, a, _) in enumerate(stack_ok_calls) if c == "git" and a == ["hook", "run", "pre-push"]
         ]
         init_idxs = [i for i, (c, a, _) in enumerate(stack_ok_calls) if c == "gh" and a[:2] == ["stack", "init"]]
         submit_calls = [(c, a, e) for c, a, e in stack_ok_calls if c == "gh" and a[:2] == ["stack", "submit"]]
@@ -502,7 +502,7 @@ class PullRequestTests(unittest.TestCase):
             cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
         ) -> wr.WorkflowCommandResult:
             stack_calls.append((cmd, args, opts.env if opts is not None else None))
-            if cmd == "git" and args == ["hook", "run", "--ignore-missing", "pre-push"]:
+            if cmd == "git" and args == ["hook", "run", "pre-push"]:
                 return wr.WorkflowCommandResult(1, "stack stdout failure", "stack stderr failure")
             return create_handler(cmd, args, opts)
 

@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -229,11 +230,12 @@ class WorkflowCommandResult:
 
 @dataclass
 class WorkflowCommandOptions:
-    """Optional working directory, environment overrides, and timeout in ms."""
+    """Optional working directory, environment overrides, timeout in ms, and cancel event."""
 
     cwd: str | None = None
     env: dict[str, str | None] | None = None
     timeout_ms: float | None = None
+    cancel_event: threading.Event | None = None
 
 
 class WorkflowCommandTimeoutError(RuntimeError):
@@ -347,9 +349,50 @@ def parse_check_run_records(raw_out: str) -> list[dict[str, Any]]:
     return records
 
 
+_CANCEL_POLL_INTERVAL_SEC = 0.05
+_TERMINATE_GRACE_SEC = 0.2
+
+
+def _terminate_subprocess(
+    proc: subprocess.Popen[str], reason: str, *, force: bool = False
+) -> WorkflowCommandResult:
+    try:
+        if force:
+            proc.kill()
+        else:
+            proc.terminate()
+    except OSError:
+        pass
+    try:
+        if force:
+            stdout, stderr = proc.communicate()
+        else:
+            stdout, stderr = proc.communicate(timeout=_TERMINATE_GRACE_SEC)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        stdout, stderr = proc.communicate()
+    return WorkflowCommandResult(
+        exit_code=124,
+        stdout=stdout or "",
+        stderr=(stderr or "") or reason,
+        timed_out=True,
+    )
+
+
 def _exec_subprocess(
     cmd: str, args: list[str], options: WorkflowCommandOptions | None = None
 ) -> WorkflowCommandResult:
+    cancel_event = options.cancel_event if options is not None else None
+    if cancel_event is not None and cancel_event.is_set():
+        return WorkflowCommandResult(
+            exit_code=124,
+            stdout="",
+            stderr="Command aborted",
+            timed_out=True,
+        )
     timeout_ms = options.timeout_ms if options is not None else None
     if timeout_ms is not None and timeout_ms <= 0:
         return WorkflowCommandResult(
@@ -368,38 +411,48 @@ def _exec_subprocess(
             else:
                 merged_env[key] = value
     timeout_sec = timeout_ms / 1000.0 if timeout_ms is not None else None
-    try:
-        completed = subprocess.run(
-            [cmd, *args],
-            cwd=options.cwd if options is not None else None,
-            env=merged_env,
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
-            check=False,
-        )
-        return WorkflowCommandResult(
-            exit_code=completed.returncode,
-            stdout=completed.stdout,
-            stderr=completed.stderr,
-        )
-    except subprocess.TimeoutExpired as exc:
-        out = (
-            exc.stdout.decode("utf-8", errors="replace")
-            if isinstance(exc.stdout, bytes)
-            else (exc.stdout or "")
-        )
-        err = (
-            exc.stderr.decode("utf-8", errors="replace")
-            if isinstance(exc.stderr, bytes)
-            else (exc.stderr or "")
-        )
-        return WorkflowCommandResult(
-            exit_code=124,
-            stdout=out,
-            stderr=err or f"Command timed out after {timeout_ms}ms",
-            timed_out=True,
-        )
+    proc = subprocess.Popen(
+        [cmd, *args],
+        cwd=options.cwd if options is not None else None,
+        env=merged_env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if cancel_event is None:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout_sec)
+            return WorkflowCommandResult(
+                exit_code=proc.returncode,
+                stdout=stdout,
+                stderr=stderr,
+            )
+        except subprocess.TimeoutExpired:
+            return _terminate_subprocess(
+                proc, f"Command timed out after {timeout_ms}ms", force=True
+            )
+    deadline = time.monotonic() + timeout_sec if timeout_sec is not None else None
+    while True:
+        if cancel_event.is_set():
+            return _terminate_subprocess(proc, "Command aborted")
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return _terminate_subprocess(
+                    proc, f"Command timed out after {timeout_ms}ms", force=True
+                )
+            slice_sec = min(_CANCEL_POLL_INTERVAL_SEC, remaining)
+        else:
+            slice_sec = _CANCEL_POLL_INTERVAL_SEC
+        try:
+            stdout, stderr = proc.communicate(timeout=slice_sec)
+            return WorkflowCommandResult(
+                exit_code=proc.returncode,
+                stdout=stdout,
+                stderr=stderr,
+            )
+        except subprocess.TimeoutExpired:
+            continue
 
 
 def create_base_workflow_runtime(
@@ -606,27 +659,41 @@ def exec_or_throw_with_retry(
     deadline_ms: float | None = None,
     retry_delays_ms: tuple[float, ...] = TRANSIENT_RETRY_DELAYS_MS,
     abort_check: Callable[[], bool] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> str:
     """Execute a command with bounded backoff retries on transient HTTP 502/503/504 errors."""
     clock = (lambda: time.time() * 1000.0) if now_fn is None else now_fn
     sleeper = (lambda ms: time.sleep(max(0.0, ms / 1000.0))) if sleep_fn is None else sleep_fn
+    existing_cancel = options.cancel_event if options is not None else None
+    effective_cancel = cancel_event if cancel_event is not None else existing_cancel
+
+    def _is_aborted() -> bool:
+        return (abort_check is not None and abort_check()) or (
+            effective_cancel is not None and effective_cancel.is_set()
+        )
+
     for attempt in range(len(retry_delays_ms) + 1):
-        if abort_check is not None and abort_check():
+        if _is_aborted():
             raise WorkflowCommandTimeoutError(f"{label} aborted")
         call_opts = options
-        if deadline_ms is not None:
-            remaining_ms = deadline_ms - clock()
+        if deadline_ms is not None or effective_cancel is not existing_cancel:
+            remaining_ms = (
+                deadline_ms - clock()
+                if deadline_ms is not None
+                else (options.timeout_ms if options is not None else None)
+            )
             call_opts = WorkflowCommandOptions(
                 cwd=options.cwd if options is not None else None,
                 env=options.env if options is not None else None,
                 timeout_ms=remaining_ms,
+                cancel_event=effective_cancel,
             )
         try:
             return exec_or_throw(runtime, command, args, label, call_opts)
         except WorkflowCommandTimeoutError:
             raise
         except RuntimeError as exc:
-            if abort_check is not None and abort_check():
+            if _is_aborted():
                 raise WorkflowCommandTimeoutError(
                     f"{label} aborted while retrying transient HTTP error: {exc}"
                 ) from exc

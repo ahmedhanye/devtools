@@ -1098,6 +1098,63 @@ class PrWaitTests(unittest.TestCase):
         self.assertEqual(len(restored_detail), 1)
         self.assertIn("wait result: interrupted (exit 143,", "\n".join(out_detail_sig))
 
+    def test_pr_wait_sigterm_cancels_active_subprocess_promptly(self) -> None:
+        import os
+        import signal
+        import sys
+        import threading
+        import time
+
+        base_real = wr.create_base_workflow_runtime()
+        out: list[str] = []
+
+        def sleeping_exec(
+            cmd: str, args: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            if cmd == "gh" and args[:2] == ["pr", "view"]:
+                return base_real.exec(
+                    sys.executable, ["-c", "import time; time.sleep(10)"], opts
+                )
+            return wr.WorkflowCommandResult(0, "", "")
+
+        rt = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(sleeping_exec, out.append, lambda _m: None, "/tmp")
+        )
+        prev_handler = signal.getsignal(signal.SIGTERM)
+        timer = threading.Timer(0.15, lambda: os.kill(os.getpid(), signal.SIGTERM))
+        started = time.monotonic()
+        timer.start()
+        try:
+            code = pw.run_pr_wait(rt, pr_number=5, timeout_sec=10, interval_sec=1)
+        finally:
+            timer.cancel()
+        elapsed = time.monotonic() - started
+        self.assertEqual(code, 143)
+        self.assertLess(elapsed, 2.0)
+        self.assertIn("wait result: interrupted (exit 143,", "\n".join(out))
+        self.assertIs(signal.getsignal(signal.SIGTERM), prev_handler)
+
+        # _fetch_failed_check_detail respects pre-set cancel_event without spawning commands.
+        detail_calls: list[list[str]] = []
+
+        def spy_exec(
+            _cmd: str, args: list[str], _opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            detail_calls.append(args)
+            return wr.WorkflowCommandResult(0, '{"output":{"title":"T","summary":"S"}}', "")
+
+        rt_spy = pw.PrWaitRuntime(
+            base=wr.WorkflowIoRuntime(spy_exec, lambda _m: None, lambda _m: None, "/tmp"),
+            now_fn=FakeClock().now,
+            sleep_fn=FakeClock().sleep,
+        )
+        cancelled = threading.Event()
+        cancelled.set()
+        self.assertIsNone(
+            pw._fetch_failed_check_detail(rt_spy, 101, 1000.0, cancel_event=cancelled)
+        )
+        self.assertEqual(detail_calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

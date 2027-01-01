@@ -996,7 +996,7 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     )
     branch_names = [l["branch"] for l in layers]
     if opts["dry_run"]:
-        runtime.write_stdout("[dry-run] git hook run --ignore-missing pre-push")
+        runtime.write_stdout("[dry-run] git hook run pre-push")
         runtime.write_stdout(f"[dry-run] gh stack init --base {base_branch} {' '.join(branch_names)}")
         runtime.write_stdout("[dry-run] gh stack submit --auto -> patch layers -> gh stack submit --auto --open")
         return 0
@@ -1009,7 +1009,7 @@ def _run_create(runtime: PullRequestRuntime, opts: dict[str, Any]) -> int:
     wr.exec_or_throw(
         runtime,
         "git",
-        ["hook", "run", "--ignore-missing", "pre-push"],
+        ["hook", "run", "pre-push"],
         "Run pre-push hook",
         wr.WorkflowCommandOptions(env={"BASE_REF": base_ref}),
     )

@@ -533,6 +533,71 @@ class WorkflowRuntimeTests(unittest.TestCase):
             )
         self.assertEqual(sleeps_ab, [])
 
+    def test_cancel_event_aborts_sleeping_subprocess_and_threads_into_retry(self) -> None:
+        import threading
+        import time
+
+        runtime = wr.create_base_workflow_runtime()
+
+        # Pre-set cancel_event returns immediately without running the command.
+        pre_cancelled = threading.Event()
+        pre_cancelled.set()
+        pre_res = runtime.exec(
+            sys.executable,
+            ["-c", "print('should-not-run')"],
+            wr.WorkflowCommandOptions(cancel_event=pre_cancelled),
+        )
+        self.assertTrue(pre_res.timed_out)
+        self.assertEqual(pre_res.exit_code, 124)
+        self.assertEqual(pre_res.stdout, "")
+
+        # Setting cancel_event while a subprocess sleeps terminates it promptly.
+        cancel_ev = threading.Event()
+        timer = threading.Timer(0.15, cancel_ev.set)
+        started = time.monotonic()
+        timer.start()
+        try:
+            res = runtime.exec(
+                sys.executable,
+                ["-c", "import time; time.sleep(10)"],
+                wr.WorkflowCommandOptions(timeout_ms=10_000, cancel_event=cancel_ev),
+            )
+        finally:
+            timer.cancel()
+        elapsed = time.monotonic() - started
+        self.assertTrue(res.timed_out)
+        self.assertEqual(res.exit_code, 124)
+        self.assertIn("aborted", res.stderr.lower())
+        self.assertLess(elapsed, 2.0)
+
+        # Timeout with cancel_event set (never triggered) still enforces timeout_ms.
+        never_cancel = threading.Event()
+        timeout_res = runtime.exec(
+            sys.executable,
+            ["-c", "import time; time.sleep(10)"],
+            wr.WorkflowCommandOptions(timeout_ms=100, cancel_event=never_cancel),
+        )
+        self.assertTrue(timeout_res.timed_out)
+        self.assertEqual(timeout_res.exit_code, 124)
+        self.assertIn("timed out", timeout_res.stderr.lower())
+
+        # exec_or_throw_with_retry threads cancel_event into WorkflowCommandOptions.
+        seen_events: list[threading.Event | None] = []
+        ev = threading.Event()
+
+        def spy_exec(
+            _c: str, _a: list[str], opts: wr.WorkflowCommandOptions | None = None
+        ) -> wr.WorkflowCommandResult:
+            seen_events.append(opts.cancel_event if opts is not None else None)
+            return wr.WorkflowCommandResult(0, "ok", "")
+
+        spy_rt = wr.WorkflowIoRuntime(spy_exec, lambda _m: None, lambda _m: None, "/tmp")
+        self.assertEqual(
+            wr.exec_or_throw_with_retry(spy_rt, "gh", ["api"], "Query", cancel_event=ev),
+            "ok",
+        )
+        self.assertEqual(seen_events, [ev])
+
 
 if __name__ == "__main__":
     unittest.main()
