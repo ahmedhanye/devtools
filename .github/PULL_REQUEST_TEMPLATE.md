@@ -1,10 +1,8 @@
 ## Summary
 
-<!-- Write 1 short plain-language paragraph explaining the problem solved and end-to-end outcome.
-     Add concise plain-language outcome bullets only when the change spans multiple distinct areas.
-     End with Closes #<issue> (or Part of #<issue>).
+<!-- Write 1 short plain-language opening paragraph explaining the problem solved and end-to-end outcome, 1 compact ```diff (preferred for deltas) or ```text (for new layouts or call trees) block, and Closes #<issue> (or Part of #<issue>).
      Keep the PR body strictly to ## Summary, ## Evidence, and ## Merge Danger.
-     Omit file-diff code blocks, symbol lists, package API trivia, Mermaid diagrams, collapsed file walkthroughs, preambles, and commit mechanics.
+     Omit Mermaid diagrams, trailing bulleted changelogs, collapsed file walkthroughs, preambles, commit mechanics, and CLI commands.
      See .agents/skills/pull-request/references/description-format.md. -->
 
 Closes #<issue>

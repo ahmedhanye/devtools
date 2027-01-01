@@ -2,19 +2,31 @@
 
 Format PR descriptions using canonical terms from [`GLOSSARY.md`](../../../../GLOSSARY.md) and apply [unslop](../../unslop/SKILL.md) to all prose. Describe only the net final state, never intermediate edits or reverted attempts. Keep bodies strictly to `## Summary`, `## Evidence`, and `## Merge Danger` with no extra top-level headings and no collapsed technical appendix (GitHub Files and review bots provide file walkthroughs).
 
-## Summary
+## Summary visuals
 
-Write for a reviewer deciding whether to accept or investigate without reading code. Lead with 1 short plain-language paragraph stating the problem solved and end-to-end outcome for users, operators, or workflows, add concise plain-language outcome bullets only when spanning multiple distinct areas, and end with `Closes #<issue>` (or `Part of #<issue>` on intermediate stack layers). Omit function additions or removals, helper extractions, internal symbols, file paths, `diff` or `text` file blocks, file trees, call trees, package or framework API migrations, Mermaid diagrams, and trailing changelogs. Reserve backticked names strictly for public user-facing contracts such as CLI flags, commands, config keys, URLs, or error messages.
+Write `## Summary` as 1 short plain-language opening paragraph explaining the problem solved and end-to-end outcome, 1 compact `diff` or `text` fence, and `Closes #<issue>` (or `Part of #<issue>` on intermediate stack layers). Omit Mermaid diagrams and trailing bulleted changelogs:
+
+| Change shape                                      | Preferred fence | What to show                                                                 |
+| :------------------------------------------------ | :-------------- | :--------------------------------------------------------------------------- |
+| Delta inside an existing tree, component, or flow | ` ```diff `     | Prefix added lines with `+` and removed lines with `-` with minimal context. |
+| New file layout or broad module responsibility    | ` ```text `     | Shallow file tree with short `#` responsibility comments.                    |
+| New UI hierarchy or runtime call path             | ` ```text `     | Component tree (with file or package boundaries), call tree, or pseudocode.  |
 
 Example `## Summary`:
 
-```markdown
+````markdown
 ## Summary
 
 HTTP server and CLI runs previously parsed environment variables differently, so configuration errors showed up inconsistently across entry points. Both now share one configuration check and reject invalid settings with the same error message at startup.
 
-Closes #123
+```diff
+- src/server/config.ts (inline env parsing)
+- src/cli/config.ts (duplicate env parsing)
++ src/shared/load-config.ts (shared loader and schema check)
 ```
+
+Closes #123
+````
 
 ## Evidence
 
