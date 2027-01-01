@@ -15,12 +15,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  DO_NOT_TRACK: "1"
-  NEXT_TELEMETRY_DISABLED: "1"
-  STORYBOOK_DISABLE_TELEMETRY: "1"
-  FALLOW_TELEMETRY_DISABLED: "1"
-
 jobs:
   changes:
     name: Detect Changes
@@ -37,7 +31,7 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Detect changed files
@@ -54,6 +48,7 @@ jobs:
               - 'apps/*/package.json'
               - 'packages/*/package.json'
               - 'site/package.json'
+              - 'site/bunfig.toml'
             code:
               - 'apps/**'
               - 'packages/**'

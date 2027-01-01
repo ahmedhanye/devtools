@@ -47,15 +47,8 @@ jobs:
         with:
           install_args: actionlint shellcheck
 
-      - name: Run actionlint with embedded ShellCheck
-        run: actionlint -color
-
-      - name: Run ShellCheck on standalone shell scripts
-        run: |
-          mapfile -t scripts < <(git ls-files ':(glob)**/*.sh')
-          if [[ ${#scripts[@]} -gt 0 ]]; then
-            shellcheck "${scripts[@]}"
-          fi
+      - name: Run actionlint and ShellCheck via verify-workflows.sh
+        run: ./scripts/verify-workflows/verify-workflows.sh --actionlint --shellcheck
 
   zizmor:
     name: Zizmor Security Audit

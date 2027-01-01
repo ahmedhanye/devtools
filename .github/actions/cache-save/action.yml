@@ -1,0 +1,24 @@
+name: "Save Build Cache"
+description: "Save a GitHub Actions cache on push to main when restore missed an exact hit"
+
+inputs:
+  path:
+    description: "File or directory path(s) to cache"
+    required: true
+  key:
+    description: "Primary cache key returned by cache-restore"
+    required: true
+  cache-hit:
+    description: "cache-hit output returned by cache-restore"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Save cache (main only)
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.cache-hit != 'true' && inputs.key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}

@@ -1,4 +1,4 @@
-name: Regression Testing
+name: CI
 
 on:
   push:
@@ -12,12 +12,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  DO_NOT_TRACK: "1"
-  NEXT_TELEMETRY_DISABLED: "1"
-  STORYBOOK_DISABLE_TELEMETRY: "1"
-  FALLOW_TELEMETRY_DISABLED: "1"
 
 jobs:
   changes:
@@ -38,7 +32,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Detect changed files
@@ -68,10 +62,13 @@ jobs:
               - 'lefthook.yml'
               - 'turbo.json'
               - 'scripts/build-bin/**'
+              - 'scripts/merge-coverage/**'
               - 'scripts/verify-bin/**'
-              - 'scripts/verify-security-diff/**'
               - 'scripts/verify-db-migrations/**'
+              - 'scripts/verify-diff-coverage/**'
               - 'scripts/verify-docs/**'
+              - 'scripts/verify-security-diff/**'
+              - 'scripts/verify-site/**'
               - 'scripts/tsconfig.json'
               - 'site/.oxlintrc.json'
               - 'commitlint.config.mjs'
@@ -87,7 +84,7 @@ jobs:
               - 'bun.lock'
               - 'mise.toml'
               - 'tsconfig*.json'
-              - '.github/workflows/regression-testing.yml'
+              - '.github/workflows/ci.yml'
             storybook:
               # Root turbo.json is omitted intentionally so non-UI task graph/cache edits
               # do not trigger Storybook builds and Chromatic visual regression runs.
@@ -200,9 +197,15 @@ jobs:
       - name: Verify new security sinks on push (Fallow)
         if: github.event_name == 'push'
         env:
-          BASE_REF: HEAD~1
+          BEFORE: ${{ github.event.before }}
           SARIF_FILE: fallow-security.sarif
-        run: bun run verify:security-diff
+        run: |
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            BASE_REF="$BEFORE"
+          else
+            BASE_REF="HEAD~1"
+          fi
+          BASE_REF="$BASE_REF" bun run verify:security-diff
 
       - name: Upload Fallow security SARIF
         if: always() && hashFiles('fallow-security.sarif') != ''
@@ -229,14 +232,11 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        id: turbo-cache-typecheck
-        uses: actions/cache/restore@v6.1.0
+        id: turbo-cache
+        uses: $/.github/actions/cache-restore
         with:
+          name: turbo-${{ runner.os }}-typecheck
           path: .turbo
-          key: turbo-${{ runner.os }}-typecheck-${{ hashFiles('bun.lock') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-typecheck-${{ hashFiles('bun.lock') }}-
-            turbo-${{ runner.os }}-typecheck-
 
       - name: Run script typecheck (scripts-only change)
         if: needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
@@ -247,11 +247,11 @@ jobs:
         run: bun run typecheck
 
       - name: Save Turborepo cache (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-typecheck.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+        uses: $/.github/actions/cache-save
         with:
           path: .turbo
-          key: ${{ steps.turbo-cache-typecheck.outputs.cache-primary-key }}
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+          cache-hit: ${{ steps.turbo-cache.outputs.cache-hit }}
 
   prepare-binary:
     name: Build CLI Binary
@@ -270,25 +270,8 @@ jobs:
       - name: Set up Bun environment
         uses: $/.github/actions/setup-bun
 
-      - name: Restore Turborepo cache
-        id: turbo-cache-prepare-binary
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: .turbo
-          key: turbo-${{ runner.os }}-prepare-binary-${{ hashFiles('bun.lock') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-prepare-binary-${{ hashFiles('bun.lock') }}-
-            turbo-${{ runner.os }}-prepare-binary-
-
       - name: Build frontend export, compile CLI binary, and smoke test
         run: bun run smoke:bin
-
-      - name: Save Turborepo cache (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-prepare-binary.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: .turbo
-          key: ${{ steps.turbo-cache-prepare-binary.outputs.cache-primary-key }}
 
       - name: Upload compiled CLI binary and frontend export
         uses: actions/upload-artifact@v7.0.2
@@ -326,30 +309,44 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        id: turbo-cache-build
+        id: turbo-cache
         if: needs.prepare-binary.result != 'failure'
-        uses: actions/cache/restore@v6.1.0
+        uses: $/.github/actions/cache-restore
         with:
+          name: turbo-${{ runner.os }}-build
           path: .turbo
-          key: turbo-${{ runner.os }}-build-${{ hashFiles('bun.lock') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-build-${{ hashFiles('bun.lock') }}-
-            turbo-${{ runner.os }}-build-
+
+      - name: Restore Next.js site cache
+        id: next-cache
+        if: needs.prepare-binary.result != 'failure'
+        uses: $/.github/actions/cache-restore
+        with:
+          name: next-site-${{ runner.os }}
+          path: site/.next/cache
 
       - name: Build documentation site production bundle
-        if: needs.prepare-binary.result != 'failure' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true')
-        run: bunx turbo run build --filter=@devtools/site
+        if: needs.prepare-binary.result != 'failure'
+        run: bun run build:site
 
       - name: Save Turborepo cache (main only)
-        if: needs.prepare-binary.result != 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-build.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+        if: needs.prepare-binary.result != 'failure'
+        uses: $/.github/actions/cache-save
         with:
           path: .turbo
-          key: ${{ steps.turbo-cache-build.outputs.cache-primary-key }}
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+          cache-hit: ${{ steps.turbo-cache.outputs.cache-hit }}
+
+      - name: Save Next.js site cache (main only)
+        if: needs.prepare-binary.result != 'failure'
+        uses: $/.github/actions/cache-save
+        with:
+          path: site/.next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
+          cache-hit: ${{ steps.next-cache.outputs.cache-hit }}
 
       - name: Verify exported documentation site artifact
-        if: needs.prepare-binary.result != 'failure' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true')
-        run: bun scripts/verify-site/verify-site.ts
+        if: needs.prepare-binary.result != 'failure'
+        run: bun run verify:site
 
       - name: Download compiled CLI binary and frontend export
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code == 'true'
@@ -362,7 +359,7 @@ jobs:
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code == 'true'
         run: |
           chmod +x dist/devtools
-          bun scripts/verify-bin/verify-bin.ts --bin dist/devtools --with-lighthouse
+          bun run verify:bin -- --bin dist/devtools --with-lighthouse
 
   storybook-chromatic:
     name: Storybook & Chromatic
@@ -394,24 +391,21 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        id: turbo-cache-storybook
-        uses: actions/cache/restore@v6.1.0
+        id: turbo-cache
+        uses: $/.github/actions/cache-restore
         with:
+          name: turbo-${{ runner.os }}-storybook
           path: .turbo
-          key: turbo-${{ runner.os }}-storybook-${{ hashFiles('bun.lock') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-storybook-${{ hashFiles('bun.lock') }}-
-            turbo-${{ runner.os }}-storybook-
 
       - name: Build Storybook static production bundle
-        run: bunx turbo run build-storybook --filter=@devtools/frontend
+        run: bun run build:storybook
 
       - name: Save Turborepo cache (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-storybook.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+        uses: $/.github/actions/cache-save
         with:
           path: .turbo
-          key: ${{ steps.turbo-cache-storybook.outputs.cache-primary-key }}
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+          cache-hit: ${{ steps.turbo-cache.outputs.cache-hit }}
 
       - name: Run Chromatic visual regression tests
         if: steps.token.outputs.present == 'true'
@@ -454,15 +448,12 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        id: turbo-cache-test-workspace
+        id: turbo-cache
         if: needs.prepare-binary.result != 'failure'
-        uses: actions/cache/restore@v6.1.0
+        uses: $/.github/actions/cache-restore
         with:
+          name: turbo-${{ runner.os }}-test-workspace
           path: .turbo
-          key: turbo-${{ runner.os }}-test-workspace-${{ hashFiles('bun.lock') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-test-workspace-${{ hashFiles('bun.lock') }}-
-            turbo-${{ runner.os }}-test-workspace-
 
       - name: Download compiled CLI binary and frontend export
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code == 'true'
@@ -471,12 +462,12 @@ jobs:
           name: cli-binary
           path: .
 
-      - name: Execute script unit tests with coverage (scripts-only change)
+      - name: Execute script unit and integration tests with coverage (scripts-only change)
         if: needs.prepare-binary.result != 'failure' && needs.changes.outputs.code != 'true' && needs.changes.outputs.site != 'true' && needs.changes.outputs.scripts == 'true'
         timeout-minutes: 5
         run: |
-          bunx turbo run test:coverage:scripts test:integration:scripts test:workflow --output-logs=new-only --log-order=stream
-          bun scripts/merge-coverage/merge-coverage.ts
+          bunx turbo run test:coverage:scripts test:coverage:scripts:integration test:workflow --output-logs=new-only --log-order=stream
+          bun run coverage:merge
 
       - name: Execute workspace and script test suites with coverage
         if: needs.prepare-binary.result != 'failure' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true')
@@ -484,19 +475,20 @@ jobs:
         env:
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
-          bunx turbo run test:coverage test:coverage:scripts test:integration:scripts test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
+          bunx turbo run test:coverage test:coverage:scripts test:coverage:scripts:integration test:workflow --filter='!@devtools/frontend' --filter='!@devtools/cli' --concurrency=3 --continue=dependencies-successful --output-logs=new-only --log-order=stream
           if [ "$CODE_CHANGED" = "true" ]; then
             chmod +x dist/devtools
             bun run --cwd apps/cli test:coverage
           fi
-          bun scripts/merge-coverage/merge-coverage.ts
+          bun run coverage:merge
 
       - name: Save Turborepo cache (main only)
-        if: needs.prepare-binary.result != 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-test-workspace.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+        if: needs.prepare-binary.result != 'failure'
+        uses: $/.github/actions/cache-save
         with:
           path: .turbo
-          key: ${{ steps.turbo-cache-test-workspace.outputs.cache-primary-key }}
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+          cache-hit: ${{ steps.turbo-cache.outputs.cache-hit }}
 
       - name: Upload workspace LCOV coverage
         if: needs.prepare-binary.result != 'failure'
@@ -525,14 +517,11 @@ jobs:
         uses: $/.github/actions/setup-bun
 
       - name: Restore Turborepo cache
-        id: turbo-cache-test-frontend
-        uses: actions/cache/restore@v6.1.0
+        id: turbo-cache
+        uses: $/.github/actions/cache-restore
         with:
+          name: turbo-${{ runner.os }}-test-frontend
           path: .turbo
-          key: turbo-${{ runner.os }}-test-frontend-${{ hashFiles('bun.lock') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-test-frontend-${{ hashFiles('bun.lock') }}-
-            turbo-${{ runner.os }}-test-frontend-
 
       - name: Install Playwright Chromium headless shell and OS dependencies
         run: bun --cwd apps/frontend playwright install chromium --only-shell --with-deps
@@ -541,14 +530,14 @@ jobs:
         timeout-minutes: 5
         run: |
           bunx turbo run test:coverage test:a11y:dark --filter=@devtools/frontend --concurrency=1 --output-logs=new-only --log-order=stream
-          bun scripts/merge-coverage/merge-coverage.ts
+          bun run coverage:merge
 
       - name: Save Turborepo cache (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.turbo-cache-test-frontend.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+        uses: $/.github/actions/cache-save
         with:
           path: .turbo
-          key: ${{ steps.turbo-cache-test-frontend.outputs.cache-primary-key }}
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+          cache-hit: ${{ steps.turbo-cache.outputs.cache-hit }}
 
       - name: Upload frontend LCOV coverage
         uses: actions/upload-artifact@v7.0.2
@@ -594,31 +583,16 @@ jobs:
       - name: Combine downloaded LCOV coverage reports
         env:
           RUNNER_TEMP: ${{ runner.temp }}
-        run: |
-          mkdir -p coverage
-          bun -e '
-            import fs from "node:fs";
-            import path from "node:path";
-            import { mergeLcovContents } from "./scripts/merge-coverage/merge-coverage.ts";
-            const tempDir = process.env.RUNNER_TEMP ?? "";
-            const entries = fs.readdirSync(tempDir, { withFileTypes: true })
-              .filter((d) => d.isDirectory() && d.name.startsWith("lcov-"))
-              .map((d) => path.join(tempDir, d.name, "lcov.info"))
-              .filter((p) => fs.existsSync(p))
-              .map((p) => ({ content: fs.readFileSync(p, "utf8"), baseDir: process.cwd() }));
-            const merged = mergeLcovContents(entries, process.cwd());
-            if (!merged) throw new Error("No LCOV reports found to merge");
-            fs.writeFileSync("coverage/lcov.info", merged, "utf8");
-          '
+        run: bun run coverage:merge -- --from-dir "$RUNNER_TEMP"
 
       - name: Verify 100% diff coverage gate
-        if: github.event_name == 'pull_request' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.scripts == 'true')
+        if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bun run verify:diff-coverage --base "origin/${BASE_REF}" --output coverage/diff-coverage-summary.md
 
       - name: Post or update sticky PR coverage comment
-        if: github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && (needs.changes.outputs.code == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.scripts == 'true')
+        if: github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         uses: actions/github-script@v9.0.0
         with:

@@ -1,0 +1,31 @@
+name: "Restore Build Cache"
+description: "Restore a GitHub Actions cache (PR restore-only pair with cache-save on main)"
+
+inputs:
+  name:
+    description: "Stable cache scope name (e.g. turbo-Linux-typecheck or next-site-Linux)"
+    required: true
+  path:
+    description: "File or directory path(s) to cache"
+    required: true
+
+outputs:
+  cache-hit:
+    description: "Whether an exact primary key cache hit occurred"
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-primary-key:
+    description: "Resolved primary key for saving on main"
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore cache (${{ inputs.name }})
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.name }}-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+        restore-keys: |
+          ${{ inputs.name }}-${{ hashFiles('bun.lock') }}-
+          ${{ inputs.name }}-

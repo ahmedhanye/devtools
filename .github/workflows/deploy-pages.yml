@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: ""
+      cache:
+        description: Enable mise and Bun install cache restore/save
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       ref:
@@ -21,12 +26,6 @@ permissions: {}
 concurrency:
   group: pages
   cancel-in-progress: false
-
-env:
-  DO_NOT_TRACK: "1"
-  NEXT_TELEMETRY_DISABLED: "1"
-  STORYBOOK_DISABLE_TELEMETRY: "1"
-  FALLOW_TELEMETRY_DISABLED: "1"
 
 jobs:
   build:
@@ -44,6 +43,8 @@ jobs:
 
       - name: Set up Bun environment
         uses: $/.github/actions/setup-bun
+        with:
+          cache: ${{ inputs.cache }}
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6.0.0
@@ -53,10 +54,10 @@ jobs:
       - name: Build static Product Docs export
         env:
           NEXT_PUBLIC_SITE_URL: https://ahmedhanye.github.io/devtools
-        run: bunx turbo run build --filter=@devtools/site
+        run: bun run build:site
 
       - name: Verify exported static artifact
-        run: bun scripts/verify-site/verify-site.ts
+        run: bun run verify:site
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5.0.1

@@ -1,0 +1,92 @@
+name: Build Binaries (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      cache:
+        description: "Enable mise and Bun install cache restore/save (set to false in privileged release jobs)"
+        required: false
+        type: boolean
+        default: true
+      package-archive:
+        description: "Package and upload versionless .tar.gz release archive"
+        required: false
+        type: boolean
+        default: false
+      job-name:
+        description: "Display name prefix for matrix jobs"
+        required: false
+        type: string
+        default: "Build Standalone Binary"
+
+permissions: {}
+
+jobs:
+  build:
+    name: ${{ inputs.job-name }} (${{ matrix.target.name }})
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: devtools-linux-x64
+            runner: ubuntu-24.04
+          - name: devtools-linux-arm64
+            runner: ubuntu-24.04-arm
+          - name: devtools-darwin-arm64
+            runner: macos-15
+          - name: devtools-darwin-x64
+            runner: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun environment
+        uses: $/.github/actions/setup-bun
+        with:
+          cache: ${{ inputs.cache }}
+
+      - name: Build standalone executable
+        run: bun run build:bin
+
+      - name: Ad-hoc sign and verify macOS binary
+        if: runner.os == 'macOS'
+        run: |
+          codesign --remove-signature dist/devtools || true
+          codesign --sign - --force dist/devtools
+          codesign -vvv --verify dist/devtools
+
+      - name: Package versionless .tar.gz archive
+        if: inputs.package-archive
+        env:
+          TARGET_NAME: ${{ matrix.target.name }}
+        run: tar -czf "dist/${TARGET_NAME}.tar.gz" -C dist devtools
+
+      - name: Ensure Chromium available on Linux ARM64
+        if: matrix.target.name == 'devtools-linux-arm64'
+        run: |
+          dist/devtools browser install
+          echo "DEVTOOLS_BROWSERS_DIR=$HOME/.devtools/browsers" >> "$GITHUB_ENV"
+
+      - name: Verify packaged archive outside repository
+        if: inputs.package-archive
+        env:
+          TARGET_NAME: ${{ matrix.target.name }}
+        run: bun run verify:bin -- --archive "dist/${TARGET_NAME}.tar.gz" --with-lighthouse
+
+      - name: Verify compiled binary outside repository
+        if: ${{ !inputs.package-archive }}
+        run: bun run verify:bin -- --bin dist/devtools --with-lighthouse
+
+      - name: Upload archive artifact
+        if: inputs.package-archive
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.target.name }}
+          path: dist/${{ matrix.target.name }}.tar.gz
+          if-no-files-found: error
