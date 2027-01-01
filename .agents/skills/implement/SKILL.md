@@ -18,7 +18,7 @@ disable-model-invocation: true
 2. **Run QA.** Read and run [`quality-assurance`](../quality-assurance/SKILL.md) on the changed files. Keep step 3's lens report reading and deduplication (including any `Proven issues`), skipping `references/direct-report.md`, chat delivery, and the QA-skip chat notice.
 3. **Resolve QA findings.** When QA reports `Proven issues`, read and run `decide` across all of them. If fixes remain, run step 1 for those fixes and proceed directly to step 4.
 4. **Commit verified changes.** Read and run [`commit`](../commit/SKILL.md).
-5. **Write the summary.** Read [`references/summary.md`](references/summary.md) and follow it.
+5. **Write the summary.** Read and follow [`change-summary`](../change-summary/SKILL.md), writing `implement_<slug>.md`.
 
 ## Notes
 

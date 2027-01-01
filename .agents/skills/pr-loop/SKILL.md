@@ -9,7 +9,7 @@ disable-model-invocation: true
 1. **Ensure an up-to-date PR.** Run `just pr context [--json]` to inspect the active branch, PR state, remote PR head, and stack state (run `just pr --help` for flags and exit codes).
    - **Dirty tree:** Halt in chat without mutating state.
    - **Dependent stack:** Read [`references/stacked-prs.md`](references/stacked-prs.md) before step 2.
-   - **No open PR:** Run [`pull-request`](../pull-request/SKILL.md) (skipping its direct-chat URL share because `pr-loop` delivers the final report). Halt in chat if it stops on a non-push anomaly or confirmation pause; follow [Push recovery](#push-recovery) if its push fails.
+   - **No open PR:** Run [`pull-request`](../pull-request/SKILL.md) (skipping its closing chat reply because `pr-loop` delivers the final report). Halt in chat if it stops on a non-push anomaly or confirmation pause; follow [Push recovery](#push-recovery) if its push fails.
    - **Open PR behind local `HEAD`:** Run [`push`](../push/SKILL.md) before waiting; follow [Push recovery](#push-recovery) if it fails.
 2. **Wait and triage (read-only).** Run `just pr wait` once per cycle. Treat `Warnings:` for unconfirmed `awaiting-reviewer` threads as non-blocking warnings.
    - **Exit `143` (interrupted):** Proceed directly to step 5 and report the interruption.

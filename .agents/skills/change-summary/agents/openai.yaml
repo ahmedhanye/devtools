@@ -1,0 +1,5 @@
+interface:
+  display_name: "Change Summary"
+  short_description: "Write outcome-first human session reports for code changes"
+policy:
+  allow_implicit_invocation: false
