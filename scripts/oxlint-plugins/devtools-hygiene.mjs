@@ -9,6 +9,7 @@
 /**
  * @typedef {{
  *   type: string;
+ *   importKind?: string;
  *   loc?: AstLoc;
  *   computed?: boolean;
  *   name?: string;
@@ -61,7 +62,7 @@ const BOUNDARY_PATH_PATTERNS = [
   /(?:^|\/)packages\/lighthouse\/src\/(?:application|config|contracts|domain)\/index\.ts$/,
 ];
 
-const UNIT_TEST_FILE_RE = /\.unit\.test\.[jt]sx?$/;
+const UNIT_TEST_FILE_RE = /\.unit\.test\.(?:[cm]?[jt]s|[jt]sx)$/;
 const SELECTOR_TARGET_RE =
   /\.unit\.test\.[jt]sx?$|\.stories\.[jt]sx?$|\/site\/tests\/|^site\/tests\//;
 const TEST_ID_QUERY_RE = /^(?:get|find|query)(?:All)?ByTestId$/;
@@ -74,26 +75,66 @@ const ATTR_METHOD_NAMES = new Set([
 ]);
 const HTTP_MODULES = new Set(["node:http", "http", "node:https", "https"]);
 const CHILD_PROCESS_MODULES = new Set(["node:child_process", "child_process"]);
+const CHILD_PROCESS_METHODS = new Set([
+  "spawn",
+  "spawnSync",
+  "exec",
+  "execSync",
+  "execFile",
+  "execFileSync",
+  "fork",
+]);
 const PLATFORM_RUNTIME_MODULES = new Set([
   "@effect/platform-bun",
   "@effect/platform-node",
 ]);
 const PLATFORM_RUNTIME_EXPORTS = new Set([
   "BunServices",
-  "NodeServices",
   "BunFileSystem",
-  "NodeFileSystem",
   "BunChildProcessSpawner",
+  "BunRuntime",
+  "BunHttpServer",
+  "BunHttpClient",
+  "BunHttpPlatform",
+  "BunSocket",
+  "BunSocketServer",
+  "BunDatagramSocket",
+  "BunTerminal",
+  "BunStdio",
+  "BunWorker",
+  "BunWorkerRunner",
+  "BunRedis",
+  "BunDns",
+  "BunAddressResolver",
+  "BunClusterHttp",
+  "BunClusterSocket",
+  "NodeServices",
+  "NodeFileSystem",
   "NodeChildProcessSpawner",
+  "NodeChildProcessProxy",
+  "NodeRuntime",
+  "NodeHttpServer",
+  "NodeHttpClient",
+  "NodeHttpPlatform",
+  "NodeSocket",
+  "NodeSocketServer",
+  "NodeDatagramSocket",
+  "NodeTerminal",
+  "NodeStdio",
+  "NodeWorker",
+  "NodeWorkerRunner",
+  "NodeDns",
+  "NodeAddressResolver",
+  "NodeClusterHttp",
+  "NodeClusterSocket",
 ]);
-const PLATFORM_RUNTIME_SUBPATHS = new Set([
-  "@effect/platform-bun/BunServices",
-  "@effect/platform-bun/BunFileSystem",
-  "@effect/platform-bun/BunChildProcessSpawner",
-  "@effect/platform-node/NodeServices",
-  "@effect/platform-node/NodeFileSystem",
-  "@effect/platform-node/NodeChildProcessSpawner",
-]);
+const PLATFORM_RUNTIME_SUBPATHS = new Set(
+  [...PLATFORM_RUNTIME_EXPORTS].map((name) =>
+    name.startsWith("Bun")
+      ? `@effect/platform-bun/${name}`
+      : `@effect/platform-node/${name}`,
+  ),
+);
 
 /** @param {string} filename - File path to normalize to POSIX separators. */
 function normalizeFilename(filename) {
@@ -130,11 +171,17 @@ function getAllComments(context) {
 
 /**
  * @param {AstNode | null | undefined} node - MemberExpression AST node.
- * @returns {string | null} Static identifier property name if uncomputed.
+ * @returns {string | null} Static identifier or string-literal property name.
  */
 function getPropertyName(node) {
-  if (node == null || node.computed === true) {
+  if (node == null) {
     return null;
+  }
+  if (node.computed === true) {
+    return node.property?.type === "Literal" &&
+      typeof node.property.value === "string"
+      ? node.property.value
+      : null;
   }
   return node.property?.type === "Identifier" &&
     typeof node.property.name === "string"
@@ -275,10 +322,13 @@ function matchesNamedImport(spec, expected) {
 /**
  * @param {string} source - Module specifier string.
  * @param {AstNode} spec - Import specifier AST node.
- * @param {{ httpDefaultNames: Set<string>; createServerNames: Set<string>; spawnSyncNames: Set<string>; runtimeLayerNames: Set<string>; runtimeNamespaceNames: Set<string> }} tracked - Tracked local identifiers.
+ * @param {{ httpDefaultNames: Set<string>; createServerNames: Set<string>; childProcessDefaultNames: Set<string>; spawnSyncNames: Set<string>; runtimeLayerNames: Set<string>; runtimeNamespaceNames: Set<string> }} tracked - Tracked local identifiers.
  * @param {RuleContext} context - Oxlint rule context.
  */
 function recordUnitTestImportSpecifier(source, spec, tracked, context) {
+  if (spec.importKind === "type") {
+    return;
+  }
   const localName =
     typeof spec.local?.name === "string" ? spec.local.name : null;
   if (HTTP_MODULES.has(source)) {
@@ -290,7 +340,12 @@ function recordUnitTestImportSpecifier(source, spec, tracked, context) {
     return;
   }
   if (CHILD_PROCESS_MODULES.has(source)) {
-    if (matchesNamedImport(spec, "spawnSync") && localName !== null) {
+    if (isNamespaceOrDefault(spec) && localName !== null) {
+      tracked.childProcessDefaultNames.add(localName);
+    } else if (
+      matchesNamedImport(spec, CHILD_PROCESS_METHODS) &&
+      localName !== null
+    ) {
       tracked.spawnSyncNames.add(localName);
     }
     return;
@@ -343,6 +398,8 @@ const noUnitTestRuntimeRule = {
     /** @type {Set<string>} */
     const createServerNames = new Set();
     /** @type {Set<string>} */
+    const childProcessDefaultNames = new Set();
+    /** @type {Set<string>} */
     const spawnSyncNames = new Set();
     /** @type {Set<string>} */
     const runtimeLayerNames = new Set(PLATFORM_RUNTIME_EXPORTS);
@@ -352,6 +409,7 @@ const noUnitTestRuntimeRule = {
     const tracked = {
       httpDefaultNames,
       createServerNames,
+      childProcessDefaultNames,
       spawnSyncNames,
       runtimeLayerNames,
       runtimeNamespaceNames,
@@ -360,6 +418,9 @@ const noUnitTestRuntimeRule = {
     return {
       /** @param {AstNode} node - ImportDeclaration AST node. */
       ImportDeclaration(node) {
+        if (node.importKind === "type") {
+          return;
+        }
         const source =
           node.source != null && typeof node.source.value === "string"
             ? node.source.value
@@ -440,6 +501,18 @@ const noUnitTestRuntimeRule = {
               node,
               messageId: "forbiddenRuntime",
               data: { name: `${objName}.createServer` },
+            });
+            return;
+          }
+          if (
+            childProcessDefaultNames.has(objName) &&
+            propName !== null &&
+            CHILD_PROCESS_METHODS.has(propName)
+          ) {
+            context.report({
+              node,
+              messageId: "forbiddenRuntime",
+              data: { name: `${objName}.${propName}` },
             });
           }
           return;

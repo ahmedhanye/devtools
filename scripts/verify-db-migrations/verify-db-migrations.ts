@@ -269,7 +269,7 @@ export function resolveLatestSnapshotPath(
 /**
  * Executes all database migration and schema-drift verification checks.
  *
- * @param argv - CLI argument vector (supports `--check-git-status`).
+ * @param argv - CLI argument vector (supports `--check-git-status` and `--git-status-only`).
  * @param options - Optional overrides for testing.
  * @returns Combined {@link VerificationOutcome}.
  */
@@ -280,11 +280,14 @@ export async function runVerifyDbMigrations(
     spawnFn?: SpawnCommandFn;
   },
 ): Promise<VerificationOutcome> {
+  const spawnFn = options?.spawnFn ?? defaultSpawn;
+  if (argv.includes("--git-status-only")) {
+    return verifyNoUnstagedDrizzleFiles(spawnFn);
+  }
   const checkGitStatus = argv.includes("--check-git-status");
   const dbPackageDir =
     options?.dbPackageDir ?? resolve(import.meta.dir, "../../packages/db");
   const drizzleDir = join(dbPackageDir, "drizzle");
-  const spawnFn = options?.spawnFn ?? defaultSpawn;
 
   const journalPath = join(drizzleDir, "meta", "_journal.json");
   const parsedJournal: unknown = JSON.parse(readFileSync(journalPath, "utf8"));

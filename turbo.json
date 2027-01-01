@@ -368,6 +368,8 @@
         "packages/db/drizzle/**",
         "packages/db/drizzle.config.ts",
         "packages/db/src/migrator.ts",
+        "packages/db/package.json",
+        "bun.lock",
         "scripts/verify-db-migrations/**"
       ],
       "outputLogs": "errors-only",

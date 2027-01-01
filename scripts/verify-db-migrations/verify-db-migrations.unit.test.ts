@@ -271,4 +271,33 @@ describe("resolveLatestSnapshotPath & runVerifyDbMigrations", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("runs only git status checks when --git-status-only is passed", async () => {
+    const spawnCalls: string[][] = [];
+    const mockSpawn: SpawnCommandFn = (args) => {
+      spawnCalls.push(args);
+      return { exitCode: 0, stdout: "M  packages/db/drizzle/0000_init.sql\n" };
+    };
+
+    const okOutcome = await runVerifyDbMigrations(["--git-status-only"], {
+      dbPackageDir: "/nonexistent/packages/db",
+      spawnFn: mockSpawn,
+    });
+    expect(okOutcome).toEqual({ ok: true, errors: [] });
+    expect(spawnCalls).toEqual([
+      ["git", "status", "--porcelain", "--", "packages/db/drizzle"],
+    ]);
+
+    const dirtyOutcome = await runVerifyDbMigrations(["--git-status-only"], {
+      dbPackageDir: "/nonexistent/packages/db",
+      spawnFn: () => ({
+        exitCode: 0,
+        stdout: "?? packages/db/drizzle/0099_new.sql\n",
+      }),
+    });
+    expect(dirtyOutcome.ok).toBe(false);
+    expect(dirtyOutcome.errors[0]).toContain(
+      "Unstaged or untracked migration artifacts",
+    );
+  });
 });

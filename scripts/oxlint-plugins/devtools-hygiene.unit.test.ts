@@ -165,6 +165,30 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       },
     });
     visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "cpDefault" },
+        property: { type: "Identifier", name: "spawnSync" },
+        computed: false,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "cpDefault" },
+        property: { type: "Literal", value: "execFileSync" },
+        computed: true,
+      },
+    });
+    visitors.CallExpression?.({
+      callee: {
+        type: "MemberExpression",
+        object: { type: "Identifier", name: "Bun" },
+        property: { type: "Literal", value: "serve" },
+        computed: true,
+      },
+    });
+    visitors.CallExpression?.({
       callee: { type: "Identifier", name: "makeServer" },
     });
     visitors.CallExpression?.({
@@ -178,10 +202,18 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       "Bun.serve",
       "Bun.spawn",
       "httpAlias.createServer",
+      "cpDefault.spawnSync",
+      "cpDefault.execFileSync",
+      "Bun.serve",
       "makeServer",
       "runSync",
       "createManagedDatabase",
     ]);
+
+    for (const ext of ["mts", "cts", "mjs", "cjs"]) {
+      const extCtx = createFakeContext(`tests/sample.unit.test.${ext}`);
+      expect(Object.keys(rule.create(extCtx.context))).not.toEqual([]);
+    }
   });
 
   test("no-unit-test-runtime flags BunServices.layer and default real-FS/runtime layers in *.unit.test.*", () => {
@@ -232,6 +264,15 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       specifiers: [
         {
           type: "ImportSpecifier",
+        },
+        {
+          type: "ImportSpecifier",
+          importKind: "type",
+          imported: { name: "layer" },
+          local: { name: "typeOnlyLayer" },
+        },
+        {
+          type: "ImportSpecifier",
           imported: { name: "layer" },
           local: { name: "bunFsLayer" },
         },
@@ -243,6 +284,37 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
           type: "ImportSpecifier",
           imported: { name: "typeId" },
           local: { name: "bunFsId" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      importKind: "type",
+      source: { value: "@effect/platform-bun/BunHttpServer" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "layer" },
+          local: { name: "typeOnlyHttpLayer" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-bun" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "BunHttpServer" },
+          local: { name: "BunHttpServer" },
+        },
+      ],
+    });
+    visitors.ImportDeclaration?.({
+      source: { value: "@effect/platform-node" },
+      specifiers: [
+        {
+          type: "ImportSpecifier",
+          imported: { name: "NodeRuntime" },
+          local: { name: "NodeRuntime" },
         },
       ],
     });
@@ -266,6 +338,7 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       ["bunFsId", "layer"],
       ["NodeServices", "layer"],
       ["BunChildProcessSpawner", "layer"],
+      ["NodeRuntime", "layer"],
       ["BunServices", "otherProp"],
     ] as const) {
       visitors.MemberExpression?.({
@@ -275,6 +348,13 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
         computed: false,
       });
     }
+
+    visitors.MemberExpression?.({
+      type: "MemberExpression",
+      object: { type: "Identifier", name: "BunHttpServer" },
+      property: { type: "Literal", value: "layer" },
+      computed: true,
+    });
 
     // Chained namespace access: flag runtime exports, allow non-runtime exports
     for (const [nsName, exportName, propName] of [
@@ -306,6 +386,8 @@ describe("devtools-hygiene oxlint plugin (Unit)", () => {
       "NodeFsNs.layer",
       "NodeServices.layer",
       "BunChildProcessSpawner.layer",
+      "NodeRuntime.layer",
+      "BunHttpServer.layer",
       "BunPlatform.BunServices.layer",
       "BunPlatform.BunFileSystem.layer",
     ]);

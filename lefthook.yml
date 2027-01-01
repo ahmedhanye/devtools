@@ -21,7 +21,7 @@ pre-push:
           - name: verify-secrets
             run: bun run verify:secrets
           - name: verify-db-migrations
-            run: bun run verify:db-migrations --check-git-status
+            run: bun run verify:db-migrations --git-status-only
           - name: check
             run: bun run check
 
